@@ -150,6 +150,82 @@ struct QuotaCreditAdapterTests {
         #expect(CheckInPlatform.workBuddyAI.accountID == "workbuddy-ai")
     }
 
+    @Test func `TraeCN已返回用量对象省略积分计数时与官方零用量语义一致`() async throws {
+        let transport = Transport { _ in
+            (200, #"{"user_entitlement_pack_list":[{"entitlement_base_info":{"quota":{"credits_limit":"100.25"}},"usage":{"credits_amount":"1.125"}},{"entitlement_base_info":{"quota":{"credits_limit":"10.5"},"end_time":1800001000},"usage":{}},{"entitlement_base_info":{"quota":{"credits_limit":"2.25"}},"usage":{"premium_model_fast_request_count":3}},{"entitlement_base_info":{"quota":{"premium_model_fast_request_limit":50}},"usage":{}}]}"#)
+        }
+        let snapshot = try await query(.trae, transport: transport)
+        #expect(snapshot.status == .available)
+        #expect(snapshot.balances.first?.total == Decimal(string: "113"))
+        #expect(snapshot.balances.first?.used == Decimal(string: "1.125"))
+        #expect(snapshot.balances.first?.remaining == Decimal(string: "111.875"))
+        #expect(snapshot.creditPackages?.count == 3, "非积分权益不能计入合计")
+        #expect(snapshot.creditPackages?.dropFirst().allSatisfy { $0.used == 0 } == true)
+        #expect(snapshot.earliestCreditExpiry == Date(timeIntervalSince1970: 1_800_001_000))
+        #expect(transport.requests.count == 1)
+        let projected = AgentQuotaDisplayRecord(accountID: "trae", snapshot: snapshot).balances
+        #expect(projected.count == 1)
+        #expect(projected.first?.amount == "111.875")
+        #expect(projected.first?.currency == "积分")
+    }
+
+    @Test func `TraeCN所有积分包都省略已返回用量对象内的计数仍可合计`() async throws {
+        let snapshot = try await query(.trae, transport: Transport { _ in
+            (200, #"{"user_entitlement_pack_list":[{"entitlement_base_info":{"quota":{"credits_limit":"10.25"}},"usage":{}},{"entitlement_base_info":{"quota":{"credits_limit":0}},"usage":{}}]}"#)
+        })
+        #expect(snapshot.balances.first?.total == Decimal(string: "10.25"))
+        #expect(snapshot.balances.first?.used == 0)
+        #expect(snapshot.balances.first?.remaining == Decimal(string: "10.25"))
+        #expect(snapshot.creditPackages?.count == 2)
+        #expect(snapshot.earliestCreditExpiry == nil, "未知到期时间不能推算")
+    }
+
+    @Test func `TraeCN用量对象缺失或损坏及显式空坏计数不能变成零`() async throws {
+        let usageFields = [
+            "", #","usage":null"#, #","usage":[]"#, #","usage":"""#,
+            #","usage":{"credits_amount":null}"#, #","usage":{"credits_amount":""}"#,
+            #","usage":{"credits_amount":"  "}"#, #","usage":{"credits_amount":"NaN"}"#,
+            #","usage":{"credits_amount":-1}"#, #","usage":{"credits_amount":true}"#,
+            #","usage":{"credits_amount":{}}"#,
+        ]
+        for usageField in usageFields {
+            // 先放一个省略计数的合法包，后续坏包也不得被忽略而返回部分合计。
+            let text = #"{"user_entitlement_pack_list":[{"entitlement_base_info":{"quota":{"credits_limit":10}},"usage":{}},{"entitlement_base_info":{"quota":{"credits_limit":100}}"# + usageField + "}]}"
+            let transport = Transport { _ in (200, text) }
+            do {
+                _ = try await query(.trae, transport: transport)
+                Issue.record("缺失或损坏用量不能成为零用量或部分余额")
+            } catch let error as QuotaAdapterError {
+                if case .undecodable = error {} else { Issue.record("错误分类不符") }
+            }
+            #expect(transport.requests.count == 1)
+        }
+    }
+
+    @Test func `TraeCN非法用量仍保留同池历史积分包与成功时间`() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = QuotaCacheStore(dataRoot: ApelinDataRoot(home: home))
+        let account = QuotaAccountDescriptor(provider: .trae, storeID: "trae", accountLabel: nil,
+            credentials: OAuthCredentials(access: "synthetic-token", refresh: "", expires: .max), usesAPIKey: false)
+        let poolID = QuotaPoolIdentity.poolID(provider: .trae, storeID: account.storeID, credentials: account.credentials, usesAPIKey: false)
+        let successDate = now.addingTimeInterval(-120)
+        let package = AgentQuotaBalance(id: "prior-credit-package", unitLabel: "积分", total: 100, used: 88, remaining: 12)
+        let prior = AgentQuotaSnapshot(poolID: poolID, provider: .trae, kind: .balance, source: .activeAPI, status: .available,
+            balances: [package], creditPackages: [package], updatedAt: successDate)
+        store.upsertPool(PersistedQuotaPool(poolID: poolID, snapshot: prior, lastForegroundFetchAt: successDate))
+        let transport = Transport { _ in
+            (200, #"{"user_entitlement_pack_list":[{"entitlement_base_info":{"quota":{"credits_limit":100}},"usage":{"credits_amount":null}}]}"#)
+        }
+        let coordinator = QuotaCoordinator(store: store, transport: transport, clock: { Date(timeIntervalSince1970: 1_800_000_000) })
+        let failed = await coordinator.snapshot(for: account, mode: .attentionGated, foreground: true, force: false)
+        #expect(failed.status == .cooldown)
+        #expect(failed.balances == prior.balances)
+        #expect(failed.creditPackages == prior.creditPackages)
+        #expect(failed.updatedAt == successDate)
+        #expect(failed.errorSummary != nil)
+    }
+
     @Test func `旧计费两种路径都可查且用量优先同前缀`() async throws {
         for prefix in ["v1/dashboard/billing", "dashboard/billing"] {
             let transport = Transport { request in

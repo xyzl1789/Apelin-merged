@@ -24,8 +24,9 @@ struct CheckInQuotaRefreshTests {
             lock.withLock { calls += 1 }
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Cloud-IDE-JWT test-first-account")
             #expect(request.url?.host == "api.trae.cn")
+            // 合成混合响应：一个包显式上报已用，另一个包省略 usage 内的积分计数。
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [:])!,
-                Data(#"{"code":0,"user_entitlement_pack_list":[{"entitlement_base_info":{"quota":{"credits_limit":"100.5"}},"usage":{"credits_amount":"1.25"}}]}"#.utf8))
+                Data(#"{"code":0,"user_entitlement_pack_list":[{"entitlement_base_info":{"quota":{"credits_limit":"90"}},"usage":{"credits_amount":"1.25"}},{"entitlement_base_info":{"quota":{"credits_limit":"10.5"}},"usage":{}}]}"#.utf8))
         }
     }
     private struct DailyCache: Encodable { var day: String; var results: [CheckInResult] }

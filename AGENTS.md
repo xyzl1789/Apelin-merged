@@ -502,6 +502,18 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   旧金额和成功时间，旋转主动/被动查询代次，迟到响应不能覆盖新奖励；App 的
   `CheckInStore` 再从同一缓存发布刷新，不占用手动刷新防抖。附加账号不受影响，
   `CheckInResult.total` 仍是活动累计值，不能冒充当前积分总额。
+  Trae 的零用量省略语义已按官方公开前端核实（2026-11-29）：
+  `https://lf-cdn.marscode.cn/obj/marscode-bucket-cn/goofy_deploy_edenx/ide/trae-web-mono/static/js/1402.4d2fd59f.js`
+  （SHA256 `9dd1afa69dd7c69d105653235797f539fdd16f42619650852c8bfab047ec5df9`）
+  的 `extractCreditsUsage` 对 `usage.credits_amount` 使用 `?? 0`。
+  本仓库只兼容实际观测到的窄范围：积分包已经返回对象类型的 `usage`，但没有
+  `credits_amount` 成员时作零用量；整个对象缺失、类型错误，或该成员显式为
+  null、空文本、负数、布尔或不可读数值仍使查询失败，保留同池旧数字与成功时间。
+  不把某些有效包的部分合计冒充完整余额，非积分权益不计入，未知到期不推算。
+  这里是该版本公开客户端的处理证据，不是服务器字段契约的永久保证。
+  新增合成回归覆盖混合与全省略用量、显式空坏计数、坏包不得变成部分合计，以及
+  失败保留同池旧包和成功时间；签到定向刷新样例也包含省略计数的包。
+  夹具合法性、十进制预期和可用语法分析已检查，新增 Swift 测试尚未执行。
   回归用例为 `QuotaCreditAdapterTests`、`CheckInQuotaRefreshTests`、
   `WorkBuddyModelResolutionTests`、`AccountModelIsolationTests`、
   `AgentQuotaDisplayTests` 和 `Tests/QuotaDisplay/ProviderBalanceStoreCheck.swift`。

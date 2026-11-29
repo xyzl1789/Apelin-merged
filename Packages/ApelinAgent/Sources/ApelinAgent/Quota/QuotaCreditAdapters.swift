@@ -136,9 +136,18 @@ extension QuotaAdapters {
                   let quota = base["quota"] as? [String: Any] else { throw QuotaAdapterError.undecodable }
             let expires = creditExpiry(base, keys: ["expire_time", "expire_at", "end_time"])
             if let expires, expires <= now { return nil }
-            // 非积分权益不纳入积分总量；积分权益缺少用量时不能假定它尚未消耗。
+            // 非积分权益不纳入积分总量。
             guard let total = try creditNumber(quota["credits_limit"]) else { return nil }
-            guard let used = try creditNumber((pack["usage"] as? [String: Any])?["credits_amount"]) else { throw QuotaAdapterError.undecodable }
+            guard let usage = pack["usage"] as? [String: Any] else { throw QuotaAdapterError.undecodable }
+            let used: Decimal
+            if let raw = usage["credits_amount"] {
+                guard let amount = try creditNumber(raw) else { throw QuotaAdapterError.undecodable }
+                used = amount
+            } else {
+                // 官方前端将省略的计数按零用量处理；仅兼容已返回 usage 对象的情形。
+                // 显式 null、空文本、坏数值或整个 usage 缺失仍须失败，不能伪造余额。
+                used = 0
+            }
             return AgentQuotaBalance(id: "trae-package:\(index)", unitLabel: "积分", isAvailable: total > used,
                 total: total, used: used, remaining: max(0, total - used),
                 label: creditLabel(base, keys: ["name", "entitlement_name"]), expiresAt: expires)
