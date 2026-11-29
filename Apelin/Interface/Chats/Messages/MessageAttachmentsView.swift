@@ -176,12 +176,14 @@ private final class MessageDocumentCard: UIControl {
     init(item: ComposerAttachment) {
         self.item = item
         super.init(frame: .zero)
-        backgroundColor = .secondarySystemGroupedBackground
+        // 附件使用独立蓝色底和完整描边，不能再融进聊天页面背景。
+        backgroundColor = Self.surfaceColor
         layer.cornerRadius = 12
         layer.cornerCurve = .continuous
         clipsToBounds = true
-        layer.borderWidth = 1 / max(traitCollection.displayScale, 1)
+        layer.borderWidth = 1
         name.font = Self.nameFont
+        name.textColor = .label
         name.text = item.name
         name.lineBreakMode = .byTruncatingMiddle
         excerpt.font = Self.excerptFont
@@ -261,7 +263,13 @@ private final class MessageDocumentCard: UIControl {
         updateBorder()
     }
 
+    // 系统蓝与文件链接一致，不随应用强调色变黄；深色模式提高底色不透明度。
+    private static let surfaceColor = UIColor { traits in
+        let opacity: CGFloat = traits.userInterfaceStyle == .dark ? 0.20 : 0.10
+        return UIColor.systemBlue.resolvedColor(with: traits).withAlphaComponent(opacity)
+    }
+
     @objc dynamic private func updateBorder() {
-        layer.borderColor = tintColor.resolvedColor(with: traitCollection).withAlphaComponent(0.15).cgColor
+        layer.borderColor = UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
     }
 }
