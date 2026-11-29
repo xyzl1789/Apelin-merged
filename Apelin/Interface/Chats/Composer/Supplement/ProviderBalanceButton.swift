@@ -64,7 +64,8 @@ final class ProviderBalanceButton: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        background.frame = bounds
+        // 仅让背景左右各内收2pt，文字、控件中心与点击区域保持不变。
+        background.frame = bounds.insetBy(dx: 2, dy: 0)
         label.frame = bounds.insetBy(dx: Self.padding, dy: 0)
     }
 

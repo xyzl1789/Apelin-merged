@@ -332,7 +332,7 @@ final class ComposerModelBar: ComposerSectionView {
         effortButton.iconInset = 0
         effortButton.frame = directionalFrame(CGRect(
             x: x, y: (bounds.height - lightning) / 2, width: lightning, height: lightning,
-        )).offsetBy(dx: -2, dy: 0) // 向左微调，不改变压缩按钮的排布基准。
+        )).offsetBy(dx: -4, dy: 0) // 累计向左微调4pt，不改变压缩按钮的排布基准。
         x += lightning + spacing
 
         // The speed, where the model offers one, sits between the effort and
