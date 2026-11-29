@@ -1,0 +1,24 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "无法启动独立登录会话，请重试。为避免误用已有账号，本次不会改用共享浏览器。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Unable to start an isolated sign-in session. Please try again. To avoid using an existing account, this attempt will not fall back to the shared browser."}},
+        "ar": {"stringUnit": {"state": "translated", "value": "تعذر بدء جلسة تسجيل دخول منفصلة. يُرجى المحاولة مجددًا. لتجنب استخدام حساب موجود، لن يتم الرجوع إلى المتصفح المشترك."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Eine separate Anmeldesitzung konnte nicht gestartet werden. Bitte erneut versuchen. Um kein bestehendes Konto zu verwenden, wird nicht zum gemeinsamen Browser gewechselt."}},
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo iniciar una sesión de acceso aislada. Inténtalo de nuevo. Para evitar usar una cuenta existente, no se abrirá el navegador compartido."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Impossible de démarrer une session de connexion isolée. Réessayez. Pour éviter d’utiliser un compte existant, le navigateur partagé ne sera pas ouvert."}},
+        "it": {"stringUnit": {"state": "translated", "value": "Impossibile avviare una sessione di accesso isolata. Riprova. Per evitare di usare un account esistente, non verrà aperto il browser condiviso."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "独立したログインセッションを開始できませんでした。再試行してください。既存のアカウントを誤って使用しないよう、共有ブラウザには切り替えません。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "독립된 로그인 세션을 시작할 수 없습니다. 다시 시도하세요. 기존 계정을 잘못 사용하지 않도록 공유 브라우저로 전환하지 않습니다."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Não foi possível iniciar uma sessão de login isolada. Tente novamente. Para evitar o uso de uma conta existente, o navegador compartilhado não será aberto."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Не удалось начать отдельный сеанс входа. Повторите попытку. Чтобы не использовать существующую учётную запись, общий браузер открыт не будет."}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Không thể bắt đầu phiên đăng nhập riêng biệt. Vui lòng thử lại. Để tránh dùng nhầm tài khoản hiện có, trình duyệt dùng chung sẽ không được mở."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法启动独立登录会话，请重试。为避免误用已有账号，本次不会改用共享浏览器。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "無法啟動獨立登入工作階段，請重試。為避免誤用既有帳號，本次不會改用共用瀏覽器。"}}
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -2924,6 +2924,27 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   store ids and reasons, never contents. The import runs in an apelin-agent
   instance named `credential-import`, so the item is written and read by
   the same signed executable.
+- **账号登录会话隔离（2026-11-29）。** `SignInSessionPolicy` 用于模型服务商登录：
+  「添加账号」即使使用空闲首账号位也请求独立浏览器会话，附加账号重新登录同样隔离；
+  一般首次登录及 Git 设置里的 GitHub 登录保持原有共享会话。独立会话启动失败时取消本次
+  后台登录并显示错误，不退回共享 Safari。`SignInIdentity` 在 OAuth 保存前只比同一服务商
+  其他槽位：WorkBuddy 按服务端 uid、domain、enterpriseId；Trae 按 userId。昵称不判重，
+  没有稳定身份时只认完全相同的非空授权凭据；API key 不在此限制内。重复或读取已有项
+  失败时不写入任何槽位，原槽位重登允许，自身不参与判重。未知身份不能声称已可靠去重。
+  `SignInPageCheck` 只在展示 Trae CN 官方 `/authorization` 前作无 Cookie、有界探测，
+  不跟随重定向，只读错误前 1024 字节；仅明确 403 + octet-stream + 区域拒绝原文会中止。
+  网络探测失败仍交给浏览器，取消必须透传。服务端区域限制不是本地能恢复的登录入口。
+  WorkBuddy AI 官方 entry-policy 在本机当前无凭据请求下返回 `enable_oneid_only_login: true`，
+  官方外层前端据此隐藏社交登录；底层表单仍有 Google/GitHub 按钮，不能概括为官方已取消
+  第三方授权，也不能推断所有地区、账号及客户端版本的结果。当前依赖申请的页面与官网
+  加载同一入口脚本，但尚无仍显示第三方按钮的官方成功对照；证据范围及脚本摘要见
+  `Documents/Research/WorkBuddyAI-SignIn-Entry-2026-11-29.md`。
+  不通过改 DOM、屏蔽策略、换域名或拼接旧入口恢复第三方按钮。
+  本机 `make check` 过 51 项清单后缺少 Xcode，完整 Swift 回归与 UI 验收仍欠账。
+  在具备工具链的测试主机运行现有 `make test`（为转录脚本提供 ApelinKit 模块目录），
+  及 ApelinAgent 包内
+  `swift test --filter 'SignInIdentityTests|SignInPageCheckTests|AccountDeskTests'`。
+
 - **Agent sign-in** (`Packages/ApelinAgent/Sources/ApelinAgentWorker/SignIn/`,
   `Apelin/Interface/Settings/Accounts/`). Settings ▸ Model Providers (one
   row on the Settings root, the signed-in count beside it, pushing

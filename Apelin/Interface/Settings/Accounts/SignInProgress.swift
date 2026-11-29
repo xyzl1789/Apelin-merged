@@ -2,6 +2,13 @@ import ApelinCore
 import ApelinProtocol
 import Foundation
 
+/// 添加账号（含首账号空位）与附加账号重登都不能复用浏览器身份。
+enum SignInSessionPolicy {
+    static func isolated(accountID: String?, addingAccount: Bool) -> Bool {
+        addingAccount || accountID.flatMap(AgentAccountID.number(of:)) != nil
+    }
+}
+
 /// What a sign-in task has asked for so far, read from its events
 /// (AGENTS.md ▸ Decisions ▸ Agent sign-in). Only the latest ask matters:
 /// a flow asks once, then waits for the user or ends.

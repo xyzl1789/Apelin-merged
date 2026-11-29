@@ -449,7 +449,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
                 alternativeMethods: template.alternativeMethods,
                 signedIn: false,
                 storeID: free,
-            ))
+            ), isolatedSession: true)
         }
     }
 
@@ -462,8 +462,8 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         navigationController?.pushViewController(page, animated: true)
     }
 
-    private func signIn(_ account: AgentAccount) {
-        let page = ProviderLoginController(account: account)
+    private func signIn(_ account: AgentAccount, isolatedSession: Bool = false) {
+        let page = ProviderLoginController(account: account, isolatedSession: isolatedSession)
         page.onFinish = { [weak self] in self?.load() }
         page.onSuccessfulSignIn = {
             ProviderBalanceStore.shared.configurationChanged()

@@ -987,6 +987,9 @@ public actor AccountDesk {
                 signedIn.extras[ProviderModels.signInMethodExtra] = .string(run.method.rawValue)
             }
             try Task.checkCancellation()
+            if run.method != .apiKey {
+                try await rejectDuplicateIdentity(signedIn, for: run)
+            }
             do {
                 try await save(signedIn, for: run)
             } catch is CancellationError {
@@ -1000,6 +1003,21 @@ public actor AccountDesk {
             reporter.finish(taskID, run.isCancelled ? .cancelled : Self.state(of: error), Self.message(error))
         }
         clear(run)
+    }
+
+    /// 同一服务商内核对其他槽位；先完成校验再写入，失败不改变任何已保存凭据。
+    private func rejectDuplicateIdentity(_ credentials: OAuthCredentials, for run: SignInRun) async throws {
+        let ids = await store.providerIds()
+        for id in ids where id != run.accountID && AccountIDs.belongs(id, to: run.provider) {
+            try Task.checkCancellation()
+            let previous: OAuthCredentials?
+            do { previous = try await store.credentials(for: id) }
+            catch is CancellationError { throw CancellationError() }
+            catch { throw ApelinError(.unavailable, "无法读取同一服务商的已有账号，本次登录尚未保存。请先检查原账号。") }
+            if let previous, SignInIdentity.matches(credentials, previous, provider: run.provider) {
+                throw ApelinError(.conflict, "本次授权仍是已添加的账号，未保存为另一个账号。请重新登录并选择其他账号；现有账号未更改。")
+            }
+        }
     }
 
     /// A cancel — the app's, a newer sign-in's, the user's "deny" on the
@@ -1109,14 +1127,20 @@ enum SignInDeadline: Error {
 /// A flow that polls the provider (Cursor, Qoder, WorkBuddy, Z.ai) or binds
 /// its own listener (Kiro) has no loopback of Apelin's, so nothing pasted
 /// can stand in for its redirect.
-private struct SignInPresenter: OAuthBrowserPresenter {
+struct SignInPresenter: OAuthBrowserPresenter {
     let signIn: SignInRun
     let reporter: SignInReporter
+    var validatePage: @Sendable (AgentProvider, URL) async throws -> Void = { provider, url in
+        try await SignInPageCheck.validate(provider: provider, url: url)
+    }
 
     func run<Outcome: Sendable>(
         _ url: URL,
         while work: @escaping @Sendable () async throws -> Outcome,
     ) async throws -> Outcome {
+        try await validatePage(signIn.provider, url)
+        try Task.checkCancellation()
+        guard !signIn.isCancelled else { throw CancellationError() }
         if !signIn.hasAnnouncedDeviceCode {
             reporter.emit(signIn.taskID, "authorize", .object([
                 "url": .string(url.absoluteString),

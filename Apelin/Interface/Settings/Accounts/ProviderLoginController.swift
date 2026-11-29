@@ -8,14 +8,12 @@ import UIKit
 
 /// Settings ▸ Model Providers ▸ a provider: one sign-in, followed to its end.
 ///
-/// API keys use a native inset grouped form; browser and device flows
-/// use one centred column with little to read: the provider's mark, its name, one line under it, then what the
-/// step needs — the device code, or the fields of a key with Sign In as the
-/// one prominent button. The provider's page opens inside Apelin by itself
+/// 一般首次登录沿用 Safari Cookie；添加账号及附加账号重登使用独立会话。
+/// 授权仍由服务商网页完成，取消只结束本次流程，不清空浏览器或既有凭据。
+///
+/// The provider's page opens inside Apelin by itself
 /// once it is known (a code it needs is on the clipboard, which the
-/// keyboard offers), in `SignInBrowser`: Safari's own cookies, so an
-/// account already signed in there stays signed in, and nothing leaves the
-/// app. It closes by itself when the sign-in ends; the
+/// keyboard offers), in `SignInBrowser`. It closes by itself when the sign-in ends; the
 /// user closing it first (or declining the system's prompt) leaves the
 /// sign-in waiting, with Continue to open the page again. While the
 /// flow waits the bar carries a spinner; signing in another way is a quiet
@@ -44,6 +42,7 @@ final class ProviderLoginController: UIViewController {
 
     private let provider: AgentProvider
     private let isEditingConfiguration: Bool
+    private let isolatedBrowserSession: Bool
     @objc private dynamic var savedValues: [String: String] = [:]
     /// Every way this provider signs in, its own first, as apelin-agent
     /// listed them; the page runs `method`.
@@ -60,8 +59,13 @@ final class ProviderLoginController: UIViewController {
     /// or the sign-in ends on it.
     @objc private dynamic var isPasting = false
     /// The in-app browser on the provider's page.
-    @objc private dynamic lazy var browser = SignInBrowser(anchor: view).then {
+    @objc private dynamic lazy var browser = SignInBrowser(anchor: view, isolatedSession: isolatedBrowserSession).then {
         $0.onClosedByUser = { [weak self] in self?.webClosedByUser() }
+        $0.onFailedToStart = { [weak self] in
+            guard let self else { return }
+            abandon()
+            lose(ApelinError(.unavailable, String(localized: "无法启动独立登录会话，请重试。为避免误用已有账号，本次不会改用共享浏览器。", table: "AccountLogin")))
+        }
     }
 
     /// What the body shows now, so an event that repeats it redraws nothing.
@@ -150,9 +154,10 @@ final class ProviderLoginController: UIViewController {
     /// 登录、配置及后续模型拉取始终使用此账号。
     private let accountID: String?
 
-    init(account: AgentAccount) {
+    init(account: AgentAccount, isolatedSession: Bool = false) {
         provider = account.provider
         accountID = account.storeID
+        isolatedBrowserSession = SignInSessionPolicy.isolated(accountID: account.storeID, addingAccount: isolatedSession)
         methods = [account.method] + (account.alternativeMethods ?? []).filter { $0 != account.method }
         isEditingConfiguration = account.signedIn && account.isAPIKeyAccount
         method = account.isAPIKeyAccount ? .apiKey : account.method

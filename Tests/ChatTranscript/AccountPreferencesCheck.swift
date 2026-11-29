@@ -102,5 +102,12 @@ func checkAccountPreferences() {
     }
     precondition(EnabledModels.ids(for: provider, defaults: defaults) == [model])
     precondition(ModelParameters.values(for: endpoint, model: model, defaults: defaults).maxTokens == 456)
+    // 使用生产判定：新增首位、附加账号及其重登均隔离，一般首次登录保持原行为。
+    precondition(!SignInSessionPolicy.isolated(accountID: nil, addingAccount: false))
+    precondition(!SignInSessionPolicy.isolated(accountID: "workbuddy", addingAccount: false))
+    precondition(SignInSessionPolicy.isolated(accountID: "workbuddy", addingAccount: true))
+    precondition(SignInSessionPolicy.isolated(accountID: "workbuddy#2", addingAccount: false))
+    precondition(SignInSessionPolicy.isolated(accountID: "trae#2", addingAccount: true))
+    precondition(SignInSessionPolicy.isolated(accountID: "workbuddy-ai#3", addingAccount: false))
     print("通过：首账号兼容旧键，额外账号模型、参数、限额、名称及退出清理互不串用")
 }
