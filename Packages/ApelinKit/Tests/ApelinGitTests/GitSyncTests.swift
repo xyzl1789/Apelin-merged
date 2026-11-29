@@ -124,7 +124,7 @@ final class GitSyncTests: XCTestCase {
         XCTAssertEqual(read("notes.txt", in: work.workdir), "scratch\n", "an untracked file out of the way stays")
         XCTAssertEqual(try work.status(), [GitStatusItem(path: "notes.txt", index: "?", worktree: "?")])
 
-        XCTAssertEqual(try work.pull(), GitPullResult(branch: "main", from: tip, to: tip, upToDate: true))
+        XCTAssertEqual(try work.pull(), GitPullResult(branch: "main", from: tip, to: tip, upToDate: true, outcome: .upToDate))
     }
 
     func testPullOfADivergedBranchChangesNothing() throws {
@@ -136,8 +136,76 @@ final class GitSyncTests: XCTestCase {
 
         XCTAssertThrowsError(try work.pull()) { XCTAssertEqual(($0 as? GitError)?.kind, .notFastForward, "\($0)") }
         XCTAssertEqual(work.head().commit, mine)
+        XCTAssertEqual(try XCTUnwrap(work.commit(ofBranch: "main")), mine, "the default pull did not move the local branch")
         XCTAssertEqual(read("README", in: work.workdir), "one\n")
         XCTAssertEqual(try work.status(), [])
+        XCTAssertFalse(work.isMerging)
+    }
+
+    func testPullReconcileMergesDivergedCommitsAndRecordsBothParents() throws {
+        let remote = try remote()
+        let work = try workspace(remote)
+        let mine = try commit("local\n", "local.txt", in: work, message: "Mine")
+        let theirs = try commit("remote\n", "remote.txt", in: remote.seed, message: "Theirs")
+        _ = try remote.seed.push()
+
+        let pulled = try work.pull(strategy: .reconcile, author: author)
+
+        XCTAssertEqual(pulled.branch, "main")
+        XCTAssertEqual(pulled.from, mine)
+        XCTAssertEqual(pulled.to, try XCTUnwrap(work.head().commit))
+        XCTAssertEqual(pulled.upToDate, false)
+        XCTAssertEqual(pulled.outcome, .merged)
+        XCTAssertEqual(read("local.txt", in: work.workdir), "local\n")
+        XCTAssertEqual(read("remote.txt", in: work.workdir), "remote\n")
+        let merge = try XCTUnwrap(work.log(limit: 1, skip: 0).commits.first)
+        XCTAssertEqual(merge.id, pulled.to)
+        XCTAssertEqual(merge.parents, [mine, theirs])
+    }
+
+    func testPullReconcileReturnsConflictingPathsAndLeavesTheMergeInProgress() throws {
+        let remote = try remote()
+        let work = try workspace(remote)
+        let mine = try commit("mine\n", "README", in: work, message: "Mine")
+        let theirs = try commit("theirs\n", "README", in: remote.seed, message: "Theirs")
+        _ = try remote.seed.push()
+
+        let pulled = try work.pull(strategy: .reconcile, author: author)
+
+        XCTAssertEqual(pulled.outcome, .conflict)
+        XCTAssertEqual(pulled.from, mine)
+        XCTAssertEqual(pulled.to, theirs)
+        XCTAssertEqual(pulled.conflicts, ["README"])
+        XCTAssertEqual(work.head().commit, mine)
+        XCTAssertTrue(work.isMerging)
+        let conflicted = try XCTUnwrap(read("README", in: work.workdir))
+        XCTAssertTrue(conflicted.contains("<<<<<<<"), conflicted)
+        XCTAssertTrue(conflicted.contains("mine"), conflicted)
+        XCTAssertTrue(conflicted.contains("theirs"), conflicted)
+        for strategy in [GitMergeStrategy.fastForwardOnly, .reconcile] {
+            XCTAssertThrowsError(try work.pull(strategy: strategy, author: author)) { error in
+                XCTAssertEqual((error as? GitError)?.kind, .conflict)
+            }
+            XCTAssertEqual(work.head().commit, mine)
+            XCTAssertEqual(read("README", in: work.workdir), conflicted)
+            XCTAssertTrue(work.isMerging)
+        }
+    }
+
+    func testPullReconcileRefusesToOverwriteUncommittedChanges() throws {
+        let remote = try remote()
+        let work = try workspace(remote)
+        let mine = try commit("local\n", "local.txt", in: work, message: "Mine")
+        try write("uncommitted\n", "README", in: work.workdir)
+        _ = try commit("remote\n", "README", in: remote.seed, message: "Theirs")
+        _ = try remote.seed.push()
+
+        XCTAssertThrowsError(try work.pull(strategy: .reconcile, author: author)) { error in
+            XCTAssertEqual((error as? GitError)?.kind, .dirtyTree, "\(error)")
+        }
+        XCTAssertEqual(work.head().commit, mine)
+        XCTAssertEqual(read("README", in: work.workdir), "uncommitted\n")
+        XCTAssertFalse(work.isMerging)
     }
 
     func testPullThatWouldOverwriteAChangeChangesNothing() throws {

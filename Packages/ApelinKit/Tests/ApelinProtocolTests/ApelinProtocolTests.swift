@@ -4,6 +4,25 @@ import Foundation
 import XCTest
 
 final class OperationTableTests: XCTestCase {
+    func testGitPullDefaultsAndTypedAPISendsItsStrategy() async throws {
+        let legacy = try JSONCoding.decode(GitPullRequest.self, from: Data(#"{"projectID":"p"}"#.utf8))
+        XCTAssertEqual(legacy.strategy, .fastForwardOnly)
+        XCTAssertNil(legacy.remote)
+
+        let service = ApelinService(transport: LoopbackTransport { request in
+            let pull = try! request.decode(GitPullRequest.self)
+            return .success(
+                request.requestID,
+                TaskHandle(taskID: TaskID(pull.strategy.rawValue), kind: .environment),
+            )
+        })
+
+        let defaultTask = try await service.gitPull(projectID: "p")
+        XCTAssertEqual(defaultTask.taskID.rawValue, GitPullStrategy.fastForwardOnly.rawValue)
+        let reconcileTask = try await service.gitPull(projectID: "p", strategy: .reconcile)
+        XCTAssertEqual(reconcileTask.taskID.rawValue, GitPullStrategy.reconcile.rawValue)
+    }
+
     func testEveryOperationHasItsOwnRequestType() {
         var seen = Set<String>()
         for operation in AppOperation.allCases {

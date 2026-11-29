@@ -115,8 +115,12 @@ final class ChatTopBlurView: UIView {
             color = ChatBackgroundView.base(paper, traits: traitCollection)
                 .resolvedColor(with: traitCollection)
         case .image:
-            // 顶部取色尚不可用时退回整张图片的颜色，不让顶栏只剩系统的白色磨砂。
-            color = ChatBackgroundView.topTint() ?? ChatBackgroundView.pictureTint()
+            // 图片降低不透明度后，顶栏也混合相同比例的页面底色。
+            let ground = UIColor.pageBackground.resolvedColor(with: traitCollection)
+            let picture = ChatBackgroundView.topTint() ?? ChatBackgroundView.pictureTint()
+            color = picture.map {
+                ChatBackgroundView.over($0, on: ground, opacity: CGFloat(ChatBackground.opacity))
+            } ?? ground
         }
         if material != nil {
             // 保留默认背景的渐隐磨砂和冷启动底色；页面颜色只在导航栏底边淡出。

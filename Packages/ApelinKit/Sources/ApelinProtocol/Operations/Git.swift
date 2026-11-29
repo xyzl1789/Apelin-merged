@@ -274,21 +274,44 @@ public struct GitFetchRequest: OperationRequest {
     }
 }
 
-/// Fetches, then fast-forwards the checked-out branch to its upstream
-/// (`branch.<name>.remote`/`merge`, else `<remote>/<name>`). Never merges
-/// or rebases: a branch that has diverged, or a worktree change the
-/// fast-forward would overwrite, fails with `conflict` and changes nothing.
-/// A task of kind `environment`; `result` {branch, from, to, upToDate}.
+/// 获取上游提交。默认只快进；只有手动 Git 页面显式选择 reconcile 才合并分叉。
+/// 冲突保留在工作区，result 先返回 outcome/conflicts，任务再以 mergeConflicts 失败。
 public struct GitPullRequest: OperationRequest {
     public typealias Response = TaskHandle
     public static let operation = AppOperation.gitPull
     public var projectID: String
     public var remote: String?
+    public var strategy: GitPullStrategy
 
-    public init(projectID: String, remote: String? = nil) {
+    public init(projectID: String, remote: String? = nil, strategy: GitPullStrategy = .fastForwardOnly) {
         self.projectID = projectID
         self.remote = remote
+        self.strategy = strategy
     }
+
+    private enum CodingKeys: String, CodingKey { case projectID, remote, strategy }
+
+    /// 旧客户端没有策略字段时，继续使用只快进，绝不隐式扩大写入范围。
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        projectID = try values.decode(String.self, forKey: .projectID)
+        remote = try values.decodeIfPresent(String.self, forKey: .remote)
+        strategy = try values.decodeIfPresent(GitPullStrategy.self, forKey: .strategy) ?? .fastForwardOnly
+    }
+}
+
+/// 拉取任务返回的机器可读结果。
+public enum GitPullOutcome: String, Codable, Sendable, Equatable, Hashable {
+    case upToDate
+    case fastForward
+    case merged
+    case conflict
+}
+
+/// 智能体保持只快进；手动页面可以明确请求合并。
+public enum GitPullStrategy: String, Codable, Sendable, Equatable, Hashable {
+    case fastForwardOnly
+    case reconcile
 }
 
 /// Pushes a local branch (nil: the checked-out one) to the branch of the
@@ -342,6 +365,12 @@ public extension ApelinError.Reason {
     static let noSuchRemote = Self(rawValue: "noSuchRemote")
     /// `conflict`: a push's `url` is not the URL its remote already has.
     static let remoteURLDiffers = Self(rawValue: "remoteURLDiffers")
+    /// 只快进拉取遇到分叉，未改动本地分支。
+    static let notFastForward = Self(rawValue: "notFastForward")
+    /// 远端拒绝推送；页面可以提供先拉取再推送。
+    static let rejected = Self(rawValue: "rejected")
+    /// 合并拉取停在冲突，result 已携带文件列表。
+    static let mergeConflicts = Self(rawValue: "mergeConflicts")
 }
 
 // MARK: Settings and credentials (the app's only)
@@ -626,8 +655,8 @@ public extension ApelinService {
         try await send(GitFetchRequest(projectID: projectID, remote: remote, branch: branch))
     }
 
-    func gitPull(projectID: String, remote: String? = nil) async throws -> TaskHandle {
-        try await send(GitPullRequest(projectID: projectID, remote: remote))
+    func gitPull(projectID: String, remote: String? = nil, strategy: GitPullStrategy = .fastForwardOnly) async throws -> TaskHandle {
+        try await send(GitPullRequest(projectID: projectID, remote: remote, strategy: strategy))
     }
 
     func gitPush(_ request: GitPushRequest) async throws -> TaskHandle {

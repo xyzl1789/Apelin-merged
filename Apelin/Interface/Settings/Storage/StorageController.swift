@@ -241,18 +241,23 @@ final class StorageController: TableController {
         switch value.row {
         case .disk:
             configuration.text = String(localized: "Device Storage")
+            configuration.leadingGlyph(.storage)
             cell.accessoryType = .none
             cell.selectionStyle = .none
         case let .area(area):
             configuration.text = Self.name(of: area)
+            configuration.leadingGlyph(.folder)
         case .shares:
             configuration.text = String(localized: "分享内容")
+            configuration.leadingGlyph(.share)
         case let .purge(area):
             configuration.text = Self.name(of: area)
             configuration.textProperties.color = .systemRed
+            configuration.leadingGlyph(.wipe, tint: .systemRed)
         case .purgeAll:
             configuration.text = String(localized: "Clear Everything Above")
             configuration.textProperties.color = .systemRed
+            configuration.leadingGlyph(.wipe, tint: .systemRed)
         }
         cell.contentConfiguration = configuration
         return cell

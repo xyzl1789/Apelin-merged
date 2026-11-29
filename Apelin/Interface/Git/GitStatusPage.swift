@@ -375,35 +375,70 @@ final class GitStatusPage: UIViewController, GitPage {
         host?.gitShowDiff(page)
     }
 
-    private func pull() {
+    @objc dynamic private func pull() {
         guard hasRemote else {
             host?.gitShowToast(String(localized: "No remote repository configured, cannot pull"))
             return
         }
-        if session.hasChanges {
-            presentGitDialog(
-                title: String(localized: "Pull"),
-                message: String(localized: "The working tree has uncommitted changes. Pulling may cause conflicts. Commit or stage them first if possible. Continue pulling?"),
-                actions: [
-                    .init(title: String(localized: "Cancel")) {},
-                    .init(title: String(localized: "Continue Pull")) { [weak self] in self?.startPull() },
-                ],
-            )
-            return
-        }
-        startPull()
+        let explanation = String(localized: "Fast-forward when possible; otherwise merge the remote's commits into this branch.", table: "GitSync")
+        let message = session.hasChanges
+            ? String(localized: "The working tree has uncommitted changes. Pulling may cause conflicts. Commit or stage them first if possible. Continue pulling?") + "\n\n" + explanation
+            : explanation
+        presentGitDialog(
+            title: String(localized: "Pull"),
+            message: message,
+            actions: [
+                .init(title: String(localized: "Cancel")) {},
+                .init(title: String(localized: "Fast-Forward Only", table: "GitSync")) { [weak self] in self?.startPull() },
+                .init(title: String(localized: "Pull & Merge", table: "GitSync")) { [weak self] in self?.startPull(reconcile: true) },
+            ],
+        )
     }
 
-    private func startPull() {
+    @objc dynamic private func startPull(reconcile: Bool = false, pushBranch: String? = nil) {
         busy = true
         Task { @MainActor in
             do {
-                try await session.pullAndWait()
+                let outcome = try await session.pullAndWait(strategy: reconcile ? .reconcile : .fastForwardOnly)
+                switch outcome {
+                case .upToDate:
+                    host?.gitShowToast(String(localized: "Already up to date", table: "GitSync"))
+                case .fastForward:
+                    host?.gitShowToast(String(localized: "Pulled the remote's commits", table: "GitSync"))
+                case .merged:
+                    host?.gitShowSuccess(String(localized: "Merged the remote's commits into this branch", table: "GitSync"))
+                case .conflict:
+                    busy = false
+                    showPullConflicts()
+                    return
+                }
+                busy = false
+                if let pushBranch { startPush(branch: pushBranch) }
+            } catch let error as GitTaskError where error.reason == "mergeConflicts" {
+                busy = false
+                showPullConflicts()
             } catch {
+                busy = false
                 host?.gitShowToast(error.readableMessage)
             }
-            busy = false
         }
+    }
+
+    @objc dynamic private func showPullConflicts() {
+        // persisted-read: 仅解码本次任务的内存响应供展示，不读取或回写任何持久化列表。
+        let reported = (try? session.lastResult?["conflicts"]?.decode([String].self)) ?? []
+        let paths = session.conflicted.isEmpty ? reported : session.conflicted.map(\.path)
+        let listed = paths.prefix(5).joined(separator: "\n")
+        let more = paths.count > 5 ? "\n" + String(localized: "and \(paths.count - 5) more", table: "GitSync") : ""
+        let explanation = String(localized: "The merge is in progress. Resolve the conflicts and commit, or abort it.", table: "GitSync")
+        presentGitDialog(
+            title: String(localized: "Pull Stopped on Conflicts", table: "GitSync"),
+            message: paths.isEmpty ? explanation : explanation + "\n\n" + listed + more,
+            actions: [
+                .init(title: String(localized: "Abort Merge")) { [weak self] in self?.abortMerge() },
+                .init(title: String(localized: "Review Conflicts", table: "GitSync")) {},
+            ],
+        )
     }
 
     private func push() {
@@ -441,11 +476,85 @@ final class GitStatusPage: UIViewController, GitPage {
         startPush(branch: branch)
     }
 
-    private func startPush(branch: String) {
+    @objc dynamic private func startPush(branch: String) {
         busy = true
         Task { @MainActor in
             do {
                 try await session.pushAndWait(branch: branch)
+                busy = false
+                host?.gitShowSuccess(String(localized: "Pushed", table: "GitSync"))
+            } catch let error as GitTaskError where error.reason == "rejected" {
+                busy = false
+                showPushRejected(branch: branch)
+            } catch {
+                busy = false
+                host?.gitShowToast(error.readableMessage)
+            }
+        }
+    }
+
+    @objc dynamic private func showPushRejected(branch: String) {
+        presentGitDialog(
+            title: String(localized: "Push Rejected", table: "GitSync"),
+            message: String(localized: "The remote refused the push. If it has new commits, pull and merge them first. Overwriting requires a separate review and may still be refused by branch protection.", table: "GitSync"),
+            actions: [
+                .init(title: String(localized: "Cancel")) {},
+                .init(title: String(localized: "Overwrite the Remote", table: "GitSync")) { [weak self] in
+                    self?.prepareOverwrite(branch: branch)
+                },
+                .init(title: String(localized: "Pull & Push", table: "GitSync")) { [weak self] in
+                    self?.startPull(reconcile: true, pushBranch: branch)
+                },
+            ],
+        )
+    }
+
+    @objc dynamic private func prepareOverwrite(branch: String) {
+        busy = true
+        Task { @MainActor in
+            do {
+                let preview = try await session.prepareOverwrite(branch: branch)
+                busy = false
+                // 远端没有独有提交时使用普通推送，不创建多余的覆盖租约。
+                if preview.comparison.remoteOnlyCount == 0 {
+                    startPush(branch: branch)
+                } else {
+                    confirmOverwrite(preview)
+                }
+            } catch {
+                busy = false
+                host?.gitShowToast(error.readableMessage)
+            }
+        }
+    }
+
+    private func confirmOverwrite(_ preview: GitOverwritePreview) {
+        let comparison = preview.comparison
+        let commits = comparison.remoteOnly.map { "\($0.commit.prefix(8)) \($0.subject)" }.joined(separator: "\n")
+        let target = [comparison.pushURL, comparison.branch].compactMap { $0 }.joined(separator: "\n")
+        let warning = String(localized: "Overwrite \(comparison.remoteOnlyCount) remote commits? They will leave this branch.", table: "GitSync")
+        let transition = "\(comparison.remote ?? "") → \(comparison.local)"
+        presentGitDialog(
+            title: String(localized: "Overwrite the Remote?", table: "GitSync"),
+            message: [warning, target, transition, commits].joined(separator: "\n\n"),
+            actions: [
+                .init(title: String(localized: "Overwrite", table: "GitSync"), destructive: true) { [weak self] in
+                    self?.overwriteRemote(preview)
+                },
+                // 最后一个按钮是现有弹窗的强调项，必须保持为取消。
+                .init(title: String(localized: "Cancel")) {},
+            ],
+        )
+    }
+
+    private func overwriteRemote(_ preview: GitOverwritePreview) {
+        busy = true
+        Task { @MainActor in
+            do {
+                try await session.overwriteRemote(preview)
+                host?.gitShowSuccess(String(localized: "Overwrote the remote", table: "GitSync"))
+            } catch let error as GitTaskError where error.reason == "remoteChanged" || error.reason == "localChanged" {
+                host?.gitShowToast(String(localized: "The branch changed. Nothing was overwritten. Review it and try again.", table: "GitSync"))
             } catch {
                 host?.gitShowToast(error.readableMessage)
             }

@@ -298,7 +298,14 @@ public final class EnvironmentWorker: @unchecked Sendable {
         case .gitPull:
             await startTask(GitPullRequest.self, request) { [self] typed, _ in
                 let target = try git.preparePull(typed)
-                return { reporter, _ in try reporter.emit("result", self.git.pull(target, reporter: reporter)) }
+                return { reporter, _ in
+                    let result = try self.git.pull(target, reporter: reporter)
+                    try reporter.emit("result", result)
+                    // 冲突先发布路径，再以失败终态结束，不能被误认成已拉取成功。
+                    if typed.strategy == .reconcile, result["outcome"]?.stringValue == "conflict" {
+                        throw ApelinError(.conflict, "拉取停在合并冲突。请逐文件处理后提交，或明确中止合并。", reason: .mergeConflicts)
+                    }
+                }
             }
         case .gitPush:
             await startTask(GitPushRequest.self, request) { [self] typed, _ in

@@ -83,6 +83,22 @@ final class ChatBackgroundView: UIView {
         return loaded
     }
 
+    /// 用图片的实际显示比例混合底色，保证顶部与半透明图片的颜色一致。
+    @objc dynamic static func over(_ color: UIColor, on ground: UIColor, opacity: CGFloat) -> UIColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        var gr: CGFloat = 0, gg: CGFloat = 0, gb: CGFloat = 0, ga: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a),
+              ground.getRed(&gr, green: &gg, blue: &gb, alpha: &ga)
+        else { return ground }
+        let fade = min(max(opacity, 0), 1)
+        return UIColor(
+            red: r * fade + gr * (1 - fade),
+            green: g * fade + gg * (1 - fade),
+            blue: b * fade + gb * (1 - fade),
+            alpha: 1,
+        )
+    }
+
     /// 一张纸的小图，设置页每一行显示它。
     static func preview(_ paper: ChatBackground.Paper, size: CGSize, traits: UITraitCollection? = nil) -> UIImage {
         let view = PaperBackgroundView(frame: CGRect(origin: .zero, size: size))

@@ -49,11 +49,28 @@ public struct GitRemoteComparison: Sendable, Equatable {
 }
 
 public struct GitPullResult: Sendable, Equatable {
+    /// 底层结果独立于线上协议，避免 Git 库新增对协议模块的依赖。
+    public enum Outcome: String, Sendable, Equatable {
+        case upToDate
+        case fastForward
+        case merged
+        case conflict
+    }
+
     public var branch: String
     /// Where the branch was; nil when it had no commit yet.
     public var from: String?
     public var to: String
     public var upToDate: Bool
+    public var outcome: Outcome = .fastForward
+    /// 冲突时保留合并现场，由用户审阅或明确中止。
+    public var conflicts: [String] = []
+}
+
+/// 默认只快进；合并必须由调用方显式选择。
+public enum GitMergeStrategy: Sendable, Equatable {
+    case fastForwardOnly
+    case reconcile
 }
 
 public struct GitPushResult: Sendable, Equatable {
@@ -269,16 +286,18 @@ public extension GitRepository {
     /// fetched, else `<remote>/<name>`. `remote` nil is the branch's own
     /// remote, else `origin`.
     ///
-    /// Only a fast-forward: a branch with commits its upstream does not have
-    /// throws `notFastForward`, and a change in the work tree or the index
-    /// the new commit would overwrite (an untracked or ignored file in the
-    /// way included) `conflict`. Either way nothing is changed but the remote-tracking
-    /// references the fetch moved.
+    /// 默认只快进；reconcile 才允许调用已有的安全合并实现。
+    /// 两种策略均保留工作区覆盖检查，不自动解决冲突或改写历史。
     func pull(
         remote: String? = nil,
         credentials: GitCredentialLookup? = nil,
+        strategy: GitMergeStrategy = .fastForwardOnly,
+        author: GitSignature? = nil,
         progress: @escaping (GitCloneProgress) -> Bool = { _ in true },
     ) throws -> GitPullResult {
+        guard !isMerging else {
+            throw GitError(.conflict, "已有合并正在进行。请先处理并提交，或明确中止合并。")
+        }
         guard let branch = head().branch else { throw GitError(.invalid, "HEAD is not on a branch") }
         let local = "refs/heads/" + branch
         let configured = localConfigValue("branch.\(branch).remote")
@@ -302,7 +321,7 @@ public extension GitRepository {
         let to = Self.hex(&target)
         let from = head().commit
         if from == to {
-            return GitPullResult(branch: branch, from: from, to: to, upToDate: true)
+            return GitPullResult(branch: branch, from: from, to: to, upToDate: true, outcome: .upToDate)
         }
 
         var annotated: OpaquePointer?
@@ -316,9 +335,22 @@ public extension GitRepository {
             "compare \(branch) with \(upstream)",
         )
         if analysis.rawValue & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue != 0 {
-            return GitPullResult(branch: branch, from: from, to: from ?? to, upToDate: true)
+            return GitPullResult(branch: branch, from: from, to: from ?? to, upToDate: true, outcome: .upToDate)
         }
         let fastForward = GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue | GIT_MERGE_ANALYSIS_UNBORN.rawValue
+        if analysis.rawValue & fastForward == 0, strategy == .reconcile {
+            let merged = try merge(upstream, noFastForward: false, author: author)
+            switch merged.outcome {
+            case .upToDate:
+                return GitPullResult(branch: branch, from: from, to: from ?? to, upToDate: true, outcome: .upToDate)
+            case .fastForward:
+                return GitPullResult(branch: branch, from: from, to: merged.commit ?? to, upToDate: false, outcome: .fastForward)
+            case .merged:
+                return GitPullResult(branch: branch, from: from, to: merged.commit ?? to, upToDate: false, outcome: .merged)
+            case .conflict:
+                return GitPullResult(branch: branch, from: from, to: to, upToDate: false, outcome: .conflict, conflicts: merged.conflicts)
+            }
+        }
         guard analysis.rawValue & fastForward != 0 else {
             throw GitError(
                 .notFastForward,

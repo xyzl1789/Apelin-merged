@@ -186,6 +186,7 @@ final class ModelParameterFormController: TableController {
             var content = cell.defaultContentConfiguration()
             content.text = String(localized: "Catalog Entry")
             content.secondaryText = catalogLine
+            content.leadingGlyph(.catalogEntry)
             content.secondaryTextProperties.color = catalog == nil ? .secondaryLabel : .label
             content.secondaryTextProperties.numberOfLines = 0
             cell.contentConfiguration = content
@@ -204,6 +205,7 @@ final class ModelParameterFormController: TableController {
             content.text = row == .window
                 ? String(localized: "Context Window")
                 : String(localized: "Max Output Tokens")
+            content.leadingGlyph(.parameter)
             cell.contentConfiguration = content
             let field = row == .window ? window : output
             field.accessibilityLabel = content.text
@@ -220,6 +222,7 @@ final class ModelParameterFormController: TableController {
         var content = cell.defaultContentConfiguration()
         content.text = title
         content.textProperties.numberOfLines = 0
+        content.leadingGlyph(.parameter)
         cell.contentConfiguration = content
         cell.selectionStyle = .none
         toggle.accessibilityLabel = title

@@ -93,7 +93,15 @@ final class DefaultModelsController: TableController {
     private func cell(in tableView: UITableView, row: Row) -> UITableViewCell {
         let reusable = tableView.dequeueReusableCell(withIdentifier: ModelValueCell.reuseIdentifier)
         let cell = (reusable as? ModelValueCell) ?? ModelValueCell()
-        cell.configure(title: row.kind.title, value: row.detail)
+        let glyph: SettingsGlyph = switch row.kind {
+        case .promptRewrite: .promptInjection
+        case .compression: .compression
+        case .title: .title
+        case .vision: .vision
+        case .imageGeneration: .imageGeneration
+        case .derivedConversation: .channel
+        }
+        cell.configure(title: row.kind.title, value: row.detail, glyph: glyph)
         return cell
     }
 
@@ -164,11 +172,18 @@ private final class ModelValueCell: UITableViewCell {
 
     private let titleLabel = UILabel()
     private let valueLabel = UILabel()
+    private let iconView = UIImageView()
 
     init() {
         super.init(style: .default, reuseIdentifier: Self.reuseIdentifier)
         accessoryType = .disclosureIndicator
         selectionStyle = .default
+
+        // 图像仅提示这一行的用途，整行仍只朗读原有标题和模型值。
+        iconView.contentMode = .scaleAspectFit
+        iconView.isAccessibilityElement = false
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(iconView)
 
         titleLabel.font = .preferredFont(forTextStyle: .body)
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -190,7 +205,11 @@ private final class ModelValueCell: UITableViewCell {
         }
         let margin = contentView.layoutMarginsGuide
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: margin.leadingAnchor),
+            iconView.leadingAnchor.constraint(equalTo: margin.leadingAnchor),
+            iconView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: SettingsGlyph.slot.width),
+            iconView.heightAnchor.constraint(equalToConstant: SettingsGlyph.size.height),
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
             titleLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             titleLabel.topAnchor.constraint(greaterThanOrEqualTo: margin.topAnchor),
             valueLabel.trailingAnchor.constraint(equalTo: margin.trailingAnchor),
@@ -212,9 +231,10 @@ private final class ModelValueCell: UITableViewCell {
         fatalError("Use init()")
     }
 
-    func configure(title: String, value: String) {
+    func configure(title: String, value: String, glyph: SettingsGlyph) {
         titleLabel.text = title
         valueLabel.text = value
+        iconView.image = glyph.image
         accessibilityLabel = title
         accessibilityValue = value
     }

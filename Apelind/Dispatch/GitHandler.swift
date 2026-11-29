@@ -12,6 +12,17 @@ enum GitHandler: DomainHandler {
         {
             return request.fail(refusal)
         }
+        // 策略字段只给手动页面使用，智能体即使构造新协议也不能扩大拉取行为。
+        if request.operation == .gitPull, case .worker(.agent, _) = request.caller {
+            do {
+                let pull = try request.decode(GitPullRequest.self)
+                guard pull.strategy == .fastForwardOnly else {
+                    return request.fail(ApelinError(.denied, "智能体拉取仅允许快进。需要合并时请使用明确授权的合并操作。"))
+                }
+            } catch {
+                return request.fail(error)
+            }
+        }
         switch request.operation {
         case .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit,
              .gitRemoteList, .gitRemoteSet, .gitRemoteRemove,

@@ -122,7 +122,7 @@ final class CheckInController: TableController {
             return listCell(title: String(localized: "Something went wrong. Try again."),
                             icon: "exclamationmark.circle", color: .systemRed)
         case .automatic:
-            let cell = listCell(title: String(localized: "Automatic Check-In"))
+            let cell = listCell(title: String(localized: "Automatic Check-In"), icon: "arrow.triangle.2.circlepath")
             let toggle = UISwitch()
             toggle.isOn = store.automaticEnabled
             toggle.accessibilityLabel = String(localized: "Automatic Check-In")

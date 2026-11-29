@@ -51,24 +51,31 @@ final class ForegroundBackgroundController: TableController {
         switch row {
         case .enabled:
             content.text = "启用后台保活"
+            content.leadingGlyph(.background)
             cell.accessoryView = toggle("启用后台保活", ForegroundBackground.enabled, #selector(changeEnabled(_:)))
         case .notifications:
             content.text = "启用前台通知"
+            content.leadingGlyph(.notifications)
             cell.accessoryView = toggle("启用前台通知", ForegroundBackground.foregroundNotifications, #selector(changeNotifications(_:)))
         case .locked:
             content.text = "锁定后台卡片"
+            content.leadingGlyph(.backgroundLock)
             cell.accessoryView = toggle("锁定后台卡片", ForegroundBackground.locked, #selector(changeLocked(_:)))
         case .indicators:
             content.text = "显示运行状态"
+            content.leadingGlyph(.runningIndicator)
             cell.accessoryView = toggle("显示运行状态", ForegroundBackground.indicators, #selector(changeIndicators(_:)))
         case .lockIndicator:
             content.text = "显示锁定标记"
+            content.leadingGlyph(.lockIndicator)
             cell.accessoryView = toggle("显示锁定标记", ForegroundBackground.lockIndicator, #selector(changeLockIndicator(_:)))
         case .status:
             content.text = "保活模块状态"
+            content.leadingGlyph(.info)
             content.secondaryText = ForegroundBackground.summary
         case .protectionStatus:
             content.text = "锁定与标记状态"
+            content.leadingGlyph(.permissionMode)
             content.secondaryText = ForegroundBackground.protectionSummary
         }
         content.secondaryTextProperties.numberOfLines = 0

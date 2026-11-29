@@ -148,12 +148,14 @@ final class SDKListController: TableController {
         case .task:
             content.text = String(localized: "SDK Import")
             content.secondaryText = String(localized: "In progress. Tap to view.")
+            content.leadingGlyph(.importFile)
             cell.accessoryType = .disclosureIndicator
         case let .sdk(record):
             content.text = SDKDetailController.displayName(of: record)
             if let swift = SDKDetailController.swiftVersion(of: record) {
                 content.secondaryText = String(localized: "Swift \(swift)")
             }
+            content.leadingGlyph(.sdks)
         }
         cell.accessoryType = .disclosureIndicator
         cell.contentConfiguration = content

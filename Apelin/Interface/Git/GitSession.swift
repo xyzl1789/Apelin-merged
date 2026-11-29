@@ -18,6 +18,13 @@ typealias GitVersions = GitFileVersionsResponse
 typealias GitCommitDetail = GitCommitDetailResponse
 typealias GitResetMode = GitResetRequest.Mode
 
+/// 二次确认前取得的快照；确认后只发送这里固定的两个提交，不重新扩大覆盖范围。
+struct GitOverwritePreview {
+    let projectID: String
+    let comparison: GitBranchComparison
+    let request: GitPushRequest
+}
+
 /// One project's repository, as the visual Git page reads and changes it.
 ///
 /// The page is a view of this: a tab asks for a reload, acts through it, and
@@ -363,15 +370,48 @@ final class GitSession {
 
     // MARK: - Pull, push and init
 
-    /// Starts a pull; the page follows the task it answers with.
-    func pull() async throws -> TaskHandle {
-        try await ApelinService.app.gitPull(projectID: scopeID)
+    /// 默认只快进；只有手动页面明确选择合并才传入 reconcile。
+    func pull(strategy: GitPullStrategy = .fastForwardOnly) async throws -> TaskHandle {
+        try await ApelinService.app.gitPull(projectID: scopeID, strategy: strategy)
     }
 
     func push(branch: String, url: String? = nil) async throws -> TaskHandle {
         try await ApelinService.app.gitPush(GitPushRequest(
             projectID: scopeID, branch: branch, url: url,
         ))
+    }
+
+    /// 先读取远端再让页面确认，不能在确认后重新取一个范围更大的租约。
+    func prepareOverwrite(branch: String) async throws -> GitOverwritePreview {
+        let projectID = scopeID
+        let handle = try await ApelinService.app.gitFetch(projectID: projectID, remote: "origin", branch: branch)
+        try await follow(handle)
+        guard scopeID == projectID,
+              let encoded = lastResult?["comparison"],
+              let comparison = try? encoded.decode(GitBranchComparison.self),
+              comparison.branch == branch,
+              let remoteCommit = comparison.remote
+        else {
+            throw GitTaskError(message: String(localized: "The remote's branch could not be read.", table: "GitSync"))
+        }
+        return GitOverwritePreview(
+            projectID: projectID,
+            comparison: comparison,
+            request: GitPushRequest(
+                projectID: projectID, remote: "origin", branch: branch,
+                forceWithLease: GitPushLease(expectedCommit: remoteCommit, localCommit: comparison.local),
+            ),
+        )
+    }
+
+    func overwriteRemote(_ preview: GitOverwritePreview) async throws {
+        guard scopeID == preview.projectID else {
+            throw GitTaskError(message: String(localized: "The repository changed. Review it and try again.", table: "GitSync"))
+        }
+        let handle = try await ApelinService.app.gitPush(preview.request)
+        try await follow(handle)
+        await reload()
+        await reloadCommits()
     }
 
     func initialise() async throws {
@@ -418,11 +458,24 @@ final class GitSession {
     /// A pull or push is a task: the page waits for the one it started, as
     /// the reference app's action pipeline does, rather than reading the
     /// repository before the work has run.
-    func pullAndWait() async throws {
-        let handle = try await pull()
-        try await follow(handle)
+    @discardableResult
+    func pullAndWait(strategy: GitPullStrategy = .fastForwardOnly) async throws -> GitPullOutcome {
+        let handle = try await pull(strategy: strategy)
+        do {
+            try await follow(handle)
+        } catch {
+            // 冲突任务失败也必须重读现场，不能继续显示拉取前的文件列表。
+            await reload()
+            await reloadCommits()
+            throw error
+        }
         await reload()
         await reloadCommits()
+        if let raw = lastResult?["outcome"]?.stringValue, let outcome = GitPullOutcome(rawValue: raw) {
+            return outcome
+        }
+        // 兼容尚未返回 outcome 的旧服务端。
+        return lastResult?["upToDate"]?.boolValue == true ? .upToDate : .fastForward
     }
 
     func pushAndWait(branch: String) async throws {
@@ -432,11 +485,17 @@ final class GitSession {
         await reloadCommits()
     }
 
-    /// Reads a task to its final state, throwing what it failed with.
+    /// 读取结果及机器可读失败原因，不通过匹配报错句子判断下一步。
     func follow(_ handle: TaskHandle) async throws {
+        lastResult = nil
         var terminal: TaskState = .failed
         var message: String?
+        var reason: String?
         for try await event in ApelinService.app.events(of: handle) {
+            if event.kind == "result" {
+                lastResult = event.payload
+                continue
+            }
             guard event.kind == TaskEvent.stateKind else { continue }
             if let raw = event.payload?["state"]?.stringValue, let state = TaskState(rawValue: raw) {
                 terminal = state
@@ -444,11 +503,16 @@ final class GitSession {
             if let said = event.payload?["message"]?.stringValue, !said.isEmpty {
                 message = said
             }
+            if let named = event.payload?["reason"]?.stringValue, !named.isEmpty {
+                reason = named
+            }
         }
         guard terminal == .succeeded else {
-            throw GitTaskError(message: message ?? String(localized: "The task did not finish."))
+            throw GitTaskError(message: message ?? String(localized: "The task did not finish."), reason: reason)
         }
     }
+
+    private(set) var lastResult: JSONValue?
 
     private func note(_ error: Error) {
         failure = error.readableMessage
@@ -515,6 +579,7 @@ final class GitSession {
 /// A task the Git page followed that ended without succeeding.
 struct GitTaskError: LocalizedError {
     let message: String
+    var reason: String? = nil
     var errorDescription: String? { message }
 }
 

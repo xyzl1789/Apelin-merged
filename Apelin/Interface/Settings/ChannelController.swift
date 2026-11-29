@@ -240,6 +240,14 @@ final class ChannelController: TableController {
             var configuration = UIListContentConfiguration.valueCell()
             configuration.text = title(of: content.row)
             configuration.secondaryText = content.detail
+            switch content.row {
+            case .status: configuration.leadingGlyph(.live)
+            case .code: configuration.leadingGlyph(.code)
+            case .project: configuration.leadingGlyph(.folder)
+            case .approvalMode: configuration.leadingGlyph(.permissionMode)
+            // 居中的登录动作和已有二维码维持原样。
+            case .scan, .signIn, .signOut: break
+            }
             if content.row == .signOut {
                 configuration.textProperties.color = .systemRed
             }

@@ -150,6 +150,10 @@ final class ServiceTableTests: XCTestCase {
             }
         case .agentPrompt:
             return Row(reply: ack) { try await $0.agentPrompt(sessionID: "s", text: "hi") }
+        case .agentGenerateImage:
+            return Row(reply: AgentGenerateImageResponse(image: AgentGeneratedImage(data: "aW1hZ2U=", mimeType: "image/png"))) {
+                _ = try await $0.agentGenerateImage(sessionID: "s", prompt: "A synthetic test image")
+            }
         case .agentSteer:
             return Row(reply: ack) { try await $0.agentSteer(sessionID: "s", text: "stop") }
         case .agentAbort:
@@ -363,6 +367,72 @@ final class ServiceTableTests: XCTestCase {
                 expectedHead: nil,
             )
             return Row(reply: handle) { _ = try await $0.gitResetToRemote(reset) }
+        case .gitBranches:
+            return Row(reply: GitBranchesResponse(local: [GitBranchRow(name: "main", isRemote: false, isCurrent: true, commit: "c")], current: "main")) {
+                _ = try await $0.gitBranches(projectID: "p")
+            }
+        case .gitBranchCreate:
+            return Row(reply: GitBranchCreateResponse(name: "feature/test")) {
+                _ = try await $0.gitBranchCreate(GitBranchCreateRequest(projectID: "p", name: "feature/test", startPoint: "main", checkout: true))
+            }
+        case .gitBranchCheckout:
+            return Row(reply: GitBranchCheckoutResponse(branch: "main")) {
+                _ = try await $0.gitBranchCheckout(GitBranchCheckoutRequest(projectID: "p", name: "main"))
+            }
+        case .gitBranchDelete:
+            return Row(reply: GitBranchDeleteResponse()) {
+                try await $0.gitBranchDelete(GitBranchDeleteRequest(projectID: "p", name: "feature/test"))
+            }
+        case .gitBranchRename:
+            return Row(reply: GitBranchRenameResponse(name: "feature/renamed")) {
+                _ = try await $0.gitBranchRename(GitBranchRenameRequest(projectID: "p", from: "feature/test", to: "feature/renamed"))
+            }
+        case .gitMerge:
+            return Row(reply: GitMergeResponse(outcome: .fastForward)) {
+                _ = try await $0.gitMerge(GitMergeRequest(projectID: "p", branch: "main"))
+            }
+        case .gitMergeAbort:
+            return Row(reply: GitMergeAbortResponse()) { try await $0.gitMergeAbort(projectID: "p") }
+        case .gitTagCreate:
+            return Row(reply: GitTagCreateResponse(name: "v1.0.0")) {
+                _ = try await $0.gitTagCreate(GitTagCreateRequest(projectID: "p", name: "v1.0.0", message: "Synthetic test tag"))
+            }
+        case .gitTagDelete:
+            return Row(reply: GitTagDeleteResponse()) { try await $0.gitTagDelete(projectID: "p", name: "v1.0.0") }
+        case .gitLog:
+            return Row(reply: GitLogResponse()) { _ = try await $0.gitLog(projectID: "p", limit: 10, skip: 0) }
+        case .gitCommitDetail:
+            return Row(reply: GitCommitDetailResponse(id: "c", message: "Synthetic commit", authorName: "Test", authorEmail: "test@example.com", authoredAt: 0)) {
+                _ = try await $0.gitCommitDetail(projectID: "p", commit: "c")
+            }
+        case .gitCommitFileDiff:
+            return Row(reply: GitCommitFileDiffResponse(diff: "")) {
+                _ = try await $0.gitCommitFileDiff(projectID: "p", commit: "c", path: "file.txt")
+            }
+        case .gitFileVersions:
+            return Row(reply: GitFileVersionsResponse()) {
+                _ = try await $0.gitFileVersions(projectID: "p", path: "file.txt", staged: true)
+            }
+        case .gitRestore:
+            return Row(reply: GitRestoreResponse()) {
+                try await $0.gitRestore(projectID: "p", paths: ["file.txt"], source: .head)
+            }
+        case .gitDeletePaths:
+            return Row(reply: GitDeletePathsResponse()) { try await $0.gitDeletePaths(projectID: "p", paths: ["untracked.txt"]) }
+        case .gitIgnoreAppend:
+            return Row(reply: GitIgnoreAppendResponse(added: true)) { _ = try await $0.gitIgnoreAppend(projectID: "p", pattern: "*.tmp") }
+        case .gitReset:
+            return Row(reply: GitResetResponse(commit: "c")) { _ = try await $0.gitReset(projectID: "p", commit: "c", mode: .mixed) }
+        case .gitStashList:
+            return Row(reply: GitStashListResponse()) { _ = try await $0.gitStashList(projectID: "p") }
+        case .gitStashSave:
+            return Row(reply: GitStashSaveResponse(saved: true)) { _ = try await $0.gitStashSave(projectID: "p", message: "Synthetic stash", includeUntracked: true) }
+        case .gitStashApply:
+            return Row(reply: GitStashApplyResponse()) { _ = try await $0.gitStashApply(projectID: "p", index: 0, pop: false) }
+        case .gitStashDrop:
+            return Row(reply: GitStashDropResponse()) { try await $0.gitStashDrop(projectID: "p", index: 0) }
+        case .gitStashClear:
+            return Row(reply: GitStashClearResponse()) { try await $0.gitStashClear(projectID: "p") }
         case .gitCheckpointSave:
             return Row(reply: GitCheckpointSaveResponse(commit: nil)) {
                 _ = try await $0.gitCheckpointSave(projectID: "p", messageID: UUID())
@@ -370,6 +440,17 @@ final class ServiceTableTests: XCTestCase {
         case .gitCheckpointRestore:
             return Row(reply: GitCheckpointRestoreResponse(backupBranch: nil, written: 0, removed: 0)) {
                 _ = try await $0.gitCheckpointRestore(projectID: "p", messageID: UUID())
+            }
+        case .storageUsage:
+            return Row(reply: StorageUsageResponse(
+                usage: [StorageUsage(area: .builds)],
+                disk: StorageDisk(available: 1, total: 2),
+            )) {
+                _ = try await $0.storageUsage(areas: [.builds], children: true, includeDisk: true)
+            }
+        case .storagePurge:
+            return Row(reply: StoragePurgeResponse(reclaimed: 0, purged: [.temporary])) {
+                _ = try await $0.storagePurge([.temporary])
             }
         }
     }

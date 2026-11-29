@@ -127,6 +127,14 @@ final class AutoAssistantController: TableController {
             ?? UITableViewCell(style: .value1, reuseIdentifier: "auto-assistant")
         var content = UIListContentConfiguration.valueCell()
         content.text = title(for: value.row, running: value.measureRunning)
+        switch value.row {
+        case .whereItIs: content.leadingGlyph(.info)
+        case .pickFastest: content.leadingGlyph(.measureModels)
+        case .autoMeasureInterval: content.leadingGlyph(.measureInterval)
+        case .lastMeasurement: content.leadingGlyph(.measurementHistory)
+        case .excludeProviders: content.leadingGlyph(.excludedProviders)
+        case .excludeModels: content.leadingGlyph(.excludedModels)
+        }
         cell.contentConfiguration = content
         cell.accessoryType = .none
         cell.accessoryView = nil

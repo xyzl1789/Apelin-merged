@@ -133,6 +133,12 @@ final class PermissionModeController: TableController {
                 ?? UITableViewCell(style: .default, reuseIdentifier: "mode")
             var content = cell.defaultContentConfiguration()
             content.text = AgentPermissions.title(for: mode)
+            let glyph: SettingsGlyph = switch mode {
+            case .confirm: .modeConfirm
+            case .relaxed: .modeRelaxed
+            case .full: .modeFull
+            }
+            content.leadingGlyph(glyph)
             cell.contentConfiguration = content
             cell.accessoryType = row.selected ? .checkmark : .none
             cell.accessibilityTraits = row.selected ? [.button, .selected] : [.button]
@@ -144,6 +150,7 @@ final class PermissionModeController: TableController {
                 ?? UITableViewCell(style: .default, reuseIdentifier: identifier)
             var content = cell.defaultContentConfiguration()
             content.text = asks ? String(localized: "Ask Before Using the Screen") : "让智能体自行解锁设备"
+            content.leadingGlyph(asks ? .screenAccess : .unlock)
             cell.contentConfiguration = content
             cell.selectionStyle = .none
             let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
@@ -164,6 +171,7 @@ final class PermissionModeController: TableController {
             var content = UIListContentConfiguration.valueCell()
             content.text = String(localized: "Device Passcode")
             content.secondaryText = String(localized: "Saved")
+            content.leadingGlyph(.passcode)
             cell.contentConfiguration = content
             cell.accessoryType = .disclosureIndicator
             return cell

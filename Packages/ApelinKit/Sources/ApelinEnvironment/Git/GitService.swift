@@ -267,6 +267,9 @@ public struct GitService: Sendable {
         let branch: String?
         /// A forced push's: what it may overwrite, and with what.
         var lease: GitLease?
+        /// 仅手动页面显式请求时允许合并，并使用设备已保存的提交作者。
+        var strategy: GitMergeStrategy = .fastForwardOnly
+        var author: GitSignature?
     }
 
     /// Validates a fetch before the task is accepted: a branch to compare
@@ -293,7 +296,13 @@ public struct GitService: Sendable {
             throw ApelinError(.badRequest, "The repository is not on a branch. Switch to a branch and try again.")
         }
         let remote = request.remote ?? repository.localConfigValue("branch.\(branch).remote") ?? "origin"
-        return try remoteTarget(repository, remote: remote, branch: branch)
+        var target = try remoteTarget(repository, remote: remote, branch: branch)
+        if request.strategy == .reconcile {
+            target.strategy = .reconcile
+            // 快进不需要作者；真正创建合并提交时，底层才要求完整身份。
+            target.author = try? author(name: nil, email: nil, repository: repository)
+        }
+        return target
     }
 
     /// Validates a push before the task is accepted. With a URL, the remote
@@ -405,14 +414,15 @@ public struct GitService: Sendable {
         return .object(payload)
     }
 
-    /// `progress` while it fetches, then `{branch, from, to, upToDate}`;
-    /// `from` is absent for a branch that had no commit.
+    /// 返回机器可读结果及冲突路径；冲突现场由调用方明确处理。
     public func pull(_ target: RemoteTarget, reporter: TaskReporter) throws -> JSONValue {
         reporter.stage("fetching")
         let result = try mapped {
             try target.repository.pull(
                 remote: target.remote,
                 credentials: credentialLookup,
+                strategy: target.strategy,
+                author: target.author,
                 progress: Self.fetchProgress(reporter),
             )
         }
@@ -420,9 +430,13 @@ public struct GitService: Sendable {
             "branch": .string(result.branch),
             "to": .string(result.to),
             "upToDate": .bool(result.upToDate),
+            "outcome": .string(result.outcome.rawValue),
         ]
         if let from = result.from {
             payload["from"] = .string(from)
+        }
+        if !result.conflicts.isEmpty {
+            payload["conflicts"] = .array(result.conflicts.map { .string($0) })
         }
         return .object(payload)
     }
@@ -795,16 +809,4 @@ public struct GitService: Sendable {
         case .failed: return ApelinError(.internal, error.message)
         }
     }
-}
-
-/// What a failed remote operation's error names beyond its code, for a
-/// caller that acts on it (the agent asks for a credential, or pulls before
-/// it pushes again). A task carries it in its final `state` as `reason`.
-/// `authenticationRequired` is ApelinProtocol's, which GitHub's API answers
-/// with too.
-extension ApelinError.Reason {
-    /// `conflict`: the remote refused a push.
-    static let rejected = Self(rawValue: "rejected")
-    /// `conflict`: a pull cannot fast-forward the branch, which has diverged.
-    static let notFastForward = Self(rawValue: "notFastForward")
 }

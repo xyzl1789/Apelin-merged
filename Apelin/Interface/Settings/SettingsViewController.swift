@@ -212,54 +212,76 @@ final class SettingsViewController: TableController {
         switch value.row {
         case .preferences:
             content.text = String(localized: "Preferences")
+            content.leadingGlyph(.preferences)
         case .modelProviders:
             content.text = String(localized: "Model Providers")
+            content.leadingGlyph(.modelProviders)
         case .defaultModels:
             content.text = String(localized: "Default Models")
+            content.leadingGlyph(.defaultModels)
         case .permissionMode:
             content.text = String(localized: "Permission Mode")
+            content.leadingGlyph(.permissionMode)
         case .promptInjection:
             content.text = String(localized: "Prompt Injection")
+            content.leadingGlyph(.promptInjection)
         case .mcpServers:
             content.text = "MCP 服务器"
+            content.leadingGlyph(.mcpServers)
         case .autoAssistant:
             content.text = String(localized: "Auto Assistant")
+            content.leadingGlyph(.autoAssistant)
         case .usageStats:
             content.text = String(localized: "用量统计")
+            content.leadingGlyph(.usageStats)
         case .checkIn:
             content.text = String(localized: "Check In")
+            content.leadingGlyph(.checkIn)
         case .memories:
             content.text = String(localized: "Memories")
+            content.leadingGlyph(.memories)
         case .skills:
             content.text = String(localized: "Skills")
+            content.leadingGlyph(.skills)
         case .toolchain:
             content.text = String(localized: "Toolchains")
+            content.leadingGlyph(.toolchains)
         case .sdks:
             content.text = String(localized: "SDKs")
+            content.leadingGlyph(.sdks)
         case .apps:
             content.text = String(localized: "Apps")
+            content.leadingGlyph(.apps)
         case .templates:
             content.text = String(localized: "Templates")
+            content.leadingGlyph(.templates)
         case .storage:
             content.text = String(localized: "Storage")
+            content.leadingGlyph(.storage)
         case .foregroundBackground:
             content.text = "后台运行"
+            content.leadingGlyph(.background)
         case .weChat:
             content.text = String(localized: "WeChat ClawBot")
+            content.leadingGlyph(.channel)
         case .git:
             content.text = String(localized: "Git")
+            content.leadingGlyph(.git)
         case .version:
             let info = Bundle.main.infoDictionary
             let version = info?["CFBundleShortVersionString"] as? String ?? "?"
             let build = info?["CFBundleVersion"] as? String ?? "?"
             content.text = String(localized: "Version")
             content.secondaryText = "\(version) (\(build))"
+            content.leadingGlyph(.version)
             cell.accessoryType = .none
             cell.selectionStyle = .none
         case .licenses:
             content.text = String(localized: "Open Source Licenses")
+            content.leadingGlyph(.licenses)
         case .logs:
             content.text = String(localized: "Logs")
+            content.leadingGlyph(.logs)
         }
         cell.contentConfiguration = content
         return cell
@@ -400,11 +422,21 @@ final class ChatPreferencesController: TableController {
         var content = UIListContentConfiguration.valueCell()
         content.secondaryText = value.detail
         switch value.row {
-        case .appearance: content.text = String(localized: "Appearance")
-        case .launch: content.text = String(localized: "On Launch")
-        case .returnKey: content.text = String(localized: "Return Key")
-        case .compression: content.text = String(localized: "Compression Threshold")
-        case .background: content.text = String(localized: "Theme")
+        case .appearance:
+            content.text = String(localized: "Appearance")
+            content.leadingGlyph(.appearance)
+        case .launch:
+            content.text = String(localized: "On Launch")
+            content.leadingGlyph(.launch)
+        case .returnKey:
+            content.text = String(localized: "Return Key")
+            content.leadingGlyph(.returnKey)
+        case .compression:
+            content.text = String(localized: "Compression Threshold")
+            content.leadingGlyph(.compression)
+        case .background:
+            content.text = String(localized: "Theme")
+            content.leadingGlyph(.theme)
         }
         cell.contentConfiguration = content
         cell.accessoryType = .disclosureIndicator

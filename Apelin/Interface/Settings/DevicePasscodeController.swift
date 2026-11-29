@@ -334,6 +334,7 @@ final class DevicePasscodeController: TableController {
             var content = UIListContentConfiguration.valueCell()
             content.text = String(localized: "Status")
             content.secondaryText = row.status.map(Self.title)
+            content.leadingGlyph(.passcode)
             cell.contentConfiguration = content
             cell.selectionStyle = .none
             return cell
@@ -346,6 +347,7 @@ final class DevicePasscodeController: TableController {
             let removing = row.id == .remove
             content.text = removing ? String(localized: "Remove Passcode") : String(localized: "Test and Save")
             content.textProperties.color = row.enabled ? (removing ? .systemRed : .tintColor) : .tertiaryLabel
+            content.leadingGlyph(removing ? .wipe : .selfTest, tint: row.enabled ? (removing ? .systemRed : .tintColor) : .tertiaryLabel)
             cell.contentConfiguration = content
             cell.selectionStyle = row.enabled ? .default : .none
             cell.accessibilityTraits = row.enabled ? [.button] : [.button, .notEnabled]

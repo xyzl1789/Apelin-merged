@@ -319,9 +319,12 @@ final class GitRemoteServiceTests: XCTestCase {
 
         // Up to date.
         let pullLog = EventLog()
-        let upToDate = try git.pull(git.preparePull(GitPullRequest(projectID: id)), reporter: pullLog.reporter)
+        let defaultTarget = try git.preparePull(GitPullRequest(projectID: id))
+        XCTAssertEqual(defaultTarget.strategy, .fastForwardOnly)
+        let upToDate = try git.pull(defaultTarget, reporter: pullLog.reporter)
         XCTAssertEqual(upToDate, .object([
             "branch": .string("main"), "from": .string(first), "to": .string(first), "upToDate": .bool(true),
+            "outcome": .string("upToDate"),
         ]))
 
         // The seed moves on; fetch sees it, pull takes it.
@@ -368,6 +371,69 @@ final class GitRemoteServiceTests: XCTestCase {
             XCTAssertEqual(GitService.apelinError(error).code, .conflict)
             XCTAssertEqual(GitService.apelinError(error).reason?.rawValue, "notFastForward")
         }
+    }
+
+    func testReconcilePullThroughServiceReturnsMergedOutcomeAndTwoParents() throws {
+        let home = try TemporaryHome(self)
+        let (url, seed) = try bareRemote(home)
+        let id = "8a6f3c1e-0000-4000-8000-00000000010c"
+        let root = try project(home, name: "Space", id: id, kind: "workspace")
+        let git = service(home)
+        _ = try git.setAuthor(GitAuthorSetRequest(authorName: "Apelin Test", authorEmail: "test@apelin.invalid"))
+        let clone = GitCloneIntoRequest(projectID: id, url: url)
+        _ = try git.cloneInto(clone, into: git.checkCloneInto(clone), reporter: .silent)
+        let work = try GitRepository(at: root)
+        let mine = try writeCommit("local\n", "local.txt", in: work, message: "Mine")
+        let theirs = try writeCommit("remote\n", "remote.txt", in: seed, message: "Theirs")
+        _ = try seed.push()
+
+        let target = try git.preparePull(GitPullRequest(projectID: id, strategy: .reconcile))
+        XCTAssertEqual(target.strategy, .reconcile)
+        let result = try git.pull(target, reporter: .silent)
+        let mergeID = try XCTUnwrap(work.head().commit)
+
+        XCTAssertEqual(result["outcome"], .string("merged"))
+        XCTAssertEqual(result["from"], .string(mine))
+        XCTAssertEqual(result["to"], .string(mergeID))
+        XCTAssertEqual(result["upToDate"], .bool(false))
+        let merge = try XCTUnwrap(work.log(limit: 1, skip: 0).commits.first)
+        XCTAssertEqual(merge.parents, [mine, theirs])
+    }
+
+    func testReconcilePullThroughServiceReturnsConflictingPathsAndKeepsMergeState() throws {
+        let home = try TemporaryHome(self)
+        let (url, seed) = try bareRemote(home)
+        let id = "8a6f3c1e-0000-4000-8000-00000000010d"
+        let root = try project(home, name: "Space", id: id, kind: "workspace")
+        let git = service(home)
+        _ = try git.setAuthor(GitAuthorSetRequest(authorName: "Apelin Test", authorEmail: "test@apelin.invalid"))
+        let clone = GitCloneIntoRequest(projectID: id, url: url)
+        _ = try git.cloneInto(clone, into: git.checkCloneInto(clone), reporter: .silent)
+        let work = try GitRepository(at: root)
+        let mine = try writeCommit("mine\n", "README", in: work, message: "Mine")
+        let theirs = try writeCommit("theirs\n", "README", in: seed, message: "Theirs")
+        _ = try seed.push()
+
+        let target = try git.preparePull(GitPullRequest(projectID: id, strategy: .reconcile))
+        let result = try git.pull(target, reporter: .silent)
+        XCTAssertEqual(result["outcome"], .string("conflict"))
+        XCTAssertEqual(result["from"], .string(mine))
+        XCTAssertEqual(result["to"], .string(theirs))
+        XCTAssertEqual(result["conflicts"], .array([.string("README")]))
+        XCTAssertEqual(work.head().commit, mine)
+        XCTAssertTrue(work.isMerging)
+        let conflicted = try String(contentsOf: root.appendingPathComponent("README"), encoding: .utf8)
+        XCTAssertTrue(conflicted.contains("<<<<<<<"), conflicted)
+        XCTAssertTrue(conflicted.contains("mine"), conflicted)
+        XCTAssertTrue(conflicted.contains("theirs"), conflicted)
+    }
+
+    private func writeCommit(_ text: String, _ path: String, in repository: GitRepository, message: String) throws -> String {
+        let file = repository.workdir.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+        try repository.stage([path])
+        return try repository.commit(message: message, author: author)
     }
 
     func testRemoteOperationsTakeOnlyHTTPS() throws {
