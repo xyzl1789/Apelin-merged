@@ -6151,3 +6151,26 @@ arm64／arm64e；包内回读核对后，再汇总两份 deb、源码与核验�
 `results/native-ci-build-regression.json` 和 `results/native-ci-<arch>-protocol.json`。
 该回归没有重建上游或生成新包。随后已核实提交 1096f371 的 GitHub 运行 45967106795
 中，两架构真实交叉编译及静态核验均通过；新的打包和发行仍须核对对应运行结果。
+
+### ObjC 头文件导出（0.1.4）
+
+同一独立扩展新增 `dump_objc_headers`。`Analysis.m` 合并编译 `ObjCTypeEncoding.m`、
+`ObjCMachO.m` 与 `ObjCHeaders.m`，不要再把三者单独加入同一个链接步骤，以免重复定义。
+它们只读解析相同快照，复用请求时限和取消检查；不加载样本、不调用目标运行时，也不启动
+分析工作进程。保持上游引擎构建配方及缓存摘要不变，原四项工具仍走原有引擎路径。
+
+`python3 Tests/ReverseAnalysis/verify_objc_headers.py` 在项目内构建并签名隔离服务，复用
+现有 `distribution/native-v2/arm64e/runtime/` 引擎；可用 `--engine-runtime` 指定项目内
+其他现有运行目录，不覆盖源运行目录。双架构自有样本的构造函数故意中止，绝不能加载或
+执行。测试输出在 `build/reverse-analysis/objc-headers/`，不提交测试产物。
+
+已实测双架构 × 经典／链式四份样本的类、分类、协议、方法和属性，导出 `.h` 语法检查、
+路径／附件一致、匿名只读附件、直接／间接相对选择子、五种链式指针格式、485364 字节
+头文件与 4 MiB 超限拒绝。`objc_types_check.m` 直接执行生产渲染器；全套 `test_*.py`
+本机 60 项通过，Linux 对 Foundation 原生测试显式跳过。原四项工具完整协议、12006 次
+伪代码结果核对、输入摘要不变与全部 32 个工作进程组回收也通过。
+
+本机目标 0.1.4 独立扩展包已构建并逐文件回读核验；`strip` 后重新签名，包内签名权限
+重新读取验证。没有安装、推送或发布本轮版本。主应用中第五项工具发现及附件卡片保存、
+rootless 实机、大型真实应用 ObjC 准确性与恶意样本审计仍未验收。`make check` 通过51项
+清单后仍缺少 xcodebuild，完整检查欠具备 Xcode 的环境，不降低门槛。

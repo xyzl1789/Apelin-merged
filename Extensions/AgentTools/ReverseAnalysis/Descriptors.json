@@ -1,6 +1,6 @@
 {
   "id": "com.xyzl.agent-tools.reverse-analysis",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "protocolVersions": [1],
   "tools": [
     {
@@ -62,6 +62,20 @@
           "timeout_seconds": {"type": "number", "minimum": 0.001, "maximum": 60}
         },
         "required": ["binary", "arch", "address"]
+      },
+      "risk": "readOnly", "timeoutSeconds": 65
+    },
+    {
+      "name": "dump_objc_headers",
+      "description": "离线读取 Mach-O 的 Objective-C 类、分类、协议、方法及属性，返回可保存的合并 .h 附件和警告；不执行或加载样本，不恢复原始工程或纯 Swift 类型。",
+      "parameters": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "binary": {"type": "string", "minLength": 1, "description": "未加密、最大 48 MiB 的薄 Mach-O 绝对路径，或由宿主绑定 binary 只读附件。"},
+          "arch": {"type": "string", "enum": ["arm64", "arm64e"]},
+          "timeout_seconds": {"type": "number", "minimum": 0.001, "maximum": 60, "description": "读取、解析与附件生成总时限，默认 15 秒。"}
+        },
+        "required": ["binary", "arch"]
       },
       "risk": "readOnly", "timeoutSeconds": 65
     }

@@ -1,4 +1,8 @@
 #import "Runtime.h"
+/* 适配层合并编译离线解析器；上游引擎的构建配方及缓存摘要不变。 */
+#import "ObjCTypeEncoding.m"
+#import "ObjCMachO.m"
+#import "ObjCHeaders.m"
 #include <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
@@ -207,7 +211,7 @@ static void validateMachO(NSData *bytes, off_t size, NSString *arch) {
     }
     if (offset != 32 + commandBytes) RAFail(@"invalidArguments", @"Mach-O 命令计数不符");
 }
-static int snapshot(RACall *call, int provided, NSString **digest) {
+static int snapshot(RACall *call, int provided, NSString **digest, NSData **contents) {
     int source = -1, destination = -1; char *temporaryName = NULL;
     @try {
         if (provided >= 0) source = fcntl(provided, F_DUPFD_CLOEXEC, 10);
@@ -249,6 +253,7 @@ static int snapshot(RACall *call, int provided, NSString **digest) {
         if (fstat(source, &after) || !sameFile(before, after)) RAFail(@"toolFailed", @"读取期间样本发生变化，请重试");
         validateMachO(all, before.st_size, call.arguments[@"arch"]);
         *digest = hexDigest(&state);
+        if (contents) *contents = all;
         if (fchmod(destination, 0400) != 0) RAFail(@"toolFailed", @"无法限制快照权限");
         int result = open(temporaryName, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
         struct stat written, reopened;
@@ -352,9 +357,15 @@ static id convertAddresses(id value) {
 }
 - (NSDictionary *)run:(RACall *)call descriptor:(int)descriptor {
     [call check]; [self expire]; double started = RANow();
-    NSString *digest = nil; int fd = snapshot(call, descriptor, &digest);
+    BOOL headers = [call.tool isEqual:@"dump_objc_headers"]; NSData *contents = nil;
+    NSString *digest = nil; int fd = snapshot(call, descriptor, &digest, headers ? &contents : NULL);
     RAWorker *worker = nil;
     @try {
+        if (headers) {
+            NSMutableDictionary *result = [RADumpObjCHeaders(contents, call, digest) mutableCopy];
+            result[@"meta"] = @{@"sha256": digest, @"arch": call.arguments[@"arch"], @"format": @"objc-metadata-v1", @"elapsed_ms": @((RANow() - started) * 1000)};
+            [call check]; return result;
+        }
         NSString *key = [@[digest, call.arguments[@"arch"], _engineHash, _dataHash, @"2"] componentsJoinedByString:@":"];
         for (RAWorker *candidate in _sessions) if ([candidate.key isEqual:key]) { worker = candidate; break; }
         BOOL hit = worker != nil;

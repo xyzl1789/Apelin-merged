@@ -12,6 +12,7 @@
 @property(nonatomic, strong) NSMutableDictionary *pending;
 - (void)receive;
 - (int)take:(NSDictionary *)reference call:(RACall *)call;
+- (void)sendData:(NSData *)data identifier:(NSString *)identifier call:(RACall *)call;
 - (void)discard:(NSArray *)references;
 - (void)expire;
 - (void)close;
@@ -83,6 +84,43 @@
         [_condition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]]; [_condition unlock];
     }
 }
+- (void)sendData:(NSData *)data identifier:(NSString *)identifier call:(RACall *)call {
+    if (_socket < 0) RAFail(@"attachmentRejected", @"宿主没有提供头文件附件通道");
+    if (!data || data.length > 4 * 1024 * 1024) RAFail(@"resultTooLarge", @"头文件附件超过 4 MiB");
+    int writer = -1, reader = -1; char *name = NULL;
+    @try {
+        NSString *folder = NSProcessInfo.processInfo.environment[@"TMPDIR"] ?: NSTemporaryDirectory();
+        name = strdup([[folder stringByAppendingPathComponent:@"xyzl-objc-header.XXXXXX"] fileSystemRepresentation]);
+        if (!name || (writer = mkstemp(name)) < 0) RAFail(@"toolFailed", @"无法创建头文件附件");
+        fcntl(writer, F_SETFD, FD_CLOEXEC);
+        NSUInteger offset = 0;
+        while (offset < data.length) {
+            [call check]; ssize_t n = write(writer, (const char *)data.bytes + offset, MIN((NSUInteger)65536, data.length - offset));
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) RAFail(@"toolFailed", @"无法写入头文件附件"); offset += (NSUInteger)n;
+        }
+        if (fchmod(writer, 0400)) RAFail(@"toolFailed", @"无法限制附件权限");
+        reader = open(name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC); struct stat a, b;
+        if (reader < 0 || fstat(writer, &a) || fstat(reader, &b) || !S_ISREG(b.st_mode) || a.st_dev != b.st_dev || a.st_ino != b.st_ino || b.st_size != (off_t)data.length) RAFail(@"toolFailed", @"附件只读描述符校验失败");
+        if (unlink(name)) RAFail(@"toolFailed", @"无法匿名化头文件附件"); free(name); name = NULL; close(writer); writer = -1;
+        NSData *payload = [identifier dataUsingEncoding:NSASCIIStringEncoding];
+        for (;;) {
+            [call check];
+            union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } control = {0};
+            struct iovec vector = {(void *)payload.bytes, payload.length}; struct msghdr message = {0};
+            message.msg_iov = &vector; message.msg_iovlen = 1; message.msg_control = control.bytes; message.msg_controllen = sizeof(control.bytes);
+            struct cmsghdr *header = CMSG_FIRSTHDR(&message); header->cmsg_level = SOL_SOCKET; header->cmsg_type = SCM_RIGHTS; header->cmsg_len = CMSG_LEN(sizeof(int)); memcpy(CMSG_DATA(header), &reader, sizeof(reader));
+            ssize_t n = sendmsg(_socket, &message, 0); if (n == (ssize_t)payload.length) break;
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { struct pollfd item = {_socket, POLLOUT, 0}; poll(&item, 1, 20); continue; }
+            RAFail(@"attachmentRejected", @"头文件描述符发送失败");
+        }
+    } @finally {
+        if (reader >= 0) close(reader);
+        if (name) { if (writer >= 0) unlink(name); free(name); }
+        if (writer >= 0) close(writer);
+    }
+}
 - (void)discard:(NSArray *)references {
     [_condition lock];
     for (id reference in references) {
@@ -119,8 +157,8 @@
 static void validateArguments(NSDictionary *args, NSString *tool) {
     if (![args isKindOfClass:NSDictionary.class]) RAFail(@"invalidArguments", @"args 必须是对象");
     NSMutableSet *allowed = [NSMutableSet setWithArray:@[@"binary", @"arch", @"timeout_seconds"]];
-    BOOL functions = [tool isEqual:@"analyze_functions"];
-    [allowed addObjectsFromArray:functions ? @[@"offset", @"limit"] : @[@"address"]];
+    BOOL functions = [tool isEqual:@"analyze_functions"], headers = [tool isEqual:@"dump_objc_headers"];
+    if (!headers) [allowed addObjectsFromArray:functions ? @[@"offset", @"limit"] : @[@"address"]];
     if ([tool isEqual:@"analyze_references"]) [allowed addObject:@"direction"];
     for (id key in args) if (![allowed containsObject:key]) RAFail(@"invalidArguments", @"不接受未知参数或任意引擎命令");
     if (![args[@"binary"] isKindOfClass:NSString.class] || ![args[@"binary"] length] || [args[@"binary"] rangeOfString:@"\0"].location != NSNotFound || ![@[@"arm64", @"arm64e"] containsObject:args[@"arch"] ?: NSNull.null]) RAFail(@"invalidArguments", @"必须提供 binary 和明确的 arm64/arm64e 架构");
@@ -130,7 +168,7 @@ static void validateArguments(NSDictionary *args, NSString *tool) {
     }
     if (functions) {
         if ((args[@"offset"] && !RAInteger(args[@"offset"], 0, INT32_MAX)) || (args[@"limit"] && !RAInteger(args[@"limit"], 1, 500))) RAFail(@"invalidArguments", @"函数分页必须使用非负 offset 和 1 至 500 的 limit");
-    } else {
+    } else if (!headers) {
         NSString *address = args[@"address"];
         if (![address isKindOfClass:NSString.class] || ![address hasPrefix:@"0x"] || address.length < 3 || address.length > 18) RAFail(@"invalidArguments", @"地址必须是十六进制函数入口");
         for (NSUInteger i = 2; i < address.length; i++) {
@@ -211,14 +249,25 @@ static void validateArguments(NSDictionary *args, NSString *tool) {
                 [call check];
                 if (references.count) fd = [self.attachments take:references.firstObject call:call];
                 NSDictionary *result = [self.analysis run:call descriptor:fd];
-                NSData *data = [NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:NULL];
+                BOOL headers = [call.tool isEqual:@"dump_objc_headers"];
+                NSData *header = headers ? [result[@"header"] dataUsingEncoding:NSUTF8StringEncoding] : nil;
+                NSMutableDictionary *summary = [result mutableCopy]; [summary removeObjectForKey:@"header"];
+                NSString *attachmentID = headers ? [@"h-" stringByAppendingString:NSUUID.UUID.UUIDString] : nil;
+                NSString *fileName = headers ? [NSString stringWithFormat:@"objc-%@-%@.h", [summary[@"meta"][@"sha256"] substringToIndex:12], call.arguments[@"arch"]] : nil;
+                if (headers) summary[@"file"] = @{@"name": fileName, @"byteCount": @(header.length)};
+                NSData *data = [NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:NULL];
+                if (!data || data.length > RAMaxReply) RAFail(@"resultTooLarge", @"结果摘要超出 256 KiB");
                 NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-                response = @{@"type": @"result", @"requestID": identifier, @"content": @[@{@"type": @"text", @"text": text}]};
+                NSMutableArray *content = [NSMutableArray arrayWithObject:@{@"type": @"text", @"text": text}];
+                if (headers) [content addObject:@{@"type": @"attachment", @"id": attachmentID, @"mimeType": @"text/x-objcsrc", @"name": fileName, @"byteCount": @(header.length)}];
+                response = @{@"type": @"result", @"requestID": identifier, @"content": content};
                 NSMutableDictionary *measured = [response mutableCopy]; measured[@"protocolVersion"] = @1;
                 NSData *wire = [NSJSONSerialization dataWithJSONObject:measured options:NSJSONWritingSortedKeys error:NULL];
                 if (!wire || wire.length > self.outboundLimit) {
                     [self.analysis close]; RAFail(@"resultTooLarge", @"结果超出协商帧限额，已回收缓存会话");
                 }
+                [call check];
+                if (headers) [self.attachments sendData:header identifier:attachmentID call:call];
             } @catch (NSException *error) {
                 NSString *code = [error.name hasPrefix:@"RA."] ? [error.name substringFromIndex:3] : @"toolFailed";
                 response = @{@"type": @"error", @"requestID": identifier, @"error": @{@"code": code, @"message": [error.name hasPrefix:@"RA."] ? error.reason : @"分析适配层内部错误"}};

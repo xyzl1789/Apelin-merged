@@ -135,3 +135,22 @@ python3 Tests/ReverseAnalysis/test_build.py
 - 上游包含 LGPL/GPL 家族许可文本；实验生成物留在忽略的缓存目录。正式扩展将引擎、数据、通知和完整对应源码放在自身独立软件包中，未加入主应用依赖、许可集合或发行包；未进行公开发布。
 
 完整 `make check` 本机仍受缺少 xcodebuild 阻塞，不能用本试验替代主应用的检查门槛。恢复到具备 Xcode 的环境后仍须执行。补跑的脚本语法、JSON／权限解析、删除变量守卫、schema fixtures 和差异空白检查通过；`check-templates.py --no-build` 在读取四类模板后因本机缺少 `/private/tmp` 无法建立测试临时目录，整项仍未通过，没有为此修改系统目录或跳过检查。
+
+## ObjC 头文件导出（0.1.4）
+
+同一扩展新增 `dump_objc_headers`，只读解析磁盘 ObjC 元数据，通过现有 SCM_RIGHTS 通道返回匿名只读 `.h`，不需要函数入口，不加载样本，不改主应用。
+
+```sh
+python3 Tests/ReverseAnalysis/verify_objc_headers.py
+python3 -m unittest discover -s Tests/ReverseAnalysis -p 'test_*.py' -v
+```
+
+第一条命令复用 `distribution/native-v2/arm64e/runtime/` 的已签名工作进程及语言数据，在 `build/reverse-analysis/objc-headers/runtime/` 编译并签名新的隔离服务；`--engine-runtime` 可改为项目内其他现有运行目录，不会重建引擎或安装包。源目录和测试目录必须不同。`objc_fixture.m` 的构造函数故意中止，样本只被离线读取，绝不启动或加载。
+
+本机实测四份真实样本（arm64、arm64e × 经典、链式重定位）各返回 2 类、1 分类、2 协议、18 方法、5 属性，导出头文件通过语法检查，路径与输入附件字节一致；另外覆盖直接／间接相对选择子，链式格式 1、2、6、9、12，485364 字节头文件与约 650 字节正文帧，以及 4 MiB 超限和 15 项错误／时限／协商帧边界。输出描述符是匿名普通文件，尝试写入失败；输入 SHA-256 不变，无分析工作进程被启动，临时文件已清理。
+
+`objc_types_check.m` 直接执行生产渲染器，覆盖整数、指针、const、数组、聚合、位域、对象与协议、类方法／属性、访问器、深度限制、注入字符和警告限额。该原生测试需要 Foundation，在 Linux 契约任务中显式跳过；本机实际执行，全套扩展契约为 60 项通过。
+
+原四项工具的完整协议也重新通过，两个架构合计 12006 次伪代码回编译结果核对、48 MiB 路径与附件边界、取消、故障输出及 32 个测试工作进程组回收均正常。报告分别在 `build/reverse-analysis/objc-headers/results/report.json` 与 `build/reverse-analysis/results/objc-headers-four-tools-regression.json`。
+
+这些是本机隔离服务验收，不是主应用发现第五项工具、附件卡片保存、rootless 实机或恶意样本安全性验收。完整 `make check` 本轮仍在清单通过后因缺少 xcodebuild 停止，没有降低检查门槛。
