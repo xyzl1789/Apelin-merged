@@ -1,128 +1,181 @@
+import ApelinCore
 import ApelinProtocol
 import Foundation
 import os.log
 
 extension Notification.Name {
-    /// 签到状态变了：设置页的那一行与签到页自己都跟着它重画。
+    /// 签到状态变了：设置入口与签到页一起更新。
     static let checkInChanged = Notification.Name("wiki.qaq.apelin.checkInChanged")
 }
 
-/// 设置 ▸ 自动签到 的状态：每个平台今天的结果。网络、凭据与当天缓存全在
-/// worker 里；这个类只留要画的那几行，并保证自动签到每天只触发一次。
+/// 只保存脱敏结果；平台、账号槽位分别索引，自动签到按当天已尝试的账号记录。
 @MainActor
 final class CheckInStore {
     static let shared = CheckInStore()
 
     private enum Key {
         static let automatic = "checkin.auto"
-        /// 自动签到最近跑过的那一天（本地日历日），同一天不再跑第二次。
         static let automaticDay = "checkin.auto.day"
+        static let automaticAccounts = "checkin.auto.accounts"
+        static let log = "checkin.log"
+        static let invalidBefore = "checkin.invalidBefore"
     }
 
-    /// 打开 App 时是否自动签到一次。
-    var automaticEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: Key.automatic) }
-        set {
-            UserDefaults.standard.set(newValue, forKey: Key.automatic)
-            NotificationCenter.default.post(name: .checkInChanged, object: nil)
-        }
-    }
-
+    private let defaults: UserDefaults
+    private let service: ApelinService
+    private let refreshBalances: @MainActor ([CheckInResult]) async -> Void
     private var storedResults: [CheckInResult] = []
-    var results: [CheckInResult] {
-        storedResults.filter { Calendar.current.isDateInToday($0.updatedAt) }
-    }
+    private var preservedLog = PreservedList<CheckInResult>()
+    @objc private dynamic var logWritable = true
+    private var accountChanges: [CheckInTarget: UInt64] = [:]
+    @objc private dynamic var accountListGeneration = UUID()
+    @objc private dynamic var requestInFlight = false
+    @objc private dynamic var automaticInFlight = false
+    private(set) var accounts: [AgentAccount] = []
+    @objc private(set) dynamic var accountListLoaded = false
+    private(set) var runningTargets: Set<CheckInTarget> = []
+    @objc private(set) dynamic var lastRequestFailed = false
+    private static let maxLog = 50
 
-    /// 签到日志：最近若干条，持久化，供「签到日志」展示。
-    private(set) var logEntries: [CheckInResult] = []
-    private(set) var runningPlatforms: Set<CheckInPlatform> = []
-    private(set) var lastRequestFailed = false
-
-    private init() {
-        logEntries = loadLog() ?? []
-        for entry in logEntries where !storedResults.contains(where: { $0.platform == entry.platform }) {
+    init(defaults: UserDefaults = .standard, service: ApelinService = .app,
+         refreshBalances: (@MainActor ([CheckInResult]) async -> Void)? = nil) {
+        self.defaults = defaults
+        self.service = service
+        self.refreshBalances = refreshBalances ?? { await ProviderBalanceStore.shared.refreshAfterCheckIn($0) }
+        if let data = defaults.data(forKey: Key.log) {
+            do { preservedLog = try JSONDecoder().decode(PreservedList<CheckInResult>.self, from: data) }
+            catch { logWritable = false }
+        }
+        for entry in logEntries where !storedResults.contains(where: { $0.target == entry.target }) {
             storedResults.append(entry)
         }
     }
 
-    /// 日志持久化的键与上限。
-    private static let logKey = "checkin.log"
-    private static let maxLog = 50
-
-    /// 正在问服务端（页面据此把按钮换成「签到中…」）。
-    var isRunning: Bool { !runningPlatforms.isEmpty }
-
-    func result(for platform: CheckInPlatform) -> CheckInResult? {
-        results.first { $0.platform == platform }
-    }
-
-    func clearSignInFailure(for platform: CheckInPlatform) {
-        guard let result = result(for: platform), result.outcome == .notSignedIn || result.reason == .signedOut else { return }
-        storedResults.removeAll { $0.platform == platform }
-        NotificationCenter.default.post(name: .checkInChanged, object: nil)
-    }
-
-    /// 今天已经签到的平台数。
-    var doneCount: Int {
-        results.filter(\.isDone).count
-    }
-
-    /// 该平台最近一次签到日志。
-    func logEntry(for platform: CheckInPlatform) -> CheckInResult? {
-        logEntries.first { $0.platform == platform }
-    }
-
-    /// 把本次刷新得到的结果追加进签到日志，持久化，只留最近 `maxLog` 条。
-    private func appendLog(results: [CheckInResult]) {
-        guard var log = loadLog() else { return }
-        for result in results {
-            if let index = log.firstIndex(where: { $0.platform == result.platform && $0.updatedAt == result.updatedAt }) {
-                log[index] = result
-                continue
+    @objc dynamic var automaticEnabled: Bool {
+        get { defaults.bool(forKey: Key.automatic) }
+        set {
+            let wasEnabled = automaticEnabled
+            defaults.set(newValue, forKey: Key.automatic)
+            if newValue && !wasEnabled {
+                defaults.removeObject(forKey: Key.automaticDay)
+                defaults.removeObject(forKey: Key.automaticAccounts)
             }
-            log.append(result)
+            publish()
         }
-        log.sort { $0.updatedAt > $1.updatedAt }
-        if log.count > Self.maxLog { log = Array(log.prefix(Self.maxLog)) }
-        logEntries = log
-        saveLog(log)
     }
 
-    private func loadLog() -> [CheckInResult]? {
-        guard let data = UserDefaults.standard.data(forKey: Self.logKey) else { return logEntries }
-        // 不能读的旧记录留在原处，不在下一次签到时覆盖。
-        do { return try JSONDecoder().decode([CheckInResult].self, from: data) }
-        catch { return nil }
+    var results: [CheckInResult] {
+        guard accountListLoaded else { return [] }
+        return storedResults.filter { Calendar.current.isDateInToday($0.updatedAt) && accepts($0) }
+    }
+    var logEntries: [CheckInResult] { preservedLog.items.sorted { $0.updatedAt > $1.updatedAt } }
+    @objc dynamic var isRunning: Bool { requestInFlight }
+    @objc dynamic var doneCount: Int { results.filter(\.isDone).count }
+
+    func targets(for platform: CheckInPlatform) -> [CheckInTarget] {
+        let ids = accounts.filter { $0.provider == platform.provider && $0.signedIn }
+            .map { $0.storeID ?? platform.accountID }
+        return (ids.isEmpty ? [platform.accountID] : ids).map { CheckInTarget(platform: platform, accountID: $0) }
     }
 
-    private func saveLog(_ log: [CheckInResult]) {
-        guard let data = try? JSONEncoder().encode(log) else { return }
-        UserDefaults.standard.set(data, forKey: Self.logKey)
+    func account(for target: CheckInTarget) -> AgentAccount? {
+        accounts.first { $0.provider == target.platform.provider && ($0.storeID ?? target.platform.accountID) == target.accountID }
     }
 
-    /// 同一时间只跑一次请求。请求失败时保留上一次的结果，
-    /// 不把页面清空。`platforms` 只填部分平台时，只刷新那几个。
+    func result(for target: CheckInTarget) -> CheckInResult? { results.first { $0.target == target } }
+
+    /// 只有完整账号列表能移除已退出的当前结果；列表请求失败不能清空状态。
     @discardableResult
-    func refresh(platforms: [CheckInPlatform] = [], force: Bool = false) async -> [CheckInResult] {
-        guard !isRunning else { return [] }
-        runningPlatforms = Set(platforms.isEmpty ? CheckInPlatform.allCases : platforms)
-        lastRequestFailed = false
-        NotificationCenter.default.post(name: .checkInChanged, object: nil)
-        defer {
-            runningPlatforms.removeAll()
-            NotificationCenter.default.post(name: .checkInChanged, object: nil)
-        }
+    func loadAccounts() async -> Bool {
+        let generation = accountListGeneration
         do {
-            let fresh = try await ApelinService.app.agentCheckIn(platforms: platforms, force: force).results
-            await ProviderBalanceStore.shared.refreshAfterCheckIn(fresh)
-            for result in fresh {
-                if let index = storedResults.firstIndex(where: { $0.platform == result.platform }) {
-                    storedResults[index] = result
-                } else {
-                    storedResults.append(result)
-                }
+            let response = try await service.agentAccountList(onlyExtraModels: true)
+            guard generation == accountListGeneration else { return false }
+            accounts = response.accounts.filter { account in
+                CheckInPlatform.allCases.contains { $0.provider == account.provider }
             }
-            appendLog(results: fresh)
+            accountListLoaded = true
+            storedResults.removeAll { !accepts($0) }
+            publish()
+            return true
+        } catch { return false }
+    }
+
+    /// 签到页加载账号；这里不触发签到或领取。
+    @objc dynamic func reloadAccounts() {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await loadAccounts()
+        }
+    }
+
+    /// 登录、换号或退出都仅作废该槽位，历史保留；登录回调本身绝不领取奖励。
+    func configurationChanged(provider: AgentProvider, accountID: String?) {
+        guard let platform = CheckInPlatform.allCases.first(where: { $0.provider == provider }) else { return }
+        let target = CheckInTarget(platform: platform, accountID: accountID)
+        accountChanges[target, default: 0] &+= 1
+        accountListGeneration = UUID()
+        storedResults.removeAll { $0.target == target }
+        var invalidBefore = defaults.dictionary(forKey: Key.invalidBefore) ?? [:]
+        invalidBefore[target.accountID] = Date().timeIntervalSince1970
+        defaults.set(invalidBefore, forKey: Key.invalidBefore)
+        var attempted = defaults.stringArray(forKey: Key.automaticAccounts) ?? []
+        attempted.removeAll { $0 == target.accountID }
+        defaults.set(attempted, forKey: Key.automaticAccounts)
+        publish()
+    }
+
+    private func accepts(_ result: CheckInResult) -> Bool {
+        if let cutoff = defaults.dictionary(forKey: Key.invalidBefore)?[result.target.accountID] as? Double,
+           result.updatedAt.timeIntervalSince1970 <= cutoff { return false }
+        guard let account = account(for: result.target) else { return false }
+        return account.signedIn || result.outcome == .notSignedIn
+    }
+
+    private func isCurrent(_ result: CheckInResult, changes: [CheckInTarget: UInt64]) -> Bool {
+        accountChanges[result.target, default: 0] == changes[result.target, default: 0] && accepts(result)
+    }
+
+    private func appendLog(_ results: [CheckInResult]) {
+        for result in results {
+            if let index = preservedLog.items.firstIndex(where: { $0.target == result.target && $0.updatedAt == result.updatedAt }) {
+                preservedLog.items[index] = result
+            } else { preservedLog.items.append(result) }
+        }
+        preservedLog.items.sort { $0.updatedAt > $1.updatedAt }
+        if preservedLog.items.count > Self.maxLog { preservedLog.items = Array(preservedLog.items.prefix(Self.maxLog)) }
+        guard logWritable, let data = try? JSONEncoder().encode(preservedLog) else { return }
+        defaults.set(data, forKey: Key.log)
+    }
+
+    /// 串行更新；任何 await 期间退出或重登的账号都不能写入当前结果或历史。
+    @discardableResult
+    func refresh(platforms: [CheckInPlatform] = [], force: Bool = false, accountIDs: [String]? = nil) async -> [CheckInResult] {
+        guard !isRunning else { return [] }
+        requestInFlight = true
+        lastRequestFailed = false
+        let changes = accountChanges
+        defer {
+            requestInFlight = false
+            runningTargets.removeAll()
+            publish()
+        }
+        publish()
+        guard await loadAccounts() else { lastRequestFailed = true; return [] }
+        runningTargets = Set(CheckInPlatform.allCases.filter { platforms.isEmpty || platforms.contains($0) }
+            .flatMap { targets(for: $0) }.filter { accountIDs == nil || accountIDs!.contains($0.accountID) })
+        publish()
+        do {
+            let response = try await service.agentCheckIn(platforms: platforms, force: force, accountIDs: accountIDs)
+            guard await loadAccounts() else { lastRequestFailed = true; return [] }
+            var fresh = response.results.filter { runningTargets.contains($0.target) && isCurrent($0, changes: changes) }
+            await refreshBalances(fresh)
+            fresh.removeAll { !isCurrent($0, changes: changes) }
+            for result in fresh {
+                storedResults.removeAll { $0.target == result.target }
+                storedResults.append(result)
+            }
+            appendLog(fresh)
             return fresh
         } catch {
             lastRequestFailed = true
@@ -131,19 +184,35 @@ final class CheckInStore {
         }
     }
 
-    /// 进入前台时调用：开着自动签到、且今天还没跑过，就安静地跑一遍。
-    /// 今天跑过（无论成功失败）就等明天，失败可以手动点「全部签到」。
-    func automaticRunIfNeeded() {
+    /// 每天每账号只自动尝试一次；同日新添加的账号仍可补签，失败留给手动重试。
+    @objc dynamic func automaticRunIfNeeded() {
+        guard automaticEnabled, !automaticInFlight else { return }
+        automaticInFlight = true
         Task { [weak self] in
-            guard let self, automaticEnabled, !isRunning else { return }
+            guard let self else { return }
+            defer { automaticInFlight = false }
+            guard !isRunning, await loadAccounts(), automaticEnabled, !isRunning else { return }
             let today = Self.dayKey()
-            guard UserDefaults.standard.string(forKey: Key.automaticDay) != today else { return }
-            UserDefaults.standard.set(today, forKey: Key.automaticDay)
-            await refresh(force: false)
+            let attempted: Set<String>
+            if defaults.string(forKey: Key.automaticDay) == today {
+                // 旧版本只记了日期：沿用首账号的已尝试记录，附加账号不继承。
+                attempted = Set(defaults.stringArray(forKey: Key.automaticAccounts) ?? CheckInPlatform.allCases.map(\.accountID))
+            } else { attempted = [] }
+            let ids = CheckInPlatform.allCases.flatMap { targets(for: $0) }
+                .filter { account(for: $0)?.signedIn == true && !attempted.contains($0.accountID) }
+                .map(\.accountID)
+            guard !ids.isEmpty else { return }
+            defaults.set(today, forKey: Key.automaticDay)
+            defaults.set(Array(attempted.union(ids)).sorted(), forKey: Key.automaticAccounts)
+            await refresh(force: false, accountIDs: ids)
         }
     }
 
-    private static func dayKey(_ date: Date = Date()) -> String {
+    @objc private dynamic func publish() {
+        NotificationCenter.default.post(name: .checkInChanged, object: nil)
+    }
+
+    @objc private dynamic static func dayKey(_ date: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar.current
         formatter.locale = Locale(identifier: "en_US_POSIX")

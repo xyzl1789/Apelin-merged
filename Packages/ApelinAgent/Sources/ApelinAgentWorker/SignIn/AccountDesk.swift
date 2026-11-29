@@ -45,6 +45,9 @@ public actor AccountDesk {
     private let timeoutSeconds: Double
     private let verifyKey: @Sendable (AgentProvider, OAuthCredentials, String?) async throws -> Void
     private let quotaTransport: any QuotaHTTPTransport
+    private let checkInOperation: @Sendable (CheckInPlatform, OAuthCredentials?) async -> CheckInResult
+    /// 明确重登时递增，和退出代次一起挡住旧签到；普通令牌刷新不影响它。
+    private var checkInAccountChanges: [String: UInt64] = [:]
     private var quotaCoordinators: [URL: QuotaCoordinator] = [:]
     private var keyVerification: (run: SignInRun, task: Task<Void, Error>)?
     private var running: SignInRun?
@@ -58,8 +61,9 @@ public actor AccountDesk {
     private var balanceInFlight: Task<AgentProviderBalancesResponse, Error>?
     /// 本进程已检查过退役服务商的登录凭据。
     private var retiredSignInsLookedFor = false
-    /// 签到同一时间只跑一遍：自动签到与设置页的手动签到撞上时后者等前者的结果。
-    private var checkInInFlight: Task<AgentCheckInResponse, Error>?
+    /// 相同签到请求合并；不同账号或 force 语义不同的请求排队，不能借用别人的回包。
+    private var checkInInFlight: (id: UUID, platforms: Set<CheckInPlatform>, accountIDs: Set<String>?,
+                                  force: Bool, home: URL, task: Task<AgentCheckInResponse, Error>)?
 
     public init(
         store: any CredentialSource,
@@ -68,6 +72,7 @@ public actor AccountDesk {
         timeoutSeconds: Double = Double(AgentSignInRequest.timeoutSeconds),
         verifyKey: @escaping @Sendable (AgentProvider, OAuthCredentials, String?) async throws -> Void = ProviderKeyVerification.verify,
         quotaTransport: any QuotaHTTPTransport = URLSessionQuotaTransport.shared,
+        checkInOperation: (@Sendable (CheckInPlatform, OAuthCredentials?) async -> CheckInResult)? = nil,
     ) {
         self.store = store
         self.login = login
@@ -75,6 +80,7 @@ public actor AccountDesk {
         self.timeoutSeconds = timeoutSeconds
         self.verifyKey = verifyKey
         self.quotaTransport = quotaTransport
+        self.checkInOperation = checkInOperation ?? { await CheckInService.checkOne($0, credentials: $1) }
     }
 
     /// 删除应用已不再提供的服务商凭据。
@@ -324,48 +330,117 @@ public actor AccountDesk {
         return try await task.value
     }
 
-    /// 给已登录的 WorkBuddy / Trae CN / Qoder CN 账号做当天签到。和余额一样
-    /// 先把凭据读成值，服务只拿值；当天问过的平台用 worker 里的缓存，`force`
-    /// 才重新打服务端。领取结果不可撤销，因此只有 App 明确要求时才真的领取。
-    public func checkIn(platforms: [CheckInPlatform], force: Bool, home: URL) async throws -> AgentCheckInResponse {
-        if let running = checkInInFlight {
-            return try await running.value
+    /// 逐账号签到；只有 App 明确要求时才领取，相同参数的并发请求合并。
+    public func checkIn(platforms: [CheckInPlatform], force: Bool, home: URL,
+                        accountIDs: [String]? = nil) async throws -> AgentCheckInResponse {
+        let wanted = CheckInPlatform.allCases.filter { platforms.isEmpty || platforms.contains($0) }
+        let selected = accountIDs.map { Set($0) }
+        for id in selected ?? [] {
+            guard wanted.contains(where: { AccountIDs.belongs(id, to: $0.provider) }) else {
+                throw ApelinError(.badRequest, "签到账号标识无效或不属于所选平台。")
+            }
         }
-        var accounts: [(String, OAuthCredentials)] = []
-        for id in await store.providerIds() {
-            guard CheckInPlatform.allCases.contains(where: { CheckInService.storeID($0) == id }),
-                  let saved = try await store.credentials(for: id) else { continue }
-            accounts.append((id, saved))
+        while let running = checkInInFlight {
+            if running.platforms == Set(wanted), running.accountIDs == selected,
+               running.force == force, running.home == home {
+                return try await running.task.value
+            }
+            _ = try? await running.task.value
+            if checkInInFlight?.id == running.id { checkInInFlight = nil }
+            try Task.checkCancellation()
         }
-        os.Logger(subsystem: "wiki.qaq.apelin", category: "CheckIn")
-            .info("worker 收到签到：force=\(force, privacy: .public)，平台 \(platforms.map(\.rawValue).joined(separator: ","), privacy: .public)，凭据 \(accounts.map(\.0).joined(separator: ","), privacy: .public)")
-        let generations = accountGenerations
-        let task = Task<AgentCheckInResponse, Error> {
-            let response = await CheckInService.run(platforms: platforms, force: force, accounts: accounts, home: home)
-            return await self.refreshQuotasAfterCheckIn(response, accounts: accounts, generations: generations, home: home)
-        }
-        checkInInFlight = task
-        defer { checkInInFlight = nil }
+        let id = UUID()
+        let task = Task { try await self.performCheckIn(platforms: wanted, accountIDs: selected, force: force, home: home) }
+        checkInInFlight = (id, Set(wanted), selected, force, home, task)
+        defer { if checkInInFlight?.id == id { checkInInFlight = nil } }
         return try await task.value
     }
 
-    /// 成功领取或服务端确认已领取后，只更新本次签到使用的首账号；附加账号不受影响。
-    private func refreshQuotasAfterCheckIn(_ response: AgentCheckInResponse, accounts: [(String, OAuthCredentials)], generations: [String: UInt64], home: URL) async -> AgentCheckInResponse {
+    private func performCheckIn(platforms: [CheckInPlatform], accountIDs: Set<String>?,
+                                force: Bool, home: URL) async throws -> AgentCheckInResponse {
+        // 必须在首次读取凭据前记下代次，退出或重登在任何 await 处都可能发生。
+        let generations = accountGenerations
+        let changes = checkInAccountChanges
+        let stored = Set(await store.providerIds())
+        var targets: [CheckInTarget] = []
+        var credentials: [String: OAuthCredentials] = [:]
+        var unreadable: [CheckInResult] = []
+        for platform in platforms {
+            let ids: [String]
+            if let accountIDs {
+                ids = ([platform.accountID] + (2 ... AccountIDs.maximum).map { AccountIDs.extra(platform.provider, $0) })
+                    .filter(accountIDs.contains)
+            } else {
+                let present = Self.accountIDs(of: platform.provider, stored: stored)
+                ids = present.isEmpty ? [platform.accountID] : present
+            }
+            for id in ids {
+                guard isCurrentCheckIn(id, generations: generations, changes: changes) else { continue }
+                do {
+                    let saved = try await store.credentials(for: id)
+                    guard isCurrentCheckIn(id, generations: generations, changes: changes) else { continue }
+                    targets.append(CheckInTarget(platform: platform, accountID: id))
+                    credentials[id] = saved
+                } catch is CancellationError { throw CancellationError() }
+                catch {
+                    guard isCurrentCheckIn(id, generations: generations, changes: changes) else { continue }
+                    unreadable.append(CheckInResult(platform: platform, outcome: .failed, reason: .server,
+                        message: "无法读取此账号的登录凭据，请检查或重新登录", accountID: id))
+                }
+            }
+        }
+        let plan = CheckInService.prepare(targets: targets, credentials: credentials, force: force, home: home)
+        var response = await CheckInService.run(plan, operation: checkInOperation)
+        response = await validCheckInResults(response, plan: plan, generations: generations, changes: changes)
+        response = await refreshQuotasAfterCheckIn(response, plan: plan, generations: generations, changes: changes)
+        response = await validCheckInResults(response, plan: plan, generations: generations, changes: changes)
+        // 从最后一次过滤到同步落盘不再 await，退出不能插进校验与写入之间。
+        CheckInService.commit(response, plan: plan)
+        // 不可读账号的结果不缓存成某个身份；只返回安全失败，不影响其他账号。
+        response.results += unreadable.filter { isCurrentCheckIn($0.target.accountID, generations: generations, changes: changes) }
+        return response
+    }
+
+    private func isCurrentCheckIn(_ id: String, generations: [String: UInt64], changes: [String: UInt64]) -> Bool {
+        isCurrent(id, generation: generations[id, default: 0])
+            && checkInAccountChanges[id, default: 0] == changes[id, default: 0]
+    }
+
+    private func validCheckInResults(_ response: AgentCheckInResponse, plan: CheckInService.Plan,
+                                     generations: [String: UInt64], changes: [String: UInt64]) async -> AgentCheckInResponse {
+        var accepted: [CheckInResult] = []
+        for result in response.results {
+            let id = result.target.accountID
+            guard isCurrentCheckIn(id, generations: generations, changes: changes) else { continue }
+            do {
+                let current = try await store.credentials(for: id)
+                let identity = current.map { SignInIdentity.cacheIdentity($0, provider: result.platform.provider) }
+                guard identity == plan.identities[id],
+                      isCurrentCheckIn(id, generations: generations, changes: changes) else { continue }
+                accepted.append(result)
+            } catch { /* 凭据不可读不是退出，也不能让旧签到覆盖未知身份。 */ }
+        }
+        accepted.removeAll { !isCurrentCheckIn($0.target.accountID, generations: generations, changes: changes) }
+        return AgentCheckInResponse(results: accepted)
+    }
+
+    /// 领取成功或确认已领取后，只刷新这个实际账号的额度池。
+    private func refreshQuotasAfterCheckIn(_ response: AgentCheckInResponse, plan: CheckInService.Plan,
+                                           generations: [String: UInt64], changes: [String: UInt64]) async -> AgentCheckInResponse {
         var response = response
-        let dataRoot = ApelinDataRoot(home: home)
+        let dataRoot = ApelinDataRoot(home: plan.home)
         for index in response.results.indices where response.results[index].isDone {
             let platform = response.results[index].platform
-            let id = CheckInService.storeID(platform)
-            let generation = generations[id, default: 0]
-            guard let credentials = accounts.first(where: { $0.0 == id })?.1,
-                  isCurrent(id, generation: generation) else { continue }
+            let id = response.results[index].target.accountID
+            guard let credentials = plan.credentials[id],
+                  isCurrentCheckIn(id, generations: generations, changes: changes) else { continue }
             let provider = platform.provider
             let pool = QuotaPoolIdentity.poolID(provider: provider, storeID: id, credentials: credentials,
                 usesAPIKey: ProviderModels.usesAPIKey(provider, credentials: credentials))
             await quotaCoordinator(for: dataRoot).invalidate(poolID: pool)
-            guard isCurrent(id, generation: generation),
+            guard isCurrentCheckIn(id, generations: generations, changes: changes),
                   let fresh = try? await quotas(AgentProviderQuotaRequest(provider: provider, accountID: id), dataRoot: dataRoot),
-                  isCurrent(id, generation: generation),
+                  isCurrentCheckIn(id, generations: generations, changes: changes),
                   let snapshot = fresh.quotas.first(where: { $0.poolID == pool }),
                   [AgentQuotaStatus.available, .exhausted].contains(snapshot.status),
                   let balance = snapshot.balances.first(where: { $0.unitLabel == "积分" }) else { continue }
@@ -423,6 +498,7 @@ public actor AccountDesk {
             }
         }
         if let dataRoot {
+            CheckInService.forget(accountIDs: invalidated, dataRoot: dataRoot)
             var sharedPools: Set<String> = []
             var unreadableRemaining = false
             for id in await store.providerIds() {
@@ -782,6 +858,7 @@ public actor AccountDesk {
               isCurrent(run.accountID, generation: run.generation)
         else { throw CancellationError() }
         try Task.checkCancellation()
+        checkInAccountChanges[run.accountID, default: 0] &+= 1
         try await persist(credentials, accountID: run.accountID, generation: run.generation)
     }
 

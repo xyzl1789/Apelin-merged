@@ -1,0 +1,42 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "每天首次打开时按账号自动签到；当天新增账号会在下次打开时补签。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Automatic check-in runs for each account the first time you open the app each day. Accounts added later that day are included the next time you open it."}},
+        "ar": {"stringUnit": {"state": "translated", "value": "يتم تسجيل الحضور تلقائيًا لكل حساب عند فتح التطبيق لأول مرة كل يوم. وتُضمّن الحسابات المضافة لاحقًا في اليوم نفسه عند فتحه مرة أخرى."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Beim ersten Öffnen der App pro Tag erfolgt der automatische Check-in für jedes Konto. Später hinzugefügte Konten werden beim nächsten Öffnen berücksichtigt."}},
+        "es": {"stringUnit": {"state": "translated", "value": "El registro automático se realiza para cada cuenta al abrir la app por primera vez cada día. Las cuentas añadidas después se incluyen la próxima vez que la abras."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Le pointage automatique est effectué pour chaque compte à la première ouverture quotidienne de l’app. Les comptes ajoutés ensuite sont inclus à l’ouverture suivante."}},
+        "it": {"stringUnit": {"state": "translated", "value": "Il check-in automatico viene eseguito per ogni account alla prima apertura dell’app ogni giorno. Gli account aggiunti in seguito vengono inclusi all’apertura successiva."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "毎日最初にアプリを開いたとき、アカウントごとに自動チェックインします。その日に追加したアカウントは、次に開いたときに対象になります。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "매일 앱을 처음 열 때 계정별로 자동 체크인합니다. 같은 날 나중에 추가한 계정은 다음에 앱을 열 때 포함됩니다."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "O check-in automático é feito para cada conta na primeira abertura diária do app. Contas adicionadas depois entram na próxima vez que você abrir o app."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Автоматическая отметка выполняется для каждой учётной записи при первом открытии приложения за день. Добавленные позже записи будут включены при следующем открытии."}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Tự động điểm danh từng tài khoản khi mở ứng dụng lần đầu mỗi ngày. Tài khoản được thêm sau đó trong cùng ngày sẽ được điểm danh vào lần mở tiếp theo."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "每天首次打开时按账号自动签到；当天新增账号会在下次打开时补签。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "每天首次開啟時依帳號自動簽到；當天新增的帳號會在下次開啟時補簽。"}}
+      }
+    },
+    "这些账号今日暂无可签到奖励": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No check-in rewards are available for these accounts today"}},
+        "ar": {"stringUnit": {"state": "translated", "value": "لا تتوفر مكافآت تسجيل حضور لهذه الحسابات اليوم"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Für diese Konten sind heute keine Check-in-Belohnungen verfügbar"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Hoy no hay recompensas de registro para estas cuentas"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Aucune récompense de pointage n’est disponible pour ces comptes aujourd’hui"}},
+        "it": {"stringUnit": {"state": "translated", "value": "Oggi non ci sono premi di check-in disponibili per questi account"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "これらのアカウントには本日のチェックイン報酬がありません"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 계정에는 오늘 받을 수 있는 체크인 보상이 없습니다"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Não há recompensas de check-in disponíveis para estas contas hoje"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Сегодня для этих учётных записей нет наград за отметку"}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Hôm nay các tài khoản này không có phần thưởng điểm danh"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "这些账号今日暂无可签到奖励"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "這些帳號今日暫無可簽到獎勵"}}
+      }
+    }
+  },
+  "version": "1.0"
+}

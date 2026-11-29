@@ -9,7 +9,7 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
     case qoderCN = "qoder-cn"
     case qoder = "qoder"
 
-    /// 签到仅操作此平台的首账号；Trae CN 的平台名与凭据存储名不同。
+    /// 平台首账号的默认存储名；Trae CN 的平台名与凭据存储名不同。
     public var accountID: String { self == .traeCN ? "trae" : rawValue }
 
     public var provider: AgentProvider {
@@ -73,9 +73,23 @@ public enum CheckInReason: String, Codable, Sendable {
     case server
 }
 
+/// 同一平台的实际账号；未带账号的旧记录只归平台首账号。
+public struct CheckInTarget: Codable, Sendable, Hashable {
+    public var platform: CheckInPlatform
+    public var accountID: String
+
+    public init(platform: CheckInPlatform, accountID: String? = nil) {
+        self.platform = platform
+        self.accountID = accountID ?? platform.accountID
+    }
+}
+
 /// 一个平台一次签到的结果，可直接缓存与展示：不含 token，也不含响应正文。
 public struct CheckInResult: Codable, Sendable, Equatable {
     public var platform: CheckInPlatform
+    /// 真实凭据存储 ID。旧记录缺失时仅按平台首账号解释，绝不分配给附加账号。
+    public var accountID: String?
+    public var target: CheckInTarget { CheckInTarget(platform: platform, accountID: accountID) }
     public var outcome: CheckInOutcome
     /// 本次或今日领到的积分，服务端给的写法，最多 32 字符。
     public var credit: String?
@@ -99,8 +113,9 @@ public struct CheckInResult: Codable, Sendable, Equatable {
     public init(platform: CheckInPlatform, outcome: CheckInOutcome, credit: String? = nil,
                 available: String? = nil, used: String? = nil, total: String? = nil,
                 streak: Int? = nil, reason: CheckInReason? = nil, message: String? = nil,
-                details: [CheckInDetail]? = nil, updatedAt: Date = Date()) {
+                details: [CheckInDetail]? = nil, updatedAt: Date = Date(), accountID: String? = nil) {
         self.platform = platform
+        self.accountID = accountID
         self.outcome = outcome
         self.credit = credit
         self.available = available
@@ -114,12 +129,13 @@ public struct CheckInResult: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case platform, outcome, credit, available, used, total, streak, reason, message, details, updatedAt
+        case platform, accountID, outcome, credit, available, used, total, streak, reason, message, details, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         platform = try values.decode(CheckInPlatform.self, forKey: .platform)
+        accountID = try values.decodeIfPresent(String.self, forKey: .accountID)
         outcome = try values.decode(CheckInOutcome.self, forKey: .outcome)
         credit = try values.decodeIfPresent(String.self, forKey: .credit)
         available = try values.decodeIfPresent(String.self, forKey: .available)
@@ -135,6 +151,7 @@ public struct CheckInResult: Codable, Sendable, Equatable {
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(platform, forKey: .platform)
+        try values.encodeIfPresent(accountID, forKey: .accountID)
         try values.encode(outcome, forKey: .outcome)
         try values.encodeIfPresent(credit, forKey: .credit)
         try values.encodeIfPresent(available, forKey: .available)
@@ -153,20 +170,22 @@ public struct CheckInResult: Codable, Sendable, Equatable {
     }
 }
 
-/// 签到请求：`platforms` 为空表示所有平台都问一遍；`force` 为 false 时
-/// worker 复用当天缓存，因此设置页打开一次不会重复请求服务端。
+/// 签到请求：`platforms` 为空表示所有平台；`accountIDs` 缺失表示这些平台的全部账号。
+/// 明确传空账号数组则不操作任何账号；`force` 为 false 时复用各账号当天缓存。
 public struct AgentCheckInRequest: OperationRequest {
     public typealias Response = AgentCheckInResponse
     public static let operation = AppOperation.agentCheckIn
     public var platforms: [CheckInPlatform]
     public var force: Bool
-    public init(platforms: [CheckInPlatform] = [], force: Bool = false) {
+    public var accountIDs: [String]?
+    public init(platforms: [CheckInPlatform] = [], force: Bool = false, accountIDs: [String]? = nil) {
         self.platforms = platforms
         self.force = force
+        self.accountIDs = accountIDs
     }
 }
 
-/// 每个被问到的平台一行，未登录的也在里面，页面才知道哪一行该怎么写。
+/// 每个被问到的实际账号一行；整个平台未登录时保留首账号占位，便于前往登录。
 public struct AgentCheckInResponse: Codable, Sendable, Equatable {
     public var results: [CheckInResult]
     public init(results: [CheckInResult] = []) {
@@ -175,7 +194,7 @@ public struct AgentCheckInResponse: Codable, Sendable, Equatable {
 }
 
 public extension ApelinService {
-    func agentCheckIn(platforms: [CheckInPlatform] = [], force: Bool = false) async throws -> AgentCheckInResponse {
-        try await send(AgentCheckInRequest(platforms: platforms, force: force))
+    func agentCheckIn(platforms: [CheckInPlatform] = [], force: Bool = false, accountIDs: [String]? = nil) async throws -> AgentCheckInResponse {
+        try await send(AgentCheckInRequest(platforms: platforms, force: force, accountIDs: accountIDs))
     }
 }

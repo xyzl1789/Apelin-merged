@@ -283,7 +283,7 @@ public enum AgentWorker {
         case .agentCheckIn:
             await WorkerMain.serve(AgentCheckInRequest.self, request) { checkIn in
                 let home = URL(fileURLWithPath: context.assignment.home, isDirectory: true)
-                return try await accounts.checkIn(platforms: checkIn.platforms, force: checkIn.force, home: home)
+                return try await accounts.checkIn(platforms: checkIn.platforms, force: checkIn.force, home: home, accountIDs: checkIn.accountIDs)
             }
         case .agentSkillList:
             await WorkerMain.serve(AgentSkillListRequest.self, request) { _ in

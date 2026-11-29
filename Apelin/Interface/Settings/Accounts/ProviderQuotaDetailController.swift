@@ -296,6 +296,7 @@ final class ProviderQuotaDetailController: TableController {
                 generation = UUID()
                 loader?.cancel()
                 ProviderBalanceStore.shared.invalidate(provider: account.provider, accountID: account.storeID)
+                CheckInStore.shared.configurationChanged(provider: account.provider, accountID: account.storeID)
                 EnabledModels.remove(for: account.provider, storeID: account.storeID)
                 AccountNames.remove(for: account.provider, storeID: account.storeID)
                 if let accounts = try? await ApelinService.app.agentAccountList().accounts,

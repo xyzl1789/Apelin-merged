@@ -166,19 +166,19 @@ final class ProviderBalanceStore {
         records.items[index].snapshot.errorSummary = "刷新失败，保留上次数据"
     }
 
-    /// 后台已作废并刷新这些首账号的额度；取消旧回包后，发布同一份快照给所有现有入口。
+    /// 后台已作废并刷新这些实际账号的额度；取消旧回包后，发布同一份快照给所有现有入口。
     func refreshAfterCheckIn(_ results: [CheckInResult]) async {
-        let targets = Set(results.filter(\.isDone).map(\.platform))
+        let targets = Set(results.filter(\.isDone).map(\.target))
         guard !targets.isEmpty else { return }
         generation = UUID()
         inFlight?.cancel()
         inFlight = nil
         inFlightID = nil
         lastAttempt = nil
-        for platform in targets {
-            let provider = platform.provider
-            markStale(provider: provider, accountID: platform.accountID)
-            do { _ = try await loadQuotas(provider: provider, accountID: platform.accountID) }
+        for target in targets {
+            let provider = target.platform.provider
+            markStale(provider: provider, accountID: target.accountID)
+            do { _ = try await loadQuotas(provider: provider, accountID: target.accountID) }
             catch { /* 保留上次数字，失效账号或失败请求不借用其它账号余额。 */ }
         }
     }

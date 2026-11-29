@@ -142,3 +142,10 @@ xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple
     "${objects[@]}" "$root/Apelin/Service/ProviderBalanceStore.swift" \
     "$root/Tests/QuotaDisplay/ProviderBalanceStoreCheck.swift" -o "$work/quota-display"
 "$work/quota-display"
+
+# 多账号签到状态：只用合成响应，不能读取真实凭据、余额或领取奖励。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" \
+    "${objects[@]}" "$root/Apelin/Service/CheckInStore.swift" \
+    "$root/Tests/QuotaDisplay/CheckInStoreCheck.swift" -o "$work/checkin-store"
+"$work/checkin-store"

@@ -11,9 +11,9 @@ final class CheckInController: TableController {
 
     private enum Row: Hashable {
         case overview, runAll, requestError, automatic, growth
-        case platform(CheckInPlatform)
-        case detail(CheckInPlatform, Int)
-        case log(CheckInPlatform, Date)
+        case account(CheckInTarget)
+        case detail(CheckInTarget, Int)
+        case log(Int)
     }
 
     private lazy var dataSource = TableDataSource<Section, Row, Row>(
@@ -43,22 +43,26 @@ final class CheckInController: TableController {
         title = String(localized: "Check In")
         dataSource.headerTitle = { section in
             switch section {
-            case .platform(.workBuddy): return String(localized: "Platforms")
+            case let .platform(platform): return platform.brand
             case .history: return String(localized: "Recent Check-Ins")
             default: return nil
             }
         }
         dataSource.footerTitle = { section in
             guard section == .automatic else { return nil }
-            return String(localized: "Automatic check-in runs the first time you open the app each day.")
+            return String(localized: "每天首次打开时按账号自动签到；当天新增账号会在下次打开时补签。", table: "CheckInAccounts")
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(updateRows), name: .checkInChanged, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateRows), name: .accountNamesChanged, object: nil
         )
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        CheckInStore.shared.reloadAccounts()
         updateRows()
         CheckInStore.shared.automaticRunIfNeeded()
     }
@@ -68,9 +72,11 @@ final class CheckInController: TableController {
         var today: [Row] = [.overview, .runAll]
         if store.lastRequestFailed { today.append(.requestError) }
         var sections: [(Section, [Row])] = [(.today, today)]
-        sections += CheckInPlatform.allCases.map { (.platform($0), [.platform($0)]) }
+        sections += CheckInPlatform.allCases.map { platform in
+            (.platform(platform), store.targets(for: platform).map { .account($0) })
+        }
         let tasks = store.results.flatMap { result in
-            (result.details ?? []).indices.map { Row.detail(result.platform, $0) }
+            (result.details ?? []).indices.map { Row.detail(result.target, $0) }
         }
         if !tasks.isEmpty {
             sections.append((.growth, growthExpanded ? [.growth] + tasks : [.growth]))
@@ -78,9 +84,9 @@ final class CheckInController: TableController {
         sections.append((.automatic, [.automatic]))
         logSnapshot = Array(store.logEntries.prefix(10))
         if !logSnapshot.isEmpty {
-            sections.append((.history, logSnapshot.map { .log($0.platform, $0.updatedAt) }))
+            sections.append((.history, logSnapshot.indices.map { .log($0) }))
         }
-        let changed = Set(sections.filter { $0.0 != .history }.flatMap { $0.1 })
+        let changed = Set(sections.flatMap { $0.1 })
         dataSource.update(sections, changedItems: changed, animatingDifferences: false)
     }
 
@@ -90,8 +96,10 @@ final class CheckInController: TableController {
         case .overview:
             let cell = (table.dequeueReusableCell(withIdentifier: CheckInOverviewCell.reuseID) as? CheckInOverviewCell)
                 ?? CheckInOverviewCell(style: .default, reuseIdentifier: CheckInOverviewCell.reuseID)
-            let eligible = store.results.filter {
-                $0.isDone || ($0.outcome == .failed && $0.reason != .signedOut)
+            let signedIn = store.accounts.filter(\.signedIn)
+            let eligible = signedIn.filter { account in
+                let platform = CheckInPlatform.allCases.first { $0.provider == account.provider }!
+                return store.result(for: CheckInTarget(platform: platform, accountID: account.storeID))?.outcome != .nothingToDo
             }.count
             let done = store.doneCount
             let progress = eligible == 0 ? 0 : Double(done) / Double(eligible)
@@ -101,9 +109,9 @@ final class CheckInController: TableController {
             } else if store.results.isEmpty {
                 summary = String(localized: "No check-in results yet")
             } else {
-                summary = String(localized: "No eligible platforms in these results")
+                summary = String(localized: "这些账号今日暂无可签到奖励", table: "CheckInAccounts")
             }
-            let complete = store.results.count == CheckInPlatform.allCases.count && eligible > 0 && done == eligible
+            let complete = store.accountListLoaded && eligible > 0 && done == eligible
             cell.configure(summary: summary, progress: progress, complete: complete)
             return cell
         case .runAll:
@@ -121,17 +129,19 @@ final class CheckInController: TableController {
             toggle.addTarget(self, action: #selector(toggleChanged(_:)), for: .valueChanged)
             cell.accessoryView = toggle
             return cell
-        case let .platform(platform):
-            let result = store.result(for: platform)
-            let running = store.runningPlatforms.contains(platform)
-            let state = running ? PlatformState.running : PlatformState(result)
+        case let .account(target):
+            let result = store.result(for: target)
+            let account = store.account(for: target)
+            let running = store.runningTargets.contains(target)
+            let state = running ? PlatformState.running : (account?.signedIn == false ? .signedOut : PlatformState(result))
             var lines = [state.title]
+            if let label = account?.account, !label.isEmpty { lines.insert(label, at: 0) }
             if let result {
                 lines += metrics(for: result)
                 if let message = result.message, !message.isEmpty { lines.append(message) }
             }
             if !store.isRunning { lines.append(state.action) }
-            return listCell(title: platform.brand, detail: lines.joined(separator: "\n"),
+            return listCell(title: accountTitle(target), detail: lines.joined(separator: "\n"),
                             icon: state.icon, color: state.color, actionable: !store.isRunning)
         case .growth:
             let details = store.results.flatMap { $0.details ?? [] }
@@ -140,23 +150,22 @@ final class CheckInController: TableController {
             return listCell(title: String(localized: "Growth Tasks"), detail: detail,
                             icon: growthExpanded ? "chevron.down" : "chevron.right", color: .tintColor,
                             actionable: true)
-        case let .detail(platform, index):
-            guard let details = store.result(for: platform)?.details, details.indices.contains(index) else {
+        case let .detail(target, index):
+            guard let details = store.result(for: target)?.details, details.indices.contains(index) else {
                 return UITableViewCell()
             }
             let item = details[index]
             let status = item.succeeded ? String(localized: "Done") : String(localized: "Needs Attention")
-            return listCell(title: item.title, detail: status + " · " + item.note,
+            return listCell(title: accountTitle(target) + " · " + item.title, detail: status + " · " + item.note,
                             icon: item.succeeded ? "checkmark.circle" : "exclamationmark.circle",
                             color: item.succeeded ? .systemGreen : .systemOrange)
-        case let .log(platform, date):
-            guard let entry = logSnapshot.first(where: { $0.platform == platform && $0.updatedAt == date }) else {
-                return UITableViewCell()
-            }
+        case let .log(index):
+            guard logSnapshot.indices.contains(index) else { return UITableViewCell() }
+            let entry = logSnapshot[index]
             let state = PlatformState(entry)
-            let details = [state.title, date.formatted(date: .abbreviated, time: .shortened)] + metrics(for: entry)
+            let details = [state.title, entry.updatedAt.formatted(date: .abbreviated, time: .shortened)] + metrics(for: entry)
                 + (entry.message.map { [$0] } ?? [])
-            return listCell(title: platform.brand, detail: details.joined(separator: " · "),
+            return listCell(title: accountTitle(entry.target), detail: details.joined(separator: " · "),
                             icon: state.icon, color: state.color)
         }
     }
@@ -177,6 +186,13 @@ final class CheckInController: TableController {
         cell.selectionStyle = actionable ? .default : .none
         if actionable { cell.accessibilityTraits.insert(.button) }
         return cell
+    }
+
+    /// 本地备注优先；没有备注时统一显示账号序号，首账号也明确标记为 #1。
+    private func accountTitle(_ target: CheckInTarget) -> String {
+        let provider = target.platform.provider
+        if let name = AccountNames.customName(for: provider, storeID: target.accountID) { return name }
+        return "\(target.platform.brand) #\(AgentAccountID.number(of: target.accountID) ?? 1)"
     }
 
     private func metrics(for result: CheckInResult) -> [String] {
@@ -204,9 +220,10 @@ final class CheckInController: TableController {
         if toggle.isOn { CheckInStore.shared.automaticRunIfNeeded() }
     }
 
-    private func run(_ platforms: [CheckInPlatform]) {
+    private func run(_ target: CheckInTarget? = nil) {
         Task { [weak self] in
-            let results = await CheckInStore.shared.refresh(platforms: platforms, force: true)
+            let results = await CheckInStore.shared.refresh(platforms: target.map { [$0.platform] } ?? [],
+                force: true, accountIDs: target.map { [$0.accountID] })
             guard self?.viewIfLoaded?.window != nil,
                   results.contains(where: \.isDone),
                   !results.contains(where: { $0.outcome == .failed }) else { return }
@@ -214,29 +231,21 @@ final class CheckInController: TableController {
         }
     }
 
-    private func openSignIn(for platform: CheckInPlatform) {
-        let provider: AgentProvider
-        switch platform {
-        case .workBuddy: provider = .workBuddy
-        case .workBuddyAI: provider = .workBuddyAI
-        case .traeCN: provider = .trae
-        case .qoderCN: provider = .qoderCN
-        case .qoder: provider = .qoder
-        }
+    private func openSignIn(for target: CheckInTarget) {
         Task { [weak self] in
             let response = try? await ApelinService.app.agentAccountList(onlyExtraModels: true)
             guard let self, viewIfLoaded?.window != nil, navigationController?.topViewController === self,
                   presentedViewController == nil else { return }
-            guard let account = response?.accounts.first(where: { $0.provider == provider }) else {
+            guard let account = response?.accounts.first(where: {
+                $0.provider == target.platform.provider && ($0.storeID ?? target.platform.accountID) == target.accountID
+            }) else {
                 navigationController?.pushViewController(ModelProvidersController(), animated: true)
                 return
             }
             let page = ProviderLoginController(account: account)
             page.isModalInPresentation = true
-            // 登录结束后把状态交回手动按钮，不在登录回调里自动领取奖励。
-            page.onSuccessfulSignIn = {
-                CheckInStore.shared.clearSignInFailure(for: platform)
-            }
+            // 统一登录回调只清理本账号状态；这里仅重读账号，不自动领取奖励。
+            page.onSuccessfulSignIn = { CheckInStore.shared.reloadAccounts() }
             presentPageAsFormSheet(page)
         }
     }
@@ -244,7 +253,7 @@ final class CheckInController: TableController {
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         guard let row = dataSource.value(at: indexPath) else { return false }
         switch row {
-        case .runAll, .platform: return !CheckInStore.shared.isRunning
+        case .runAll, .account: return !CheckInStore.shared.isRunning
         case .growth: return true
         default: return false
         }
@@ -255,13 +264,13 @@ final class CheckInController: TableController {
         guard let row = dataSource.value(at: indexPath) else { return }
         let store = CheckInStore.shared
         switch row {
-        case .runAll where !store.isRunning: run([])
-        case let .platform(platform) where !store.isRunning:
-            let result = store.result(for: platform)
-            if result?.outcome == .notSignedIn || result?.reason == .signedOut {
-                openSignIn(for: platform)
+        case .runAll where !store.isRunning: run()
+        case let .account(target) where !store.isRunning:
+            let result = store.result(for: target)
+            if store.account(for: target)?.signedIn == false || result?.outcome == .notSignedIn || result?.reason == .signedOut {
+                openSignIn(for: target)
             } else {
-                run([platform])
+                run(target)
             }
         case .growth:
             growthExpanded.toggle()

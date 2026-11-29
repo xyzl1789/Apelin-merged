@@ -1,5 +1,6 @@
 import ApelinAgent
 import ApelinProtocol
+import CryptoKit
 import Foundation
 import KWWKAI
 
@@ -18,6 +19,21 @@ enum SignInIdentity {
         // 其他服务商未提供可靠身份时，只拒绝完全相同的授权，不猜测不同令牌是否属于同一人。
         return (!lhs.refresh.isEmpty && lhs.refresh == rhs.refresh)
             || (!lhs.access.isEmpty && lhs.access == rhs.access)
+    }
+
+    /// 缓存只保存身份摘要。稳定服务端身份优先；没有身份时保守绑定当前授权，
+    /// 令牌变化最多重问服务端，不能把另一个账号的今日结果沿用过来。
+    static func cacheIdentity(_ credentials: OAuthCredentials, provider: AgentProvider) -> String {
+        let parts: [String]
+        if let identity = identity(credentials, provider: provider) {
+            parts = [provider.rawValue, "identity", identity.user, identity.domain, identity.tenant]
+        } else if !credentials.refresh.isEmpty {
+            parts = [provider.rawValue, "refresh", credentials.refresh]
+        } else {
+            parts = [provider.rawValue, "access", credentials.access]
+        }
+        let data = (try? JSONEncoder().encode(parts)) ?? Data()
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func identity(_ credentials: OAuthCredentials, provider: AgentProvider) -> Identity? {

@@ -494,6 +494,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             do {
                 try await ApelinService.app.agentSignOut(provider: provider, accountID: accountID)
                 ProviderBalanceStore.shared.invalidate(provider: provider, accountID: accountID)
+                CheckInStore.shared.configurationChanged(provider: provider, accountID: accountID)
                 EnabledModels.remove(for: provider, storeID: accountID)
                 AccountNames.remove(for: provider, storeID: accountID)
                 // 备注仍属于服务商，只有最后一个账号退出才清空。

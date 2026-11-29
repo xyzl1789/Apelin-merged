@@ -1,4 +1,5 @@
 import ApelinAgent
+import ApelinCore
 import ApelinProtocol
 import Foundation
 import KWWKAI
@@ -20,77 +21,103 @@ public enum CheckInService {
     /// 设置页拖到几分钟，这里只等两口气就不等了：明天还会再来。
     private static let rateLimitWaits = [0, 5, 15]
 
-    /// 一个平台在这个 keychain 里的 store id，和「模型服务商」用的同一个。
-    static func storeID(_ platform: CheckInPlatform) -> String { platform.accountID }
+    /// 一次签到的只读输入；网络执行期间不写缓存，交回 AccountDesk 核对代次后再提交。
+    struct Plan: Sendable {
+        var targets: [CheckInTarget]
+        var credentials: [String: OAuthCredentials]
+        var identities: [String: String]
+        var cached: [CheckInResult]
+        var home: URL
+        var day: String
+    }
 
-    /// 跑一遍：今天问过的平台直接用缓存（`force` 为真时全部重新问）。
-    public static func run(
-        platforms: [CheckInPlatform],
-        force: Bool,
-        accounts: [(String, OAuthCredentials)],
-        home: URL,
-    ) async -> AgentCheckInResponse {
-        let folder = ApelinDataRoot(home: home).url.appendingPathComponent("checkin", isDirectory: true)
-        let wanted = platforms.isEmpty
-            ? CheckInPlatform.allCases
-            : CheckInPlatform.allCases.filter(platforms.contains)
-
-        var credentials: [CheckInPlatform: OAuthCredentials] = [:]
-        for (id, saved) in accounts {
-            for platform in CheckInPlatform.allCases where Self.storeID(platform) == id {
-                credentials[platform] = saved
-            }
-        }
-
+    static func prepare(targets: [CheckInTarget], credentials: [String: OAuthCredentials],
+                        force: Bool, home: URL) -> Plan {
         let today = dayKey()
+        let folder = cacheFolder(home)
         let cached = readCache(folder)
-        var known: [CheckInPlatform: CheckInResult] = [:]
-        if !force, let cached, cached.day == today {
-            for result in cached.results { known[result.platform] = result }
+        var identities: [String: String] = [:]
+        var known: [CheckInResult] = []
+        for target in targets {
+            guard let saved = credentials[target.accountID] else { continue }
+            let identity = SignInIdentity.cacheIdentity(saved, provider: target.platform.provider)
+            identities[target.accountID] = identity
+            guard !force, cached?.day == today,
+                  var result = cached?.results.items.last(where: { $0.target == target }),
+                  result.outcome != .notSignedIn, result.reason != .signedOut else { continue }
+            // 旧缓存只允许无 accountID 的原始记录绑定首账号一次。
+            let legacy = result.accountID == nil && target.accountID == target.platform.accountID
+                && cached?.identities?[target.accountID] == nil
+            guard legacy || cached?.identities?[target.accountID] == identity else { continue }
+            result.accountID = target.accountID
+            known.append(result)
         }
-
-        let pending = wanted.filter { known[$0] == nil }
-        var fresh: [CheckInResult] = []
-        if !pending.isEmpty {
-            await withTaskGroup(of: CheckInResult.self) { group in
-                for platform in pending {
-                    let saved = credentials[platform]
-                    group.addTask { await checkOne(platform, credentials: saved) }
-                }
-                for await result in group { fresh.append(result) }
-            }
-        }
-        for result in fresh { known[result.platform] = result }
-
-        // 只写回被问到的那几个平台，别的平台今天的结果留着。
-        var merged: [CheckInResult]
-        if var cached, cached.day == today {
-            for result in known.values {
-                if let index = cached.results.firstIndex(where: { $0.platform == result.platform }) {
-                    cached.results[index] = result
-                } else {
-                    cached.results.append(result)
-                }
-            }
-            merged = cached.results
-        } else {
-            merged = Array(known.values)
-        }
-        merged.sort { order($0.platform) < order($1.platform) }
-        if !fresh.isEmpty || cached?.day != today {
-            writeCache(CacheFile(day: today, results: merged), into: folder)
-        }
-        logger.info("签到完成：\(merged.map { "\($0.platform.rawValue)=\($0.outcome.rawValue)" }.joined(separator: ","), privacy: .public)")
-        return AgentCheckInResponse(results: merged.filter { wanted.contains($0.platform) })
+        return Plan(targets: targets, credentials: credentials, identities: identities,
+                    cached: known, home: home, day: today)
     }
 
-    private static func order(_ platform: CheckInPlatform) -> Int {
-        CheckInPlatform.allCases.firstIndex(of: platform) ?? 0
+    static func run(_ plan: Plan,
+                    operation: @escaping @Sendable (CheckInPlatform, OAuthCredentials?) async -> CheckInResult) async -> AgentCheckInResponse {
+        let pending = plan.targets.filter { target in !plan.cached.contains { $0.target == target } }
+        var results = plan.cached
+        await withTaskGroup(of: CheckInResult.self) { group in
+            for target in pending {
+                let saved = plan.credentials[target.accountID]
+                group.addTask {
+                    var result = await operation(target.platform, saved)
+                    // 底层适配器只负责平台；归属只能来自请求，不能相信回包附带的账号。
+                    result.platform = target.platform
+                    result.accountID = target.accountID
+                    return result
+                }
+            }
+            for await result in group { results.append(result) }
+        }
+        results.sort { left, right in
+            let lhs = plan.targets.firstIndex(of: left.target) ?? 0
+            let rhs = plan.targets.firstIndex(of: right.target) ?? 0
+            return lhs < rhs
+        }
+        return AgentCheckInResponse(results: results)
     }
 
-    // MARK: - 单个平台
+    /// 必须在账号 actor 内、最后一次代次核对后同步调用，中间不再 await。
+    static func commit(_ response: AgentCheckInResponse, plan: Plan) {
+        guard plan.day == dayKey() else { return }
+        let folder = cacheFolder(plan.home)
+        var cached: CacheFile
+        do { cached = try loadCache(folder) ?? CacheFile(day: plan.day, results: PreservedList()) }
+        catch { logger.error("签到缓存不可读，保留原文件"); return }
+        if cached.day != plan.day {
+            // 未识别的条目仍留在文件里，不因跨日把它们丢掉。
+            cached.day = plan.day
+            cached.results.items.removeAll()
+            cached.identities = [:]
+        }
+        for result in response.results {
+            cached.results.items.removeAll { $0.target == result.target }
+            cached.results.items.append(result)
+            cached.identities = cached.identities ?? [:]
+            cached.identities?[result.target.accountID] = plan.identities[result.target.accountID]
+        }
+        writeCache(cached, into: folder)
+        logger.info("签到完成：\(response.results.map { "\($0.platform.rawValue)/\($0.target.accountID)=\($0.outcome.rawValue)" }.joined(separator: ","), privacy: .public)")
+    }
 
-    private static func checkOne(_ platform: CheckInPlatform, credentials: OAuthCredentials?) async -> CheckInResult {
+    /// 退出保留历史，但当前日缓存不得在重新添加槽位时复活。
+    static func forget(accountIDs: [String], dataRoot: ApelinDataRoot) {
+        let folder = dataRoot.url.appendingPathComponent("checkin", isDirectory: true)
+        do {
+            guard var cached = try loadCache(folder) else { return }
+            cached.results.items.removeAll { accountIDs.contains($0.target.accountID) }
+            for id in accountIDs { cached.identities?.removeValue(forKey: id) }
+            writeCache(cached, into: folder)
+        } catch { logger.error("退出时未能更新签到缓存，保留原文件") }
+    }
+
+    // MARK: - 单个账号
+
+    static func checkOne(_ platform: CheckInPlatform, credentials: OAuthCredentials?) async -> CheckInResult {
         guard let credentials else {
             logger.info("\(platform.rawValue, privacy: .public)：未登录")
             return CheckInResult(platform: platform, outcome: .notSignedIn, reason: .signedOut)
@@ -562,7 +589,12 @@ public enum CheckInService {
 
     private struct CacheFile: Codable {
         var day: String
-        var results: [CheckInResult]
+        var results: PreservedList<CheckInResult>
+        var identities: [String: String]?
+    }
+
+    private static func cacheFolder(_ home: URL) -> URL {
+        ApelinDataRoot(home: home).url.appendingPathComponent("checkin", isDirectory: true)
     }
 
     private static func cacheURL(_ folder: URL) -> URL {
@@ -570,8 +602,24 @@ public enum CheckInService {
     }
 
     private static func readCache(_ folder: URL) -> CacheFile? {
-        guard let data = try? Data(contentsOf: cacheURL(folder)) else { return nil }
-        return try? JSONDecoder().decode(CacheFile.self, from: data)
+        do { return try loadCache(folder) }
+        catch { logger.error("签到缓存读取失败，暂不覆盖原文件"); return nil }
+    }
+
+    private static func loadCache(_ folder: URL) throws -> CacheFile? {
+        let file = cacheURL(folder)
+        let data: Data
+        do { data = try Data(contentsOf: file) }
+        catch {
+            let value = error as NSError
+            if value.domain == NSCocoaErrorDomain && value.code == NSFileReadNoSuchFileError { return nil }
+            throw error
+        }
+        do { return try JSONDecoder().decode(CacheFile.self, from: data) }
+        catch {
+            guard UnreadableFile.setAside(file) != nil else { throw error }
+            return nil
+        }
     }
 
     private static func writeCache(_ cache: CacheFile, into folder: URL) {

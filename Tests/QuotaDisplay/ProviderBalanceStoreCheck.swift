@@ -142,6 +142,13 @@ struct ProviderBalanceStoreCheck {
         do { _ = try await oldRewardRead.value; preconditionFailure("奖励前旧回包必须作废") }
         catch is CancellationError {}
         precondition(store.current(for: .workBuddy, accountID: "workbuddy")?.amount == "110")
+        // 第二账号领取后只刷新自己的池，不碰首账号，失败账号不参与刷新。
+        await transport.configure(accounts: [workBuddy, workBuddySecond], quotas: [credits("oauth:workbuddy#2", 250, at: date.addingTimeInterval(90))])
+        await store.refreshAfterCheckIn([CheckInResult(platform: .workBuddy, outcome: .claimed, accountID: "workbuddy#2")])
+        precondition(store.current(for: .workBuddy, accountID: "workbuddy#2")?.amount == "250")
+        precondition(store.current(for: .workBuddy, accountID: "workbuddy")?.amount == "110")
+        let secondTarget = await transport.quotaTargets.last
+        precondition(secondTarget?.provider == .workBuddy && secondTarget?.accountID == "workbuddy#2")
         let beforeFailure = await transport.quotaCalls
         await store.refreshAfterCheckIn([CheckInResult(platform: .traeCN, outcome: .failed)])
         let afterFailure = await transport.quotaCalls

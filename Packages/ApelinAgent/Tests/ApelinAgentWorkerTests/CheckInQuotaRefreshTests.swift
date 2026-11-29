@@ -19,10 +19,12 @@ struct CheckInQuotaRefreshTests {
     private final class Transport: QuotaHTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var calls = 0
+        private let access: String
+        init(access: String = "test-first-account") { self.access = access }
         var count: Int { lock.withLock { calls } }
         func send(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
             lock.withLock { calls += 1 }
-            #expect(request.value(forHTTPHeaderField: "Authorization") == "Cloud-IDE-JWT test-first-account")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Cloud-IDE-JWT \(access)")
             #expect(request.url?.host == "api.trae.cn")
             // 合成混合响应：一个包显式上报已用，另一个包省略 usage 内的积分计数。
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [:])!,
@@ -56,8 +58,11 @@ struct CheckInQuotaRefreshTests {
             "trae#2": OAuthCredentials(access: "test-second-account", refresh: "", expires: .max),
         ])
         let transport = Transport()
-        let desk = AccountDesk(store: store, quotaTransport: transport)
-        let response = try await desk.checkIn(platforms: [.traeCN], force: false, home: home)
+        let desk = AccountDesk(store: store, quotaTransport: transport, checkInOperation: { platform, _ in
+            Issue.record("旧首账号缓存应命中，不得访问领取接口")
+            return CheckInResult(platform: platform, outcome: .failed, reason: .server)
+        })
+        let response = try await desk.checkIn(platforms: [.traeCN], force: false, home: home, accountIDs: ["trae"])
         #expect(transport.count == 1)
         #expect(response.results.first?.available == "99.25")
         #expect(response.results.first?.used == "1.25")
@@ -67,5 +72,38 @@ struct CheckInQuotaRefreshTests {
         let compatibility = try await desk.providerBalances(force: false, home: home)
         #expect(compatibility.balances.first(where: { $0.accountID == "trae" })?.amount == "99.25")
         #expect(transport.count == 1, "旧余额入口与签到共用缓存，不能再查一份余额")
+    }
+
+    @Test func `第二账号签到后只刷新第二账号的额度池与凭据`() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = ApelinDataRoot(home: home)
+        let first = OAuthCredentials(access: "test-first-account", refresh: "", expires: .max)
+        let second = OAuthCredentials(access: "test-second-account", refresh: "", expires: .max)
+        let plan = CheckInService.prepare(targets: [CheckInTarget(platform: .traeCN, accountID: "trae#2")],
+            credentials: ["trae#2": second], force: false, home: home)
+        CheckInService.commit(AgentCheckInResponse(results: [CheckInResult(platform: .traeCN, outcome: .alreadyClaimed,
+            accountID: "trae#2")]), plan: plan)
+        let cache = QuotaCacheStore(dataRoot: root)
+        let now = Date()
+        for (id, amount) in [("trae", Decimal(12)), ("trae#2", Decimal(77))] {
+            let snapshot = AgentQuotaSnapshot(poolID: "oauth:\(id)", provider: .trae, kind: .balance, source: .activeAPI, status: .available,
+                balances: [AgentQuotaBalance(id: "credits", unitLabel: "积分", remaining: amount)], updatedAt: now)
+            cache.upsertPool(PersistedQuotaPool(poolID: snapshot.poolID, snapshot: snapshot, lastForegroundFetchAt: now, lastManualRefreshAt: now))
+        }
+        let transport = Transport(access: "test-second-account")
+        let desk = AccountDesk(store: Store(["trae": first, "trae#2": second]), quotaTransport: transport,
+            checkInOperation: { platform, _ in
+                Issue.record("第二账号缓存应命中，不能访问领取接口")
+                return CheckInResult(platform: platform, outcome: .failed)
+            })
+        let response = try await desk.checkIn(platforms: [.traeCN], force: false, home: home, accountIDs: ["trae#2"])
+        #expect(response.results.count == 1)
+        #expect(response.results.first?.accountID == "trae#2")
+        #expect(response.results.first?.available == "99.25")
+        #expect(transport.count == 1)
+        #expect(cache.pool(for: "oauth:trae")?.snapshot.balances.first?.remaining == 12)
+        #expect(cache.pool(for: "oauth:trae")?.lastManualRefreshAt == now)
+        #expect(cache.pool(for: "oauth:trae#2")?.snapshot.balances.first?.remaining == Decimal(string: "99.25"))
     }
 }
