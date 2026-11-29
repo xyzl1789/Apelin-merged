@@ -346,7 +346,7 @@ final class ProviderLoginController: UIViewController {
             UIAccessibility.post(notification: .announcement, argument: String(localized: "Sign-in did not finish"))
             return
         }
-        CheckInStore.shared.configurationChanged(provider: account.provider, accountID: account.storeID)
+        CheckInStore.shared.configurationChanged(provider: provider, accountID: accountID)
         onSuccessfulSignIn?()
         view.endEditing(true)
         SPIndicator.present(
