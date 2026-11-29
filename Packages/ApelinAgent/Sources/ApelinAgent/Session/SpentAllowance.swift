@@ -41,14 +41,15 @@ enum SpentAllowance {
     /// A window short enough to wait out: a limit per second or minute.
     private static let shortWindow = #"\b(?:per|a|each|/)\s?(?:second|sec|minute|min)\b|\b(?:rpm|tpm|rps)\b|每分钟|每秒"#
 
-    /// Whether `failure` says the account's allowance is spent: kwwk's own
-    /// reading, or one of the words above on a failure it reads as a rate
-    /// limit or does not name.
+    /// 配额耗尽的证据：既有配额分类，或限流、未知失败及 403 账号拒绝中
+    /// 明确报告已用尽的额度；短窗口限流仍不算耗尽。
     static func isSpent(_ failure: ProviderFailure) -> Bool {
         switch failure.category {
         case .quota:
             return true
-        case .rateLimit, .unknown:
+        case .rateLimit, .unknown, .authentication:
+            // 只有明确的 403 账号拒绝允许继续读配额证据；401 仍是凭据错误。
+            if failure.category == .authentication, failure.httpStatus != 403 { return false }
             if codes.contains(failure.providerCode?.lowercased() ?? "") {
                 return true
             }

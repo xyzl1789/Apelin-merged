@@ -58,6 +58,18 @@ struct FailureReasonTests {
         #expect(FailureReason.of(Self.status(403, "quota_exceeded"), hasRoute: true) == .quota)
     }
 
+    @Test(arguments: [403, 429])
+    func `配额代码或上游证据可识别但短窗口限流不会冒充耗尽`(_ status: Int) {
+        let coded = ProviderFailure(message: "供应商拒绝请求", httpStatus: status, providerCode: "quota_exceeded")
+        let upstream = ProviderFailure(message: "供应商拒绝请求", httpStatus: status, upstreamMessage: "quota_exceeded")
+        #expect(FailureReason.of(coded, hasRoute: true) == .quota)
+        #expect(FailureReason.of(upstream, hasRoute: true) == .quota)
+        #expect(!SpentAllowance.isSpent(Self.status(status, "quota_exceeded per minute")))
+        let expected: ApelinError.Reason = status == 403 ? .accessDenied : .rateLimit
+        #expect(FailureReason.of(Self.status(status), hasRoute: true) == expected)
+        #expect(FailureReason.of(Self.status(401, "quota_exceeded"), hasRoute: true) == .authentication)
+    }
+
     /// kwwk's preflight, when compacting cannot bring the conversation under
     /// the window, as a device saw it with a 65,000-token window and one
     /// 100 KB tool result: the chat is too long, said as such.
@@ -135,11 +147,16 @@ struct FailureReasonTests {
         let message = "供应商拒绝请求"
         var failure = ProviderFailure(message: message, httpStatus: status)
         failure.shouldRetry = false
-        // 捕获不可变副本，确保假供应商的并发闭包只读已冻结的错误。
+        // Faux.factory 的 catch 只保留错误文案，无法拿来模拟创建 StreamFn 时抛错。
+        // 直接在请求创建边界抛出，仍经过与生产一致的三层包装和 kwwk Agent。
         let settled = failure
-        if thrown {
-            faux.setResponses([.factory { _, _, _, _ in throw settled }])
-        } else {
+        let calls = RequestCounter()
+        let request: StreamFn = { model, context, options in
+            await calls.add()
+            if thrown { throw settled }
+            return try await KWWKAI.stream(model: model, context: context, options: options)
+        }
+        if !thrown {
             var reply = fauxAssistantMessage("", stopReason: .error, errorMessage: message)
             reply.failure = settled
             faux.setResponses([.message(reply)])
@@ -161,16 +178,75 @@ struct FailureReasonTests {
             backend: MockBackend(),
             digests: MockDigestLedger(),
             credentials: DeliveredCredentialSource(),
+            stream: request,
         )
         try await session.prompt("核对模型错误")
         await session.waitForIdle()
         let events = try await session.log.records(afterSeq: 0).map(\.event)
         #expect(events.contains(.error(message: message, reason: expected)))
         #expect(events.last == .finished(reason: .failed))
-        #expect(faux.state.callCount == 1)
+        let callCount = await calls.count
+        #expect(callCount == 1)
+        #expect(faux.state.callCount == (thrown ? 0 : 1))
         #expect(!events.contains(.reconnecting) && !events.contains(.waitingForNetwork))
         #expect(!events.contains(.compactionStarted))
         await session.close()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `后续同文案但无状态的错误不继承上次分类`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let faux = await registerFauxProvider()
+        defer { faux.unregister() }
+        let message = "供应商拒绝请求"
+        let failure = ProviderFailure(message: message, httpStatus: 401, shouldRetry: false)
+        faux.setResponses([.message(fauxAssistantMessage("", stopReason: .error, errorMessage: message))])
+        let calls = RequestCounter()
+        let session = try await AgentSession(
+            configuration: AgentSessionConfiguration(
+                project: home.project,
+                provider: .registered(faux.getModel()),
+                approval: ApprovalPolicy(mode: .relaxed),
+                dataRoot: home.dataRoot,
+                network: NetworkPath { true },
+            ),
+            backend: MockBackend(),
+            digests: MockDigestLedger(),
+            credentials: DeliveredCredentialSource(),
+            stream: { model, context, options in
+                if await calls.add() == 1 { throw failure }
+                return try await KWWKAI.stream(model: model, context: context, options: options)
+            },
+        )
+        try await session.prompt("第一次请求")
+        await session.waitForIdle()
+        let first = try await session.log.records(afterSeq: 0)
+        #expect(first.map(\.event).contains(.error(message: message, reason: .authentication)))
+        let boundary = try #require(first.last?.seq)
+
+        try await session.prompt("第二次请求")
+        await session.waitForIdle()
+        let second = try await session.log.records(afterSeq: boundary).map(\.event)
+        #expect(second.contains(.error(message: message)))
+        #expect(!second.contains(.error(message: message, reason: .authentication)))
+        #expect(second.last == .finished(reason: .failed))
+        #expect(!second.contains(.reconnecting) && !second.contains(.waitingForNetwork))
+        #expect(!second.contains(.compactionStarted))
+        let callCount = await calls.count
+        #expect(callCount == 2)
+        #expect(faux.state.callCount == 1)
+        await session.close()
+    }
+
+    private actor RequestCounter {
+        private(set) var count = 0
+
+        @discardableResult
+        func add() -> Int {
+            count += 1
+            return count
+        }
     }
 
     // MARK: - A sign-in's exchange

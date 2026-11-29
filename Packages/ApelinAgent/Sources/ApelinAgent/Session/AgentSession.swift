@@ -200,6 +200,25 @@ public actor AgentSession {
         digests: any ApprovalDigestStore,
         credentials: any CredentialSource,
     ) async throws {
+        try await self.init(
+            configuration: configuration,
+            backend: backend,
+            digests: digests,
+            credentials: credentials,
+            stream: { model, context, options in
+                try await KWWKAI.stream(model: model, context: context, options: options)
+            },
+        )
+    }
+
+    /// 测试可在真正会抛错的请求创建边界注入；日志、配额和网络包装仍与生产一致。
+    init(
+        configuration: AgentSessionConfiguration,
+        backend: any AgentHostBackend,
+        digests: any ApprovalDigestStore,
+        credentials: any CredentialSource,
+        stream: @escaping StreamFn,
+    ) async throws {
         let projectURL = configuration.dataRoot.workspace(
             for: configuration.project.name,
             temporaryID: configuration.temporaryID,
@@ -346,9 +365,7 @@ public actor AgentSession {
             // that failed is journaled
             streamFn: NetworkRecovery.stream(
                 path: configuration.network,
-                inner: SpentAllowance.stream(journal.observingRequests { model, context, options in
-                    try await KWWKAI.stream(model: model, context: context, options: options)
-                }),
+                inner: SpentAllowance.stream(journal.observingRequests(stream)),
                 onRequest: { streamFailureCapture.reset() },
                 onProviderFailure: { streamFailureCapture.store($0) },
             ) { wait in
@@ -2042,7 +2059,8 @@ public actor AgentSession {
             if assistant.stopReason == .error {
                 runFailed = true
                 let capturedFailure = streamFailureCapture.take(matching: assistant.errorMessage)
-                let failure = assistant.providerFailure ?? capturedFailure
+                // providerFailure 对 .error 会自动生成文本兜底，不能先于真正捕获的字段。
+                let failure = assistant.failure ?? capturedFailure ?? assistant.providerFailure
                 var failedAssistant = assistant
                 failedAssistant.failure = failure
                 journal.replyFailed(failedAssistant)
