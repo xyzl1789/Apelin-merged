@@ -45,9 +45,7 @@ final class SettingsViewController: TableController {
         case weChat
         case foregroundBackground
         case git
-        case version
-        case licenses
-        case logs
+        case about
     }
 
     private struct RowContent: Equatable {
@@ -151,7 +149,7 @@ final class SettingsViewController: TableController {
         case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills]
         case .environment: [.toolchain, .sdks, .apps, .templates]
         case .other: [.storage, .git, .weChat, .foregroundBackground]
-        case .about: [.version, .licenses, .logs]
+        case .about: [.about]
         }
     }
 
@@ -174,7 +172,7 @@ final class SettingsViewController: TableController {
         case .agent: String(localized: "Agent")
         case .environment: String(localized: "Environment")
         case .other: String(localized: "Other", table: "Settings")
-        case .about: String(localized: "About")
+        case .about: nil
         }
     }
 
@@ -253,31 +251,12 @@ final class SettingsViewController: TableController {
         case .git:
             content.text = String(localized: "Git")
             content.leadingGlyph(.git)
-        case .version:
-            let info = Bundle.main.infoDictionary
-            let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-            let build = info?["CFBundleVersion"] as? String ?? "?"
-            content.text = String(localized: "Version")
-            content.secondaryText = "\(version) (\(build))"
-            content.leadingGlyph(.version)
-            cell.accessoryType = .none
-            cell.selectionStyle = .none
-        case .licenses:
-            content.text = String(localized: "Open Source Licenses")
-            content.leadingGlyph(.licenses)
-        case .logs:
-            content.text = String(localized: "Logs")
-            content.leadingGlyph(.logs)
+        case .about:
+            content.text = String(localized: "About")
+            content.leadingGlyph(.info)
         }
         cell.contentConfiguration = content
         return cell
-    }
-
-    override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
-        if case .version = dataSource.value(at: indexPath)?.row {
-            return false
-        }
-        return true
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -304,9 +283,7 @@ final class SettingsViewController: TableController {
         case .foregroundBackground: page = ForegroundBackgroundController()
         case .weChat: page = ChannelController()
         case .git: page = GitSettingsController()
-        case .licenses: page = LicensesViewController()
-        case .logs: page = LogsController()
-        case .version: return
+        case .about: page = AboutController()
         }
         navigationController?.pushViewController(page, animated: true)
     }

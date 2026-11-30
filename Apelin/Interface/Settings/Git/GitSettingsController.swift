@@ -54,8 +54,8 @@ final class GitSettingsController: TableController {
 
     private let nameField = UITextField()
     private let emailField = UITextField()
-    @objc private dynamic lazy var nameCell = Self.cell(containing: nameField)
-    @objc private dynamic lazy var emailCell = Self.cell(containing: emailField)
+    @objc private dynamic lazy var nameCell = Self.cell(containing: nameField, symbolName: "person")
+    @objc private dynamic lazy var emailCell = Self.cell(containing: emailField, symbolName: "envelope")
     private lazy var flow = DistributionRepositoryFlow(presenter: self) { [weak self] in self?.load() }
 
     @objc private dynamic lazy var saveItem = UIBarButtonItem(
@@ -306,15 +306,29 @@ final class GitSettingsController: TableController {
     }
 
     /// A field filling the row's margins; the field is the element, not the row.
-    @objc dynamic static func cell(containing field: UITextField) -> UITableViewCell {
+    @objc dynamic static func cell(containing field: UITextField, symbolName: String) -> UITableViewCell {
         UITableViewCell(style: .default, reuseIdentifier: nil).then { cell in
             cell.selectionStyle = .none
             cell.isAccessibilityElement = false
+            let icon = UIImageView(image: UIImage(
+                systemName: symbolName,
+                withConfiguration: UIImage.SymbolConfiguration(textStyle: .body),
+            ))
+            icon.tintColor = .secondaryLabel
+            icon.contentMode = .scaleAspectFit
+            icon.isAccessibilityElement = false
+            icon.accessibilityLabel = ""
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(icon)
             field.translatesAutoresizingMaskIntoConstraints = false
             cell.contentView.addSubview(field)
             let margins = cell.contentView.layoutMarginsGuide
             NSLayoutConstraint.activate([
-                field.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+                icon.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+                icon.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: SettingsGlyph.size.width),
+                icon.heightAnchor.constraint(equalToConstant: SettingsGlyph.size.height),
+                field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
                 field.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
                 field.topAnchor.constraint(equalTo: margins.topAnchor),
                 field.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
