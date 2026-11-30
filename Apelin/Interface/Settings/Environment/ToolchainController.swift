@@ -176,6 +176,7 @@ final class ToolchainController: TableController {
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             var content = UIListContentConfiguration.cell()
             content.text = Self.taskTitle(handle)
+            content.leadingGlyph(.toolchains)
             cell.contentConfiguration = content
             cell.accessoryType = .disclosureIndicator
             return cell
@@ -191,6 +192,7 @@ final class ToolchainController: TableController {
             content.text = ToolchainDetailController.name(of: record)
             content.secondaryText = lines.isEmpty ? nil : lines.joined(separator: "\n")
             content.secondaryTextProperties.color = .secondaryLabel
+            content.leadingGlyph(.toolchains)
 
             cell.contentConfiguration = content
             cell.accessoryType = .disclosureIndicator

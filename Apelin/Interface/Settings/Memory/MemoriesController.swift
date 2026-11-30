@@ -67,6 +67,7 @@ final class MemoriesController: TableController {
                 content.text = record.title
                 content.secondaryText = record.body
                 content.secondaryTextProperties.numberOfLines = 2
+                content.leadingGlyph(.memories)
                 cell.accessoryType = .disclosureIndicator
                 cell.selectionStyle = .default
             } else {

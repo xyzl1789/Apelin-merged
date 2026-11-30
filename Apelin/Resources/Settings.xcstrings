@@ -1,0 +1,24 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Other": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "أخرى" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Sonstiges" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Other" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Otros" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autres" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Altro" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "その他" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "기타" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Outros" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Другое" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Khác" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "其他" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "其他" } }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -344,6 +344,8 @@ final class GitBranchesPage: UIViewController, GitPage {
         var configuration = UIButton.Configuration.plain()
         configuration.title = String(localized: "Base branch")
         configuration.subtitle = start
+        configuration.image = GitIcon.image(GitIcon.Name.branch, pointSize: 15)
+        configuration.imagePadding = GitTheme.Space.xs
         configuration.baseForegroundColor = GitTheme.onSurface
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         configuration.background.strokeColor = GitTheme.outline
@@ -361,7 +363,7 @@ final class GitBranchesPage: UIViewController, GitPage {
             }
         })
         let checkout = GitSwitchRow(title: String(localized: "Create and Switch"), isOn: true)
-        let create = GitButtons.primary(title: String(localized: "Create"))
+        let create = GitButtons.primary(title: String(localized: "Create"), symbol: GitIcon.Name.branch)
         create.isEnabled = false
         name.field.addAction(UIAction { _ in
             create.isEnabled = !name.text.trimmingCharacters(in: .whitespaces).isEmpty
@@ -408,7 +410,7 @@ final class GitBranchesPage: UIViewController, GitPage {
             $0.textColor = GitTheme.onSurfaceVariant
             $0.numberOfLines = 0
         }
-        let create = GitButtons.primary(title: String(localized: "Create"))
+        let create = GitButtons.primary(title: String(localized: "Create"), symbol: GitIcon.Name.tag)
         create.isEnabled = false
         name.field.addAction(UIAction { _ in
             create.isEnabled = !name.text.trimmingCharacters(in: .whitespaces).isEmpty

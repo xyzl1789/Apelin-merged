@@ -11,10 +11,7 @@ final class SettingsViewController: TableController {
         case chat
         case agent
         case environment
-        case storage
-        case git
-        case background
-        case plugins
+        case other
         case about
     }
 
@@ -153,10 +150,7 @@ final class SettingsViewController: TableController {
         case .chat: [.preferences]
         case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills]
         case .environment: [.toolchain, .sdks, .apps, .templates]
-        case .storage: [.storage]
-        case .git: [.git]
-        case .background: [.foregroundBackground]
-        case .plugins: [.weChat]
+        case .other: [.storage, .git, .weChat, .foregroundBackground]
         case .about: [.version, .licenses, .logs]
         }
     }
@@ -179,11 +173,7 @@ final class SettingsViewController: TableController {
         case .chat: nil
         case .agent: String(localized: "Agent")
         case .environment: String(localized: "Environment")
-        // 这一行自己就是名字。
-        case .storage: nil
-        case .git: nil
-        case .background: nil
-        case .plugins: String(localized: "Plugins")
+        case .other: String(localized: "Other", table: "Settings")
         case .about: String(localized: "About")
         }
     }
@@ -193,11 +183,7 @@ final class SettingsViewController: TableController {
         case .chat: nil
         case .agent: nil
         case .environment: nil
-        case .storage: nil
-        case .background: nil
-        case .plugins: nil
-        case .git:
-            String(localized: "The author of your commits, your GitHub account, and the package repository your releases are published to.")
+        case .other: nil
         case .about: nil
         }
     }

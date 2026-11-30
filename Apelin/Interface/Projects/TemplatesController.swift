@@ -96,6 +96,7 @@ final class TemplatesController: TableController {
             .map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
         content.textProperties.numberOfLines = 1
         content.secondaryTextProperties.numberOfLines = 1
+        content.leadingGlyph(.templates)
         cell.contentConfiguration = content
         cell.accessoryType = .none
         cell.selectionStyle = .none

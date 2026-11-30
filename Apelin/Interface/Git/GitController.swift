@@ -115,10 +115,10 @@ final class GitController: UIViewController {
         $0.distribution = .fillEqually
     }
 
-    private let tabs = GitGlassTabs(titles: [
-        String(localized: "Status"),
-        String(localized: "Branches"),
-        String(localized: "Commits"),
+    private let tabs = GitGlassTabs(items: [
+        .init(title: String(localized: "Status"), symbol: GitIcon.Name.fileText),
+        .init(title: String(localized: "Branches"), symbol: GitIcon.Name.branch),
+        .init(title: String(localized: "Commits"), symbol: GitIcon.Name.commit),
     ])
 
     private let spinner = UIActivityIndicatorView(style: .medium)

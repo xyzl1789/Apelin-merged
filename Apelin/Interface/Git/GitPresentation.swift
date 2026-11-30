@@ -474,11 +474,13 @@ final class GitCopyButton: UIButton {
     private let run: () -> Void
     private var restoreWorkItem: DispatchWorkItem?
 
-    init(title: String, action: @escaping () -> Void) {
+    init(title: String, symbol: String? = nil, action: @escaping () -> Void) {
         restingTitle = title
         run = action
         var configuration = UIButton.Configuration.plain()
         configuration.title = title
+        configuration.image = symbol.flatMap { GitIcon.image($0, pointSize: 14) }
+        configuration.imagePadding = GitTheme.Space.xs
         configuration.baseForegroundColor = GitTheme.primary
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
         configuration.titleTextAttributesTransformer = .git(GitTheme.labelMedium)
@@ -587,15 +589,17 @@ enum GitButtons {
     /// A word that copies something: tapped, it says it copied, then goes
     /// back to what it was a second later — the button itself is the answer,
     /// so nothing is put over the page.
-    static func copy(title: String, action: @escaping () -> Void) -> UIButton {
-        let button = GitCopyButton(title: title, action: action)
+    static func copy(title: String, symbol: String? = nil, action: @escaping () -> Void) -> UIButton {
+        let button = GitCopyButton(title: title, symbol: symbol, action: action)
         return button
     }
 
     /// A word at the end of a group's header.
-    static func text(title: String) -> UIButton {
+    static func text(title: String, symbol: String? = nil) -> UIButton {
         var configuration = UIButton.Configuration.plain()
         configuration.title = title
+        configuration.image = symbol.flatMap { GitIcon.image($0, pointSize: 14) }
+        configuration.imagePadding = GitTheme.Space.xs
         configuration.baseForegroundColor = GitTheme.primary
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
         configuration.titleTextAttributesTransformer = .git(GitTheme.labelMedium)

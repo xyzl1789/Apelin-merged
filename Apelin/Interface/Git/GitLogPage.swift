@@ -424,6 +424,11 @@ private final class GitLogCommitCell: UITableViewCell {
         $0.setContentHuggingPriority(.required, for: .horizontal)
         $0.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
+    private let authorIcon = UIImageView(image: GitIcon.image(GitIcon.Name.author, pointSize: 11)).then {
+        $0.tintColor = GitTheme.onSurfaceVariant
+        $0.contentMode = .scaleAspectFit
+        $0.isAccessibilityElement = false
+    }
     private let author = UILabel().then {
         $0.font = GitTheme.labelSmall
         $0.adjustsFontForContentSizeCategory = true
@@ -499,11 +504,12 @@ private final class GitLogCommitCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private func hashAuthorRow() -> UIView {
-        let row = UIStackView(arrangedSubviews: [hashLabel, author, date]).then {
+        let row = UIStackView(arrangedSubviews: [hashLabel, authorIcon, author, date]).then {
             $0.axis = .horizontal
             $0.spacing = GitTheme.Space.sm
             $0.alignment = .center
         }
+        authorIcon.snp.makeConstraints { make in make.size.equalTo(12) }
         author.setContentHuggingPriority(.defaultLow, for: .horizontal)
         date.setContentCompressionResistancePriority(.required, for: .horizontal)
         return row
@@ -727,6 +733,17 @@ private final class GitCommitDetailContent: UIView {
             $0.adjustsFontForContentSizeCategory = true
             $0.textColor = GitTheme.onSurfaceVariant
         }
+        let authorIcon = UIImageView(image: GitIcon.image(GitIcon.Name.author, pointSize: 13)).then {
+            $0.tintColor = GitTheme.onSurfaceVariant
+            $0.contentMode = .scaleAspectFit
+            $0.isAccessibilityElement = false
+        }
+        let authorRow = UIStackView(arrangedSubviews: [authorIcon, author]).then {
+            $0.axis = .horizontal
+            $0.alignment = .center
+            $0.spacing = GitTheme.Space.xs
+        }
+        authorIcon.snp.makeConstraints { make in make.size.equalTo(14) }
         let hash = UILabel().then {
             $0.text = commit.id
             $0.font = GitTheme.mono(11)
@@ -739,8 +756,8 @@ private final class GitCommitDetailContent: UIView {
             $0.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             $0.setContentHuggingPriority(.defaultLow, for: .horizontal)
         }
-        let shortCopy = GitButtons.copy(title: String(localized: "Copy short hash")) { onCopyShort() }
-        let fullCopy = GitButtons.copy(title: String(localized: "Copy full hash")) { onCopyFull() }
+        let shortCopy = GitButtons.copy(title: String(localized: "Copy short hash"), symbol: GitIcon.Name.copy) { onCopyShort() }
+        let fullCopy = GitButtons.copy(title: String(localized: "Copy full hash"), symbol: GitIcon.Name.copy) { onCopyFull() }
         hash.snp.makeConstraints { make in
             make.width.lessThanOrEqualTo(150)
             make.width.greaterThanOrEqualTo(60)
@@ -780,7 +797,7 @@ private final class GitCommitDetailContent: UIView {
             $0.spacing = GitTheme.Space.sm
         }
         if !rest.isEmpty { stack.addArrangedSubview(bodyLabel) }
-        stack.addArrangedSubview(author)
+        stack.addArrangedSubview(authorRow)
         stack.addArrangedSubview(hashRow)
         stack.addArrangedSubview(actions)
         let merging = commit.parents.count > 1

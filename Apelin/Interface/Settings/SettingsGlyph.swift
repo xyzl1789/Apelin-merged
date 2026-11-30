@@ -25,6 +25,7 @@ enum SettingsGlyph {
     case info, measureModels, measureInterval, measurementHistory
     case excludedProviders, excludedModels
     case notifications, backgroundLock, runningIndicator, lockIndicator
+    case repositoryCreate, repositoryLink, gitHubSignedIn, gitHubSignIn
 
     /// 沿用上游最终版的小图标占位，不改变现有表格的行高或内边距。
     static let slot = CGSize(width: 22, height: 22)
@@ -73,6 +74,10 @@ enum SettingsGlyph {
         case .importFile: UIImage(systemName: "square.and.arrow.down", withConfiguration: configuration)
         case .selfTest: UIImage(systemName: "checkmark.seal", withConfiguration: configuration)
         case .folder: UIImage(systemName: "folder", withConfiguration: configuration)
+        case .repositoryCreate: UIImage(systemName: "folder.badge.plus", withConfiguration: configuration)
+        case .repositoryLink: UIImage(systemName: "link", withConfiguration: configuration)
+        case .gitHubSignedIn: UIImage(systemName: "checkmark.seal", withConfiguration: configuration)
+        case .gitHubSignIn: UIImage(systemName: "person.crop.circle.badge.plus", withConfiguration: configuration)
         case .live: UIImage(systemName: "dot.radiowaves.left.and.right", withConfiguration: configuration)
         case .wipe: UIImage(systemName: "trash", withConfiguration: configuration)
         case .share: UIImage(systemName: "square.and.arrow.up", withConfiguration: configuration)

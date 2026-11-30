@@ -342,7 +342,10 @@ final class GitSettingsController: TableController {
             cell.selectionStyle = .none
             return cell
         case let .gitHubAccount(login):
-            return valueCell(String(localized: "Signed In"), login)
+            return valueCell(
+                String(localized: "Signed In"), login,
+                glyph: .gitHubSignedIn, tint: .systemGreen,
+            )
         case let .repository(repository):
             let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
             var content = UIListContentConfiguration.stackedValueCell()
@@ -374,6 +377,12 @@ final class GitSettingsController: TableController {
             default: String(localized: "Link Repository…")
             }
             content.textProperties.color = .tintColor
+            switch row {
+            case .gitHubSignIn: content.leadingGlyph(.gitHubSignIn)
+            case .createRepository: content.leadingGlyph(.repositoryCreate)
+            case .linkRepository: content.leadingGlyph(.repositoryLink)
+            default: break
+            }
             cell.contentConfiguration = content
             cell.accessibilityTraits.insert(.button)
             if case .createRepository = row, isPreparingCreation {
@@ -385,6 +394,24 @@ final class GitSettingsController: TableController {
             }
             return cell
         }
+    }
+
+    private func valueCell(
+        _ text: String,
+        _ value: String,
+        glyph: SettingsGlyph,
+        tint: UIColor? = nil,
+    ) -> UITableViewCell {
+        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        var content = UIListContentConfiguration.valueCell()
+        content.text = text
+        content.secondaryText = value
+        content.textProperties.numberOfLines = 1
+        content.secondaryTextProperties.numberOfLines = 1
+        content.leadingGlyph(glyph, tint: tint)
+        cell.contentConfiguration = content
+        cell.selectionStyle = .none
+        return cell
     }
 
     @objc private dynamic func valueCell(_ text: String, _ value: String) -> UITableViewCell {

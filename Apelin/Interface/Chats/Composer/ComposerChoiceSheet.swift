@@ -200,12 +200,17 @@ final class ComposerChoiceSheet: UIViewController {
                 header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 if let open = group.quota {
                     let icon = UIButton(type: .system)
-                    icon.setImage(UIImage(systemName: "chart.bar"), for: .normal)
-                    icon.tintColor = .secondaryLabel
-                    icon.accessibilityLabel = String(localized: "账号用量", table: "Quota")
-                    icon.accessibilityValue = title
-                    icon.widthAnchor.constraint(equalToConstant: 44).isActive = true
-                    icon.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+                    icon.setImage(
+                        UIImage(
+                            systemName: "chart.bar",
+                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold),
+                        ),
+                        for: .normal,
+                    )
+                    icon.tintColor = .tertiaryLabel
+                    icon.accessibilityLabel = String(localized: "Provider Quota", table: "Quota")
+                    icon.setContentHuggingPriority(.required, for: .horizontal)
+                    icon.setContentCompressionResistancePriority(.required, for: .horizontal)
                     icon.addAction(UIAction { _ in open() }, for: .primaryActionTriggered)
                     headingRow.addArrangedSubview(icon)
                 }

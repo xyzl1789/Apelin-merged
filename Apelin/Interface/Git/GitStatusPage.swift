@@ -13,6 +13,7 @@ struct GitHeader {
     var action: String?
     var actionEnabled = true
     var actionTint: UIColor?
+    var actionSymbol: String?
 }
 
 struct GitFileItem {
@@ -146,6 +147,7 @@ final class GitStatusPage: UIViewController, GitPage {
                     title: String(localized: "Conflicts (\(conflictedFiles.count))"),
                     action: isMerging ? String(localized: "Abort Merge") : nil,
                     actionEnabled: !busy,
+                    actionSymbol: isMerging ? GitIcon.Name.close : nil,
                 )))
                 appendFiles(conflictedFiles, to: &items)
             } else if isMerging {
@@ -156,6 +158,7 @@ final class GitStatusPage: UIViewController, GitPage {
                     title: String(localized: "Staged (\(stagedFiles.count))"),
                     action: String(localized: "Unstage all"),
                     actionEnabled: !busy,
+                    actionSymbol: GitIcon.Name.minus,
                 )))
                 appendFiles(stagedFiles, to: &items)
             }
@@ -164,6 +167,7 @@ final class GitStatusPage: UIViewController, GitPage {
                     title: String(localized: "Modified (\(modifiedFiles.count))"),
                     action: String(localized: "Revert all"),
                     actionEnabled: !busy,
+                    actionSymbol: GitIcon.Name.rotate,
                 )))
                 appendFiles(modifiedFiles, to: &items)
             }
@@ -1167,6 +1171,8 @@ private final class GitHeaderCell: UITableViewCell {
             button.isHidden = false
             var configuration = button.configuration
             configuration?.title = title
+            configuration?.image = header.actionSymbol.flatMap { GitIcon.image($0, pointSize: 14) }
+            configuration?.imagePadding = GitTheme.Space.xs
             configuration?.baseForegroundColor = header.actionTint ?? GitTheme.primary
             button.configuration = configuration
             button.isEnabled = header.actionEnabled
@@ -1494,7 +1500,7 @@ private final class GitMergeBannerCell: UITableViewCell {
             $0.textColor = GitTheme.onSurfaceVariant
             $0.numberOfLines = 0
         }
-        let abort = GitButtons.text(title: String(localized: "Abort Merge"))
+        let abort = GitButtons.text(title: String(localized: "Abort Merge"), symbol: GitIcon.Name.close)
         var abortConfiguration = abort.configuration
         abortConfiguration?.baseForegroundColor = GitTheme.error
         abort.configuration = abortConfiguration

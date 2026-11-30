@@ -200,10 +200,13 @@ final class GitDiffPage: UIViewController {
         messageIcon.isHidden = true
         // A file that did not load is worth another try: the repository may
         // have been busy or the read may have lost a race with a checkout.
-        retryButton.setTitle(String(localized: "Try Again"), for: .normal)
-        retryButton.titleLabel?.font = GitTheme.bodyMedium
-        retryButton.titleLabel?.adjustsFontForContentSizeCategory = true
-        retryButton.setTitleColor(GitTheme.primary, for: .normal)
+        var retryConfiguration = UIButton.Configuration.plain()
+        retryConfiguration.title = String(localized: "Try Again")
+        retryConfiguration.image = GitIcon.image(GitIcon.Name.refresh, pointSize: 16)
+        retryConfiguration.imagePadding = GitTheme.Space.xs
+        retryConfiguration.baseForegroundColor = GitTheme.primary
+        retryConfiguration.titleTextAttributesTransformer = .git(GitTheme.bodyMedium)
+        retryButton.configuration = retryConfiguration
         retryButton.isHidden = true
         retryButton.addAction(UIAction { [weak self] _ in
             self?.load()

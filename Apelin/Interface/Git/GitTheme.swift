@@ -160,6 +160,7 @@ enum GitIcon {
         static let back = "chevron.left"
         static let close = "xmark"
         static let key = "key"
+        static let author = "person"
         static let refresh = "arrow.clockwise"
         static let chevronDown = "chevron.down"
         static let chevronRight = "chevron.right"

@@ -26,7 +26,7 @@ final class GitCommitDialogController: UIViewController {
     private var generateTask: Task<Void, Never>?
 
     private let commitButton = GitGlassButton.make(
-        title: String(localized: "Commit"), prominent: true,
+        title: String(localized: "Commit"), symbol: GitIcon.Name.check, prominent: true,
     )
     private let types = ["feat", "fix", "refactor", "chore", "docs", "style", "perf", "test"]
 
@@ -397,7 +397,7 @@ final class GitStashSheetContent: UIView {
         }
         header.addSubview(title)
         if !stashes.isEmpty {
-            let clear = GitButtons.text(title: String(localized: "Clear All"))
+            let clear = GitButtons.text(title: String(localized: "Clear All"), symbol: GitIcon.Name.trash)
             clear.tintColor = GitTheme.error
             var configuration = clear.configuration
             configuration?.baseForegroundColor = GitTheme.error
@@ -511,8 +511,8 @@ final class GitStashSheetContent: UIView {
             $0.adjustsFontForContentSizeCategory = true
             $0.textColor = GitTheme.onSurfaceVariant
         }
-        let pop = GitButtons.text(title: String(localized: "Pop"))
-        let apply = GitButtons.text(title: String(localized: "Apply"))
+        let pop = GitButtons.text(title: String(localized: "Pop"), symbol: GitIcon.Name.download)
+        let apply = GitButtons.text(title: String(localized: "Apply"), symbol: GitIcon.Name.copy)
         let drop = UIButton(type: .system)
         drop.setImage(GitIcon.image(GitIcon.Name.trash, pointSize: 15), for: .normal)
         drop.tintColor = GitTheme.error

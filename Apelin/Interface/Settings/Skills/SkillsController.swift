@@ -163,6 +163,7 @@ final class SkillsController: TableController {
             cell.accessoryType = .none
             cell.selectionStyle = .none
         }
+        content.leadingGlyph(.skills)
         cell.contentConfiguration = content
         return cell
     }
