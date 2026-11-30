@@ -1129,7 +1129,8 @@ actor ToolRunner {
                 title: arguments.argNonEmptyString("title"),
                 target: facts.targetProject,
                 brief: brief,
-                approvalMode: ApelinProtocol.ApprovalMode(rawValue: policy.mode.rawValue) ?? .confirm,
+                approvalMode: ApelinProtocol.ApprovalMode(rawValue: policy.mode.rawValue)
+                    ?? ApelinProtocol.ApprovalMode.confirm,
                 asksBeforeScreen: policy.asksBeforeScreen,
                 allowsUnlock: policy.allowsUnlock,
             )))
