@@ -2,11 +2,9 @@ import ApelinCore
 import Then
 import UIKit
 
-/// Settings ▸ Agent ▸ Prompt Injection. The page is laid out after Dylix's
-/// persona workbench: a status card on top, a 「配置库」 section whose header
-/// carries the item count, and one card per configuration. Tapping a card
-/// opens its editor; the circular button on its right switches to manual and
-/// selects it. Search, preview and management actions sit in the toolbar.
+/// Settings ▸ Agent ▸ Prompt Injection. The page shows the injection status
+/// and persona library. Tapping a card opens its editor; the circular button
+/// selects it manually. The toolbar provides adding and searching personas.
 final class PromptInjectionController: TableController, UISearchResultsUpdating {
     private enum Section: Hashable { case status, library, empty }
     private enum Row: Equatable {
@@ -20,8 +18,8 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
             mode: String,
             detail: String,
             info: String,
-            state: String,
             selected: Bool,
+            recommended: Bool,
         )
         case empty(query: Bool)
     }
@@ -65,21 +63,7 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
             primaryAction: UIAction { [weak self] _ in self?.add() },
         )
         add.accessibilityLabel = String(localized: "Add Persona")
-        let more = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis.circle"),
-            menu: UIMenu(children: [
-                UIAction(
-                    title: String(localized: "Preview Injection"),
-                    image: UIImage(systemName: "doc.text.magnifyingglass"),
-                ) { [weak self] _ in self?.preview() },
-                UIAction(
-                    title: String(localized: "Configuration Management"),
-                    image: UIImage(systemName: "slider.horizontal.3"),
-                ) { [weak self] _ in self?.manage() },
-            ]),
-        )
-        more.accessibilityLabel = String(localized: "More Options")
-        navigationItem.rightBarButtonItems = [add, more]
+        navigationItem.rightBarButtonItems = [add]
 
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
@@ -101,9 +85,9 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         dataSource.footerTitle = { section in
             switch section {
             case .status:
-                return String(localized: "A persona's text is prepended to every conversation. Automatic rules match the model selected for that conversation when its request is sent.", table: "PromptInjection")
+                return String(localized: "A persona's text is prepended to every conversation. An automatic persona matching the model takes over from the manual one.")
             case .library:
-                return String(localized: "Card states preview the global default model, so another conversation model can change the result. The round button only selects or clears the manual fallback; an automatic match takes precedence.", table: "PromptInjection")
+                return String(localized: "Automatic configurations are matched against the model at send time. Tap the round button on a card to select it manually.")
             case .empty:
                 return nil
             }
@@ -132,7 +116,6 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
                 || persona.body.localizedCaseInsensitiveContains(query)
         }
         let effective = PersonaResolver.resolve(snapshot, model: currentModel)
-        let automaticMatchIDs = Set(PersonaResolver.matchingAutomatic(snapshot, model: currentModel).map(\.id))
         var sections: [(Section, [Row])] = [
             (.status, [.status(text: Self.statusText(snapshot: snapshot))]),
         ]
@@ -149,15 +132,9 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
                     detail: persona.matchMode == .automatic && !persona.modelPatterns.isEmpty
                         ? persona.modelPatterns.joined(separator: ", ")
                         : String(persona.body.utf8.count) + " B",
-                    info: Self.info(for: persona),
-                    state: Self.stateText(
-                        for: persona,
-                        snapshot: snapshot,
-                        currentModel: currentModel,
-                        effective: effective,
-                        automaticMatchIDs: automaticMatchIDs,
-                    ),
+                    info: Self.info(for: persona, snapshot: snapshot, currentModel: currentModel),
                     selected: selected,
+                    recommended: effective?.id == persona.id && persona.matchMode == .automatic,
                 )
             }))
         }
@@ -180,57 +157,19 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         Preferences.DefaultModels.selection(for: .derivedConversation)?.model
     }
 
-    private static func info(for persona: Persona) -> String {
-        [
+    private static func info(for persona: Persona, snapshot: PersonaSnapshot, currentModel: String?) -> String {
+        let effective = PersonaResolver.resolve(snapshot, model: currentModel)
+        var parts: [String] = [
             persona.pinned ? String(localized: "Pin") : String(localized: "Self-created"),
             String(persona.body.utf8.count) + " B",
-        ].joined(separator: " · ")
-    }
-
-    private static func stateText(
-        for persona: Persona,
-        snapshot: PersonaSnapshot,
-        currentModel: String?,
-        effective: Persona?,
-        automaticMatchIDs: Set<String>,
-    ) -> String {
-        guard snapshot.enabled else {
-            return String(
-                localized: persona.matchMode == .automatic ? "Automatic rule · injection is off" : "Manual selection · injection is off",
-                table: "PromptInjection",
-            )
+        ]
+        if effective?.id == persona.id && persona.matchMode == .automatic {
+            parts.append(String(localized: "Recommended for current model"))
         }
-        guard !persona.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return String(localized: "No text to inject", table: "PromptInjection")
+        if snapshot.activeID == persona.id && persona.matchMode == .manual {
+            parts.append(String(localized: "Active"))
         }
-
-        if persona.matchMode == .automatic {
-            guard currentModel != nil else {
-                return String(localized: "Waiting for an automatic match · no global preview model", table: "PromptInjection")
-            }
-            if automaticMatchIDs.contains(persona.id) {
-                return String(
-                    localized: effective?.id == persona.id
-                        ? "Automatic match in preview"
-                        : "Matched in preview · lower priority",
-                    table: "PromptInjection",
-                )
-            }
-            return String(localized: "Waiting for an automatic match in preview", table: "PromptInjection")
-        }
-
-        guard snapshot.activeID == persona.id else {
-            return String(localized: "Manual configuration not selected", table: "PromptInjection")
-        }
-        guard currentModel != nil else {
-            return String(localized: "Manual fallback selected · no global preview model", table: "PromptInjection")
-        }
-        return String(
-            localized: effective?.id == persona.id
-                ? "Manual active in preview"
-                : "Manual fallback · automatic match takes priority",
-            table: "PromptInjection",
-        )
+        return parts.joined(separator: " · ")
     }
 
     // MARK: - Cells
@@ -239,7 +178,7 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         switch row {
         case let .status(text):
             return statusCell(in: tableView, text: text)
-        case let .persona(id, name, mode, detail, info, state, selected):
+        case let .persona(id, name, mode, detail, info, selected, recommended):
             return personaCell(
                 in: tableView,
                 id: id,
@@ -247,8 +186,8 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
                 mode: mode,
                 detail: detail,
                 info: info,
-                state: state,
                 selected: selected,
+                recommended: recommended,
             )
         case let .empty(query):
             let cell = cardCell(in: tableView, identifier: "empty")
@@ -276,30 +215,13 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         let status = Self.label(text, style: .subheadline, color: .secondaryLabel)
         status.accessibilityIdentifier = "persona-status"
 
-        let preview = Self.button(
-            title: String(localized: "Preview Injection"),
-            symbol: "doc.text.magnifyingglass",
-            identifier: "persona-preview",
-        ) { [weak self] in self?.preview() }
-        let manage = Self.button(
-            title: String(localized: "Configuration Management"),
-            symbol: "slider.horizontal.3",
-            identifier: "persona-management",
-        ) { [weak self] in self?.manage() }
-        let actions = UIStackView(arrangedSubviews: [preview, manage])
-        actions.axis = UITraitCollection.current.preferredContentSizeCategory.isAccessibilityCategory
-            ? .vertical : .horizontal
-        actions.distribution = .fillEqually
-        actions.spacing = 9
-
         let top = UIStackView(arrangedSubviews: [title, switchView])
         top.axis = .horizontal
         top.alignment = .center
         top.spacing = 12
-        let stack = UIStackView(arrangedSubviews: [top, status, actions])
+        let stack = UIStackView(arrangedSubviews: [top, status])
         stack.axis = .vertical
         stack.spacing = 10
-        stack.setCustomSpacing(14, after: status)
         stack.translatesAutoresizingMaskIntoConstraints = false
         cell.surface.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -318,51 +240,38 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         mode: String,
         detail: String,
         info: String,
-        state: String,
         selected: Bool,
+        recommended: Bool,
     ) -> UITableViewCell {
         let cell = cardCell(in: tableView, identifier: "persona")
-        let chosen = selected
+        let chosen = selected || recommended
         cell.chosen = chosen
         let title = Self.label(name, style: .headline, color: .label)
         let summary = Self.label(detail, style: .subheadline, color: .secondaryLabel)
         summary.numberOfLines = 2
         let pill = Self.modePill(mode, chosen: chosen)
-        let stateLabel = Self.label(state, style: .subheadline, color: .secondaryLabel)
-        stateLabel.accessibilityIdentifier = "persona-state-" + id
         let metadata = Self.label(info, style: .caption1, color: .secondaryLabel)
-        let tags = UIStackView(arrangedSubviews: [pill, stateLabel])
+        let tags = UIStackView(arrangedSubviews: [pill, metadata])
         tags.axis = UITraitCollection.current.preferredContentSizeCategory.isAccessibilityCategory
             ? .vertical : .horizontal
         tags.spacing = 8
         tags.alignment = tags.axis == .vertical ? .leading : .center
         pill.setContentHuggingPriority(.required, for: .horizontal)
-        stateLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let text = UIStackView(arrangedSubviews: [title, summary, tags, metadata])
+        metadata.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let text = UIStackView(arrangedSubviews: [title, summary, tags])
         text.axis = .vertical
         text.spacing = 7
         text.translatesAutoresizingMaskIntoConstraints = false
 
         let choose = UIButton(type: .system)
-        let symbol = selected ? "person.crop.circle.fill" : "person.crop.circle"
+        let symbol = selected ? "checkmark.circle.fill" : "circle"
         choose.setImage(
             UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 25, weight: .regular)),
             for: .normal,
         )
         choose.tintColor = selected ? Self.accent : .tertiaryLabel
         choose.translatesAutoresizingMaskIntoConstraints = false
-        choose.accessibilityLabel = String(
-            localized: selected ? "Deselect manual selection" : "Select manually",
-            table: "PromptInjection",
-        ) + "：" + name
-        choose.accessibilityValue = String(
-            localized: selected ? "Selected manually" : "Not selected manually",
-            table: "PromptInjection",
-        )
-        choose.accessibilityHint = String(
-            localized: "This button controls only the manual fallback; an automatic match takes priority.",
-            table: "PromptInjection",
-        )
+        choose.accessibilityLabel = (selected ? String(localized: "Deselect ") : String(localized: "Select ")) + name
         choose.accessibilityIdentifier = "persona-select-" + id
         choose.addAction(UIAction { [weak self] _ in self?.select(id) }, for: .touchUpInside)
 
@@ -378,24 +287,8 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
             choose.heightAnchor.constraint(equalToConstant: 44),
             choose.centerYAnchor.constraint(equalTo: cell.surface.centerYAnchor),
         ])
-        let manualActionTitle = String(
-            localized: selected ? "Deselect manual selection" : "Select manually",
-            table: "PromptInjection",
-        ) + "：" + name
-        cell.isAccessibilityElement = true
         cell.accessibilityLabel = [name, detail, mode, info].joined(separator: "，")
-        cell.accessibilityValue = state
-        cell.accessibilityHint = String(
-            localized: "Double tap to edit. Use the custom action to select or clear the manual fallback.",
-            table: "PromptInjection",
-        )
-        cell.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: manualActionTitle) { [weak self] _ in
-                guard let self else { return false }
-                self.select(id)
-                return true
-            },
-        ]
+        cell.accessibilityHint = String(localized: "Tap to edit; the round button selects manually")
         cell.accessibilityIdentifier = "persona-row-" + id
         return cell
     }
@@ -435,32 +328,6 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         return pill
     }
 
-    private static func button(
-        title: String,
-        symbol: String,
-        identifier: String,
-        action: @escaping () -> Void,
-    ) -> UIButton {
-        var config = UIButton.Configuration.plain()
-        config.title = title
-        config.image = UIImage(systemName: symbol)
-        config.imagePadding = 6
-        config.baseForegroundColor = .label
-        config.background.backgroundColor = .tertiarySystemGroupedBackground
-        config.background.cornerRadius = 10
-        config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 10, bottom: 9, trailing: 10)
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var outgoing = incoming
-            outgoing.font = .preferredFont(forTextStyle: .subheadline)
-            return outgoing
-        }
-        let button = UIButton(configuration: config)
-        button.accessibilityIdentifier = identifier
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
-        return button
-    }
-
     static var accent: UIColor {
         UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -470,28 +337,15 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
     }
 
     private static func statusText(snapshot: PersonaSnapshot) -> String {
-        guard snapshot.enabled else { return String(localized: "Injection is off", table: "PromptInjection") }
-
+        guard snapshot.enabled else { return String(localized: "已关闭，使用默认提示") }
         let effective = PersonaResolver.resolve(snapshot, model: currentModel)
-        if let currentModel {
-            guard let effective else {
-                return String(localized: "No configuration matches the global default model", table: "PromptInjection")
-                    + " · " + currentModel
-            }
-            let source = String(
-                localized: effective.matchMode == .automatic
-                    ? "Automatic match preview"
-                    : "Manual fallback preview",
-                table: "PromptInjection",
-            )
-            return source + " · " + currentModel + " → " + effective.name
+        if let currentModel, effective?.matchMode == .automatic {
+            return String(localized: "自动：\(currentModel) → \(effective?.name ?? String(localized: "未匹配配置"))")
         }
-
-        let source = String(localized: "No global default model", table: "PromptInjection")
-        if let effective, effective.matchMode == .manual {
-            return source + " · " + String(localized: "Manual fallback", table: "PromptInjection") + " → " + effective.name
+        if effective?.matchMode == .manual {
+            return String(localized: "手动：\(effective?.name ?? "")")
         }
-        return source + " · " + String(localized: "Actual conversations use their selected model", table: "PromptInjection")
+        return String(localized: "手动模式 · 尚未选择配置")
     }
 
     // MARK: - Actions
@@ -551,17 +405,6 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
             PersonaEditorController(persona: persona, snapshot: snapshot, isNew: true),
             animated: true,
         )
-    }
-
-    private func preview() {
-        let controller = PersonaPreviewController(snapshot: snapshot)
-        navigationController?.pushViewController(controller, animated: true)
-    }
-
-    private func manage() {
-        let controller = PersonaManagementController(style: .insetGrouped)
-        controller.snapshot = snapshot
-        navigationController?.pushViewController(controller, animated: true)
     }
 
     func updateSearchResults(for searchController: UISearchController) {
