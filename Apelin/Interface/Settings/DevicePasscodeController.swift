@@ -59,7 +59,7 @@ final class DevicePasscodeController: TableController {
     private var onActive: [() -> Void] = []
 
     private let passcodeField = UITextField()
-    @objc private dynamic lazy var fieldCell = GitSettingsController.cell(containing: passcodeField)
+    @objc private dynamic lazy var fieldCell = GitSettingsController.cell(containing: passcodeField, symbolName: "key")
 
     init() {
         super.init(style: .insetGrouped)
