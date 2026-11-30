@@ -23,7 +23,7 @@ public struct ConversationCreateToolRequest: Sendable, Hashable, Codable {
     public var brief: AgentDelegationBrief?
     /// The opener's current ordinary approval policy; a child must not become
     /// stricter merely because it was opened with a brief.
-    public var approvalMode: ApprovalMode
+    public var approvalMode: ApelinProtocol.ApprovalMode
     /// The opener's current screen-consent setting, carried explicitly so a
     /// child opened after a setting change does not fall back to the default.
     public var asksBeforeScreen: Bool
@@ -35,7 +35,7 @@ public struct ConversationCreateToolRequest: Sendable, Hashable, Codable {
         title: String? = nil,
         target: ProjectIdentity? = nil,
         brief: AgentDelegationBrief? = nil,
-        approvalMode: ApprovalMode = .confirm,
+        approvalMode: ApelinProtocol.ApprovalMode = .confirm,
         asksBeforeScreen: Bool = true,
         allowsUnlock: Bool = false,
     ) {
