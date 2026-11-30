@@ -487,6 +487,28 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   token 与响应正文既不写缓存、也不进日志或回给 App。设置 ▸ Agent ▸ 自动签到在
   打开开关时立刻补签一次，并每天第一次进入前台时安静地跑一次；失败可手动点平台行
   或「全部签到」重试；「登录已过期」表示要去「模型服务商」重新登录这个账号。
+- **Qoder 两站签到只使用设备票（2026-12-01）。**
+  `ApelinAgentWorker/CheckIn/QoderCheckIn.swift` 从 `extras.deviceToken` 读取 `dt-`，
+  设备聊天或旧设备票导入才允许使用主 `access`；普通聊天 `jt-` 不发送到权益接口。
+  设备票被明确拒绝后，`AccountDesk` 只为 Qoder / Qoder CN 续期一次，使用
+  `extras.deviceRefresh`（设备聊天兼容主 `refresh`），保存完整设备对后才重试。
+  job 令牌对保持原样；设备聊天账号同步主设备对。写入排队后重查完整原凭据、
+  退出代次和重登代次，不能以旧续期覆盖重登或复活已退出账号。Qoder 的普通
+  额度续期晚返回时，只合并仍适用的聊天对，保留已先保存的新设备对；其它服务商
+  的普通写回保持原路径。Qoder 的缓存身份使用本站服务端 uid，不随令牌轮换变化。
+  活动列表缺失、业务拒绝和空领取响应
+  都不是无活动或成功；只合计确认成功活动的完整金额，部分失败保留明细。
+  其它签到适配器与成长中心不改。回归为 `QoderCheckInTests`、
+  `QoderCheckInAccountTests`；在有 Xcode / SwiftPM 的环境运行
+  `make check` 和 `swift test --package-path Packages/ApelinAgent --filter QoderCheckIn`。
+  本机检查清单通过，完整检查因缺少 xcodebuild 停止；swift-test 不存在，合成
+  回归和真实领取尚未执行。可用旧前端的语法分析不等于类型检查或测试通过。
+- **Raccoon 不是已接入的每日签到（2026-12-01）。** 商汤小浣熊官网公开代码
+  `main-app-84a588f6f2f9cdf4.js` 的 PointsService 仅证明余额、账单查询，
+  `4133-5f2760cb21522019.js` 的 dailyGrantRule 说明每日自动发放、登录延长
+  有效期。SigninHub 的 3.1.5 文档虽写桌面 grant，公开标签的实现仍是 2.63，
+  未提供此调用。不能猜领取端点，不能以 `setting_info` 的 HTTP 200、无到账弹窗
+  或每日自动发放账单冒充本次签到成功；真实领取或延长协议未核实前不加入签到枚举。
 - **积分只显示服务端真实计数，不从订阅窗口的百分比换算。** WorkBuddy 两站的
   积分包由 `QuotaCreditAdapters` 查询网页计费域，账号自带的 `billingBase`、
   `baseUrl` / `domain` 优先于默认站点；只接受 HTTPS。资源接口每页 100 包，

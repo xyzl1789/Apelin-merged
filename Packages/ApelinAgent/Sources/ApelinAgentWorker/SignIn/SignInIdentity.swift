@@ -42,6 +42,9 @@ enum SignInIdentity {
             guard let uid = text(credentials, "uid"), let site = WorkBuddySite.site(id: provider.storeID) else { return nil }
             let headers = WorkBuddyOAuth.accountHeaders(credentials, site: site)
             return Identity(user: uid, domain: (headers["X-Domain"] ?? "").lowercased(), tenant: headers["X-Enterprise-Id"] ?? "")
+        case .qoder, .qoderCN:
+            guard let uid = text(credentials, "uid") else { return nil }
+            return Identity(user: uid, domain: provider.storeID, tenant: "")
         case .trae, .traeIntl:
             guard let uid = text(credentials, TraeOAuth.userIDExtra) else { return nil }
             return Identity(user: uid, domain: provider.storeID, tenant: "")

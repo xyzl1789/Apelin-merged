@@ -46,6 +46,7 @@ public actor AccountDesk {
     private let verifyKey: @Sendable (AgentProvider, OAuthCredentials, String?) async throws -> Void
     private let quotaTransport: any QuotaHTTPTransport
     private let checkInOperation: @Sendable (CheckInPlatform, OAuthCredentials?) async -> CheckInResult
+    private let qoderCheckInRefresh: @Sendable (CheckInPlatform, OAuthCredentials) async throws -> OAuthCredentials
     /// 明确重登时递增，和退出代次一起挡住旧签到；普通令牌刷新不影响它。
     private var checkInAccountChanges: [String: UInt64] = [:]
     private var quotaCoordinators: [URL: QuotaCoordinator] = [:]
@@ -73,6 +74,7 @@ public actor AccountDesk {
         verifyKey: @escaping @Sendable (AgentProvider, OAuthCredentials, String?) async throws -> Void = ProviderKeyVerification.verify,
         quotaTransport: any QuotaHTTPTransport = URLSessionQuotaTransport.shared,
         checkInOperation: (@Sendable (CheckInPlatform, OAuthCredentials?) async -> CheckInResult)? = nil,
+        qoderCheckInRefresh: (@Sendable (CheckInPlatform, OAuthCredentials) async throws -> OAuthCredentials)? = nil,
     ) {
         self.store = store
         self.login = login
@@ -81,6 +83,7 @@ public actor AccountDesk {
         self.verifyKey = verifyKey
         self.quotaTransport = quotaTransport
         self.checkInOperation = checkInOperation ?? { await CheckInService.checkOne($0, credentials: $1) }
+        self.qoderCheckInRefresh = qoderCheckInRefresh ?? { try await QoderCheckIn.refresh($0, credentials: $1) }
     }
 
     /// 删除应用已不再提供的服务商凭据。
@@ -389,8 +392,9 @@ public actor AccountDesk {
                 }
             }
         }
-        let plan = CheckInService.prepare(targets: targets, credentials: credentials, force: force, home: home)
+        var plan = CheckInService.prepare(targets: targets, credentials: credentials, force: force, home: home)
         var response = await CheckInService.run(plan, operation: checkInOperation)
+        (response, plan) = await retryQoderCheckIns(response, plan: plan, generations: generations, changes: changes)
         response = await validCheckInResults(response, plan: plan, generations: generations, changes: changes)
         response = await refreshQuotasAfterCheckIn(response, plan: plan, generations: generations, changes: changes)
         response = await validCheckInResults(response, plan: plan, generations: generations, changes: changes)
@@ -399,6 +403,107 @@ public actor AccountDesk {
         // 不可读账号的结果不缓存成某个身份；只返回安全失败，不影响其他账号。
         response.results += unreadable.filter { isCurrentCheckIn($0.target.accountID, generations: generations, changes: changes) }
         return response
+    }
+
+    /// 仅 Qoder 两站在设备票被拒后续期一次。其他服务商绝不进入此分支。
+    /// 先核对原始凭据与账号代次，保存完整设备凭据后才重试；迟到续期不能覆盖重登。
+    private func retryQoderCheckIns(_ original: AgentCheckInResponse, plan originalPlan: CheckInService.Plan,
+                                    generations: [String: UInt64], changes: [String: UInt64]) async -> (AgentCheckInResponse, CheckInService.Plan) {
+        var response = original
+        var plan = originalPlan
+        var discarded: Set<String> = []
+        for index in response.results.indices {
+            let result = response.results[index]
+            guard QoderCheckIn.handles(result.platform), result.outcome == .failed, result.reason == .signedOut,
+                  let saved = plan.credentials[result.target.accountID] else { continue }
+            let id = result.target.accountID
+            do {
+                let before = try await store.credentials(for: id)
+                guard before == saved, isCurrentCheckIn(id, generations: generations, changes: changes) else {
+                    discarded.insert(id)
+                    continue
+                }
+                let renewed = try await qoderCheckInRefresh(result.platform, saved)
+                let current = try await store.credentials(for: id)
+                guard current == saved, isCurrentCheckIn(id, generations: generations, changes: changes) else {
+                    discarded.insert(id)
+                    continue
+                }
+                try await persistQoderRenewal(renewed, replacing: saved, accountID: id,
+                                              generations: generations, changes: changes)
+                let stored = try await store.credentials(for: id)
+                guard stored == renewed, isCurrentCheckIn(id, generations: generations, changes: changes) else {
+                    discarded.insert(id)
+                    continue
+                }
+                plan.credentials[id] = renewed
+                plan.identities[id] = SignInIdentity.cacheIdentity(renewed, provider: result.platform.provider)
+                var retried = await checkInOperation(result.platform, renewed)
+                retried.platform = result.platform
+                retried.accountID = id
+                response.results[index] = retried
+            } catch let problem as CheckInProblem {
+                response.results[index] = CheckInResult(platform: result.platform, outcome: .failed,
+                    reason: problem.reason, message: problem.detail, accountID: id)
+            } catch is CancellationError {
+                discarded.insert(id)
+            } catch {
+                response.results[index] = CheckInResult(platform: result.platform, outcome: .failed,
+                    reason: .server, message: "Qoder 续期凭据未能安全保存，请稍后重试", accountID: id)
+            }
+        }
+        response.results.removeAll { discarded.contains($0.target.accountID) }
+        return (response, plan)
+    }
+
+    /// 与现有写入队列共用顺序，但额外校验这次续期替换的完整快照。
+    private func persistQoderRenewal(_ renewed: OAuthCredentials, replacing expected: OAuthCredentials,
+                                     accountID: String, generations: [String: UInt64], changes: [String: UInt64]) async throws {
+        guard isCurrentCheckIn(accountID, generations: generations, changes: changes) else { throw CancellationError() }
+        let previous = credentialWrites[accountID]?.task
+        let writeID = UUID()
+        let write = Task {
+            if let previous { _ = await previous.result }
+            let current = try await store.credentials(for: accountID)
+            guard current == expected, isCurrentCheckIn(accountID, generations: generations, changes: changes) else {
+                throw CancellationError()
+            }
+            try await store.store(renewed, for: accountID)
+        }
+        credentialWrites[accountID] = (writeID, write)
+        defer {
+            if credentialWrites[accountID]?.id == writeID { credentialWrites[accountID] = nil }
+        }
+        try await write.value
+        guard isCurrentCheckIn(accountID, generations: generations, changes: changes) else { throw CancellationError() }
+    }
+
+    /// Qoder 普通续期与签到共用写入队列；晚到的聊天续期不能回滚设备对。
+    func persistQoderQuotaRenewal(_ renewed: OAuthCredentials, replacing expected: OAuthCredentials,
+                                 accountID: String, generation: UInt64, change: UInt64) async throws -> OAuthCredentials {
+        guard AccountIDs.belongs(accountID, to: .qoder) || AccountIDs.belongs(accountID, to: .qoderCN) else {
+            throw ApelinError(.badRequest, "此续期写入只接受 Qoder 账号")
+        }
+        let generations = [accountID: generation]
+        let changes = [accountID: change]
+        guard isCurrentCheckIn(accountID, generations: generations, changes: changes) else { throw CancellationError() }
+        let previous = credentialWrites[accountID]?.task
+        let writeID = UUID()
+        let write = Task {
+            if let previous { _ = await previous.result }
+            guard let current = try await store.credentials(for: accountID),
+                  isCurrentCheckIn(accountID, generations: generations, changes: changes) else { throw CancellationError() }
+            let merged = QoderCheckIn.mergingQuotaRenewal(renewed, replacing: expected, current: current)
+            if merged != current { try await store.store(merged, for: accountID) }
+        }
+        credentialWrites[accountID] = (writeID, write)
+        defer {
+            if credentialWrites[accountID]?.id == writeID { credentialWrites[accountID] = nil }
+        }
+        try await write.value
+        guard let adopted = try await store.credentials(for: accountID),
+              isCurrentCheckIn(accountID, generations: generations, changes: changes) else { throw CancellationError() }
+        return adopted
     }
 
     private func isCurrentCheckIn(_ id: String, generations: [String: UInt64], changes: [String: UInt64]) -> Bool {
@@ -596,6 +701,8 @@ public actor AccountDesk {
                 } else {
                     refreshers = KimiIdentity.refreshers(for: provider.storeID)
                 }
+                let qoderRefreshBase = credentials
+                let qoderRefreshChange = checkInAccountChanges[accountID, default: 0]
                 let manager = OAuthManager(source: store, providers: Self.scoped(
                     refreshers, accountID: accountID, provider: provider,
                 ))
@@ -604,7 +711,13 @@ public actor AccountDesk {
                     guard isCurrent(accountID, generation: generation) else { continue }
                     credentials.access = freshAccess
                     // OAuthManager 只更新自身内存；持久化必须再次验证账号代次。
-                    try? await persist(credentials, accountID: accountID, generation: generation)
+                    if provider == .qoder || provider == .qoderCN {
+                        guard let adopted = try? await persistQoderQuotaRenewal(credentials, replacing: qoderRefreshBase,
+                            accountID: accountID, generation: generation, change: qoderRefreshChange) else { continue }
+                        credentials = adopted
+                    } else {
+                        try? await persist(credentials, accountID: accountID, generation: generation)
+                    }
                 }
             }
             guard isCurrent(accountID, generation: generation) else { continue }
