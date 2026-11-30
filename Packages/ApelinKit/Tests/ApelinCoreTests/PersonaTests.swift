@@ -26,6 +26,20 @@ final class PersonaTests: XCTestCase {
         XCTAssertEqual(PersonaResolver.text(onlyLow, model: "Gemini"), "manual")
     }
 
+    func testAutomaticMatchesIncludesCandidatesThatLosePriority() {
+        let manual = Persona(id: "m", name: "Manual", body: "manual", matchMode: .manual)
+        let low = Persona(id: "l", name: "Low", body: "low", matchMode: .automatic, modelPatterns: ["gpt.*"], priority: 1)
+        let high = Persona(id: "h", name: "High", body: "high", matchMode: .automatic, modelPatterns: ["^GPT"], priority: 9)
+        let blank = Persona(id: "b", name: "Blank", body: "  ", matchMode: .automatic, modelPatterns: ["gpt"])
+        let snapshot = PersonaSnapshot(enabled: true, activeID: manual.id, personas: [manual, low, high, blank])
+
+        XCTAssertEqual(Set(PersonaResolver.matchingAutomatic(snapshot, model: "gpt-4o").map(\.id)), ["l", "h"])
+        XCTAssertTrue(PersonaResolver.matchingAutomatic(snapshot, model: "claude-3").isEmpty)
+        XCTAssertTrue(PersonaResolver.matchingAutomatic(PersonaSnapshot(personas: [low]), model: "gpt-4").isEmpty)
+        XCTAssertTrue(PersonaResolver.matchingAutomatic(snapshot, model: nil).isEmpty)
+        XCTAssertEqual(PersonaResolver.resolve(snapshot, model: "gpt-4o")?.id, "h")
+    }
+
     func testBlankBodiesAndInvalidPatternsNeverResolve() {
         let blank = Persona(id: "b", name: "Blank", body: "  \n ", matchMode: .automatic, modelPatterns: ["gpt"])
         let snapshot = PersonaSnapshot(enabled: true, activeID: blank.id, personas: [blank])

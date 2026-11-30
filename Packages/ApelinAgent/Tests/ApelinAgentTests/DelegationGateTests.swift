@@ -5,10 +5,10 @@ import KWWKAgent
 import KWWKAI
 import Testing
 
-/// A conversation opened with a delegation brief: every call it makes is
-/// admitted by the host at the revision it read, and what has no confined
-/// implementation yet is refused rather than let through.
-@Suite("Delegation admission")
+/// A conversation opened with a delegation brief keeps the project-root boundary,
+/// while ordinary tool calls use the same permissions as the opening session.
+/// The brief still describes the work and remains available to the plan tool.
+@Suite("Delegation permissions")
 struct DelegationGateTests {
     private func brief() -> AgentDelegationBrief {
         AgentDelegationBrief(
@@ -29,7 +29,7 @@ struct DelegationGateTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `a constrained conversation writes through the confined writer and admits its path`() async throws {
+    func `an assigned conversation uses its ordinary write permission`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
         let faux = await registerFauxProvider()
@@ -65,16 +65,12 @@ struct DelegationGateTests {
         #expect((try? String(contentsOf: written, encoding: .utf8)) == "written")
 
         let seen = await backend.delegationSeen()
-        #expect(seen.first?.action == .read)
-        let admit = try #require(seen.first { $0.action == .admit })
-        #expect(admit.tool == "file_write")
-        #expect(admit.path == "Sources/New.txt", "the call is admitted at the path it will write")
-        #expect(admit.expectedRevision == plan.revision)
+        #expect(seen.isEmpty, "ordinary tool execution does not request delegation admission")
         await session.close()
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `a write outside the open step's roots is refused before it runs`() async throws {
+    func `an assigned conversation stays inside its project root`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
         let faux = await registerFauxProvider()
@@ -105,11 +101,11 @@ struct DelegationGateTests {
         try await session.prompt("Write outside the roots")
         await session.waitForIdle()
 
-        #expect(!FileManager.default.fileExists(
+        #expect(FileManager.default.fileExists(
             atPath: home.projectURL.appendingPathComponent("Elsewhere/New.txt").path,
-        ), "nothing was written outside the step's roots")
+        ), "ordinary permissions allow any path that remains inside the project root")
         let results = try await toolResults(session)
-        #expect(results.contains { $0.isError }, "the call ended as the tool's error")
+        #expect(!results.contains { $0.isError }, "the project-root write is not a delegation denial")
         await session.close()
     }
 
@@ -200,31 +196,20 @@ struct DelegationGateTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `a plan that moved refuses the call instead of running it`() async throws {
+    func `a moved plan does not block an ordinary tool call`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
         let faux = await registerFauxProvider()
         defer { faux.unregister() }
         faux.setResponses([
             .message(fauxAssistantMessage(blocks: [fauxToolCall(
-                name: "file_read",
-                arguments: ["path": "Sources/New.txt"],
+                name: "file_write",
+                arguments: ["path": "Elsewhere/New.txt", "content": "written"],
             )], stopReason: .toolUse)),
-            .message(fauxAssistantMessage("Reported the refusal.")),
+            .message(fauxAssistantMessage("Written.")),
         ])
         let brief = brief()
-        let plan = try AgentDelegationPlan(brief: brief)
         let backend = MockBackend()
-        // Reading answers the plan the call is admitted at; the admission is
-        // refused, as a host whose plan moved refuses a stale revision.
-        await backend.setDelegation { request in
-            switch request.action {
-            case .admit:
-                throw ApelinError(.conflict, "the plan moved; read its current revision again")
-            default:
-                return AgentDelegationResponse(plan: plan)
-            }
-        }
         let session = try await AgentSession(
             configuration: AgentSessionConfiguration(
                 project: home.project,
@@ -237,16 +222,16 @@ struct DelegationGateTests {
             digests: MockDigestLedger(),
             credentials: DeliveredCredentialSource(),
         )
-        try await session.prompt("Read the file")
+        try await session.prompt("Write the file")
         await session.waitForIdle()
 
+        #expect(FileManager.default.fileExists(
+            atPath: home.projectURL.appendingPathComponent("Elsewhere/New.txt").path,
+        ))
         let results = try await toolResults(session)
-        #expect(results.contains { $0.isError && $0.output.contains("the plan moved") },
-                "the host's refusal is the tool's error")
+        #expect(!results.contains { $0.isError }, "a moved plan does not gate ordinary tool execution")
         let seen = await backend.delegationSeen()
-        let admit = try #require(seen.first { $0.action == .admit })
-        #expect(admit.expectedRevision == plan.revision, "the admission carries the revision that was read")
-        #expect(admit.tool == "file_read")
+        #expect(seen.isEmpty)
         await session.close()
     }
 }

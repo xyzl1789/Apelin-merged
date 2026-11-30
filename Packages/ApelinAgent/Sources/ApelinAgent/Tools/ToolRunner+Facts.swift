@@ -4,13 +4,29 @@ import enum ApelinProtocol.FeedbackRules
 import struct ApelinProtocol.GitIssueCreateRequest
 import struct ApelinProtocol.GitRepositoryCreateRequest
 import struct ApelinProtocol.GitRestoreRequest
+import struct ApelinProtocol.ToolScreenReadApproval
 import enum ApelinProtocol.GitRepositoryVisibility
 import Foundation
 import KWWKAI
 
 extension ToolRunner {
     func gatherFacts(_ tool: InvocationFacts.Tool, arguments: JSONValue) async throws -> InvocationFacts {
-        guard case let .local(name) = tool else { return InvocationFacts(tool: tool) }
+        guard case let .local(name) = tool else {
+            var facts = InvocationFacts(tool: tool)
+            if case let .toolExtension(extensionTool) = tool, extensionTool.readsScreen {
+                let use = ToolScreenReadApproval(
+                    extensionID: extensionTool.extensionID,
+                    extensionVersion: extensionTool.extensionVersion,
+                    tool: extensionTool.name,
+                    arguments: try .init(encoding: arguments),
+                )
+                guard use.hasValidTarget else {
+                    throw ToolArgumentError("运行时界面读取必须指定有效的 target_id，且不能读取 Apelin 自身。")
+                }
+                facts.screenControl = .toolExtension(use)
+            }
+            return facts
+        }
         var facts = InvocationFacts(tool: tool)
         if GitRemoteTools.namingRemote.contains(name) {
             try GitRemoteTools.checkName(arguments.argNonEmptyString("remote"))

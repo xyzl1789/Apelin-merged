@@ -20,8 +20,8 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
             mode: String,
             detail: String,
             info: String,
+            state: String,
             selected: Bool,
-            recommended: Bool,
         )
         case empty(query: Bool)
     }
@@ -101,9 +101,9 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         dataSource.footerTitle = { section in
             switch section {
             case .status:
-                return String(localized: "A persona's text is prepended to every conversation. An automatic persona matching the model takes over from the manual one.")
+                return String(localized: "A persona's text is prepended to every conversation. Automatic rules match the model selected for that conversation when its request is sent.", table: "PromptInjection")
             case .library:
-                return String(localized: "Automatic configurations are matched against the model at send time. Tap the round button on a card to select it manually.")
+                return String(localized: "Card states preview the global default model, so another conversation model can change the result. The round button only selects or clears the manual fallback; an automatic match takes precedence.", table: "PromptInjection")
             case .empty:
                 return nil
             }
@@ -132,6 +132,7 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
                 || persona.body.localizedCaseInsensitiveContains(query)
         }
         let effective = PersonaResolver.resolve(snapshot, model: currentModel)
+        let automaticMatchIDs = Set(PersonaResolver.matchingAutomatic(snapshot, model: currentModel).map(\.id))
         var sections: [(Section, [Row])] = [
             (.status, [.status(text: Self.statusText(snapshot: snapshot))]),
         ]
@@ -140,7 +141,6 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         } else {
             sections.append((.library, items.map { persona in
                 let selected = snapshot.activeID == persona.id && persona.matchMode == .manual
-                let recommended = effective?.id == persona.id && persona.matchMode == .automatic
                 return .persona(
                     id: persona.id,
                     name: persona.name,
@@ -149,9 +149,15 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
                     detail: persona.matchMode == .automatic && !persona.modelPatterns.isEmpty
                         ? persona.modelPatterns.joined(separator: ", ")
                         : String(persona.body.utf8.count) + " B",
-                    info: Self.info(for: persona, snapshot: snapshot, currentModel: currentModel),
+                    info: Self.info(for: persona),
+                    state: Self.stateText(
+                        for: persona,
+                        snapshot: snapshot,
+                        currentModel: currentModel,
+                        effective: effective,
+                        automaticMatchIDs: automaticMatchIDs,
+                    ),
                     selected: selected,
-                    recommended: recommended,
                 )
             }))
         }
@@ -174,19 +180,57 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         Preferences.DefaultModels.selection(for: .derivedConversation)?.model
     }
 
-    private static func info(for persona: Persona, snapshot: PersonaSnapshot, currentModel: String?) -> String {
-        let effective = PersonaResolver.resolve(snapshot, model: currentModel)
-        var parts: [String] = [
+    private static func info(for persona: Persona) -> String {
+        [
             persona.pinned ? String(localized: "Pin") : String(localized: "Self-created"),
             String(persona.body.utf8.count) + " B",
-        ]
-        if effective?.id == persona.id && persona.matchMode == .automatic {
-            parts.append(String(localized: "Recommended for current model"))
+        ].joined(separator: " · ")
+    }
+
+    private static func stateText(
+        for persona: Persona,
+        snapshot: PersonaSnapshot,
+        currentModel: String?,
+        effective: Persona?,
+        automaticMatchIDs: Set<String>,
+    ) -> String {
+        guard snapshot.enabled else {
+            return String(
+                localized: persona.matchMode == .automatic ? "Automatic rule · injection is off" : "Manual selection · injection is off",
+                table: "PromptInjection",
+            )
         }
-        if snapshot.activeID == persona.id && persona.matchMode == .manual {
-            parts.append(String(localized: "Active"))
+        guard !persona.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return String(localized: "No text to inject", table: "PromptInjection")
         }
-        return parts.joined(separator: " · ")
+
+        if persona.matchMode == .automatic {
+            guard currentModel != nil else {
+                return String(localized: "Waiting for an automatic match · no global preview model", table: "PromptInjection")
+            }
+            if automaticMatchIDs.contains(persona.id) {
+                return String(
+                    localized: effective?.id == persona.id
+                        ? "Automatic match in preview"
+                        : "Matched in preview · lower priority",
+                    table: "PromptInjection",
+                )
+            }
+            return String(localized: "Waiting for an automatic match in preview", table: "PromptInjection")
+        }
+
+        guard snapshot.activeID == persona.id else {
+            return String(localized: "Manual configuration not selected", table: "PromptInjection")
+        }
+        guard currentModel != nil else {
+            return String(localized: "Manual fallback selected · no global preview model", table: "PromptInjection")
+        }
+        return String(
+            localized: effective?.id == persona.id
+                ? "Manual active in preview"
+                : "Manual fallback · automatic match takes priority",
+            table: "PromptInjection",
+        )
     }
 
     // MARK: - Cells
@@ -195,7 +239,7 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         switch row {
         case let .status(text):
             return statusCell(in: tableView, text: text)
-        case let .persona(id, name, mode, detail, info, selected, recommended):
+        case let .persona(id, name, mode, detail, info, state, selected):
             return personaCell(
                 in: tableView,
                 id: id,
@@ -203,8 +247,8 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
                 mode: mode,
                 detail: detail,
                 info: info,
+                state: state,
                 selected: selected,
-                recommended: recommended,
             )
         case let .empty(query):
             let cell = cardCell(in: tableView, identifier: "empty")
@@ -274,38 +318,51 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
         mode: String,
         detail: String,
         info: String,
+        state: String,
         selected: Bool,
-        recommended: Bool,
     ) -> UITableViewCell {
         let cell = cardCell(in: tableView, identifier: "persona")
-        let chosen = selected || recommended
+        let chosen = selected
         cell.chosen = chosen
         let title = Self.label(name, style: .headline, color: .label)
         let summary = Self.label(detail, style: .subheadline, color: .secondaryLabel)
         summary.numberOfLines = 2
         let pill = Self.modePill(mode, chosen: chosen)
+        let stateLabel = Self.label(state, style: .subheadline, color: .secondaryLabel)
+        stateLabel.accessibilityIdentifier = "persona-state-" + id
         let metadata = Self.label(info, style: .caption1, color: .secondaryLabel)
-        let tags = UIStackView(arrangedSubviews: [pill, metadata])
+        let tags = UIStackView(arrangedSubviews: [pill, stateLabel])
         tags.axis = UITraitCollection.current.preferredContentSizeCategory.isAccessibilityCategory
             ? .vertical : .horizontal
         tags.spacing = 8
         tags.alignment = tags.axis == .vertical ? .leading : .center
         pill.setContentHuggingPriority(.required, for: .horizontal)
-        metadata.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let text = UIStackView(arrangedSubviews: [title, summary, tags])
+        stateLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let text = UIStackView(arrangedSubviews: [title, summary, tags, metadata])
         text.axis = .vertical
         text.spacing = 7
         text.translatesAutoresizingMaskIntoConstraints = false
 
         let choose = UIButton(type: .system)
-        let symbol = selected ? "checkmark.circle.fill" : "circle"
+        let symbol = selected ? "person.crop.circle.fill" : "person.crop.circle"
         choose.setImage(
             UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 25, weight: .regular)),
             for: .normal,
         )
         choose.tintColor = selected ? Self.accent : .tertiaryLabel
         choose.translatesAutoresizingMaskIntoConstraints = false
-        choose.accessibilityLabel = (selected ? String(localized: "Deselect ") : String(localized: "Select ")) + name
+        choose.accessibilityLabel = String(
+            localized: selected ? "Deselect manual selection" : "Select manually",
+            table: "PromptInjection",
+        ) + "：" + name
+        choose.accessibilityValue = String(
+            localized: selected ? "Selected manually" : "Not selected manually",
+            table: "PromptInjection",
+        )
+        choose.accessibilityHint = String(
+            localized: "This button controls only the manual fallback; an automatic match takes priority.",
+            table: "PromptInjection",
+        )
         choose.accessibilityIdentifier = "persona-select-" + id
         choose.addAction(UIAction { [weak self] _ in self?.select(id) }, for: .touchUpInside)
 
@@ -321,8 +378,24 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
             choose.heightAnchor.constraint(equalToConstant: 44),
             choose.centerYAnchor.constraint(equalTo: cell.surface.centerYAnchor),
         ])
+        let manualActionTitle = String(
+            localized: selected ? "Deselect manual selection" : "Select manually",
+            table: "PromptInjection",
+        ) + "：" + name
+        cell.isAccessibilityElement = true
         cell.accessibilityLabel = [name, detail, mode, info].joined(separator: "，")
-        cell.accessibilityHint = String(localized: "Tap to edit; the round button selects manually")
+        cell.accessibilityValue = state
+        cell.accessibilityHint = String(
+            localized: "Double tap to edit. Use the custom action to select or clear the manual fallback.",
+            table: "PromptInjection",
+        )
+        cell.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: manualActionTitle) { [weak self] _ in
+                guard let self else { return false }
+                self.select(id)
+                return true
+            },
+        ]
         cell.accessibilityIdentifier = "persona-row-" + id
         return cell
     }
@@ -397,15 +470,28 @@ final class PromptInjectionController: TableController, UISearchResultsUpdating 
     }
 
     private static func statusText(snapshot: PersonaSnapshot) -> String {
-        guard snapshot.enabled else { return String(localized: "已关闭，使用默认提示") }
+        guard snapshot.enabled else { return String(localized: "Injection is off", table: "PromptInjection") }
+
         let effective = PersonaResolver.resolve(snapshot, model: currentModel)
-        if let currentModel, effective?.matchMode == .automatic {
-            return String(localized: "自动：\(currentModel) → \(effective?.name ?? String(localized: "未匹配配置"))")
+        if let currentModel {
+            guard let effective else {
+                return String(localized: "No configuration matches the global default model", table: "PromptInjection")
+                    + " · " + currentModel
+            }
+            let source = String(
+                localized: effective.matchMode == .automatic
+                    ? "Automatic match preview"
+                    : "Manual fallback preview",
+                table: "PromptInjection",
+            )
+            return source + " · " + currentModel + " → " + effective.name
         }
-        if effective?.matchMode == .manual {
-            return String(localized: "手动：\(effective?.name ?? "")")
+
+        let source = String(localized: "No global default model", table: "PromptInjection")
+        if let effective, effective.matchMode == .manual {
+            return source + " · " + String(localized: "Manual fallback", table: "PromptInjection") + " → " + effective.name
         }
-        return String(localized: "手动模式 · 尚未选择配置")
+        return source + " · " + String(localized: "Actual conversations use their selected model", table: "PromptInjection")
     }
 
     // MARK: - Actions

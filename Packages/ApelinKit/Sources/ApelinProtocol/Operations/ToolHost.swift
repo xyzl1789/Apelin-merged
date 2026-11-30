@@ -14,6 +14,8 @@ import ApelinCore
 
 public enum ToolRisk: String, Codable, Sendable {
     case readOnly
+    /// 插件读取目标 App 的运行时界面，受逐次屏幕授权约束。
+    case screenRead
     case writesProject
     case system
 }
@@ -31,6 +33,43 @@ public struct ToolDescriptor: Codable, Sendable, Equatable {
         self.summary = summary
         self.schema = schema
         self.risk = risk
+    }
+}
+
+public struct ToolScreenReadApproval: Codable, Sendable, Hashable {
+    public var extensionID: String
+    public var extensionVersion: String
+    public var tool: String
+    /// 与实际调用完全相同的参数；不仅绑定 target_id，也绑定深度、句柄等。
+    public var arguments: JSONValue
+
+    public init(extensionID: String, extensionVersion: String, tool: String, arguments: JSONValue) {
+        self.extensionID = extensionID
+        self.extensionVersion = extensionVersion
+        self.tool = tool
+        self.arguments = arguments
+    }
+
+    public var targetID: String? {
+        arguments["target_id"]?.stringValue
+    }
+
+    /// 无通配、空目标或前台隐式选择，且不能用插件读取宿主自己的界面。
+    public var hasValidTarget: Bool {
+        targetID.map(Self.isValidTarget) ?? false
+    }
+
+    public static func isValidTarget(_ targetID: String) -> Bool {
+        guard (3 ... 255).contains(targetID.utf8.count),
+              targetID.lowercased() != "wiki.qaq.apelin"
+        else { return false }
+        let parts = targetID.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count >= 2 && parts.allSatisfy { part in
+            !part.isEmpty && part.utf8.allSatisfy { byte in
+                (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+                    || (byte >= 48 && byte <= 57) || byte == 45
+            }
+        }
     }
 }
 

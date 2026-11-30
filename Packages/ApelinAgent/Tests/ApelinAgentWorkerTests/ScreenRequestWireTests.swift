@@ -62,6 +62,21 @@ struct ScreenRequestWireTests {
     }
 
     @Test
+    func `插件屏幕审批在传输中保留版本目标和完整参数`() throws {
+        let read = ToolScreenReadApproval(
+            extensionID: "com.xyzl.agent-tools.flex-bridge", extensionVersion: "0.1.0",
+            tool: "flex_view_tree",
+            arguments: .object(["target_id": .string("com.xyzl.flex-bridge.fixture"), "max_depth": .number(6)]),
+        )
+        let payload = EventRelay.approvalPayload(Self.request(.screenControl(.toolExtension(read)), tool: read.tool))
+        #expect(payload["detail"]?[ScreenConsent.detailKey]?["operation"] == .string("toolHostCall"))
+        let shown = try #require(payload["detail"]?[ScreenConsent.detailKey]?["request"])
+            .decode(ToolScreenReadApproval.self)
+        #expect(shown == read)
+        #expect(payload["allowsSessionScope"] == .bool(false))
+    }
+
+    @Test
     func `the action the card names is the one the backend sends`() async throws {
         let fixture = try Fixture()
         fixture.host.on(.uiAction, reply: ApelinProtocol.UIActionResponse())

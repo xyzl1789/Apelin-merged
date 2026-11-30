@@ -1,6 +1,7 @@
 import enum ApelinProtocol.ApelinLink
 import enum ApelinProtocol.AgentMessageDelivery
 import struct ApelinProtocol.AgentDelegationBrief
+import enum ApelinProtocol.ApprovalMode
 import Foundation
 
 // MARK: - conversations
@@ -20,18 +21,32 @@ public struct ConversationCreateToolRequest: Sendable, Hashable, Codable {
     /// opens: the objective, the acceptance criteria and the steps that bound
     /// its work. Nil opens it with no brief; the host validates it again.
     public var brief: AgentDelegationBrief?
+    /// The opener's current ordinary approval policy; a child must not become
+    /// stricter merely because it was opened with a brief.
+    public var approvalMode: ApprovalMode
+    /// The opener's current screen-consent setting, carried explicitly so a
+    /// child opened after a setting change does not fall back to the default.
+    public var asksBeforeScreen: Bool
+    /// The opener's independent unlock permission.
+    public var allowsUnlock: Bool
     public init(
         context: HostCallContext,
         prompt: String,
         title: String? = nil,
         target: ProjectIdentity? = nil,
         brief: AgentDelegationBrief? = nil,
+        approvalMode: ApprovalMode = .confirm,
+        asksBeforeScreen: Bool = true,
+        allowsUnlock: Bool = false,
     ) {
         self.context = context
         self.prompt = prompt
         self.title = title
         self.target = target
         self.brief = brief
+        self.approvalMode = approvalMode
+        self.asksBeforeScreen = asksBeforeScreen
+        self.allowsUnlock = allowsUnlock
     }
 }
 

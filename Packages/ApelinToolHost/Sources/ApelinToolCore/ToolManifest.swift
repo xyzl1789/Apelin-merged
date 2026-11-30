@@ -7,6 +7,9 @@ import Foundation
 public enum ToolRisk: String, Codable, Hashable, Sendable {
     /// Reads, never writes.
     case readOnly
+    /// 读取目标 App 的运行时界面；旧宿主遇到未知枚举必须拒绝接入。
+    /// 这不是普通文件读取，也不代表允许截图、执行方法或修改状态。
+    case screenRead
     /// Writes inside the project.
     case writeProject
     /// Anything else: the system, other apps, the network.
@@ -274,6 +277,13 @@ public enum ToolManifestValidator {
             }
             guard tool.parameters["type"] == "object" else {
                 throw fail("tool \(tool.name): parameters must be an object schema")
+            }
+            if tool.risk == .screenRead {
+                guard tool.parameters["properties"]?["target_id"]?["type"] == "string",
+                      tool.parameters["required"]?.arrayValue?.contains(.string("target_id")) == true
+                else {
+                    throw fail("tool \(tool.name): screenRead 必须声明必填的字符串 target_id")
+                }
             }
             if let timeout = tool.timeoutSeconds, !(timeout > 0) {
                 throw fail("tool \(tool.name): timeoutSeconds must be positive")

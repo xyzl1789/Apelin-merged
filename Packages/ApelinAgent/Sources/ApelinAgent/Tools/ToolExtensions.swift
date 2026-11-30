@@ -34,6 +34,8 @@ public struct ExtensionTool: Sendable, Hashable {
     public var extensionVersion: String
     /// The manifest's bound, which the host caps.
     public var timeoutSeconds: Double?
+    /// 工具仍按系统操作审查；screenRead 另外强制逐次屏幕批准。
+    public var readsScreen: Bool = false
     /// The arguments its schema requires, which an empty value never drops.
     var required: Set<String>
 }
@@ -169,9 +171,13 @@ extension OfferedToolExtension {
                 extensionName: name,
                 extensionVersion: version,
                 timeoutSeconds: tool.timeoutSeconds,
+                readsScreen: tool.risk == .screenRead,
                 required: Set(tool.parameters["required"]?.arrayValue?.compactMap(\.stringValue) ?? []),
             )
-            return (callable, "\(tool.description)\n\n\(origin)", ToolReason.adding(to: schema))
+            let consent = tool.risk == .screenRead
+                ? "\n\n此工具读取指定 App 的运行时界面和控件信息；当使用屏幕前询问开启时，先说明读取目标和原因，等待用户明确同意。每次调用单独批准，不能用本工具截图、操作界面或读取 Apelin 自身。"
+                : ""
+            return (callable, "\(tool.description)\(consent)\n\n\(origin)", ToolReason.adding(to: schema))
         }
     }
 

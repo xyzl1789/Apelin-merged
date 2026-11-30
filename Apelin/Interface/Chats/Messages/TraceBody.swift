@@ -128,6 +128,8 @@ enum TraceBody {
         /// white lifted above it.
         static var panelColor: UIColor { .secondarySystemFill }
         static var ruleColor: UIColor { .separator }
+        static let copySize: CGFloat = 30
+        static let copyRow: CGFloat = 34
     }
 }
 
@@ -146,6 +148,13 @@ final class ToolCallSectionView: UIView {
     /// and the rest of the text is reached by scrolling inside it.
     private let panelScroll = BlockScrollView()
     private let panelLabel = UILabel()
+    private let copyButton = UIButton(type: .system)
+    private var copyText: String?
+    private var copyReset: DispatchWorkItem?
+    private var pendingScrollOffset: CGFloat?
+    var onBlockScroll: ((CGFloat) -> Void)?
+    private var scrollTopPlain: NSLayoutConstraint?
+    private var scrollTopCopy: NSLayoutConstraint?
 
     /// `maximumBlockHeight`: the tallest a block is drawn, as aimini's tool
     /// sections are. Nil draws a block as tall as it is, which is what the
@@ -174,6 +183,8 @@ final class ToolCallSectionView: UIView {
         panel.layer.cornerCurve = .continuous
         panelScroll.alwaysBounceVertical = false
         panelScroll.showsVerticalScrollIndicator = maximumBlockHeight != nil
+        panelScroll.delegate = panelScroll
+        panelScroll.onScrolled = { [weak self] offset in self?.onBlockScroll?(offset) }
         panelLabel.numberOfLines = 0
         // The text keeps its whole height inside the panel. Without this the
         // cap would compress the label rather than the panel: the text would
@@ -181,11 +192,39 @@ final class ToolCallSectionView: UIView {
         // scroll, and the part below the fold could not be reached at all.
         panelLabel.setContentCompressionResistancePriority(.required, for: .vertical)
         panelLabel.setContentHuggingPriority(.required, for: .vertical)
+        var copyConfiguration = UIButton.Configuration.plain()
+        copyConfiguration.image = UIImage(systemName: "doc.on.doc")
+        copyConfiguration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+            textStyle: .caption1,
+            scale: .medium,
+        )
+        copyConfiguration.baseForegroundColor = .secondaryLabel
+        copyConfiguration.contentInsets = .zero
+        copyButton.configuration = copyConfiguration
+        copyButton.accessibilityLabel = String(localized: "Copy")
+        copyButton.isHidden = true
+        copyButton.addAction(UIAction { [weak self] _ in self?.putOnPasteboard() }, for: .touchUpInside)
+
+        panel.addSubview(copyButton)
+        copyButton.snp.makeConstraints { make in
+            make.top.equalToSuperview().offset(2)
+            make.trailing.equalToSuperview().offset(-2)
+            make.width.height.equalTo(TraceBody.Style.copySize)
+        }
         panel.addSubview(panelScroll)
         panelScroll.addSubview(panelLabel)
-        panelScroll.snp.makeConstraints { x in
-            x.edges.equalToSuperview().inset(TraceBody.Style.panelPadding)
+        panelScroll.snp.makeConstraints { make in
+            make.leading.trailing.bottom.equalToSuperview().inset(TraceBody.Style.panelPadding)
         }
+        scrollTopPlain = panelScroll.topAnchor.constraint(
+            equalTo: panel.topAnchor,
+            constant: TraceBody.Style.panelPadding,
+        )
+        scrollTopCopy = panelScroll.topAnchor.constraint(
+            equalTo: panel.topAnchor,
+            constant: TraceBody.Style.panelPadding + TraceBody.Style.copyRow,
+        )
+        scrollTopPlain?.isActive = true
         // The text fills the scroll view across, and is as tall as it is: the
         // guides below are UIKit's own, which this SnapKit has no shorthand
         // for.
@@ -226,6 +265,21 @@ final class ToolCallSectionView: UIView {
         fatalError("Use init(section:)")
     }
 
+    /// Restores the position after a growing result rebuilds its row.
+    func restoreBlockScroll(to offset: CGFloat) {
+        pendingScrollOffset = offset
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let pending = pendingScrollOffset, bounds.width > 0,
+              panelScroll.contentSize.height > panelScroll.bounds.height else { return }
+        let highest = panelScroll.contentSize.height - panelScroll.bounds.height
+        panelScroll.contentOffset = CGPoint(x: 0, y: min(max(0, pending), highest))
+        pendingScrollOffset = nil
+    }
+
     func configure(_ section: ToolCallDetail.Section) {
         let hasName = section.name?.isEmpty == false
         nameLabel.text = section.name
@@ -243,6 +297,19 @@ final class ToolCallSectionView: UIView {
         } else {
             valueLabel.attributedText = Self.lineText(section, kind: kind)
         }
+
+        // Results are the content worth taking away. Keep arguments as text
+        // and expose copying as a custom action for VoiceOver.
+        let copies = section.isResult
+        copyButton.isHidden = !copies
+        copyText = copies ? section.value : nil
+        scrollTopPlain?.isActive = !copies
+        scrollTopCopy?.isActive = copies
+        accessibilityCustomActions = copies
+            ? [UIAccessibilityCustomAction(name: String(localized: "Copy")) { [weak self] _ in
+                self?.putOnPasteboard() ?? false
+            }]
+            : nil
 
         // A result is what the call was for: it gets a hairline above it, so
         // the page says where the arguments end and the answer begins.
@@ -309,13 +376,36 @@ final class ToolCallSectionView: UIView {
         }
         return result
     }
+    /// Copies the visible result and gives brief visual and spoken feedback.
+    @discardableResult
+    @objc dynamic private func putOnPasteboard() -> Bool {
+        guard let text = copyText else { return false }
+        UIPasteboard.general.string = text
+        copyButton.configuration?.image = UIImage(systemName: "checkmark")
+        copyButton.accessibilityLabel = String(localized: "Copied")
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Copied"))
+        copyReset?.cancel()
+        let reset = DispatchWorkItem { [weak self] in
+            self?.copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
+            self?.copyButton.accessibilityLabel = String(localized: "Copy")
+        }
+        copyReset = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: reset)
+        return true
+    }
 }
 
 /// A block's text in a scroll view of its own. A scroll view with nothing
 /// below the fold still takes the pan, which would stop the transcript under
 /// the finger over every panel; this one begins to scroll only when there is
 /// something to reach, and leaves the drag to the transcript otherwise.
-final class BlockScrollView: UIScrollView {
+final class BlockScrollView: UIScrollView, UIScrollViewDelegate {
+    var onScrolled: ((CGFloat) -> Void)?
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        onScrolled?(scrollView.contentOffset.y)
+    }
+
     /// A block with more text than the panel shows takes the drag; one that
     /// fits leaves it to the transcript under it.
     override func layoutSubviews() {

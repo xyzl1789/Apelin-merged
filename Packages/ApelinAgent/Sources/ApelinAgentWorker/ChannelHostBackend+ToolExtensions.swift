@@ -7,7 +7,7 @@ import Foundation
 /// the first call of one of them; `toolHostCall`, the files it returns as
 /// descriptors; `toolHostClose` when the agent session closes. The host
 /// starts the extension as mobile after checking its manifest again and
-/// passes the call on: whether it runs is this worker's gate's decision.
+/// 通过宿主转发调用；screenRead 工具由宿主额外核对逐次屏幕批准。
 public extension ChannelHostBackend {
     func openToolExtension(id: String) async throws -> String {
         try await service.toolHostOpen(id: id).sessionID

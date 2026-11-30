@@ -251,6 +251,57 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
     let appUnlock = await passes(unlock, from: mixed, caller: .app)
     check(appUnlock, "App 自身的解锁调用不受智能体开关影响")
 
+    // 插件读取与内置 UI 树共用逐次审批，改变任意边界都不能消费。
+    let extensionRead = ToolScreenReadApproval(
+        extensionID: "com.xyzl.agent-tools.flex-bridge", extensionVersion: "0.1.0", tool: "flex_view_tree",
+        arguments: .object(["target_id": .string("com.xyzl.flex-bridge.fixture"), "max_depth": .number(6)]),
+    )
+    for mode in [ApprovalMode.confirm, .relaxed, .full] {
+        let entry = await session("extension-screen-\(mode.rawValue)", mode: mode)
+        let caller = Caller.worker(.agent, instance: entry.sessionID)
+        let before = await AgentScreenRules.authorizeToolExtension(extensionRead, caller: caller, registry: registry)
+        check(before != nil, "\(mode)：没有逐次批准不能读取运行时界面")
+        let detail: JSONValue = .object([ScreenConsent.detailKey: .object([
+            "operation": .string(AppOperation.toolHostCall.rawValue),
+            "request": (try? JSONValue(encoding: extensionRead)) ?? .null,
+        ])])
+        await registry.append(entry.task.taskID, kind: "approvalRequested", payload: .object([
+            "approvalID": .string("extension-read"), "tool": .string(extensionRead.tool),
+            "allowsSessionScope": .bool(false), "detail": detail,
+        ]))
+        await approve(entry, "extension-read")
+        var changed = extensionRead
+        changed.extensionVersion = "0.1.1"
+        let otherVersion = await AgentScreenRules.authorizeToolExtension(changed, caller: caller, registry: registry)
+        check(otherVersion != nil, "\(mode)：另一版本不能使用批准")
+        changed = extensionRead
+        changed.extensionID = "com.xyzl.agent-tools.other"
+        let otherExtension = await AgentScreenRules.authorizeToolExtension(changed, caller: caller, registry: registry)
+        check(otherExtension != nil, "\(mode)：另一插件不能使用批准")
+        changed = extensionRead
+        changed.tool = "flex_inspect_view"
+        let otherTool = await AgentScreenRules.authorizeToolExtension(changed, caller: caller, registry: registry)
+        check(otherTool != nil, "\(mode)：另一工具不能使用批准")
+        changed = extensionRead
+        changed.arguments = .object(["target_id": .string("com.xyzl.flex-bridge.other"), "max_depth": .number(6)])
+        let otherTarget = await AgentScreenRules.authorizeToolExtension(changed, caller: caller, registry: registry)
+        check(otherTarget != nil, "\(mode)：另一目标不能使用批准")
+        changed.arguments = .object(["target_id": .string("com.xyzl.flex-bridge.fixture"), "max_depth": .number(7)])
+        let otherArguments = await AgentScreenRules.authorizeToolExtension(changed, caller: caller, registry: registry)
+        check(otherArguments != nil, "\(mode)：修改深度等参数也不能使用批准")
+        let remains = await kept(entry, "extension-read")
+        check(remains, "\(mode)：不匹配的调用不消费批准")
+        let first = await AgentScreenRules.authorizeToolExtension(extensionRead, caller: caller, registry: registry)
+        let second = await AgentScreenRules.authorizeToolExtension(extensionRead, caller: caller, registry: registry)
+        check(first == nil && second != nil, "\(mode)：匹配调用只允许一次")
+        await sessions.setAsksBeforeScreen(false, session: entry.sessionID)
+        let off = await AgentScreenRules.authorizeToolExtension(extensionRead, caller: caller, registry: registry)
+        check(off == nil, "\(mode)：关闭屏幕询问不额外要求屏幕批准")
+        changed.arguments = .object(["target_id": .string("wiki.qaq.apelin")])
+        let hostApp = await AgentScreenRules.authorizeToolExtension(changed, caller: caller, registry: registry)
+        check(hostApp != nil, "\(mode)：即使关闭询问也拒绝通过插件读取宿主界面")
+    }
+
     // MARK: shell_run that runs icli, in every mode
 
     let open: RunCodeSpec = .argv(openURL)

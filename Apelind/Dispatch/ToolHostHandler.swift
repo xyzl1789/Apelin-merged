@@ -17,6 +17,7 @@ enum ToolHostHandler: DomainHandler {
                     call,
                     descriptors: request.descriptors,
                     caller: request.caller,
+                    registry: host.registry,
                 )
                 return (.success(request.requestID, response), descriptors)
             } catch {

@@ -1170,6 +1170,9 @@ actor EventRelay {
                 try? ApelinCore.JSONValue(encoding: ApelinProtocol.UIActionRequest(targetID: targetID, action: wire))
             }
             return [ScreenConsent.detailKey: marker(.uiAction, request: request)]
+        case let .toolExtension(read):
+            let request = try? ApelinCore.JSONValue(encoding: read)
+            return [ScreenConsent.detailKey: marker(.toolHostCall, request: request)]
         case let .command(invocation, asRoot):
             let key = asRoot ? RunCodeApproval.rootCommandDetail : "command"
             return [

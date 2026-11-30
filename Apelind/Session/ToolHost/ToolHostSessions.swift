@@ -110,10 +110,25 @@ actor ToolHostSessions {
         _ request: ToolHostCallRequest,
         descriptors: [OwnedDescriptor],
         caller: Caller,
+        registry: TaskRegistry,
     ) async throws -> (ToolHostCallResponse, [OwnedDescriptor]) {
         let session = try owned(request.sessionID, by: caller)
-        guard session.manifest.tool(named: request.tool) != nil else {
+        guard let tool = session.manifest.tool(named: request.tool) else {
             throw ApelinError(.badRequest, "\(session.extensionID) declares no tool \(request.tool)")
+        }
+        if tool.risk == .screenRead {
+            let read = ToolScreenReadApproval(
+                extensionID: session.extensionID,
+                extensionVersion: session.manifest.version,
+                tool: request.tool,
+                arguments: request.arguments,
+            )
+            guard read.hasValidTarget, request.attachments.isEmpty, descriptors.isEmpty else {
+                throw ApelinError(.denied, "运行时界面读取必须指定有效目标，不允许读取 Apelin 自身或携带文件。")
+            }
+            if let refusal = await AgentScreenRules.authorizeToolExtension(read, caller: caller, registry: registry) {
+                throw refusal
+            }
         }
         let arguments = try Self.convert(request.arguments)
         let limits = session.client.configuration.limits
@@ -133,6 +148,18 @@ actor ToolHostSessions {
         )
         switch outcome {
         case let .success(result):
+            if tool.risk == .screenRead, result.content.contains(where: { item in
+                if case .file = item { return true }
+                return false
+            }) {
+                return (
+                    ToolHostCallResponse(text: "", error: .object([
+                        "code": .string(ToolErrorCode.attachmentRejected.rawValue),
+                        "message": .string("运行时界面读取只能返回结构化文字，不能返回截图或文件。"),
+                    ])),
+                    [],
+                )
+            }
             var attachments: [ToolHostAttachment] = []
             var returned: [OwnedDescriptor] = []
             for item in result.content {
@@ -263,6 +290,7 @@ actor ToolHostSessions {
     private static func describe(_ tool: ApelinToolCore.ToolDescriptor) -> ApelinProtocol.ToolDescriptor {
         let risk: ApelinProtocol.ToolRisk = switch tool.risk {
         case .readOnly: .readOnly
+        case .screenRead: .screenRead
         case .writeProject: .writesProject
         case .system: .system
         }

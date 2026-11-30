@@ -106,6 +106,37 @@ final class ToolManifestTests: XCTestCase {
         XCTAssertThrowsError(try ToolManifestValidator.validate(installRoot: root, id: "bad\u{0}id", policy: policy))
     }
 
+    func testScreenReadNeedsAnExplicitTargetSchema() throws {
+        var screen = manifest()
+        screen.tools[0].risk = .screenRead
+        try writeManifest(screen)
+        XCTAssertThrowsError(try ToolManifestValidator.validate(installRoot: root, id: id, policy: policy))
+
+        screen.tools[0].parameters = [
+            "type": "object", "properties": ["target_id": ["type": "string"]],
+            "required": ["target_id"],
+        ]
+        try writeManifest(screen)
+        let validated = try ToolManifestValidator.validate(installRoot: root, id: id, policy: policy)
+        XCTAssertEqual(validated.manifest.tools[0].risk, .screenRead)
+
+        screen.tools[0].parameters = [
+            "type": "object", "properties": ["target_id": ["type": "number"]],
+            "required": ["target_id"],
+        ]
+        try writeManifest(screen)
+        XCTAssertThrowsError(try ToolManifestValidator.validate(installRoot: root, id: id, policy: policy))
+    }
+
+    func testOldRiskDecoderRefusesScreenReadInsteadOfDowngrading() throws {
+        enum LegacyRisk: String, Decodable {
+            case readOnly, writeProject, system
+        }
+        let data = Data(#""screenRead""#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(ToolRisk.self, from: data), .screenRead)
+        XCTAssertThrowsError(try JSONDecoder().decode(LegacyRisk.self, from: data))
+    }
+
     func testDiscoveryIsolatesABadManifest() throws {
         var broken = manifest()
         broken.id = "wiki.qaq.apelin.agent-tools.broken"

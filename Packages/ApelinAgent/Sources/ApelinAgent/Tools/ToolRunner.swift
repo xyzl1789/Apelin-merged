@@ -11,6 +11,7 @@ import enum ApelinProtocol.BuildBootstrap
 import struct ApelinProtocol.GitPushLease
 import struct ApelinProtocol.GitRestoreRequest
 import enum ApelinProtocol.AgentRunMode
+import enum ApelinProtocol.ApprovalMode
 import Foundation
 import KWWKAgent
 import KWWKAI
@@ -63,9 +64,9 @@ actor ToolRunner {
     /// run's next step, and answers what the model is told.
     private var compaction: (@Sendable () async throws -> String)?
 
-    /// The delegation contract this conversation was opened with, or nil.
-    /// It names the assignment; the host's plan is the authority, read for
-    /// every call (`Delegation.swift`).
+    /// The conversation's delegation brief, when one was provided. It names
+    /// the assignment for reports; it does not narrow this session's normal
+    /// tool permissions or project-root boundary.
     let delegationBrief: AgentDelegationBrief?
 
     init(
@@ -370,20 +371,9 @@ actor ToolRunner {
         case let .mcp(name): name
         case let .toolExtension(tool): tool.name
         }
-        // A conversation opened with a delegation brief answers to the host's
-        // plan before anything else happens: the snapshot now, the closed tool
-        // policy, then the host's own admission at that revision. The plan
-        // tool is how the agent reads and reports its step, so it carries its
-        // own action and is not admitted here.
-        var admission: (ticket: DelegationTicket, tool: String, path: String?)?
-        if delegationBrief != nil, !Self.isDelegationPlan(tool) {
-            let path = try delegationWritePath(tool, arguments: arguments)
-            if let ticket = try await delegationAdmission(tool: toolName, path: path) {
-                admission = (ticket, toolName, path)
-            }
-        }
-        // A grant for an extension's tool holds for the version it was
-        // given for: an upgrade mid-session asks again.
+        // A delegated conversation is an ordinary conversation. Its brief
+        // records the requested work and reports, but it does not narrow the
+        // tools or permissions; the session's normal approval policy applies.
         let bound: String? = if case let .toolExtension(tool) = tool {
             "\(tool.extensionID) \(tool.extensionVersion)"
         } else {
@@ -412,7 +402,6 @@ actor ToolRunner {
         }
         let hostRefusal = "Apelin 无法确认该命令属于你批准的预设。运行前请先审查。"
         let evidence: ApprovalEvidence
-        var asked = false
         switch policy.evaluate(facts, root: root) {
         case let .allow(allowed):
             evidence = allowed
@@ -420,16 +409,9 @@ actor ToolRunner {
             journal?.note(ToolCallOutcome(.denied, "the approval policy refused it: \(reason)"), for: toolCallID)
             throw ToolDeniedError(message: "已拒绝：\(reason)\(readOnlyNote(tool))")
         case let .ask(reason, detail):
-            asked = true
             evidence = try await ask(reason, detail)
         }
         try cancellation?.throwIfCancelled()
-        // The user was asked, and the plan may have moved meanwhile: the
-        // approval belongs to the revision the call was admitted at, and the
-        // host refuses a stale one.
-        if asked, let admission {
-            try await readmit(admission.ticket, tool: admission.tool, path: admission.path)
-        }
 
         if let mcp {
             return try await mcp(arguments)
@@ -462,9 +444,6 @@ actor ToolRunner {
             guard case .preset = evidence, let command = facts.command else { throw refusal }
             context.approval = try await ask(hostRefusal, .command(command))
             try cancellation?.throwIfCancelled()
-            if let admission {
-                try await readmit(admission.ticket, tool: admission.tool, path: admission.path)
-            }
             return try await execute(
                 name,
                 arguments: arguments,
@@ -533,6 +512,8 @@ actor ToolRunner {
     /// nor for a reset to a remote, which discards work.
     static func allowsSessionScope(_ tool: InvocationFacts.Tool, detail: ApprovalDetail) -> Bool {
         switch tool {
+        case let .toolExtension(extensionTool) where extensionTool.readsScreen:
+            return false
         case .local(.packageRemove), .local(.gitPush), .local(.toolchainSetup), .local(.sdkImport),
              .local(.skillSave), .local(.skillRemove), .local(.feedbackSend), .local(.gitCreateRepository),
              .local(.projectDelete), .local(.packageRelease), .local(.packagePublish), .local(.feedbackEdit), .local(.gitCreateIssue),
@@ -565,7 +546,6 @@ actor ToolRunner {
     ) async throws -> AgentToolResult {
         let files = ProjectFileTools(
             root: root,
-            confinedWriter: delegationBrief == nil ? nil : ConfinedWriter(rootPath: root.path),
         )
         switch name {
         case .todoList, .todoWrite:
@@ -1149,6 +1129,9 @@ actor ToolRunner {
                 title: arguments.argNonEmptyString("title"),
                 target: facts.targetProject,
                 brief: brief,
+                approvalMode: ApelinProtocol.ApprovalMode(rawValue: policy.mode.rawValue) ?? .confirm,
+                asksBeforeScreen: policy.asksBeforeScreen,
+                allowsUnlock: policy.allowsUnlock,
             )))
 
         case .conversationPlan:

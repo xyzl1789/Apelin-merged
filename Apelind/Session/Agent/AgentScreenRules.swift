@@ -59,6 +59,37 @@ enum AgentScreenRules {
         return nil
     }
 
+    /// 插件调用也由宿主消费一次批准，不能只依赖智能体的风险判断。
+    /// 版本与完整参数都绑定；未标 screenRead 的旧插件保持原有调用规则。
+    static func authorizeToolExtension(
+        _ read: ToolScreenReadApproval,
+        caller: Caller,
+        registry: TaskRegistry,
+    ) async -> ApelinError? {
+        guard read.hasValidTarget else {
+            return ApelinError(.denied, "运行时界面读取没有有效目标，或目标是 Apelin 自身。")
+        }
+        guard case let .worker(.agent, session) = caller else { return nil }
+        guard let session, let entry = await AgentSessionTable.shared.entry(session) else {
+            return ApelinError(.denied, "插件读取没有关联的智能体会话。")
+        }
+        guard entry.asksBeforeScreen else { return nil }
+        guard await AgentApprovals.spend(entry: entry, registry: registry, covers: { covers(read, asked: $0) }) else {
+            return ApelinError(.denied, "使用屏幕前询问已开启；本次插件、版本、目标和参数尚未获得逐次批准。")
+        }
+        return nil
+    }
+
+    static func covers(_ read: ToolScreenReadApproval, asked: JSONValue) -> Bool {
+        guard read.hasValidTarget,
+              asked["tool"]?.stringValue == read.tool,
+              let marker = asked["detail"]?[ScreenConsent.detailKey],
+              marker["operation"]?.stringValue == AppOperation.toolHostCall.rawValue,
+              let shown = try? marker["request"]?.decode(ToolScreenReadApproval.self)
+        else { return false }
+        return shown == read
+    }
+
     /// Spends the approval `run` cites when the user gave it for exactly
     /// this command, as root or not, in this working directory, on a card
     /// that said it uses the screen; throws otherwise, leaving it unspent.

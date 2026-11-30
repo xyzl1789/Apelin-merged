@@ -1,5 +1,6 @@
 @testable import ApelinAgent
 import class ApelinProtocol.OwnedDescriptor
+import struct ApelinProtocol.ToolScreenReadApproval
 import struct ApelinToolCore.ToolManifestPolicy
 import CoreGraphics
 import Darwin
@@ -45,6 +46,7 @@ struct InstalledToolExtensions {
         name: String,
         version: String = "1.0.0",
         tools: [(name: String, parameters: [String: Any])],
+        risk: String = "readOnly",
     ) throws -> Data {
         let declared: [[String: Any]] = tools.map { tool in
             let parameters: [String: Any] = tool.parameters.isEmpty ? ["type": "object"] : tool.parameters
@@ -52,7 +54,7 @@ struct InstalledToolExtensions {
                 "name": tool.name,
                 "description": "Does \(tool.name).",
                 "parameters": parameters,
-                "risk": "readOnly",
+                "risk": risk,
                 "timeoutSeconds": 30,
             ]
         }
@@ -313,6 +315,94 @@ struct ToolExtensionTests {
         try await gate.resolve(again.id, decision: .approve(.once))
         _ = try await third.value
         #expect(await backend.toolCalls.count == 3)
+    }
+
+    @Test
+    func `运行时读取清单保持屏幕风险且在所有模式逐次询问`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let installed = try InstalledToolExtensions(in: home)
+        let id = "com.xyzl.agent-tools.flex-bridge"
+        try installed.install(id, manifest: InstalledToolExtensions.manifest(
+            id, name: "运行时检查", tools: [("flex_view_tree", [
+                "type": "object", "properties": ["target_id": ["type": "string"]],
+                "required": ["target_id"],
+            ])], risk: "screenRead",
+        ))
+        let offer = installed.offer()
+        let screen = try #require(offer.tools.first)
+        #expect(offer.leftOut.isEmpty && screen.readsScreen)
+        #expect(offer.extensions[0].definitions[0].description.contains("等待用户明确同意"))
+        let root = try ScopedRoot(home.projectURL)
+        let runner = try Self.runner(home, backend: MockBackend())
+        let facts = try await runner.gatherFacts(.toolExtension(screen), arguments: [
+            "target_id": "com.xyzl.flex-bridge.fixture", "max_depth": 6,
+        ])
+        let read = try #require(facts.screenControl)
+        for mode in [ApprovalMode.confirm, .relaxed, .full] {
+            let policy = ApprovalPolicy(mode: mode, asksBeforeScreen: true)
+            guard case let .ask(reason, detail) = policy.evaluate(facts, root: root) else {
+                Issue.record("运行时读取没有逐次询问：\(mode)")
+                continue
+            }
+            #expect(detail == .screenControl(read))
+            #expect(reason.contains("com.xyzl.flex-bridge.fixture"))
+            #expect(!ToolRunner.allowsSessionScope(.toolExtension(screen), detail: detail))
+        }
+        #expect(!ToolRunner.allowsSessionScope(.toolExtension(screen), detail: .none))
+        for mode in [ApprovalMode.relaxed, .full] {
+            #expect(ApprovalPolicy(mode: mode, asksBeforeScreen: false).evaluate(facts, root: root) == .allow(.relaxed))
+        }
+        #expect(ApprovalPolicy(mode: .confirm, asksBeforeScreen: false).evaluate(facts, root: root) != .allow(.relaxed))
+        for target: JSONValue in [.null, "", "*", "wiki.qaq.apelin", "Wiki.Qaq.Apelin", "com.xyzl.\u{0}bad"] {
+            await #expect(throws: ToolArgumentError.self) {
+                _ = try await runner.gatherFacts(.toolExtension(screen), arguments: ["target_id": target])
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `运行时读取即使选择会话批准也必须再次询问`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let installed = try InstalledToolExtensions(in: home)
+        let id = "com.xyzl.agent-tools.flex-bridge"
+        try installed.install(id, manifest: InstalledToolExtensions.manifest(
+            id, name: "运行时检查", tools: [("flex_view_tree", [
+                "type": "object", "properties": ["target_id": ["type": "string"]],
+                "required": ["target_id"],
+            ])], risk: "screenRead",
+        ))
+        let backend = MockBackend()
+        let requests = EventCollector()
+        let gate = ApprovalGate { await requests.add($0) }
+        let runner = try ToolRunner(
+            sessionID: UUID().uuidString, project: home.project, root: ScopedRoot(home.projectURL),
+            policy: ApprovalPolicy(mode: .full, asksBeforeScreen: true),
+            backend: backend, digests: MockDigestLedger(), gate: gate,
+        )
+        let tree = try Self.tool("flex_view_tree", of: runner, offer: installed.offer())
+        let arguments: JSONValue = ["target_id": "com.xyzl.flex-bridge.fixture", "reason": "检查测试页"]
+        func latest(_ count: Int) async -> ApprovalRequest? {
+            while true {
+                let asked = await requests.events.compactMap { event -> ApprovalRequest? in
+                    if case let .approvalRequested(request) = event { return request }
+                    return nil
+                }
+                if asked.count >= count { return asked.last }
+                await Task.yield()
+            }
+        }
+        for count in 1 ... 2 {
+            let call = Task { try await tree.execute("screen-\(count)", arguments, nil, nil) }
+            let request = try #require(await latest(count))
+            #expect(!request.allowsSessionScope)
+            #expect(await backend.toolCalls.count == count - 1)
+            try await gate.resolve(request.id, decision: .approve(.session))
+            _ = try await call.value
+            #expect(await backend.toolCalls.count == count)
+        }
+        await runner.closeToolExtensions()
     }
 
     // MARK: Calls

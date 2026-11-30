@@ -10,10 +10,6 @@ struct ProjectFileTools: Sendable {
     /// shown under, as the system prompt names it, so a result can be read
     /// again; nil for the project, whose paths are shown relative to it.
     var shownRoot: String? = nil
-    /// Set for a conversation working to a delegation brief: writes go
-    /// through the descriptor-relative writer, never the shared one.
-    var confinedWriter: ConfinedWriter? = nil
-
     static let maxReadBytes = 512 * 1024
     /// As large as a message's attachment may be, so one sent can be looked
     /// at again.
@@ -23,14 +19,9 @@ struct ProjectFileTools: Sendable {
 
     // MARK: - Writes
 
-    /// Writes the file: through the confined writer when this conversation
-    /// works to a delegation brief, and through the project's own writer
-    /// otherwise. `relative` is the canonical project-relative path.
-    private func commit(_ data: Data, to target: WriteTarget, relative: String, exclusive: Bool) throws {
-        if let confinedWriter {
-            try confinedWriter.write(data, to: relative, exclusive: exclusive)
-            return
-        }
+    /// Writes the file through the project's canonical writer; `target` has
+    /// already passed the project-root path policy.
+    private func commit(_ data: Data, to target: WriteTarget, exclusive: Bool) throws {
         try target.commit(data, exclusive: exclusive)
     }
 
@@ -40,7 +31,7 @@ struct ProjectFileTools: Sendable {
         let target = try root.resolveForWrite(path)
         let relative = root.relative(target.finalPath)
         let original = target.exists ? (try? readText(target.finalPath)) ?? "" : ""
-        try commit(Data(content.utf8), to: target, relative: relative, exclusive: false)
+        try commit(Data(content.utf8), to: target, exclusive: false)
         let change = LineDiff.counts(old: original, new: content)
         return "\(target.exists ? "Replaced" : "Created") \(relative) (\(content.utf8.count) bytes, \(change))"
     }
@@ -53,7 +44,7 @@ struct ProjectFileTools: Sendable {
             throw PathPolicyError.alreadyExists(path)
         }
         let relative = root.relative(target.finalPath)
-        try commit(Data(content.utf8), to: target, relative: relative, exclusive: true)
+        try commit(Data(content.utf8), to: target, exclusive: true)
         return "Created \(relative) (\(content.utf8.count) bytes, \(LineDiff.counts(old: "", new: content)))"
     }
 
@@ -82,7 +73,7 @@ struct ProjectFileTools: Sendable {
             let range = original.range(of: oldText)!
             updated = original.replacingCharacters(in: range, with: newText)
         }
-        try commit(Data(updated.utf8), to: target, relative: relative, exclusive: false)
+        try commit(Data(updated.utf8), to: target, exclusive: false)
         let diff = LineDiff.unified(old: original, new: updated, path: relative)
         let change = LineDiff.counts(old: original, new: updated)
         return "Patched \(relative) (\(replaceAll ? occurrences : 1) replacement\(replaceAll && occurrences > 1 ? "s" : ""), \(change))\n\(diff)"

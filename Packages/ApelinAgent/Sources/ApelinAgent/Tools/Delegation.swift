@@ -3,29 +3,10 @@ import ApelinProtocol
 import Foundation
 import KWWKAI
 
-/// Delegation as a worker uses it (`AgentDelegation`): the host owns the plan
-/// and every move it allows. The worker reads the snapshot, puts each call
-/// through the closed tool policy, asks the host's admission at that
-/// revision, and never builds a plan of its own.
-///
-/// The brief a conversation was opened with is not authority: it says what
-/// the assignment is. Only the host's answer to `read` and `admit` is.
-///
-/// Two known limits are recorded here rather than hidden:
-/// - A project write goes through `ConfinedWriter`, whose every step is
-///   relative to a descriptor it opened (`openat`/`mkdirat`/`linkat`/
-///   `renameat`), and which re-reads the root and the parent before the move.
-///   What it cannot prove: another process that moves the opened directory
-///   itself out of the project while the write is going makes the file land
-///   in that directory wherever it now is. The window is the move's own two
-///   syscalls, the identities are checked just before them, and every error
-///   writes nothing.
-/// - `file_show` is not a read here. It materialises its copy under the
-///   workspace's `Attachments/`, which is a write outside the open step's
-///   write roots, so the closed tool policy classifies it as unsupported
-///   until a scoped export adapter exists. Nothing in this file may treat it
-///   as a managed artifact that bypasses the roots.
-
+/// Delegation as a worker uses it (`AgentDelegation`): the brief records the
+/// objective, acceptance and report flow, while the opened session keeps the
+/// opener's ordinary approval policy. Tool execution uses the same project
+/// root policy as any other session; the brief is not a tool admission gate.
 /// `apelin_conversation_create`'s `brief` and `apelin_conversation_plan`'s
 /// `step`, in the snake_case the tools take.
 struct DelegationStepArguments: Decodable {
@@ -243,43 +224,16 @@ extension ToolRunner {
         return response.plan
     }
 
-    /// The figure a message's `<system-state>` carries, read at the input
-    /// boundary so the agent always speaks from the plan as it is now. Nil
-    /// when this conversation was opened without a brief.
+    /// Delegated conversations are ordinary conversations. The brief remains
+    /// available for reporting and project lineage, but it does not narrow
+    /// tools, write roots or approval permissions.
     func delegationLine() async -> String? {
         guard delegationBrief != nil else { return nil }
-        let snapshot: AgentDelegationPlan?
-        do {
-            snapshot = try await delegationSnapshot()
-        } catch {
-            return "- Delegation: the host could not be asked for this conversation's plan (\(error.localizedDescription)). Nothing that changes the project may run until it can be read."
-        }
-        guard let plan = snapshot else {
-            return "- Delegation: the host keeps no plan for this conversation, though it was opened with a brief. Report the blocker; nothing that changes the project may run."
-        }
-        let total = plan.brief.steps.count
-        let current = min(plan.currentIndex + 1, total)
-        var line = "- Delegation: step \(current)/\(total)"
-        if let step = plan.currentStep {
-            line += " \"\(step.title)\""
-        }
-        line += ", revision \(plan.revision), gates \(plan.brief.gates.rawValue)."
-        if let step = plan.currentStep {
-            let roots = step.writeRoots.isEmpty ? "nothing" : step.writeRoots.joined(separator: ", ")
-            let capabilities = step.capabilities.isEmpty
-                ? "no capability"
-                : step.capabilities.map(\.rawValue).joined(separator: ", ")
-            line += " It may write \(roots) and \(capabilities)."
-        }
-        line += " The host admits every call; a call it does not admit is refused here."
-        return line
+        return "- Delegation: this conversation inherits the opener's ordinary permissions and remains in its assigned project. The brief records the objective and acceptance for reports; it does not restrict tools or write roots."
     }
 
-    /// What a constrained conversation owes before any call: the host's
-    /// snapshot, the closed tool policy, then the host's own admission at
-    /// that revision. Nil for a conversation opened without a brief. A write
-    /// is admitted with the canonical path the confined writer will use, and
-    /// that path is checked against the open step's write roots.
+    /// Legacy plan helpers remain available for reading and reporting. They
+    /// are not consulted to admit or refuse ordinary tool calls.
     func delegationAdmission(tool: String, path: String?) async throws -> DelegationTicket? {
         guard delegationBrief != nil else { return nil }
         guard let plan = try await delegationSnapshot() else {

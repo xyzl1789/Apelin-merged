@@ -55,6 +55,9 @@ struct ConversationBackendTests {
             context: fixture.context(),
             prompt: "Write the README",
             title: "Docs",
+            approvalMode: .full,
+            asksBeforeScreen: false,
+            allowsUnlock: true,
         ))
         #expect(fixture.host.requests.map(\.operation) == [.agentOpen], "nothing is read: it answers at once")
         let sent = try #require(fixture.host.requests(AgentOpenRequest.self).first)
@@ -62,6 +65,7 @@ struct ConversationBackendTests {
         #expect(sent.provider == .openAICodex && sent.model == "gpt-6.1-sol" && sent.reasoningEffort == .high)
         #expect(sent.serviceTier == .ultrafast)
         #expect(sent.modelLimits == AgentModelLimits(contextWindow: 65000))
+        #expect(sent.approvalMode == .full && sent.asksBeforeScreen == false && sent.allowsUnlock == true)
         #expect(sent.prompt == "Write the README" && sent.title == "Docs")
         #expect(sent.sessionID == nil && sent.temporaryID == nil && sent.closeWhenFinished == nil)
         #expect(opened == ConversationCreateToolResponse(

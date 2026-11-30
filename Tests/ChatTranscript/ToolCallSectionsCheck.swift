@@ -76,6 +76,19 @@ func checkToolCallSections() {
     precondition(ToolCallSections.sections(of: shell).map(\.name) == ["argv", "Result"],
                  "a command shows what it ran and what it answered")
 
+    let shellJSON = json([
+        "stdout": .string("first\nsecond"),
+        "stderr": .string("warning"),
+        "exitCode": .number(0),
+    ])
+    let decodedShell = ToolCallSections.sections(of: call(
+        "shell_run",
+        ["reason": .string("Run it"), "argv": .array([.string("printf")])],
+        result: shellJSON,
+    ))
+    precondition(decodedShell.last?.value == "first\nsecond\nwarning",
+                 "a shell result decodes escaped stdout and stderr newlines")
+
     var unknown = ChatMessage(role: .tool, text: "Look it up")
     unknown.tool = "mcp_search"
     unknown.detail = json(["reason": .string("Find it"), "query": .string("apelin")])

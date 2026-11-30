@@ -104,6 +104,10 @@ final class AppsController: TableController {
         var content = UIListContentConfiguration.subtitleCell()
         switch row {
         case let .app(app):
+            content.image = ApplicationIconLoader.image(for: app)
+            content.imageProperties.maximumSize = CGSize(width: 40, height: 40)
+            content.imageProperties.cornerRadius = 9
+            content.imageToTextPadding = 12
             content.text = app.name
             content.textProperties.numberOfLines = 1
             content.secondaryText = [Self.describe(app), app.reason]

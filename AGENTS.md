@@ -947,9 +947,13 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     extension inherits the host's working directory, never the project's.
     An agent session's caller is apelin-agent (2026-10-29; Agent
     sessions ▸ Agent tool extensions): its gate decides whether a call
-    runs, and the host, holding the call to the manifest (the tool, its
-    arguments to the schema), decides nothing again, since the extension
-    runs as mobile as the worker does.
+    runs, and the host holds the tool and its arguments to the manifest.
+    `screenRead` 是独立的运行时界面读取风险，清单必须声明必填字符串
+    `target_id`，旧宿主未知枚举解码失败，不得降级。智能体在屏幕询问开启时
+    每次请求批准；宿主在实际调用前由 `AgentScreenRules` 消费同会话的一次批准，
+    精确绑定插件 ID、版本、工具和全部参数。禁止空目标、通配、Apelin 自身及
+    输入／输出附件；不允许把界面读取当成截图或任意执行的许可。此项仍待
+    具备 Xcode 的环境构建和执行 Swift 回归，不代表 FLEX 探针已接入。
   - *Notifications* (`Session/Notice/`, after Xrash's). The host posts as
     the app (`NoticePoster`: `UNUserNotificationCenter` through the private
     `initWithBundleIdentifier:`, looked up at run time) when an agent

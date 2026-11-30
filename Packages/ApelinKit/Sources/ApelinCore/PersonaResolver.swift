@@ -9,17 +9,25 @@ import Foundation
 /// match, the manually active persona is in force. A persona whose body is
 /// only whitespace is never chosen: there is nothing to inject.
 public enum PersonaResolver {
+    /// Every usable automatic persona whose pattern matches `model`, including
+    /// candidates that lose to a higher-priority match. Settings uses this to
+    /// distinguish a nonmatching rule from one that matched but did not win.
+    public static func matchingAutomatic(_ snapshot: PersonaSnapshot, model: String?) -> [Persona] {
+        guard snapshot.enabled, let model else { return [] }
+        return snapshot.personas.filter {
+            !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && $0.matchMode == .automatic
+                && matches($0, model: model)
+        }
+    }
+
     public static func resolve(_ snapshot: PersonaSnapshot, model: String?) -> Persona? {
         guard snapshot.enabled else { return nil }
 
-        let usable = snapshot.personas.filter { !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let candidates = model.map { modelID in
-            usable.filter { $0.matchMode == .automatic && matches($0, model: modelID) }
-        } ?? []
-
-        if let automatic = candidates.max(by: precedes) {
+        if let automatic = matchingAutomatic(snapshot, model: model).max(by: precedes) {
             return automatic
         }
+        let usable = snapshot.personas.filter { !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard let activeID = snapshot.activeID else { return nil }
         return usable.first { $0.id == activeID && $0.matchMode == .manual }
     }

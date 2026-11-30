@@ -350,6 +350,8 @@ public struct ApprovalPolicy: Sendable, Hashable {
         switch facts.tool {
         case .local(.screenReadTree), .local(.screenInteract):
             break
+        case let .toolExtension(tool):
+            guard tool.readsScreen else { return nil }
         case .local(.shellRun):
             guard facts.command?.screenProgram != nil else { return nil }
         default:
@@ -429,6 +431,8 @@ public struct ApprovalPolicy: Sendable, Hashable {
             }
             let app = targetID.map { "the app \($0)" } ?? "the app in front, whichever it is"
             return "\(actionPhrase(action)) in \(app)."
+        case let .toolExtension(read):
+            return "通过插件 \(read.extensionID) \(read.extensionVersion) 的 \(read.tool) 读取 App \(read.targetID ?? "未指定") 的运行时界面信息。"
         case let .command(invocation, _):
             return commandPhrase(invocation)
         }

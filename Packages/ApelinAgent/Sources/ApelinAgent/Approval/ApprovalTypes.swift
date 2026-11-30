@@ -1,6 +1,7 @@
 import struct ApelinProtocol.AgentQuestion
 import struct ApelinProtocol.AgentDelegationBrief
 import struct ApelinProtocol.AgentRunModeRequest
+import struct ApelinProtocol.ToolScreenReadApproval
 import enum ApelinProtocol.GitRepositoryVisibility
 import Foundation
 
@@ -171,6 +172,8 @@ public enum ScreenControlApproval: Sendable, Hashable, Codable {
     case readTree(targetID: String?)
     case interact(targetID: String?, action: UIAction)
     case command(RunCodeInvocation, asRoot: Bool)
+    /// 插件运行时读取：宿主核对清单版本、工具名及完整参数。
+    case toolExtension(ToolScreenReadApproval)
 }
 
 /// What an apelin_package_publish card names, and the host matches its
