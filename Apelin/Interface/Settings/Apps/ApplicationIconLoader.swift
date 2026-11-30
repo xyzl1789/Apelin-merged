@@ -1,3 +1,4 @@
+import ApelinProtocol
 import UIKit
 
 /// Loads an installed application's icon for Settings ▸ Apps.
