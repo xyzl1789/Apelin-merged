@@ -92,12 +92,34 @@ final class ProviderBalanceButton: UIControl {
         accessibilityValue = Self.spoken(balance)
     }
 
-    /// 货币保留数字、tokens压缩显示；百分比与其他原始单位保留标记，不能冒充金额。
+    /// 货币与积分显示两位小数且不带单位；tokens压缩显示，百分比保留百分号，其他原始单位保留标记。
     static func amountText(_ balance: ProviderBalance) -> String {
         if balance.currency == "tokens" { return shortTokens(balance.amount) }
         if balance.currency == "%" { return balance.displayedAmount + "%" }
+        if isCreditUnit(balance.currency) { return twoDecimalAmount(balance.amount) }
         if balance.isMonetary { return balance.displayedAmount }
         return balance.displayedAmount + " " + balance.currency
+    }
+
+    /// WorkBuddy、Trae、Qoder 等积分类余额的单位写法。
+    private static func isCreditUnit(_ unit: String) -> Bool {
+        let normalized = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized.contains("积分") || ["point", "points", "credit", "credits", "pts"].contains(normalized)
+    }
+
+    /// 积分胶囊统一保留两位小数；非数值文本（如“不限额”）原样保留。
+    private static func twoDecimalAmount(_ text: String) -> String {
+        guard let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN else {
+            return text
+        }
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        formatter.roundingMode = .halfUp
+        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? text
     }
 
     /// 把 token 数压成紧凑显示：1034 → 1.0K，80852458 → 80.9M，
@@ -118,7 +140,8 @@ final class ProviderBalanceButton: UIControl {
 
     private static func spoken(_ balance: ProviderBalance) -> String {
         let figure = amountText(balance)
-        return balance.stale ? "\(figure)，\(balance.problem ?? String(localized: "Balance unavailable"))" : figure
+        let value = isCreditUnit(balance.currency) ? "\(figure) \(balance.currency)" : figure
+        return balance.stale ? "\(value)，\(balance.problem ?? String(localized: "Balance unavailable"))" : value
     }
 
     @objc private func tapped() {

@@ -305,16 +305,21 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     }
 
     private func accountActions(_ account: AgentAccount) -> [UIMenuElement] {
-        [
+        var actions: [UIMenuElement] = [
             UIAction(title: String(localized: "额度与详情", table: "Quota"), image: UIImage(systemName: "chart.bar")) { [weak self] _ in
                 self?.openQuotaDetail(account)
             },
             addAccountAction(for: account.provider),
-            UIMenu(options: .displayInline, children: account.provider.kind == .openAICompatible ? [] : [
-                UIAction(title: String(localized: "账号名称", table: "AccountNames"), image: UIImage(systemName: "pencil.line")) { [weak self] _ in
-                    self?.editAccountName(account)
-                },
-            ]),
+        ]
+        if account.provider.kind != .openAICompatible {
+            actions.append(UIAction(
+                title: String(localized: "账号名称", table: "AccountNames"),
+                image: UIImage(systemName: "pencil.line"),
+            ) { [weak self] _ in
+                self?.editAccountName(account)
+            })
+        }
+        actions.append(contentsOf: [
             UIAction(
                 title: String(localized: "Edit"),
                 image: UIImage(systemName: account.isAPIKeyAccount ? "pencil" : "arrow.clockwise"),
@@ -342,7 +347,8 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
                     self?.confirmSignOut(account)
                 },
             ]),
-        ]
+        ])
+        return actions
     }
 
     private func editAccountName(_ account: AgentAccount) {
