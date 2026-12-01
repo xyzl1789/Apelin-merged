@@ -151,8 +151,8 @@ extension AgentAPIFormat {
 }
 
 extension AgentSignInField {
-    /// Fields Minis draws as a switch rather than a text field.
-    var isBooleanToggle: Bool { self == .appendV1 || self == .azure }
+    /// 账号表单中的布尔选项使用原生开关，而不是文本输入框。
+    var isBooleanToggle: Bool { self == .appendV1 || self == .azure || self == .claudeCodeCompatibility }
 
     var title: String {
         switch self {
@@ -162,6 +162,7 @@ extension AgentSignInField {
         case .apiFormat: String(localized: "API Format")
         case .appendV1: String(localized: "Auto-Append /v1")
         case .customUserAgent: String(localized: "Custom User-Agent")
+        case .claudeCodeCompatibility: String(localized: "Claude Code Compatibility", table: "AccountLogin")
         case .azure: String(localized: "Azure OpenAI")
         case .imageEndpointMode: String(localized: "Image Endpoint")
         case .callbackURL: String(localized: "Redirect Address")

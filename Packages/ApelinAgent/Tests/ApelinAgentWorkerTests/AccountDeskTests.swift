@@ -386,11 +386,17 @@ struct AccountDeskTests {
                 "key": .string("baseUrl"), "required": .bool(false), "secure": .bool(false),
                 "defaultValue": .string("https://api.anthropic.com"),
             ]),
+            .object([
+                "key": .string("claudeCodeCompatibility"), "required": .bool(false), "secure": .bool(false),
+                "defaultValue": .string("false"),
+            ]),
         ]))
-        try await desk.respond(AgentSignInRespondRequest(taskID: TaskID("t4"), fields: [.apiKey: "sk-ant-SECRET", .baseURL: ""]))
+        try await desk.respond(AgentSignInRespondRequest(taskID: TaskID("t4"), fields: [
+            .apiKey: "sk-ant-SECRET", .baseURL: "", .claudeCodeCompatibility: "true",
+        ]))
         try await recorder.waitFor { $0.state != nil }
         #expect(recorder.state == .succeeded)
-        #expect(try await store.credentials(for: "anthropic-api-key")?.extras.isEmpty == true)
+        #expect(try await store.credentials(for: "anthropic-api-key")?.extras[AgentSignInField.claudeCodeCompatibility.rawValue] == .string("true"))
         let account = await desk.list().accounts.first { $0.provider == .anthropic }
         #expect(account?.account == "api.anthropic.com")
         #expect(account?.expiresAt == nil)
@@ -497,11 +503,11 @@ struct AccountDeskTests {
     @Test
     func `the app configuration editor receives saved API fields without adding secrets to account listings`() async throws {
         let credentials = OAuthCredentials(access: "test-saved-key", refresh: "", expires: .max,
-                                           extras: ["baseUrl": .string("https://custom.example/v1"), "defaultModel": .string("saved-model")])
+                                           extras: ["baseUrl": .string("https://custom.example/v1"), "defaultModel": .string("saved-model"), AgentSignInField.claudeCodeCompatibility.rawValue: .string("true")])
         let store = DeliveredCredentialSource(["anthropic-api-key": credentials, "github-copilot": Self.issued])
         let desk = AccountDesk(store: store)
         let configuration = try await desk.apiConfiguration(for: .anthropic)
-        #expect(configuration.values == ["apiKey": "test-saved-key", "baseUrl": "https://custom.example/v1"])
+        #expect(configuration.values == ["apiKey": "test-saved-key", "baseUrl": "https://custom.example/v1", "claudeCodeCompatibility": "true"])
         let listing = try await JSONCoding.encode(desk.list())
         #expect(!String(decoding: listing, as: UTF8.self).contains("test-saved-key"))
         await #expect(throws: ApelinError.self) { try await desk.apiConfiguration(for: .githubCopilot) }
@@ -511,6 +517,7 @@ struct AccountDeskTests {
         ]))
         let defaults = try await defaultDesk.apiConfiguration(for: .anthropic)
         #expect(defaults.values["baseUrl"] == "https://api.anthropic.com")
+        #expect(defaults.values["claudeCodeCompatibility"] == "false")
     }
 
     @Test

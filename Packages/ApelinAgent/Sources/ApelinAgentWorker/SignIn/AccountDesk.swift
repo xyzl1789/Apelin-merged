@@ -1089,7 +1089,7 @@ public actor AccountDesk {
                 guard AgentAPIFormat(rawValue: value) != nil else {
                     throw ApelinError(.badRequest, "请选择有效的接口格式。")
                 }
-            case .appendV1, .azure:
+            case .appendV1, .azure, .claudeCodeCompatibility:
                 guard value == "true" || value == "false" else {
                     throw ApelinError(.badRequest, "请选择有效的开关值。")
                 }
@@ -1130,6 +1130,7 @@ public actor AccountDesk {
         case .apiFormat: "请选择接口格式。"
         case .appendV1: "请选择是否自动附加 /v1。"
         case .customUserAgent: "请输入自定义 User-Agent。"
+        case .claudeCodeCompatibility: "请选择是否启用 Claude Code 兼容。"
         case .azure: "请选择是否使用 Azure OpenAI。"
         case .imageEndpointMode: "请选择图像生成端点。"
         case .callbackURL: "请粘贴浏览器打开的地址。"
@@ -1146,7 +1147,7 @@ public actor AccountDesk {
         var credentials = OAuthCredentials(access: values[.apiKey] ?? "", refresh: "", expires: .max)
         for field in [
             AgentSignInField.baseURL, .defaultModel, .apiFormat,
-            .appendV1, .customUserAgent, .azure, .imageEndpointMode,
+            .appendV1, .customUserAgent, .azure, .imageEndpointMode, .claudeCodeCompatibility,
         ] {
             if let value = values[field] {
                 credentials.extras[field.rawValue] = .string(value)

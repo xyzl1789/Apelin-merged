@@ -538,6 +538,63 @@ struct ProviderQuotaTests {
 
     // MARK: - 本地中转代币头与重定向保护
 
+    @Test func `Claude Code 兼容只作用于开启账号的 Claude 模型`() async throws {
+        let baseScope = "anthropic-compat-base-\(UUID().uuidString)"
+        let original = AnthropicProvider(
+            client: MockHTTPClient(statusCode: 200, headers: [:]),
+            defaultAPIKey: "base-key",
+            extraHeaders: ["Anthropic-Beta": "existing-beta", "x-custom-client": "kept"],
+            systemPromptPrefix: "Existing instructions",
+        )
+        await APIRegistry.shared.register(original, scope: baseScope)
+        let enabled = OAuthCredentials(access: "first-key", refresh: "", expires: .max, extras: [
+            AgentSignInField.claudeCodeCompatibility.rawValue: .string("true"),
+        ])
+        let secondEnabled = OAuthCredentials(access: "second-key", refresh: "", expires: .max, extras: [
+            AgentSignInField.claudeCodeCompatibility.rawValue: .string("true"),
+        ])
+        let model = Model(
+            id: "claude-opus-5-5",
+            api: "anthropic-messages",
+            provider: baseScope,
+            headers: ["User-Agent": "minis", "anthropic-beta": "model-beta", "x-app": "minis"],
+        )
+        let first = try await AnthropicClaudeCodeCompatibility.applying(
+            to: model,
+            storeID: "anthropic-api-key",
+            credentials: enabled,
+        )
+        let second = try await AnthropicClaudeCodeCompatibility.applying(
+            to: model,
+            storeID: "anthropic-api-key#2",
+            credentials: secondEnabled,
+        )
+        #expect(first.provider != second.provider)
+        #expect(first.behaviorProvider == baseScope)
+        #expect(second.behaviorProvider == baseScope)
+
+        let firstTransport = try #require(await APIRegistry.shared.provider(scope: first.provider, api: first.api) as? AnthropicProvider)
+        let secondTransport = try #require(await APIRegistry.shared.provider(scope: second.provider, api: second.api) as? AnthropicProvider)
+        #expect(firstTransport.defaultAPIKey == "first-key")
+        #expect(secondTransport.defaultAPIKey == "second-key")
+        #expect(firstTransport.extraHeaders["user-agent"] == "claude-cli/\(ProviderVariants.claudeCodeVersion)")
+        #expect(firstTransport.extraHeaders["x-app"] == "cli")
+        #expect(firstTransport.extraHeaders["x-custom-client"] == "kept")
+        let betas = firstTransport.extraHeaders["anthropic-beta"]?.split(separator: ",").map(String.init) ?? []
+        #expect(betas.contains("claude-code-20250219"))
+        #expect(betas.contains("existing-beta"))
+        #expect(betas.contains("model-beta"))
+        #expect(firstTransport.systemPromptPrefix == "You are Claude Code, Anthropic's CLI for Claude.\n\nExisting instructions")
+
+        let nonClaude = Model(id: "gpt-4o", api: model.api, provider: baseScope)
+        let disabled = OAuthCredentials(access: "disabled-key", refresh: "", expires: .max)
+        #expect(try await AnthropicClaudeCodeCompatibility.applying(to: nonClaude, storeID: "anthropic-api-key", credentials: enabled) == nonClaude)
+        #expect(try await AnthropicClaudeCodeCompatibility.applying(to: model, storeID: "anthropic-api-key", credentials: disabled) == model)
+        #expect(try await AnthropicClaudeCodeCompatibility.applying(to: model, storeID: "anthropic-api-key", credentials: enabled) != model)
+        await APIRegistry.shared.unregisterScope(first.provider)
+        await APIRegistry.shared.unregisterScope(second.provider)
+    }
+
     @Test func `代币额度头保持完整精度且拒绝缺失畸形负值及不一致用量`() throws {
         let valid = ["X-Quota-Limit": "1000000.123456", "x-quota-used": "0.000001", "x-quota-remaining": "1000000.123455"]
         let balance = try #require(QuotaAdapters.parseTokenQuota(valid))

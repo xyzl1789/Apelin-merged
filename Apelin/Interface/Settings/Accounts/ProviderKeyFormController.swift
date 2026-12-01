@@ -147,8 +147,14 @@ final class ProviderKeyFormController: TableController {
             return nil
         }
         dataSource.footerTitle = { section in
-            guard section == .field(.azure) else { return nil }
-            return String(localized: "Use Azure OpenAI authentication (api-key header). Paste the full Azure endpoint above in API Base, including the ?api-version=… query parameter. Both API formats are supported.")
+            switch section {
+            case .field(.claudeCodeCompatibility):
+                String(localized: "Claude Code Compatibility Explanation", table: "AccountLogin")
+            case .field(.azure):
+                String(localized: "Use Azure OpenAI authentication (api-key header). Paste the full Azure endpoint above in API Base, including the ?api-version=… query parameter. Both API formats are supported.")
+            default:
+                nil
+            }
         }
         var sections: [(Section, [Row])] = keys.map { (.field($0.field), [.field($0.field)]) }
         if noteProvider != nil {

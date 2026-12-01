@@ -92,6 +92,7 @@ enum SignInKeyForms {
         Form(provider: .anthropic, fields: [
             KeyField(field: .apiKey, required: true, placeholder: "sk-ant-api03-…"),
             KeyField(field: .baseURL, required: false, defaultValue: "https://api.anthropic.com"),
+            KeyField(field: .claudeCodeCompatibility, required: false, defaultValue: "false"),
         ]),
         Form(provider: .openAI, fields: [
             KeyField(field: .apiKey, required: true, placeholder: "sk-proj-…"),

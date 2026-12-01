@@ -104,6 +104,8 @@ public enum AgentSignInField: String, Codable, Sendable, CaseIterable {
     case appendV1
     /// 自定义 User-Agent；留空时用默认的 Minis 客户端标识。
     case customUserAgent
+    /// 仅为此 Anthropic API 账号的 Claude 模型启用 Claude Code 请求兼容，默认关闭。
+    case claudeCodeCompatibility
     /// Azure OpenAI 模式：用 `api-key` 头与 deployments 路径（Minis 的 `azureMode`）。
     case azure
     /// 图像生成使用的端点（Minis 的 `imageEndpointMode`）。

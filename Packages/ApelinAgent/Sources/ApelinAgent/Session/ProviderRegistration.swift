@@ -70,6 +70,7 @@ public enum ProviderRegistration {
         if let liveModel {
             model = WorkBuddyModelCache.applyingReasoning(from: liveModel, to: model, parameters: parameters)
         }
+        model = try await AnthropicClaudeCodeCompatibility.applying(to: model, storeID: storeID, credentials: credentials)
         if let quotaStore {
             model = await observingQuota(model, storeID: storeID, baseStoreID: baseStoreID, store: quotaStore)
         }
@@ -147,6 +148,18 @@ public enum ProviderRegistration {
             {
                 model.baseURL = normalized
             }
+        }
+        if baseStoreID == CredentialProviderID.anthropicAPIKey {
+            // 原生 API 默认把密钥放在共享传输中；绑定本次解析，避免并发账号覆盖在途请求的密钥。
+            return ResolvedAuth(
+                model: model,
+                modelLabel: resolved.modelLabel,
+                authResolver: { _, _ in
+                    ResolvedProviderAuth(token: credentials.access, scheme: .apiKeyHeader(name: "x-api-key"))
+                },
+                providerSlots: resolved.providerSlots,
+                authResolvers: resolved.authResolvers,
+            )
         }
         guard CredentialProviderID.isOpenAICompatible(baseStoreID) else {
             return ResolvedAuth(

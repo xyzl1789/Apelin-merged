@@ -9,7 +9,7 @@
         "de": {"stringUnit": {"state": "translated", "value": "Eine separate Anmeldesitzung konnte nicht gestartet werden. Bitte erneut versuchen. Um kein bestehendes Konto zu verwenden, wird nicht zum gemeinsamen Browser gewechselt."}},
         "es": {"stringUnit": {"state": "translated", "value": "No se pudo iniciar una sesión de acceso aislada. Inténtalo de nuevo. Para evitar usar una cuenta existente, no se abrirá el navegador compartido."}},
         "fr": {"stringUnit": {"state": "translated", "value": "Impossible de démarrer une session de connexion isolée. Réessayez. Pour éviter d’utiliser un compte existant, le navigateur partagé ne sera pas ouvert."}},
-        "it": {"stringUnit": {"state": "translated", "value": "Impossibile avviare una sessione di accesso isolata. Riprova. Per evitare di usare un account esistente, non verrà aperto il browser condiviso."}},
+        "it": {"stringUnit": {"state": "translated", "value": "Impossibile avviare una sessione di login isolata. Riprova. Per evitare l’uso di un account esistente, il browser condiviso non verrà aperto."}},
         "ja": {"stringUnit": {"state": "translated", "value": "独立したログインセッションを開始できませんでした。再試行してください。既存のアカウントを誤って使用しないよう、共有ブラウザには切り替えません。"}},
         "ko": {"stringUnit": {"state": "translated", "value": "독립된 로그인 세션을 시작할 수 없습니다. 다시 시도하세요. 기존 계정을 잘못 사용하지 않도록 공유 브라우저로 전환하지 않습니다."}},
         "pt-BR": {"stringUnit": {"state": "translated", "value": "Não foi possível iniciar uma sessão de login isolada. Tente novamente. Para evitar o uso de uma conta existente, o navegador compartilhado não será aberto."}},
@@ -17,6 +17,42 @@
         "vi": {"stringUnit": {"state": "translated", "value": "Không thể bắt đầu phiên đăng nhập riêng biệt. Vui lòng thử lại. Để tránh dùng nhầm tài khoản hiện có, trình duyệt dùng chung sẽ không được mở."}},
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法启动独立登录会话，请重试。为避免误用已有账号，本次不会改用共享浏览器。"}},
         "zh-Hant": {"stringUnit": {"state": "translated", "value": "無法啟動獨立登入工作階段，請重試。為避免誤用既有帳號，本次不會改用共用瀏覽器。"}}
+      }
+    },
+    "Claude Code Compatibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Claude Code Compatibility"}},
+        "ar": {"stringUnit": {"state": "translated", "value": "التوافق مع Claude Code"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Claude-Code-Kompatibilität"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Compatibilidad con Claude Code"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Compatibilité avec Claude Code"}},
+        "it": {"stringUnit": {"state": "translated", "value": "Compatibilità con Claude Code"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Claude Code 互換性"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Claude Code 호환성"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Compatibilidade com Claude Code"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Совместимость с Claude Code"}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Tương thích với Claude Code"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "Claude Code 兼容性"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "Claude Code 相容性"}}
+      }
+    },
+    "Claude Code Compatibility Explanation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "When enabled, Claude model requests from this account identify as Claude Code to compatible relays. It affects only this account and Claude models; turn it off to restore standard Anthropic API requests."}},
+        "ar": {"stringUnit": {"state": "translated", "value": "عند التفعيل، تُعرّف طلبات نماذج Claude من هذا الحساب نفسها كطلبات Claude Code للمرحّلات المتوافقة. يؤثر ذلك في هذا الحساب ونماذج Claude فقط؛ عطّله للعودة إلى طلبات Anthropic API العادية."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Wenn diese Option aktiviert ist, geben sich Claude-Modellanfragen dieses Kontos gegenüber kompatiblen Relays als Claude Code zu erkennen. Sie betrifft nur dieses Konto und Claude-Modelle; deaktivieren Sie sie, um zu den normalen Anthropic-API-Anfragen zurückzukehren."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Al activarla, las solicitudes de modelos Claude de esta cuenta se identifican como Claude Code ante los relés compatibles. Solo afecta a esta cuenta y a los modelos Claude; desactívala para volver a las solicitudes estándar de la API de Anthropic."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Lorsqu’elle est activée, cette option identifie les requêtes de modèles Claude de ce compte comme provenant de Claude Code auprès des relais compatibles. Elle ne concerne que ce compte et les modèles Claude ; désactivez-la pour rétablir les requêtes Anthropic API standard."}},
+        "it": {"stringUnit": {"state": "translated", "value": "Quando è attiva, le richieste ai modelli Claude di questo account si identificano come Claude Code presso i relay compatibili. Riguarda solo questo account e i modelli Claude; disattivala per ripristinare le richieste standard dell’API Anthropic."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "有効にすると、このアカウントから Claude モデルへ送るリクエストが、対応する中継先に Claude Code として識別されます。このアカウントと Claude モデルだけに適用され、オフにすると標準の Anthropic API リクエストに戻ります。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "활성화하면 이 계정의 Claude 모델 요청이 호환되는 릴레이에 Claude Code로 식별됩니다. 이 계정과 Claude 모델에만 적용되며, 끄면 표준 Anthropic API 요청으로 돌아갑니다."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Quando ativada, as solicitações de modelos Claude desta conta se identificam como Claude Code para relays compatíveis. Ela afeta apenas esta conta e os modelos Claude; desative-a para restaurar as solicitações padrão da API da Anthropic."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "При включении запросы к моделям Claude из этой учётной записи представляются совместимым ретрансляторам как Claude Code. Это влияет только на эту учётную запись и модели Claude; отключите параметр, чтобы вернуть стандартные запросы Anthropic API."}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Khi bật, các yêu cầu đến mô hình Claude từ tài khoản này sẽ được nhận diện là Claude Code với các relay tương thích. Tùy chọn chỉ áp dụng cho tài khoản này và các mô hình Claude; hãy tắt để khôi phục yêu cầu Anthropic API tiêu chuẩn."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "开启后，此账号发出的 Claude 模型请求会向兼容的中转站标识为 Claude Code。它只影响此账号和 Claude 模型；关闭后恢复标准 Anthropic API 请求。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "開啟後，此帳號發出的 Claude 模型請求會向相容的中轉站識別為 Claude Code。它只影響此帳號和 Claude 模型；關閉後恢復標準 Anthropic API 請求。"}}
       }
     }
   },
