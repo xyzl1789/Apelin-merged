@@ -11,10 +11,9 @@ import UIKit
 /// icon file.
 enum ApplicationIconLoader {
     private static let cache = NSCache<NSString, UIImage>()
-    private static let placeholder = UIImage(systemName: "app.fill")?.withTintColor(
-        .systemBlue,
-        renderingMode: .alwaysOriginal,
-    ) ?? UIImage()
+    // Keep the fallback identical to Settings ▸ Apps' own leading glyph so
+    // missing bundle icons do not introduce a different visual language.
+    private static let placeholder = SettingsGlyph.apps.image ?? UIImage()
 
     static func image(for application: ApplicationSummary) -> UIImage {
         let key = (application.path ?? application.bundleID) as NSString
