@@ -311,14 +311,12 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             },
             addAccountAction(for: account.provider),
         ]
-        if account.provider.kind != .openAICompatible {
-            actions.append(UIAction(
-                title: String(localized: "账号名称", table: "AccountNames"),
-                image: UIImage(systemName: "pencil.line"),
-            ) { [weak self] _ in
-                self?.editAccountName(account)
-            })
-        }
+        actions.append(UIAction(
+            title: String(localized: "账号名称", table: "AccountNames"),
+            image: UIImage(systemName: "pencil.line"),
+        ) { [weak self] _ in
+            self?.editAccountName(account)
+        })
         actions.append(contentsOf: [
             UIAction(
                 title: String(localized: "Edit"),
@@ -352,7 +350,6 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     }
 
     private func editAccountName(_ account: AgentAccount) {
-        guard account.provider.kind != .openAICompatible else { return }
         let title = String(localized: "账号名称", table: "AccountNames")
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.addTextField { field in
@@ -380,8 +377,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard let account = account(at: indexPath), account.signedIn,
-              account.provider.kind == .openAICompatible else { return nil }
+        guard let account = account(at: indexPath), account.signedIn else { return nil }
         let provider = account.provider
         let action = UIContextualAction(style: .normal, title: noteActionTitle(for: provider)) { [weak self] _, _, completion in
             guard let self, presentedViewController == nil else { completion(false); return }

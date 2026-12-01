@@ -1598,6 +1598,9 @@ final class ChatController: UIViewController {
             return ComposerChoiceSheet.Group(
                 title: AccountNames.groupTitle(for: account),
                 note: Preferences.ProviderNotes.note(for: entry.provider),
+                titleUsesAccent: AccountNames.customName(
+                    for: account.provider, storeID: account.storeID,
+                ) != nil,
                 choices: ids.map { model in
                     ComposerChoiceSheet.Choice(
                         title: model,
@@ -1691,6 +1694,9 @@ final class ChatController: UIViewController {
             ComposerChoiceSheet.Group(
                 title: AccountNames.groupTitle(for: account),
                 note: Preferences.ProviderNotes.note(for: account.provider),
+                titleUsesAccent: AccountNames.customName(
+                    for: account.provider, storeID: account.storeID,
+                ) != nil,
                 quota: { [weak self] in self?.presentQuotaSheet(for: account) },
                 choices: (account.models ?? []).map { model in
                     ComposerChoiceSheet.Choice(

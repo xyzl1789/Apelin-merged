@@ -65,16 +65,14 @@ enum AccountPreferences {
     }
 }
 
-/// 仅为没有现有备注入口的供应商提供账号命名；兼容端点继续使用我们的备注。
+/// 账号名称可用于所有服务商；备注与账号命名只用于显示，绝不参与请求路由。
 enum AccountNames {
     static func customName(for provider: AgentProvider, storeID: String?, defaults: UserDefaults = .standard) -> String? {
-        guard provider.kind != .openAICompatible else { return nil }
         let raw = defaults.string(forKey: key(provider, storeID: storeID))?.trimmingCharacters(in: .whitespacesAndNewlines)
         return raw.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     static func save(_ name: String, for provider: AgentProvider, storeID: String?, defaults: UserDefaults = .standard) {
-        guard provider.kind != .openAICompatible else { return }
         let text = name.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
         if text.isEmpty { defaults.removeObject(forKey: key(provider, storeID: storeID)) }
         else { defaults.set(String(text.prefix(64)), forKey: key(provider, storeID: storeID)) }

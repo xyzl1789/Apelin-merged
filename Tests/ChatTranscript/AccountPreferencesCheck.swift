@@ -66,8 +66,12 @@ func checkAccountPreferences() {
     AccountNames.save(" 工作\n  账号 ", for: provider, storeID: second, defaults: defaults)
     precondition(AccountNames.customName(for: provider, storeID: nil, defaults: defaults) == "主账号")
     precondition(AccountNames.customName(for: provider, storeID: second, defaults: defaults) == "工作 账号")
-    AccountNames.save("不应保存", for: .openAICompatible, storeID: nil, defaults: defaults)
-    precondition(AccountNames.customName(for: .openAICompatible, storeID: nil, defaults: defaults) == nil)
+    AccountNames.save("兼容账号", for: .openAICompatible, storeID: nil, defaults: defaults)
+    precondition(AccountNames.customName(for: .openAICompatible, storeID: nil, defaults: defaults) == "兼容账号")
+    AccountNames.save("兼容端点二", for: .openAICompatibleEndpoint(2), storeID: nil, defaults: defaults)
+    precondition(
+        AccountNames.customName(for: .openAICompatibleEndpoint(2), storeID: nil, defaults: defaults) == "兼容端点二",
+    )
 
     EnabledModels.remove(for: provider, storeID: second, defaults: defaults)
     AccountNames.remove(for: provider, storeID: second, defaults: defaults)

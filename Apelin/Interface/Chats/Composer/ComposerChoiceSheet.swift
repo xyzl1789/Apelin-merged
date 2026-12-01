@@ -31,6 +31,8 @@ final class ComposerChoiceSheet: UIViewController {
     struct Group {
         var title: String?
         var note: String? = nil
+        /// 自定义账号名称在模型选择面板中与备注使用同一强调色。
+        var titleUsesAccent = false
         /// 只打开本账号用量，不关闭模型选择器。
         var quota: (() -> Void)? = nil
         var choices: [Choice]
@@ -160,7 +162,7 @@ final class ComposerChoiceSheet: UIViewController {
                 label.text = title
                 label.font = .preferredFont(forTextStyle: .footnote)
                 label.adjustsFontForContentSizeCategory = true
-                label.textColor = .secondaryLabel
+                label.textColor = group.titleUsesAccent ? AppAccent.color(glass: .tintColor) : .secondaryLabel
                 label.numberOfLines = 0
                 label.accessibilityTraits = .header
                 if let previous = stack.arrangedSubviews.last {
