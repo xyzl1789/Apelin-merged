@@ -22,6 +22,7 @@ enum BuiltInSkills {
         packageDependencies,
         crashTriage,
         deviceCLI,
+        fridaDebugging,
         gitWorkflow,
         githubActions,
         packageRepository,

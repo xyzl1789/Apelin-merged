@@ -83,7 +83,9 @@ struct DeviceUnlockPromptTests {
 
         let icli = try Self.words(#require(BuiltInSkills.all.first { $0.name == "apelin-icli" }).body)
         #expect(icli.contains("`press_button` `unlock` wakes the device, unlocks it with the passcode the user saved and tested in Apelin's Settings ▸ Agent when it is locked, and goes to the Home Screen"))
-        #expect(icli.contains("Apelin tries the saved passcode once, only while the device has no failed passcode attempt on record, and removes it when it is rejected."))
-        #expect(icli.contains("never press unlock again to retry a rejection. Never ask for, read or type a passcode, in the conversation or on the screen, and never run `icli device passcode`"))
+        #expect(icli.contains("密码失败次数少于四次"))
+        #expect(icli.contains("当前失败次数加一、最多四次"))
+        #expect(icli.contains("不要再次按 unlock 重试被拒绝的密码"))
+        #expect(icli.contains("Never ask for, read or type a passcode, in the conversation or on the screen, and never run `icli device passcode`"))
     }
 }

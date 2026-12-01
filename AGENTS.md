@@ -3371,7 +3371,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   apelin-diagnostics only, after first unlock, this device only, never
   synchronised), and it reaches the keybag only through icli's command
   line, `<install root>/usr/bin/icli device passcode unlock
-  --passcode-stdin --max-failures 1` (`IcliPasscodeCommand`; the executable
+  --passcode-stdin --max-failures <当前计数加一，最多四次>` (`IcliPasscodeCommand`; the executable
   a regular file, root's and writable by root alone, in a folder the same;
   the passcode on standard input, never in argv, the environment, a file,
   an event, a log, a journal or a reply), which carries
@@ -3381,10 +3381,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `devicePasscodeSave` before sending it. *Test and Save* (`DeviceUnlock`)
   is one request: icli's `status` read first (no passcode on the device:
   `noPasscode`, nothing saved; icli without `device passcode`, exit 64:
-  `icliOutdated`; the keybag locked, a failed attempt on record or
-  unreadable, a back-off, a block: nothing tried), icli's ledger of
+  `icliOutdated`; the keybag locked, an unreadable counter, four or more
+  failures, a back-off or a block: nothing tried), icli's ledger of
   rejected passcodes cleared with `forget --force` when it holds any (the
-  user typed this passcode now, on a device whose own count reads zero),
+  user typed this passcode now, on an unlocked device below the ceiling),
   the side button, a wait of up to 15 s for the keybag to read locked
   (else `didNotLock`, nothing tried), one attempt, and the passcode saved
   only when icli answered exit 0 with `result: unlocked` and `attempted:
@@ -3403,28 +3403,20 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   does not hold it back, since it leaves the Home Screen in front; every screen rule
   still holds — Strict asks, Ask Before Using the Screen asks every time.
   Refusals: `conflict` with reason `devicePasscodeNotSaved` (locked, none
-  saved) or `devicePasscodeRefused` (a failed attempt on record, a
-  back-off, a rejected passcode in icli's ledger), nothing tried; `denied`
-  with `devicePasscodeRejected` once it tried and was rejected. *Never a
-  second wrong attempt*: an attempt is made only after icli's status read
-  zero failed attempts on the device's own counter (which only an unlock
-  clears), and icli checks it again under its ledger's lock with
-  `--max-failures 1`, so after one wrong passcode — anyone's, the user's
-  mistype on the Lock Screen included — nothing is tried, by this worker,
-  another or a script, until a person unlocks the device; at most one
-  attempt per press or test, never retried; the saved passcode is marked
-  `attempting` before each use and dropped unless the use is seen to
-  unlock or to try nothing (exit 0, or 5 with `attempted: false`; the
-  mark taken back only while it is still this use's), so a
-  rejection (3), one icli had rejected before (4), an uncounted keybag
-  error (6), any other status, a signal, no answer within 30 s (the run is
-  killed with its process group) or a crash mid-attempt leaves nothing to
-  try again; uses take turns in the worker. The agent is told (the screen
-  tool's description, `# This device`, the `apelin-icli` skill) to press
-  unlock, to ask the user when it is refused, and never to ask for, read
-  or type a passcode or run `icli device passcode`. A vphone cannot have a
-  passcode, so its keybag path has run on the Mac only (`DeviceUnlockTests`,
-  `IcliPasscodeCommandTests`); Device-Validation ▸ Still to run. An agent's
+  saved) or `devicePasscodeRefused` (reached the failure ceiling, unreadable
+  counter, back-off, block or a rejected passcode in icli's ledger), nothing
+  tried; `denied` with `devicePasscodeRejected` once it tried and was rejected.
+  **一次调用只尝试一次**（融合 Luros 1.0.7，2026-12-01）：设备失败计数可读且
+  为 0～3，没有输入延迟、阻断或恢复倒计时才允许尝试；达到四次就停止。
+  icli 在其账本锁下再次检查“当前计数加一、最多四次”的阈值；并发增加计数会拒绝，
+  不自动重试。部分设备手动解锁不清零，不能把一次历史失败视为永久禁用。
+  `attempting` 仍在使用前写入；只有确认解锁或明确未尝试才恢复 verified，且仅恢复
+  本次标记。拒绝、未知结果、信号、超时、崩溃中断都不能再次自动使用该密码。
+  调用在工作进程中串行；自动解锁不清理 icli 旧拒绝账本，只有用户主动重新测试可以。
+  独立授权和屏幕审批保持原样；智能体不能读取／输入密码，不能直接执行
+  `icli device passcode`，被拒绝后请用户自行解锁。
+  `DeviceUnlockTests` 与 `IcliPasscodeCommandTests` 使用模拟 keybag 和命令脚本，
+  不消耗真实设备密码次数；完整 Swift 测试及真实锁屏行为仍须单独验收。An agent's
   action never reaches Apelin itself (`AgentUIActionRules`): the host sets
   its `refusedBundleIDs` to `wiki.qaq.apelin`, whatever the agent sent, and
   apelin-diagnostics answers `denied` for a target on that list, before
@@ -6200,3 +6192,36 @@ arm64／arm64e；包内回读核对后，再汇总两份 deb、源码与核验�
 重新读取验证。没有安装、推送或发布本轮版本。主应用中第五项工具发现及附件卡片保存、
 rootless 实机、大型真实应用 ObjC 准确性与恶意样本审计仍未验收。`make check` 通过51项
 清单后仍缺少 xcodebuild，完整检查欠具备 Xcode 的环境，不降低门槛。
+
+## Luros 1.0.7 选择性融合与复验
+
+本轮从正式提交 `37648aa338746d6f8264b76be7a7bb01543c22cb` 迁入三项更新，基线为
+`088e9b0a12bfd79fde7b70bb03fac9e2608d13c6`。本地版本仍为 0.4.12／45；身份、语言、
+欢迎页、长提示、独立解锁授权与依赖锁共 65 个保护文件按基线逐字节核对一致。
+
+- `Packages/ApelinAgent/Sources/ApelinAgent/Skills/BuiltIn/FridaDebugging.swift` 提供中文
+  `apelin-frida-debugging` 按需技能及 `frida_ios_stage.py` 附件。它不是内置 Frida 引擎。
+  脚本只在全新私有临时目录中暂存；必须匹配本机服务端，拒绝 root 暂存、旧目录覆盖、
+  ZIP 路径别名／链接、非薄 arm64、链式 fixups 和无法识别的绑定指令。系统安装另外
+  明确授权，不能把复制、签名、导入、连接、附加和 Hook 命中互相替代。
+- 解锁计数允许可读的 0～3，四次及以上、负数、读不到、延迟、阻断和恢复倒计时都拒绝。
+  两条调用路径显式传递 `min(4, 当前计数 + 1)`，先限制范围再计算以免溢出；每次只尝试
+  一次，拒绝账本和 attempting 标记的既有保护保留。新增 Swift 模拟回归尚待执行。
+- `Apelin/Resources/models.dev.json` 与正式快照原文一致，Git blob 摘要为
+  `d783cecadca52ce407db64d671bfb464cd96d8ec`：323 个供应商、10101 个模型。
+
+离线复验入口是 `python3 -I -B Scripts/test-frida-stage.py`，已接入 `make check`。
+25 项回归直接抽取并执行生产附件函数，含真实解包及 Mach-O 字节修改；下载、依赖安装、
+服务端查询和 ldid 都由测试替身接管，不联网、不安装、不执行原生扩展、不附加目标。
+另通过空变量删除、持久化读取、可访问性、ObjC Data、格式字符串、stale 字符串、会话
+绑定、已移除应用引用及提示生成一致性共 9 项静态检查，`git diff --check` 无错误。
+12 个字符串目录的原翻译子检查无缺项；InfoPlist.strings 总检查因本机 plutil 不支持
+`-convert json -o -` 未通过。最低符号检查因缺少 name_availability.plist 明确跳过，
+不算通过。Swift 5.7 的语法解析不支持项目 Swift 6.2 的调用处尾随逗号，也不能证明构建。
+
+主应用仍须在具备所需 Xcode 的环境执行 `make check`、`make harness` 及应用构建；
+本机 `make check` 通过 51 项先行清单后因缺少 xcodebuild 停止，没有降低或跳过门禁。
+当前独立逆向扩展的构建入口不能证明主应用构建。Frida 实际下载、签名、导入、连接、
+附加／Hook、技能在运行中可读、模型选择界面和真实锁屏行为均未验收。本轮未安装依赖、
+未调用真实解锁；完整构建未过的限制保留，由用户明确要求提交并推送此批源码。
+提交或推送成功不代表主应用构建、CI 或真机验收通过。

@@ -148,6 +148,8 @@ private final class FakeKeybag: PasscodeKeybag, @unchecked Sendable {
     /// Runs during an attempt: what another process does meanwhile.
     var duringAttempt: (() -> Void)?
     var attempts: [String] = []
+    /// 每次交给 icli 的动态阈值，不等同于已经消耗的密码次数。
+    var maximumFailureLimits: [Int] = []
     var forgets = 0
     var statusReads = 0
 
@@ -178,21 +180,22 @@ private final class FakeKeybag: PasscodeKeybag, @unchecked Sendable {
         }
     }
 
-    func unlock(passcode: String) -> UnlockAnswer {
+    func unlock(passcode: String, maximumFailures: Int) -> UnlockAnswer {
         lock.withLock {
             attempts.append(passcode)
+            maximumFailureLimits.append(maximumFailures)
             duringAttempt?()
             if let forcedAnswer {
                 return forcedAnswer
             }
-            // icli's own guards, as `--max-failures 1` applies them.
+            // 模拟 icli 在自身锁下再次检查设备计数与拒绝账本。
             if lockStateValue != 2 {
                 return UnlockAnswer(outcome: .unlocked(attempted: false), detail: "already unlocked")
             }
             if ledger.contains(passcode) {
                 return UnlockAnswer(outcome: .rejectedBefore, detail: "rejected before")
             }
-            if max(ledger.count, failedAttempts ?? 0) >= DevicePasscode.maximumFailures || backoff > 0 {
+            if max(ledger.count, failedAttempts ?? 0) >= maximumFailures || backoff > 0 {
                 return UnlockAnswer(outcome: .refused, detail: "limit reached")
             }
             if passcode == devicePasscode {
@@ -320,8 +323,7 @@ final class DeviceUnlockTests: XCTestCase {
         XCTAssertTrue(screen.locked, "the user unlocks the device")
         XCTAssertFalse(screen.presses.contains("home"), "nothing opens the passcode pad")
 
-        // Behind the Lock Screen the app cannot ask again; were it to, with the
-        // count still at one, nothing would be tried.
+        // 锁屏后设置不能再次发起测试；即使绕到此处，也因 keybag 仍锁定而拒绝。
         let again = try unlocker.saveAndTest("1472")
         XCTAssertEqual(again.outcome, .failed, "the keybag is still locked")
         XCTAssertEqual(keybag.attempts, ["9999"])
@@ -337,17 +339,81 @@ final class DeviceUnlockTests: XCTestCase {
         XCTAssertEqual(keybag.attempts, ["9999", "1472"])
     }
 
-    func testNothingIsTriedWhileAFailureIsOnRecord() throws {
-        keybag.failedAttempts = 1
-        XCTAssertEqual(try unlocker.saveAndTest("1472").outcome, .refused)
-        keybag.failedAttempts = nil
-        XCTAssertEqual(try unlocker.saveAndTest("1472").outcome, .refused, "an unreadable count refuses")
+    func testTheCeilingOrUnreadableCountRefusesBeforeLocking() throws {
+        let counts: [Int?] = [nil, -1, DevicePasscode.failureCeiling, 5, Int.max]
+        for count in counts {
+            keybag.failedAttempts = count
+            XCTAssertEqual(try unlocker.saveAndTest("1472").outcome, .refused)
+        }
         keybag.failedAttempts = 0
         keybag.backoff = 60
         XCTAssertEqual(try unlocker.saveAndTest("1472").outcome, .refused)
         XCTAssertTrue(keybag.attempts.isEmpty)
-        XCTAssertTrue(screen.presses.isEmpty, "the device was not even locked")
+        XCTAssertTrue(screen.presses.isEmpty, "拒绝时连锁屏都不执行")
         XCTAssertNil(store.saved)
+    }
+
+    func testEachCountBelowTheCeilingLetsTheTestTryExactlyOnce() throws {
+        for count in 0 ..< DevicePasscode.failureCeiling {
+            setUp()
+            keybag.failedAttempts = count
+            let response = try unlocker.saveAndTest("1472")
+            XCTAssertEqual(response.outcome, .saved)
+            XCTAssertEqual(keybag.attempts, ["1472"])
+            XCTAssertEqual(keybag.maximumFailureLimits, [count + 1])
+            XCTAssertEqual(store.saved?.stage, .verified)
+        }
+    }
+
+    func testEachCountBelowTheCeilingLetsSavedUnlockTryExactlyOnce() throws {
+        for count in 0 ..< DevicePasscode.failureCeiling {
+            setUp()
+            try store.write(SavedPasscode(passcode: "1472", stage: .verified))
+            lockDevice()
+            keybag.failedAttempts = count
+            _ = try unlocker.unlock()
+            XCTAssertEqual(keybag.attempts, ["1472"])
+            XCTAssertEqual(keybag.maximumFailureLimits, [count + 1])
+            XCTAssertEqual(store.saved?.stage, .verified)
+        }
+    }
+
+    func testAConcurrentFailureIsStoppedByIcliWithoutRetry() throws {
+        try store.write(SavedPasscode(passcode: "1472", stage: .verified))
+        lockDevice()
+        keybag.failedAttempts = 2
+        keybag.duringAttempt = { self.keybag.failedAttempts = 3 }
+        expectError(.devicePasscodeRefused, .conflict) { _ = try unlocker.unlock() }
+        XCTAssertEqual(keybag.attempts, ["1472"], "只调用一次，不自动重试")
+        XCTAssertEqual(keybag.maximumFailureLimits, [3])
+        XCTAssertEqual(keybag.failedAttempts, 3, "模拟 icli 拒绝前没有再消耗次数")
+        XCTAssertEqual(store.saved?.stage, .verified)
+    }
+
+    func testTheLastAllowedWrongAttemptStopsAtTheCeilingAndDropsThePasscode() throws {
+        try store.write(SavedPasscode(passcode: "9999", stage: .verified))
+        lockDevice()
+        keybag.failedAttempts = DevicePasscode.failureCeiling - 1
+        expectError(.devicePasscodeRejected, .denied) { _ = try unlocker.unlock() }
+        XCTAssertEqual(keybag.failedAttempts, DevicePasscode.failureCeiling)
+        XCTAssertEqual(keybag.maximumFailureLimits, [DevicePasscode.failureCeiling])
+        XCTAssertEqual(keybag.attempts, ["9999"])
+        XCTAssertNil(store.saved)
+        expectError(.devicePasscodeNotSaved, .conflict) { _ = try unlocker.unlock() }
+        XCTAssertEqual(keybag.attempts, ["9999"], "失败后绝不连续重试")
+    }
+
+    func testMaximumFailuresClampsWithoutIntegerOverflow() {
+        for (count, expected) in [(Int.min, 1), (-1, 1), (0, 1), (1, 2), (2, 3), (3, 4), (4, 4), (Int.max, 4)] {
+            XCTAssertEqual(DevicePasscode.maximumFailures(failedAttempts: count), expected)
+        }
+        XCTAssertNotNil(KeybagStatus(lockState: 2, failedAttempts: nil).refusal)
+        XCTAssertNotNil(KeybagStatus(lockState: 2, failedAttempts: -1).refusal)
+        XCTAssertNotNil(KeybagStatus(lockState: 2, failedAttempts: 0, permanentlyBlocked: true).refusal)
+        XCTAssertNotNil(KeybagStatus(lockState: 2, failedAttempts: 0, recoveryCountdown: 1).refusal)
+        for count in 0 ..< DevicePasscode.failureCeiling {
+            XCTAssertNil(KeybagStatus(lockState: 2, failedAttempts: count).refusal)
+        }
     }
 
     func testADeviceWithoutAPasscodeNeedsNone() throws {
@@ -476,11 +542,11 @@ final class DeviceUnlockTests: XCTestCase {
         XCTAssertTrue(keybag.attempts.isEmpty)
     }
 
-    func testAFailureOnRecordRefusesTheUnlockAndKeepsThePasscode() throws {
+    func testTheCeilingRefusesTheUnlockAndKeepsThePasscode() throws {
         _ = try unlocker.saveAndTest("1472")
         keybag.attempts = []
         lockDevice()
-        keybag.failedAttempts = 1 // the user mistyped it on the Lock Screen
+        keybag.failedAttempts = DevicePasscode.failureCeiling
         expectError(.devicePasscodeRefused, .conflict) { _ = try unlocker.unlock() }
         keybag.failedAttempts = 0
         keybag.ledger = ["0000"]
@@ -703,12 +769,14 @@ final class IcliPasscodeCommandTests: XCTestCase {
 
     func testThePasscodeGoesOnStandardInputAndNeverInArgv() throws {
         let icli = try command(#"echo '{"result":"unlocked","attempted":true,"status":0,"hint":"The keybag is unlocked."}'; exit 0"#)
-        let answer = icli.unlock(passcode: "14 72")
-        XCTAssertEqual(answer.outcome, .unlocked(attempted: true))
-        XCTAssertEqual(try read("input"), "14 72")
-        let argv = try read("argv")
-        XCTAssertEqual(argv, "device\npasscode\nunlock\n--passcode-stdin\n--max-failures\n1\n")
-        XCTAssertFalse(argv.contains("1472") || argv.contains("14 72"))
+        for limit in 1 ... DevicePasscode.failureCeiling {
+            let answer = icli.unlock(passcode: "14 72", maximumFailures: limit)
+            XCTAssertEqual(answer.outcome, .unlocked(attempted: true))
+            XCTAssertEqual(try read("input"), "14 72")
+            let argv = try read("argv")
+            XCTAssertEqual(argv, "device\npasscode\nunlock\n--passcode-stdin\n--max-failures\n\(limit)\n")
+            XCTAssertFalse(argv.contains("1472") || argv.contains("14 72"))
+        }
     }
 
     func testEachStatusReadsAsIcliPromisesAndNothingElseIsBelieved() throws {
@@ -725,13 +793,13 @@ final class IcliPasscodeCommandTests: XCTestCase {
             (#"kill -9 $$"#, .unknown),
         ]
         for (body, expected) in cases {
-            XCTAssertEqual(try command(body).unlock(passcode: "1472").outcome, expected, body)
+            XCTAssertEqual(try command(body).unlock(passcode: "1472", maximumFailures: 1).outcome, expected, body)
         }
     }
 
     func testARunPastItsTimeIsKilledAndKeepsNoPromise() throws {
         let start = Date()
-        let answer = try command("sleep 20", timeout: 0.5).unlock(passcode: "1472")
+        let answer = try command("sleep 20", timeout: 0.5).unlock(passcode: "1472", maximumFailures: 1)
         XCTAssertEqual(answer.outcome, .unknown)
         XCTAssertLessThan(Date().timeIntervalSince(start), 10)
     }
@@ -751,7 +819,7 @@ final class IcliPasscodeCommandTests: XCTestCase {
     }
 
     func testAnOldIcliTriesNothing() throws {
-        XCTAssertEqual(try command("exit 64").unlock(passcode: "1472").outcome, .refused)
+        XCTAssertEqual(try command("exit 64").unlock(passcode: "1472", maximumFailures: 1).outcome, .refused)
     }
 
     func testForgetAsksWithForce() throws {
@@ -763,14 +831,14 @@ final class IcliPasscodeCommandTests: XCTestCase {
     func testAnExecutableOthersMayWriteIsNeverHandedAPasscode() throws {
         let icli = try command("echo '{}'")
         try FileManager.default.setAttributes([.posixPermissions: 0o775], ofItemAtPath: icli.executable)
-        let answer = icli.unlock(passcode: "1472")
+        let answer = icli.unlock(passcode: "1472", maximumFailures: 1)
         XCTAssertEqual(answer.outcome, .refused, "not started")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("input").path))
         let link = folder.appendingPathComponent("link")
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: icli.executable)
         try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: icli.executable)
         let linked = IcliPasscodeCommand(executable: link.path, environment: [], timeout: 5, owner: getuid())
-        XCTAssertEqual(linked.unlock(passcode: "1472").outcome, .refused, "a link is not the file")
+        XCTAssertEqual(linked.unlock(passcode: "1472", maximumFailures: 1).outcome, .refused, "a link is not the file")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("input").path))
         let missing = IcliPasscodeCommand(executable: folder.appendingPathComponent("none").path, environment: [], timeout: 5, owner: getuid())
         XCTAssertThrowsError(try missing.status())

@@ -143,7 +143,7 @@ struct SkillAndPromptTests {
         // The device's hard-won rules each have a skill.
         for name in ["apelin-tweak-development", "apelin-bootstrap-paths", "apelin-tweak-runtime", "apelin-preference-bundle",
                      "apelin-project-description", "apelin-external-build", "apelin-packaging-and-install",
-                     "apelin-package-dependencies", "apelin-crash-triage", "apelin-icli", "apelin-device-executables",
+                     "apelin-package-dependencies", "apelin-crash-triage", "apelin-icli", "apelin-frida-debugging", "apelin-device-executables",
                      "apelin-package-depiction", "apelin-github-actions"]
         {
             #expect(names.contains(name), "no built-in skill \(name)")
@@ -156,6 +156,31 @@ struct SkillAndPromptTests {
             #expect(body.contains(skill.body.prefix(32)), "apelin_skill_read did not serve \(skill.name)")
             #expect(!prompt.contains(skill.body), "the prompt leaked \(skill.name)'s body")
         }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Frida 技能按需读取并携带受保护的暂存脚本`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelin-frida-debugging" })
+        let prompt = SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path,
+                                       skills: BuiltInSkills.all, mcpServers: [])
+        #expect(prompt.contains("<skill name=\"apelin-frida-debugging\">"))
+        #expect(!prompt.contains(skill.body))
+        let script = try #require(skill.files["frida_ios_stage.py"])
+        for marker in ["def patch_macho", "def validate_target", "def extract_wheel", "--check",
+                       "LC_DYLD_CHAINED_FIXUPS", "--no-cache-dir", "ldid", "os.path.lexists"]
+        {
+            #expect(script.contains(marker), "脚本缺少 \(marker)")
+        }
+        #expect(!script.contains("shutil.rmtree(target)"))
+        #expect(skill.body.contains("等待用户明确同意"))
+        #expect(skill.body.contains("Frida 17"))
+        let runner = try runner(home)
+        let served = try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString,
+                                               arguments: ["name": "apelin-frida-debugging", "file": "frida_ios_stage.py"],
+                                               cancellation: nil, mcp: nil))
+        #expect(served == script)
     }
 
     @Test(.timeLimit(.minutes(1)))

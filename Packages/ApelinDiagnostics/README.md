@@ -61,19 +61,20 @@ Nothing takes a command, a predicate or a free path:
 
 ### The device passcode (owner, 2026-11-21)
 
-`DeviceUnlock` in `ApelinDiagnosticsWorker` keeps the passcode the user
-saves in Settings (`devicePasscodeSave`) in this worker's keychain group
-(`KeychainDevicePasscodeStore`), and uses it for `uiAction` `press`
-`unlock`. It reaches the keybag only through icli's command line
-(`IcliPasscodeCommand`: `<install root>/usr/bin/icli device passcode
-unlock --passcode-stdin --max-failures 1`, the passcode on standard input,
-the executable root's and writable by root alone), which carries
-`com.apple.keystore.device`; this worker does not. A passcode is kept only
-once the test unlocked the locked device with it; an attempt runs only
-while icli's status reads zero failed attempts, no back-off and no block;
-each use is marked `attempting` first and the passcode dropped unless the
-use is seen to unlock or to try nothing. `DeviceUnlockTests` and
-`IcliPasscodeCommandTests` (a script standing in for icli) hold all of it.
+`DeviceUnlock` 只在诊断工作进程的钥匙串中保留用户在设置里测试成功的设备密码，
+不在会话、日志、文件或命令参数中保存密码。使用时仍经 `IcliPasscodeCommand`
+把密码交给 root 所有且只有 root 可写的 icli 标准输入；诊断进程不持有
+`com.apple.keystore.device`。
+
+设备记录的失败次数必须可读且为 0～3，没有输入延迟、阻断或恢复倒计时；
+达到 `DevicePasscode.failureCeiling`（四次）就不尝试。两条路径都给 icli 传入
+“当前失败次数加一、最多四次”的 `--max-failures`，它在自身账本锁下重新检查，
+因此一次调用最多消耗一次失败，不是连续重试四次。自动解锁不清除 icli 的旧拒绝记录；
+只有用户重新输入密码执行测试时才可按原规则清理该记录。
+
+自动使用前先写 `attempting`；密码被拒绝、结果不明或进程中断后都不能再次自动使用。
+已验证密码、独立解锁授权及屏幕审批仍各自生效。回归位于 `DeviceUnlockTests` 和
+`IcliPasscodeCommandTests`；后者用模拟脚本核对动态参数，不操作真实设备密码。
 
 `IcliSurface` is the seam: `IcliKitSurface` calls IcliKit (iOS only); the
 tests pass a fake that answers with dictionaries in icli's own shapes.

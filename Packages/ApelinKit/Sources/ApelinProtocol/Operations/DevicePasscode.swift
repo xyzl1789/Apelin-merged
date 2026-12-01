@@ -1,29 +1,24 @@
 import ApelinCore
 import Foundation
 
-// The device passcode (owner, 2026-11-21): the user saves this device's
-// passcode in Settings so that an agent can unlock the device for automated
-// testing, through `uiAction` `press` `unlock` (wake, unlock, Home Screen).
-// apelin-diagnostics alone keeps it, in a keychain group only it carries, and
-// hands it to icli's `device passcode unlock` on standard input, never in
-// argv, a file, an event, a log or a reply. It is usable only once a test
-// that calls that command line has unlocked the device with it; one that
-// fails saves nothing, and a later rejection removes it. Every attempt runs
-// with `--max-failures 1` after icli's own status read zero failed attempts,
-// so Apelin never makes a second attempt before a person (or a right
-// passcode) has unlocked the device: a device that erases itself after ten
-// failures, or delays entry from the fifth, is never brought near either.
-// The three operations are the app's alone (CallerPolicy), and the console
-// refuses `devicePasscodeSave` before sending it.
+// 密码只由诊断工作进程在钥匙串中保存，测试成功后才允许自动使用。
+// 设备失败计数为 0～3 且无延迟、阻断时才尝试；icli 再次检查当前计数加一、
+// 最多四次的阈值，一次调用只尝试一次。密码不进入命令参数、日志或会话。
+// 三个密码管理操作仅对应用开放，控制台拒绝 devicePasscodeSave。
 
-/// The passcode rules both sides read.
+/// 两端共享的设备密码规则。
 public enum DevicePasscode {
-    /// The `uiAction` `press` that unlocks: wake, the saved passcode when the
-    /// device's keybag is locked, then the Home Screen.
+    /// 唤醒、使用已测试密码解锁，再进入主屏幕的专用按钮。
     public static let unlockButton = "unlock"
-    /// icli's `--max-failures` for every attempt: nothing is tried while any
-    /// failed attempt is on record, the user's own mistypes included.
-    public static let maximumFailures = 1
+    /// 达到四次失败就停止，不主动接近系统的输入延迟。
+    public static let failureCeiling = 4
+    /// 一次调用只允许在当前计数上再增加一次失败，且不超过安全上限。
+    /// 先限制范围再加一，避免非法极值计数引起整数溢出。
+    public static func maximumFailures(failedAttempts: Int) -> Int {
+        let count = max(0, failedAttempts)
+        guard count < failureCeiling else { return failureCeiling }
+        return count + 1
+    }
     /// What icli reads: the first line of its standard input, 1–128 bytes.
     public static let maximumBytes = 128
 

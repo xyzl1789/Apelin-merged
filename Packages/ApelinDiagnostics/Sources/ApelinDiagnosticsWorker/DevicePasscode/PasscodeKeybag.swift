@@ -7,8 +7,7 @@ struct KeybagStatus: Equatable, Sendable {
     /// MobileKeyBag's lock state: 0 unlocked, 3 no passcode, anything else
     /// locked (2 once the screen is off).
     var lockState: Int
-    /// The keybag's counter, which only an unlock clears; nil when icli
-    /// could not read it.
+    /// 设备记录的失败计数；读不到时为 nil，不能假定手动解锁一定清零。
     var failedAttempts: Int?
     var backoffSeconds: Int = 0
     var permanentlyBlocked = false
@@ -25,16 +24,14 @@ struct KeybagStatus: Equatable, Sendable {
         lockState == 0 || lockState == 3
     }
 
-    /// Why no passcode may be tried now, nil when one may: the device's own
-    /// count, read again here before icli reads it, so that nothing is tried
-    /// while a single failure, anyone's, is on record.
+    /// 无法读取、负数或已达安全上限的计数一律拒绝。
+    /// 系统可能在手动解锁后保留历史失败，不能据此假定已经清零。
     var refusal: String? {
-        guard let failedAttempts else {
-            return "icli could not read how many failed passcode attempts the device has on record"
+        guard let failedAttempts, failedAttempts >= 0 else {
+            return "无法读取设备记录的密码失败次数，本次不尝试解锁"
         }
-        if failedAttempts > 0 {
-            let count = failedAttempts == 1 ? "one failed passcode attempt" : "\(failedAttempts) failed passcode attempts"
-            return "the device has \(count) on record; a person unlocks it with its passcode, which clears the count"
+        if failedAttempts >= DevicePasscode.failureCeiling {
+            return "设备已记录 \(failedAttempts) 次密码失败，达到 \(DevicePasscode.failureCeiling) 次安全上限；请手动解锁后再处理"
         }
         if backoffSeconds > 0 {
             return "the device is delaying passcode entry for \(backoffSeconds) s"
@@ -153,8 +150,8 @@ enum KeybagFailure: Error, Equatable {
 /// `forgetRejected` throw is a `KeybagFailure`.
 protocol PasscodeKeybag: Sendable {
     func status() throws -> KeybagStatus
-    /// One attempt with `passcode`, under `DevicePasscode.maximumFailures`.
+    /// 每次调用显式给出安全阈值，由 icli 在自身锁下再次检查。
     /// Never throws: whatever happened is in the answer.
-    func unlock(passcode: String) -> UnlockAnswer
+    func unlock(passcode: String, maximumFailures: Int) -> UnlockAnswer
     func forgetRejected() throws
 }

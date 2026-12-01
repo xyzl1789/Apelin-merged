@@ -6,18 +6,11 @@ import Foundation
 /// The device passcode's keeper and its one user (owner, 2026-11-21): Test
 /// and Save from Settings, and the unlock an agent presses.
 ///
-/// Nothing here may lock the device out. Before any attempt, icli's status
-/// must read zero failed attempts on the device's own counter (which only a
-/// successful unlock clears), no back-off and no block, and the attempt
-/// itself runs with icli's `--max-failures 1`, which checks the same again
-/// under icli's lock on its ledger. So an attempt is made only while no
-/// failure is on record, and a wrong passcode costs one attempt, after which
-/// nothing more is tried — by this process, another apelin-diagnostics or a
-/// script running icli — until a person unlocks the device. On top of that,
-/// a passcode is kept only once a test unlocked the device with it; it is
-/// marked `attempting` before each use and dropped unless that use is seen
-/// to unlock or to try nothing, so a rejection, a crash or a kill mid-attempt
-/// leaves no passcode to try again. One call at a time, in this process.
+/// 设备计数低于 `DevicePasscode.failureCeiling`（四次），且没有延迟、阻断时才尝试。
+/// icli 在自身账本锁下再次检查“当前计数加一、最多四次”的阈值，一次调用只尝试一次。
+/// 部分设备手动解锁后仍保留旧计数，不能把一条历史失败当成永久禁用条件。
+/// 密码只在真实测试成功后保存；使用前先写 attempting，拒绝或结果不明即删除，
+/// 进程中断留下的标记也不能再次使用。所有调用在本工作进程中串行执行。
 struct DeviceUnlock: Sendable {
     let diagnostics: Diagnostics
     let keybag: any PasscodeKeybag
@@ -93,10 +86,8 @@ struct DeviceUnlock: Sendable {
         if let refusal = before.refusal {
             return (.refused, refusal)
         }
-        // The user typed this passcode just now on an unlocked device whose
-        // counter reads zero: whatever icli's ledger remembers of earlier
-        // passcodes (one the device's own passcode may have become since),
-        // this attempt can bring the count to one at most.
+        // 用户刚在已解锁、低于失败上限的设备上输入密码；本次最多再失败一次。
+        // 只有这个显式测试可以清理 icli 保存的旧拒绝记录，自动解锁不能清理。
         if before.ledgerFailures > 0 {
             do {
                 try keybag.forgetRejected()
@@ -121,7 +112,10 @@ struct DeviceUnlock: Sendable {
             return (.refused, refusal)
         }
 
-        let answer = keybag.unlock(passcode: passcode)
+        let answer = keybag.unlock(
+            passcode: passcode,
+            maximumFailures: DevicePasscode.maximumFailures(failedAttempts: locked.failedAttempts ?? 0),
+        )
         switch answer.outcome {
         case .unlocked(attempted: true):
             do {
@@ -228,8 +222,7 @@ struct DeviceUnlock: Sendable {
                 reason: .devicePasscodeRefused,
             )
         }
-        // icli would refuse too (`--max-failures 1`). Only a Test and Save,
-        // a passcode the user types, clears icli's ledger; an unlock never.
+        // 自动解锁不清理 icli 的拒绝账本；只有用户重新输入密码测试才可以清理。
         if status.ledgerFailures > 0 {
             throw ApelinError(
                 .conflict,
@@ -239,7 +232,10 @@ struct DeviceUnlock: Sendable {
         }
         // Marked first: an attempt whose end nobody sees drops the passcode.
         try store.write(SavedPasscode(passcode: saved.passcode, stage: .attempting))
-        let answer = keybag.unlock(passcode: saved.passcode)
+        let answer = keybag.unlock(
+            passcode: saved.passcode,
+            maximumFailures: DevicePasscode.maximumFailures(failedAttempts: status.failedAttempts ?? 0),
+        )
         switch answer.outcome {
         case .unlocked:
             clearMark(saved)

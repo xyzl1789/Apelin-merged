@@ -87,13 +87,13 @@ extension BuiltInSkills {
         device is still locked; `icli screen info` reads the same `locked`
         and `screen_off` at any time, locked or not.
 
-        Apelin tries the saved passcode once, only while the device has no
-        failed passcode attempt on record, and removes it when it is
-        rejected. When an unlock is refused (no passcode saved, a failed
-        attempt on record, the passcode rejected) or the lock screen stays
-        up, ask the user to unlock the device, or to save and test the
-        passcode in Settings; never press unlock again to retry a
-        rejection. Never ask for, read or type a passcode, in the
+        Apelin 仅在设备记录的密码失败次数少于四次、没有输入延迟或阻断时，
+        使用已测试的密码尝试一次；密码被拒绝或结果不明时移除保存的密码。
+        icli 接收当前失败次数加一、最多四次的阈值，不会连续尝试四次。
+        当解锁被拒绝（没有保存密码、达到失败上限、存在延迟或旧拒绝记录）或仍停留
+        在锁屏时，请用户自行解锁；不要再次按 unlock 重试被拒绝的密码。
+        自动解锁仍须获得独立授权，关闭授权后完全模式也不能绕过。
+        Never ask for, read or type a passcode, in the
         conversation or on the screen, and never run `icli device
         passcode`, which would spend an attempt Apelin's checks do not see.
         `lock` presses the side button, which turns the screen off and
