@@ -17,6 +17,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "Packages/ApelinAgent/Sources/ApelinAgent/Skills/BuiltIn/FridaDebugging.swift"
 TEXT = SOURCE.read_text(encoding="utf-8")
+BODY_MATCH = re.search(r'body: #"""\n(.*?)\n        """#,', TEXT, re.S)
+if BODY_MATCH is None:
+    raise RuntimeError("没有找到 Frida 技能正文")
+SKILL_BODY = " ".join(BODY_MATCH.group(1).split())
 MATCH = re.search(r'static let fridaIOSStageScript = #"""\n(.*?)\n    """#', TEXT, re.S)
 if MATCH is None:
     raise RuntimeError("没有找到生产脚本")
@@ -81,6 +85,28 @@ class StageTests(unittest.TestCase):
         self.assertIn('files: ["frida_ios_stage.py": fridaIOSStageScript]', TEXT)
         self.assertNotIn("luros_", TEXT)
         self.assertNotIn("shutil.rmtree(target)", SCRIPT)
+
+    def test_skill_documents_socket_backend_and_attach_evidence(self):
+        for phrase in [
+            "frida.get_local_device()",
+            "frida.DeviceManager.with_socket_backend_only()",
+            'manager.get_device("socket")',
+            "device.enumerate_processes()",
+            'device.attach(pid, realm="native")',
+            "不代表 attach 成功",
+            "进程枚举成功只证明服务端看见它",
+            "不证明目标未被 iOS 挂起",
+            "前台不是 Frida API 的硬性条件",
+            "后台 App 可按当前 PID 尝试一次",
+            "用户同意且可操作时",
+            "前台状态查询失败本身也不等于不能附加",
+            "daemon／extension",
+            "不连续重试",
+            "不修复 helper",
+            "仍可对核实后的 PID 做一次 attach 测试",
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, SKILL_BODY)
 
     def test_platform_frameworks_and_weak_imports_are_patched_in_place(self):
         data, start, _ = macho()

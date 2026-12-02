@@ -6231,3 +6231,39 @@ rootless 实机、大型真实应用 ObjC 准确性与恶意样本审计仍未�
 远端时间为 `2026-12-01T00:45:44Z`，正式快照为 `2026-12-01T01:12:23Z`，因此保留
 较新的正式快照原文及前述 blob 摘要；通过正常合并保留双方历史，不强推覆盖远端。
 模型冲突解决后再次执行 25 项 Frida 离线回归，全数通过；应用行为验收欠项不变。
+
+### Frida 17.30.0 socket backend 实机复测
+
+2026-12-02 在同一 iOS 16.3.1 roothide 设备上，已安装 Python 绑定与 frida-server 均为
+17.30.0。`DeviceManager.with_socket_backend_only()` 枚举到 446 个进程，并找到 GOFast VPN
+1.2.7。对该 App 进程的临时探针完成 attach、JS 加载、RPC、`getpid` NativeFunction 调用，
+并由 `Interceptor` 捕获一次 `getpid`；从 `Process.mainModule` 读取 16 字节。随后卸载脚本、
+分离 session；目标 PID 仍存活，主 App 与 TunnelProvider 均无崩溃报告。这验证的是该设备、
+该版本与 socket backend 的这条路径，不代表 local backend、所有目标或 VPN 业务功能都通过。
+第一次探针包装器因把十六进制字节串误作布尔值而返回失败码；回读确认长度为 16 字节，
+Frida 操作本身的各阶段均成功。
+
+`icli app frontmost` 在此设备的多个 focal-app 状态下无法验证实际前台，屏幕树也无法确认
+GOFast 界面；用户明确表示目标在前台。故这次成功不能当作“后台态 attach 已验证”。技能中的
+前台说明应保持为可靠性建议而非硬性前提：Frida attach 面向仍运行且允许附加的进程；UI App
+处于后台时可能被 iOS 挂起，带到前台可降低超时，但前台查询失败本身不是放弃 attach 的依据；
+daemon 与 extension 按当前 PID 测试，不要求有前台界面。
+
+同日用户随后确认 GOFast VPN 在后台并要求复测：`icli proc list` 仍列出 PID 4704，前台查询返回
+SpringBoard、focal 列表不含 GOFast，但该查询 `verified` 为 false；结合用户确认，按后台状态记录。
+对该 PID 只做一次 socket-only attach，约 26 秒后返回 `TransportError: timeout was reached`，
+失败发生在创建 Frida script 之前，因此没有执行 RPC 或 Hook。复查 PID 仍存活，GOFast VPN 无崩溃报告。
+这证明本次后台 attach 没成功，不证明挂起一定是根因，也不证明所有 iOS App 必须在前台。
+技能据此强调：进程枚举不等于可调度；后台 UI App 可能挂起而超时；按技能限制不要盲目重试，
+如用户授权且可操作，可带到前台后做一次有目的的对照。
+
+用户随后授权 VPN 开关对照：关闭时未见 TunnelProvider 或带非 link-local IPv4 的 utun，
+公网探测连接被拒绝；开启时 TunnelProvider PID 5128 存活，`utun7` 为 `10.8.0.14`，公网 IP
+查询及 Apple HTTPS 均返回 200。通用 `NEVPNManager` 查询仍为 `invalid`，因此记录为隧道进程、
+接口与外网连通性的相关验证，不宣称已证明出口 IP 地理位置或所有流量均经隧道路由；测试结束
+时保留用户开启的 VPN 状态。
+
+本轮 `Scripts/test-frida-stage.py` 新增技能语义断言后 26 项全通过；`git diff --check` 通过。
+项目 `make check` 的 51 项清单通过，但随后因设备无 `xcodebuild` 停止；主应用构建、完整检查、
+harness 与运行中技能加载仍待有 Xcode 的环境验证。不得把离线测试或以上单一设备实测扩大为
+通用兼容性结论。

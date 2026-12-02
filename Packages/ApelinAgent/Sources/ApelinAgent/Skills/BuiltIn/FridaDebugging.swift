@@ -5,9 +5,11 @@ extension BuiltInSkills {
         body: #"""
         # 在设备上使用 Frida 调试
 
-        用本机 Python 连接 `127.0.0.1:27042` 的 frida-server，再附加明确授权的目标。
+        在本机 Python 上使用 Frida 时先明确选择 backend，再附加明确授权的目标。
+        `frida.get_local_device()` 选择 `local` backend，不等同于连接本机 frida-server 的
+        socket backend；一条 backend 上进程枚举成功，不能证明另一条 backend 的 attach 可用。
         这是按需读取的操作技能，不是内置 Frida 引擎，不会随应用更新自动安装依赖。
-        先区分本地与服务端判定；Frida 不能把服务端拒绝变成真正授权。
+        先区分 helper 启动、socket 服务端判定与目标进程 attach；Frida 不能把服务端拒绝变成真正授权。
 
         ## 权限、路径与修改范围
 
@@ -89,10 +91,32 @@ extension BuiltInSkills {
 
         ## 四、附加与 Frida 17
 
-        - 先让明确目标处于前台，再核对实际前台应用。后台挂起可能造成 attach 超时；
-          不连续附加重试，不以启动命令成功代替前台确认。
-        - 读取 `icli app running`，按 `bundle_id` 取 PID，避免同名可执行文件附加错目标。
-          icli 命令先读帮助，屏幕能用专用工具时优先使用专用工具。
+        - 附加前提是目标 PID 当前可被调度且 backend 有权限；进程枚举成功只证明服务端看见它，
+          不证明目标未被 iOS 挂起。UI App 在前台通常更容易保持可运行，可降低后台挂起导致的
+          attach 超时，但前台不是 Frida API 的硬性条件。后台 App 可按当前 PID 尝试一次；
+          若超时，先核对进程仍存活，不连续重试；用户同意且可操作时，可带到前台后再做一次
+          有目的的诊断。daemon／extension 不要求前台界面，但同样要确认其进程仍可附加。
+          前台状态查询失败本身也不等于不能附加。
+        - 读取 `icli app running`，按 `bundle_id` 取当前 PID，避免同名可执行文件附加错目标。
+          icli 命令先读帮助；屏幕能用专用工具时优先使用专用工具。
+        - `frida.get_local_device()` 走 `local` backend；它的进程枚举成功，不代表 attach
+          成功，也不代表本机 frida-server 的 socket backend 有问题。若 local attach 明确卡在
+          helper 启动，而绑定提供下例 API，可单独用 socket-only backend 验证服务端路径：
+
+          ```python
+          manager = frida.DeviceManager.with_socket_backend_only()
+          device = manager.get_device("socket")
+          processes = device.enumerate_processes()
+          session = device.attach(pid, realm="native")
+          ```
+
+          此 API 已在 Frida 17.30.0 验证；先用 `icli app running` 按 bundle ID 取得新 PID，
+          分别记录 socket 设备可用、进程枚举、attach 和后续脚本结果。UI App 若可能被挂起，
+          可先带到前台增加稳定性，但这不是前置条件；daemon／extension 不要求前台状态。
+          若前台查询无法确认，仍可对核实后的 PID 做一次 attach 测试，并如实记录结果。
+          如果绑定没有该 API，不要猜 API 或升级绑定来绕过版本匹配。socket-only 只换连接
+          backend，不修复 helper、不绕过服务端授权；attach 超时先核对目标进程状态，停止
+          连续重试，并保留错误证据。不要为诊断擅自重启 frida-server 或改写 helper。
         - Frida 17 核心运行时不默认携带 ObjC／Swift 桥；需要时显式加载
           `frida-objc-bridge` 或对应 Swift 桥。桥未加载的顶层异常会让 `rpc.exports`
           尚未注册，不能把“找不到 RPC 方法”直接归咎于目标 App。
