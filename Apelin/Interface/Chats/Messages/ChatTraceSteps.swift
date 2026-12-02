@@ -198,10 +198,29 @@ final class ChatThoughtRow: UIView {
     /// 折叠思考与当前步骤活动行共用同一种滚动文本。
     private let preview = ChatRollingLine()
     private let chevron = UIImageView()
-    private let textLabel = UILabel()
+    private let thoughtPanel = UIView()
+    private let thoughtScroll = BlockScrollView()
+    private let thoughtLabel = UILabel()
+    private let translateRow = UIStackView()
+    private let translateButton = UIButton(type: .system)
     private var showsBody = false
-    /// What this row was last given, without its strings.
+    /// 记录最近绘制的消息形状；译文状态另由 revision 追踪。
     private var shownShape: ChatMessageShape?
+    private var shownTranslationRevision = 0
+    private var fitsHeightConstraint: NSLayoutConstraint!
+    private var lockedHeightConstraint: NSLayoutConstraint!
+    private var pendingFollow = false
+    private var pendingOffset: CGFloat?
+    private var followScheduled = false
+
+    /// 用原文测量滚动框高度，确保翻译过程中布局高度稳定。
+    private static let originalHeightProbe: UILabel = {
+        let label = UILabel()
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        return label
+    }()
 
     private enum Style {
         static let lineHeight: CGFloat = 28
@@ -210,6 +229,9 @@ final class ChatThoughtRow: UIView {
         static let spacing: CGFloat = 6
         /// Between the line and the text under it.
         static let bodySpacing: CGFloat = 6
+        static let blockHeightLimit: CGFloat = 180
+        static let panelPadding: CGFloat = 8
+        static let panelCorner: CGFloat = 8
 
         static var titleFont: UIFont {
             UIFontMetrics(forTextStyle: .subheadline).scaledFont(
@@ -268,14 +290,42 @@ final class ChatThoughtRow: UIView {
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         line.addSubview(chevron)
 
-        textLabel.font = Style.bodyFont
-        textLabel.adjustsFontForContentSizeCategory = true
-        textLabel.textColor = .secondaryLabel
-        // Opened, a thought is shown whole: it is what the reader asked for.
-        textLabel.numberOfLines = 0
-        textLabel.lineBreakMode = .byWordWrapping
-        textLabel.isHidden = true
-        stack.addArrangedSubview(textLabel)
+        thoughtPanel.backgroundColor = .secondarySystemFill
+        thoughtPanel.layer.cornerRadius = Style.panelCorner
+        thoughtPanel.layer.cornerCurve = .continuous
+        thoughtPanel.isHidden = true
+
+        thoughtScroll.alwaysBounceVertical = false
+        thoughtScroll.showsVerticalScrollIndicator = true
+        thoughtScroll.delegate = thoughtScroll
+        thoughtScroll.onScrolled = { [weak self] offset in self?.thoughtScrolled(offset) }
+
+        thoughtLabel.font = Style.bodyFont
+        thoughtLabel.adjustsFontForContentSizeCategory = true
+        thoughtLabel.textColor = .secondaryLabel
+        thoughtLabel.numberOfLines = 0
+        thoughtLabel.lineBreakMode = .byWordWrapping
+        thoughtLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        thoughtLabel.setContentHuggingPriority(.required, for: .vertical)
+        thoughtPanel.addSubview(thoughtScroll)
+        thoughtScroll.addSubview(thoughtLabel)
+
+        translateButton.tintColor = .secondaryLabel
+        translateButton.addTarget(self, action: #selector(translateTapped), for: .touchUpInside)
+        translateButton.setContentHuggingPriority(.required, for: .horizontal)
+        translateButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        translateRow.axis = .horizontal
+        translateRow.alignment = .center
+        translateRow.addArrangedSubview(UIView())
+        translateRow.addArrangedSubview(translateButton)
+        translateRow.isHidden = true
+        stack.addArrangedSubview(translateRow)
+        stack.addArrangedSubview(thoughtPanel)
+
+        stack.setCustomSpacing(Style.bodySpacing, after: translateRow)
+        translateRow.snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(22).priority(999)
+        }
 
         line.snp.makeConstraints { make in
             make.height.greaterThanOrEqualTo(Style.lineHeight)
@@ -299,6 +349,32 @@ final class ChatThoughtRow: UIView {
             make.height.equalTo(titleLabel)
         }
 
+        thoughtScroll.snp.makeConstraints { make in
+            make.edges.equalToSuperview().inset(Style.panelPadding)
+        }
+        thoughtLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            thoughtLabel.leadingAnchor.constraint(equalTo: thoughtScroll.contentLayoutGuide.leadingAnchor),
+            thoughtLabel.trailingAnchor.constraint(equalTo: thoughtScroll.contentLayoutGuide.trailingAnchor),
+            thoughtLabel.topAnchor.constraint(equalTo: thoughtScroll.contentLayoutGuide.topAnchor),
+            thoughtLabel.bottomAnchor.constraint(equalTo: thoughtScroll.contentLayoutGuide.bottomAnchor),
+            thoughtLabel.widthAnchor.constraint(equalTo: thoughtScroll.frameLayoutGuide.widthAnchor),
+        ])
+        let fits = thoughtScroll.heightAnchor.constraint(equalTo: thoughtLabel.heightAnchor)
+        fits.priority = UILayoutPriority(999)
+        fits.isActive = true
+        fitsHeightConstraint = fits
+
+        let locked = thoughtScroll.heightAnchor.constraint(equalToConstant: 0)
+        locked.priority = UILayoutPriority(999)
+        locked.isActive = false
+        lockedHeightConstraint = locked
+
+        thoughtScroll.heightAnchor.constraint(lessThanOrEqualToConstant: Style.blockHeightLimit).isActive = true
+        let holds = thoughtScroll.heightAnchor.constraint(equalToConstant: Style.blockHeightLimit)
+        holds.priority = UILayoutPriority(750)
+        holds.isActive = true
+
         shownShape = ChatMessageShape(step)
         configure(step)
         updateChevron(animated: false)
@@ -313,7 +389,7 @@ final class ChatThoughtRow: UIView {
         super.traitCollectionDidChange(previous)
         guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory else { return }
         titleLabel.font = Style.titleFont
-        textLabel.font = Style.bodyFont
+        thoughtLabel.font = Style.bodyFont
         preview.font = Style.bodyFont
         setNeedsLayout()
     }
@@ -321,7 +397,8 @@ final class ChatThoughtRow: UIView {
     /// The same thought as it grows, or a new one.
     func show(_ step: ChatMessage) {
         let shape = ChatMessageShape(step)
-        guard shape != shownShape else { return }
+        let translation = ChatThoughtTranslation.revision(for: step.id)
+        guard shape != shownShape || translation != shownTranslationRevision else { return }
         shownShape = shape
         self.step = step
         configure(step)
@@ -342,24 +419,35 @@ final class ChatThoughtRow: UIView {
     private func configure(_ step: ChatMessage, animated: Bool = false) {
         titleLabel.text = Self.title(for: step)
         showsBody = ChatTraceExpansion.isExpanded(thought: step.id)
-        // A folded thought draws one line of it: the whole text is only put
-        // into the label when it is open, or a stream copies it on every
-        // token for a label nobody is looking at.
         if showsBody {
-            textLabel.text = step.text
+            updateScrollHeightLock()
+            thoughtLabel.text = ChatThoughtTranslation.text(for: step.id, original: step.text)
+            if ChatThoughtScroll.state(for: step.id)?.follows ?? true {
+                pendingFollow = true
+                scheduleFollow()
+            } else if pendingOffset == nil, let saved = ChatThoughtScroll.state(for: step.id) {
+                pendingOffset = saved.offset
+            }
+            setNeedsLayout()
+        } else {
+            updateScrollHeightLock()
         }
-        textLabel.layer.removeAllAnimations()
-        textLabel.alpha = 1
-        textLabel.transform = .identity
-        textLabel.isHidden = !showsBody
+        shownTranslationRevision = ChatThoughtTranslation.revision(for: step.id)
+        translateRow.isHidden = !(showsBody && !step.role.isThinking && !step.text.isEmpty)
+        updateTranslateButton()
+
+        thoughtPanel.layer.removeAllAnimations()
+        thoughtPanel.alpha = 1
+        thoughtPanel.transform = .identity
+        thoughtPanel.isHidden = !showsBody
         stack.setCustomSpacing(showsBody ? Style.bodySpacing : 0, after: line)
+        stack.setCustomSpacing(Style.bodySpacing, after: translateRow)
         if animated, showsBody, window != nil, !UIAccessibility.isReduceMotionEnabled {
-            // as aimini unfolds a thought: the text fades in and settles
-            textLabel.alpha = 0
-            textLabel.transform = CGAffineTransform(translationX: 0, y: -6)
+            thoughtPanel.alpha = 0
+            thoughtPanel.transform = CGAffineTransform(translationX: 0, y: -6)
             UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
-                self.textLabel.alpha = 1
-                self.textLabel.transform = .identity
+                self.thoughtPanel.alpha = 1
+                self.thoughtPanel.transform = .identity
             }
         }
         preview.isHidden = showsBody || step.text.isEmpty
@@ -374,6 +462,134 @@ final class ChatThoughtRow: UIView {
             return String(localized: "Thinking…")
         }
         return ChatMessage.workTitle(seconds: seconds, tools: 0)
+    }
+
+    private func updateTranslateButton() {
+        let state = ChatThoughtTranslation.state(for: step.id)
+        let title: String
+        let running = state?.running == true
+        if running {
+            title = String(localized: "Translating…")
+        } else if state?.failed == true {
+            title = String(localized: "Unable to Translate")
+        } else if state?.showingOriginal == true {
+            title = String(localized: "Show Translation")
+        } else if state?.text.isEmpty == false {
+            title = String(localized: "Show Original")
+        } else {
+            title = String(localized: "Translate")
+        }
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "character.bubble")
+        configuration.imagePadding = 4
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = .secondaryLabel
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption1)
+        configuration.showsActivityIndicator = running
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = .preferredFont(forTextStyle: .caption1)
+            return outgoing
+        }
+        configuration.attributedTitle = AttributedString(title)
+        translateButton.configuration = configuration
+        translateButton.isEnabled = !running
+    }
+
+    @objc dynamic private func translateTapped() {
+        let id = step.id
+        if ChatThoughtTranslation.state(for: id)?.running == true { return }
+        if ChatThoughtTranslation.toggle(id) {
+            applyTranslationUpdate()
+            return
+        }
+        ChatThoughtTranslation.begin(id)
+        applyTranslationUpdate()
+        ThinkingTranslation.translate(
+            step.text,
+            onChunk: { [weak self] translated in
+                ChatThoughtTranslation.setText(id, translated)
+                guard let self, self.step.id == id else { return }
+                self.applyTranslationUpdate()
+            },
+            onFinish: { [weak self] failed in
+                ChatThoughtTranslation.finish(id, failed: failed)
+                guard let self, self.step.id == id else { return }
+                self.applyTranslationUpdate()
+            },
+        )
+    }
+
+    /// 流式更新只替换正文，不改变面板高度，也不打断读者当前位置。
+    private func applyTranslationUpdate() {
+        shownTranslationRevision = ChatThoughtTranslation.revision(for: step.id)
+        updateTranslateButton()
+        guard showsBody else { return }
+        let currentOffset = thoughtScroll.contentOffset.y
+        updateScrollHeightLock()
+        thoughtLabel.text = ChatThoughtTranslation.text(for: step.id, original: step.text)
+        thoughtScroll.layoutIfNeeded()
+        let highest = max(0, thoughtScroll.contentSize.height - thoughtScroll.bounds.height)
+        thoughtScroll.setContentOffset(CGPoint(x: 0, y: min(max(0, currentOffset), highest)), animated: false)
+    }
+
+    private var shouldLockScrollHeight: Bool {
+        guard showsBody, let state = ChatThoughtTranslation.state(for: step.id) else { return false }
+        return state.running || (!state.showingOriginal && !state.text.isEmpty)
+    }
+
+    /// 翻译期间和显示译文时，以当前宽度下原文的自然高度锁定滚动框。
+    private func updateScrollHeightLock() {
+        guard shouldLockScrollHeight else {
+            lockedHeightConstraint.isActive = false
+            fitsHeightConstraint.isActive = true
+            return
+        }
+        let width = thoughtScroll.bounds.width
+        guard width > 0 else { return }
+        Self.originalHeightProbe.font = thoughtLabel.font
+        Self.originalHeightProbe.text = step.text
+        let natural = Self.originalHeightProbe.sizeThatFits(
+            CGSize(width: width, height: .greatestFiniteMagnitude),
+        ).height
+        lockedHeightConstraint.constant = min(natural, Style.blockHeightLimit)
+        fitsHeightConstraint.isActive = false
+        lockedHeightConstraint.isActive = true
+    }
+
+    /// 面板跟随最新文本，或在读者离开底部时保留原来的阅读位置。
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard showsBody else { return }
+        updateScrollHeightLock()
+        let highest = max(0, thoughtScroll.contentSize.height - thoughtScroll.bounds.height)
+        if pendingFollow {
+            thoughtScroll.setContentOffset(CGPoint(x: 0, y: highest), animated: false)
+            if thoughtScroll.bounds.width > 0 { pendingFollow = false }
+        } else if let offset = pendingOffset {
+            thoughtScroll.setContentOffset(CGPoint(x: 0, y: min(max(0, offset), highest)), animated: false)
+            if thoughtScroll.bounds.width > 0 { pendingOffset = nil }
+        }
+    }
+
+    private func scheduleFollow() {
+        guard !followScheduled else { return }
+        followScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.followScheduled = false
+            guard self.showsBody, self.pendingFollow else { return }
+            self.thoughtScroll.layoutIfNeeded()
+            let highest = max(0, self.thoughtScroll.contentSize.height - self.thoughtScroll.bounds.height)
+            self.thoughtScroll.setContentOffset(CGPoint(x: 0, y: highest), animated: false)
+            if self.thoughtScroll.bounds.width > 0 { self.pendingFollow = false }
+        }
+    }
+
+    private func thoughtScrolled(_ offset: CGFloat) {
+        guard showsBody else { return }
+        let highest = max(0, thoughtScroll.contentSize.height - thoughtScroll.bounds.height)
+        ChatThoughtScroll.set(step.id, offset: offset, follows: offset >= highest - 4)
     }
 
     private func updateChevron(animated: Bool) {
@@ -399,15 +615,15 @@ final class ChatThoughtRow: UIView {
                     return true
                 },
             ]
-            textLabel.isAccessibilityElement = true
-            textLabel.accessibilityTraits = .staticText
+            thoughtLabel.isAccessibilityElement = true
+            thoughtLabel.accessibilityTraits = .staticText
         } else {
             isAccessibilityElement = true
             accessibilityLabel = titleLabel.text
             accessibilityValue = preview.isHidden ? nil : preview.shownText
             accessibilityTraits = .button
             line.isAccessibilityElement = false
-            textLabel.isAccessibilityElement = false
+            thoughtLabel.isAccessibilityElement = false
         }
     }
 
@@ -422,5 +638,32 @@ final class ChatThoughtRow: UIView {
         configure(step, animated: true)
         updateChevron(animated: true)
         onToggle?()
+    }
+}
+
+/// 按思考步骤保存阅读位置，避免行重建后跳回开头。
+enum ChatThoughtScroll {
+    struct State {
+        var offset: CGFloat
+        var follows: Bool
+    }
+
+    private static var states: [UUID: State] = [:]
+    private static var order: [UUID] = []
+    private static let limit = 128
+
+    static func state(for id: UUID) -> State? {
+        states[id]
+    }
+
+    static func set(_ id: UUID, offset: CGFloat, follows: Bool) {
+        if states[id] == nil {
+            order.append(id)
+        }
+        states[id] = State(offset: offset, follows: follows)
+        while order.count > limit, let oldest = order.first {
+            order.removeFirst()
+            states[oldest] = nil
+        }
     }
 }
