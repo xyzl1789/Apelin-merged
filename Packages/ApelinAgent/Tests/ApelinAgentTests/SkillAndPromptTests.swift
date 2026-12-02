@@ -144,7 +144,7 @@ struct SkillAndPromptTests {
         for name in ["apelin-tweak-development", "apelin-bootstrap-paths", "apelin-tweak-runtime", "apelin-preference-bundle",
                      "apelin-project-description", "apelin-external-build", "apelin-packaging-and-install",
                      "apelin-package-dependencies", "apelin-crash-triage", "apelin-icli", "apelin-frida-debugging", "apelin-device-executables",
-                     "apelin-package-depiction", "apelin-github-actions"]
+                     "apelin-package-depiction", "apelin-github-actions", "apelin-reverse-analysis"]
         {
             #expect(names.contains(name), "no built-in skill \(name)")
             #expect(prompt.contains("<skill name=\"\(name)\">"), "the prompt does not list \(name)")
@@ -156,6 +156,24 @@ struct SkillAndPromptTests {
             #expect(body.contains(skill.body.prefix(32)), "apelin_skill_read did not serve \(skill.name)")
             #expect(!prompt.contains(skill.body), "the prompt leaked \(skill.name)'s body")
         }
+    }
+
+    @Test
+    func `原生逆向分析技能说明五项工具与头文件附件边界`() throws {
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelin-reverse-analysis" })
+        #expect(skill.description.contains("arm64"))
+        for tool in [
+            "analyze_functions", "analyze_cfg", "analyze_references", "decompile_function", "dump_objc_headers",
+        ] {
+            #expect(skill.body.contains("`\(tool)`"), "技能未说明工具 \(tool)")
+        }
+        for marker in [
+            "48 MiB", "next_offset", "Objective-C 头文件附件", "4 MiB", "declarations_complete", "静态分析",
+        ] {
+            #expect(skill.body.contains(marker), "技能缺少边界说明：\(marker)")
+        }
+        #expect(skill.body.contains("不接受胖二进制"))
+        #expect(skill.body.contains("不启动目标 App"))
     }
 
     @Test(.timeLimit(.minutes(1)))

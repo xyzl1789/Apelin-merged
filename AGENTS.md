@@ -5435,8 +5435,10 @@ the `Depiction` and `SileoDepiction` control fields from
 address the user gave, where the files live (the package repository's
 `depictions/<package id>/`), and the native depiction's shape as Irisin's
 renderer reads it, with a page of two tabs, Details and Changelog, as its
-file `depiction.json`; a test holds that file to the views the skill names
-and that the prompt lists the skill without its body. `apelin-icli` (owner,
+file `depiction.json`; tests cover the named views and confirm that the prompt
+lists the skill without its body. `apelin-reverse-analysis` 说明何时使用原生
+Mach-O 分析扩展的五项只读工具、薄二进制与容量限制，以及 Objective-C
+头文件附件的近似性和验收边界。`apelin-icli` (owner,
 2026-10-26) is running icli through shell_run: an argv, its help read
 first, Apelin's own tools where they exist, the commands its device
 acceptance ran as mobile, never its package, respring or uicache
