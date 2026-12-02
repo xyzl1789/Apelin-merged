@@ -590,12 +590,15 @@ struct ChatTranscript {
             let rangeEnd = min(end, rows.count)
             guard turn.start < rangeEnd else { return nil }
             let turnRows = turn.start ..< rangeEnd
-            guard let finalRowIndex = turnRows.last(where: { !rows[$0].isGeneratedFiles && !rows[$0].isRemoved }),
+            guard let finalRowIndex = turnRows.last(where: {
+                !rows[$0].isGeneratedFiles
+                    && !rows[$0].isRemoved
+                    && rows[$0].role == .assistant
+                    && rows[$0].isReply
+                    && !rows[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }),
                   let lastFileIndex = turnRows.last(where: { rows[$0].isGeneratedFiles }),
-                  finalRowIndex > lastFileIndex,
-                  rows[finalRowIndex].role == .assistant,
-                  rows[finalRowIndex].isReply,
-                  !rows[finalRowIndex].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  finalRowIndex > lastFileIndex
             else { return nil }
             return rows[turn.start].id
         })

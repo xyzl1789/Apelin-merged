@@ -366,6 +366,19 @@ let completedBuildEvents = pendingBuildEvents + [
     event(4, "finished"),
 ]
 let successfulBuild = ChatTranscript(events: completedBuildEvents) { _ in nil }
+let interleavedSummaryMessages = ChatTranscript(events: pendingBuildEvents + [
+    event(3, "messageStarted"),
+    event(4, "text", ["text": .string("  ")]),
+    event(5, "thinking", ["text": .string("仍在整理过程。")]),
+    event(6, "message", ["text": .string("构建完成，产物已准备好。")]),
+    event(7, "finished"),
+]) { _ in nil }.messages
+let interleavedFilesIndex = interleavedSummaryMessages.firstIndex(where: \.isGeneratedFiles)
+let interleavedReplyIndex = interleavedSummaryMessages.lastIndex(where: \.isReply)
+precondition(
+    interleavedFilesIndex != nil && interleavedReplyIndex != nil && interleavedFilesIndex! > interleavedReplyIndex!,
+    "最终回复行后有 thinking 行时仍展示产物，并保持在最终回复之后",
+)
 let artifactMessage = successfulBuild.messages.first { $0.text.contains("apelin-artifact://share/artifact-1") }
 precondition(artifactMessage?.text == String(localized: "Files generated this turn:") + "\n\n[hello.deb](apelin-artifact://share/artifact-1)", "最终答复和回合均完成后展示构建产物")
 let rebuiltArtifactMessage = ChatTranscript(events: completedBuildEvents) { _ in nil }.messages.first { $0.text.contains("apelin-artifact://share/artifact-1") }
