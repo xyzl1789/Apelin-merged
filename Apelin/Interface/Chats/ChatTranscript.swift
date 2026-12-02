@@ -582,17 +582,27 @@ struct ChatTranscript {
             messages[header].headerReceivedTokens = receivedTokens
             messages[header].headerReceivedSettles = assistant != nil
         }
-        // 交付文件先留在原始事件折叠里；只有回合已经结束，才把它们
-        // 放进可见消息。这样构建完成但对话仍在继续时，文件不会跟着实时内容移动。
+        // 交付文件留在原始事件折叠里；只有回合结束且最后一条可见消息是助手最终答复，才进入可见消息。
         let turnStarts = Set(turns.compactMap { rows.indices.contains($0.start) ? rows[$0.start].id : nil })
-        let completedTurnStarts: Set<UUID> = Set(turns.compactMap { turn -> UUID? in
+        let completedSummaryTurnStarts: Set<UUID> = Set(turns.enumerated().compactMap { index, turn -> UUID? in
             guard turn.ended != nil, rows.indices.contains(turn.start) else { return nil }
+            let end = turns.indices.contains(index + 1) ? turns[index + 1].start : rows.count
+            let rangeEnd = min(end, rows.count)
+            guard turn.start < rangeEnd else { return nil }
+            let turnRows = turn.start ..< rangeEnd
+            guard let finalRowIndex = turnRows.last(where: { !rows[$0].isGeneratedFiles && !rows[$0].isRemoved }),
+                  let lastFileIndex = turnRows.last(where: { rows[$0].isGeneratedFiles }),
+                  finalRowIndex > lastFileIndex,
+                  rows[finalRowIndex].role == .assistant,
+                  rows[finalRowIndex].isReply,
+                  !rows[finalRowIndex].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return nil }
             return rows[turn.start].id
         })
         messages = Self.withGeneratedFilesAtEnd(
             messages,
             turnStarts: turnStarts,
-            completedTurnStarts: completedTurnStarts,
+            completedSummaryTurnStarts: completedSummaryTurnStarts,
         )
         messages += queued
         for draft in sending where !messages.contains(where: { $0.id == draft.id })
@@ -1167,7 +1177,7 @@ struct ChatTranscript {
     private static func withGeneratedFilesAtEnd(
         _ rows: [ChatMessage],
         turnStarts: Set<UUID>,
-        completedTurnStarts: Set<UUID>,
+        completedSummaryTurnStarts: Set<UUID>,
     ) -> [ChatMessage] {
         var result: [ChatMessage] = []
         var files: ChatMessage?
@@ -1198,9 +1208,8 @@ struct ChatTranscript {
                 result.append(row)
                 continue
             }
-            // Do not expose an active turn's files yet. The source rows remain
-            // in `rows`, so the next rebuild after `finished` can place them once.
-            if let currentTurnStart, !completedTurnStarts.contains(currentTurnStart) { continue }
+            // 最终答复尚未完成或不存在时不展示；源行仍留在 `rows`，等待完整转录重建后再处理。
+            if let currentTurnStart, !completedSummaryTurnStarts.contains(currentTurnStart) { continue }
             let newLinks = row.text.components(separatedBy: "  \n").filter { seen.insert($0).inserted }
             let newAttachments = row.attachments.filter { seenAttachments.insert($0.id).inserted }
             guard !newLinks.isEmpty || !newAttachments.isEmpty else { continue }

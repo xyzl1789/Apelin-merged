@@ -358,12 +358,28 @@ let pendingBuildEvents = [
     ]),
 ]
 let pendingBuild = ChatTranscript(events: pendingBuildEvents) { _ in nil }
-precondition(!pendingBuild.messages.contains(where: \.isGeneratedFiles), "build artifact remains hidden until the turn ends")
-let successfulBuild = ChatTranscript(events: pendingBuildEvents + [event(3, "finished")]) { _ in nil }
+precondition(!pendingBuild.messages.contains(where: \.isGeneratedFiles), "构建结束前不显示产物")
+let successfulBuildWithoutSummary = ChatTranscript(events: pendingBuildEvents + [event(3, "finished")]) { _ in nil }
+precondition(!successfulBuildWithoutSummary.messages.contains(where: \.isGeneratedFiles), "回合结束但没有最终答复时仍隐藏构建产物")
+let completedBuildEvents = pendingBuildEvents + [
+    event(3, "message", ["text": .string("构建完成，产物已准备好。")]),
+    event(4, "finished"),
+]
+let successfulBuild = ChatTranscript(events: completedBuildEvents) { _ in nil }
 let artifactMessage = successfulBuild.messages.first { $0.text.contains("apelin-artifact://share/artifact-1") }
-precondition(artifactMessage?.text == String(localized: "Files generated this turn:") + "\n\n[hello.deb](apelin-artifact://share/artifact-1)", "a successful build exposes its artifact after the turn ends")
-let rebuiltArtifactMessage = ChatTranscript(events: pendingBuildEvents + [event(3, "finished")]) { _ in nil }.messages.first { $0.text.contains("apelin-artifact://share/artifact-1") }
+precondition(artifactMessage?.text == String(localized: "Files generated this turn:") + "\n\n[hello.deb](apelin-artifact://share/artifact-1)", "最终答复和回合均完成后展示构建产物")
+let rebuiltArtifactMessage = ChatTranscript(events: completedBuildEvents) { _ in nil }.messages.first { $0.text.contains("apelin-artifact://share/artifact-1") }
 precondition(artifactMessage?.id == rebuiltArtifactMessage?.id, "artifact link identity survives transcript rebuild")
+let summaryBeforeBuild = ChatTranscript(events: [
+    event(1, "prompt", ["id": .string(UUID().uuidString), "text": .string("构建项目")]),
+    event(2, "message", ["text": .string("我正在构建。")]),
+    event(3, "toolResult", [
+        "tool": .string(AgentToolName.projectBuild.rawValue),
+        "output": .string("{\"succeeded\":true,\"artifacts\":[{\"id\":\"artifact-before-summary\",\"kind\":\"package\",\"name\":\"hello.deb\",\"digest\":\"abc\"}] }"),
+    ]),
+    event(4, "finished"),
+]) { _ in nil }
+precondition(!summaryBeforeBuild.messages.contains(where: \.isGeneratedFiles), "构建后没有最终总结时不展示产物")
 let failedBuild = ChatTranscript(events: [
     event(1, "toolResult", [
         "tool": .string(AgentToolName.projectBuild.rawValue),
@@ -386,7 +402,8 @@ do {
         result(2, "rootless-old", "rootless"),
         result(3, "roothide-only", "roothide"),
         result(4, "rootless-last", "rootless"),
-        event(5, "finished"),
+        event(5, "message", ["text": .string("构建完成。")]),
+        event(6, "finished"),
     ]
     let footer = ChatTranscript(events: events) { _ in nil }.messages.first(where: \.isGeneratedFiles)
     precondition(footer?.text.contains("rootless-last") == true, "同目标保留最后一个产物")
@@ -399,7 +416,8 @@ do {
             "tool": .string(AgentToolName.projectBuild.rawValue),
             "output": .string("{\"succeeded\":true,\"artifacts\":[{\"id\":\"first\",\"name\":\"first.deb\",\"bootstrap\":\"rootless\"},{\"id\":\"last\",\"name\":\"last.deb\",\"bootstrap\":\"rootless\"}] }"),
         ]),
-        event(3, "finished"),
+        event(3, "message", ["text": .string("构建完成。")]),
+        event(4, "finished"),
     ]) { _ in nil }.messages.first(where: \.isGeneratedFiles)
     precondition(sameBuild?.text.contains("last.deb") == true && sameBuild?.text.contains("first.deb") == false,
                  "同一结果里的同目标也只保留最后一个")
@@ -459,8 +477,11 @@ do {
         if index == 1 {
             precondition(runningFooter == nil, "构建事件到达但回合未结束时不显示文件")
         }
+        if index == 4 {
+            precondition(runningFooter == nil, "最终答复出现但回合未结束时仍隐藏文件")
+        }
         if index == 5 {
-            precondition(runningFooter != nil, "回合完成后显示文件")
+            precondition(runningFooter != nil, "最终答复和回合均完成后显示文件")
         }
         if let runningFooter { precondition(incremental.messages.filter { $0.id == runningFooter.id }.count == 1) }
     }
