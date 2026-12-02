@@ -19,6 +19,8 @@ public struct AgentSkill: Codable, Sendable, Equatable {
     /// A user skill's place in the skills folder, relative to it: its
     /// folder, or its file for a `.md` at the top. Absent for a built-in.
     public var location: String?
+    /// Disabled user skills remain in the Settings listing; built-ins are always enabled.
+    public var isEnabled: Bool
 
     public init(
         name: String,
@@ -27,6 +29,7 @@ public struct AgentSkill: Codable, Sendable, Equatable {
         body: String,
         files: [String] = [],
         location: String? = nil,
+        isEnabled: Bool = true,
     ) {
         self.name = name
         self.description = description
@@ -34,6 +37,20 @@ public struct AgentSkill: Codable, Sendable, Equatable {
         self.body = body
         self.files = files
         self.location = location
+        self.isEnabled = isEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, description, source, body, files, location, isEnabled }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        description = try values.decode(String.self, forKey: .description)
+        source = try values.decode(AgentSkillSource.self, forKey: .source)
+        body = try values.decode(String.self, forKey: .body)
+        files = try values.decodeIfPresent([String].self, forKey: .files) ?? []
+        location = try values.decodeIfPresent(String.self, forKey: .location)
+        isEnabled = try values.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
     }
 }
 

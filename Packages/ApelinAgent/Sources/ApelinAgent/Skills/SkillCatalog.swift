@@ -1,3 +1,4 @@
+import struct ApelinCore.SkillActivationStore
 import struct ApelinCore.SkillManifest
 import Foundation
 import KWWKAgent
@@ -9,6 +10,8 @@ public struct SkillDocument: Sendable, Hashable {
     public var body: String
     /// True for skills read from the user's folder.
     public var isUserSkill: Bool
+    /// Whether this user skill is offered to sessions. Built-ins are always enabled.
+    public var isEnabled: Bool
     /// The folder a user skill's `SKILL.md` sits in, whose other files
     /// `apelin_skill_read` may read; nil for a built-in or a root-level `.md`.
     public var directory: String?
@@ -24,6 +27,7 @@ public struct SkillDocument: Sendable, Hashable {
         description: String,
         body: String,
         isUserSkill: Bool = false,
+        isEnabled: Bool = true,
         directory: String? = nil,
         files: [String: String] = [:],
         location: String? = nil,
@@ -32,6 +36,7 @@ public struct SkillDocument: Sendable, Hashable {
         self.description = description
         self.body = body
         self.isUserSkill = isUserSkill
+        self.isEnabled = isEnabled
         self.directory = directory
         self.files = files
         self.location = location
@@ -60,13 +65,30 @@ public struct SkillProblem: Sendable, Hashable, CustomStringConvertible {
 /// `<available_skills>` does; the body is read on demand with `apelin_skill_read`,
 /// since the file tools cannot read outside the project.
 public enum SkillCatalog {
-    public static func load(userDirectory: URL) -> (skills: [SkillDocument], diagnostics: [SkillProblem]) {
+    public static func load(
+        userDirectory: URL,
+        includeDisabledUserSkills: Bool = false,
+    ) -> (skills: [SkillDocument], diagnostics: [SkillProblem]) {
         var skills = BuiltInSkills.all
         var names = Set(skills.map(\.name))
         let loaded = loadFolder(userDirectory)
         let userRoot = userDirectory.standardizedFileURL.path
+        let activationStore = SkillActivationStore(root: userDirectory.deletingLastPathComponent())
+        let disabledLocations: Set<String>?
+        do {
+            disabledLocations = try activationStore.disabledLocations()
+        } catch {
+            disabledLocations = nil
+        }
         var diagnostics = loaded.diagnostics.map {
             SkillProblem(path: $0.path, location: location(of: $0.path, in: userRoot), message: $0.message)
+        }
+        if disabledLocations == nil {
+            diagnostics.append(SkillProblem(
+                path: "skill-activation.json",
+                location: nil,
+                message: "无法读取技能启停状态；为避免误用，用户技能暂不提供。",
+            ))
         }
         for skill in loaded.skills where !skill.disableModelInvocation {
             // A built-in name is not overridden by a file.
@@ -80,13 +102,22 @@ public enum SkillCatalog {
             }
             let file = URL(fileURLWithPath: skill.path).standardizedFileURL
             let folder = file.deletingLastPathComponent().path
+            let location = Self.location(of: skill.path, in: userRoot)
+            let enabled: Bool
+            if let location {
+                enabled = disabledLocations.map { !$0.contains(location) } ?? false
+            } else {
+                enabled = true
+            }
+            guard includeDisabledUserSkills || enabled else { continue }
             skills.append(SkillDocument(
                 name: skill.name,
                 description: skill.description,
                 body: skill.body,
                 isUserSkill: true,
+                isEnabled: enabled,
                 directory: file.lastPathComponent == "SKILL.md" && folder != userRoot ? folder : nil,
-                location: location(of: skill.path, in: userRoot),
+                location: location,
             ))
         }
         return (skills, diagnostics)
@@ -177,10 +208,11 @@ public enum SkillCatalog {
     }
 
     static func promptSection(_ skills: [SkillDocument]) -> String {
-        guard !skills.isEmpty else { return "" }
+        let available = skills.filter { !$0.isUserSkill || $0.isEnabled }
+        guard !available.isEmpty else { return "" }
         // The head is Prompts/90-skills.md.
         var lines = [SystemPromptText.skills, "", "<available_skills>"]
-        for skill in skills {
+        for skill in available {
             let source = skill.isUserSkill ? " source=\"user\"" : ""
             lines.append("<skill name=\"\(escape(skill.name))\"\(source)>\(escape(skill.description))</skill>")
         }

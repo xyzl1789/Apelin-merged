@@ -52,7 +52,7 @@ struct SkillTools {
     func list() -> Listing {
         let listing = SkillCatalog.listing(userDirectory: directory)
         return Listing(
-            skills: listing.skills.map {
+            skills: listing.skills.filter(\.isEnabled).map {
                 Listing.Skill(name: $0.name, description: $0.description, source: $0.source.rawValue, location: $0.location, files: $0.files)
             },
             problems: listing.problems.map { Listing.Problem(location: $0.location, message: $0.message) },
@@ -98,7 +98,7 @@ struct SkillTools {
     /// The user's skill a removal takes away, found as a session finds it.
     func change(removing arguments: JSONValue) throws -> SkillChangeApproval {
         let name = try arguments.requireString("name").trimmingCharacters(in: .whitespaces)
-        let skills = SkillCatalog.load(userDirectory: directory).skills
+        let skills = SkillCatalog.load(userDirectory: directory, includeDisabledUserSkills: true).skills
         guard let skill = skills.first(where: { $0.name == name }) else {
             throw ToolArgumentError("没有名为 \(name) 的技能；apelin_skill_list 可列出全部技能。")
         }

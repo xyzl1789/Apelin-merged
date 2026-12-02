@@ -67,6 +67,7 @@ final class SkillsController: TableController {
             ]),
         ).then { $0.accessibilityLabel = String(localized: "Import Skill") }
         dataSource.allowsEditing = true
+        tableView.register(UserSkillCell.self, forCellReuseIdentifier: UserSkillCell.reuseIdentifier)
         dataSource.headerTitle = { section in
             switch section {
             case .builtIn: String(localized: "Built-in")
@@ -139,6 +140,12 @@ final class SkillsController: TableController {
     }
 
     private func cell(in tableView: UITableView, row: Row) -> UITableViewCell {
+        if case let .skill(skill) = row, skill.source == .user {
+            let cell = (tableView.dequeueReusableCell(withIdentifier: UserSkillCell.reuseIdentifier) as? UserSkillCell)
+                ?? UserSkillCell(style: .default, reuseIdentifier: UserSkillCell.reuseIdentifier)
+            cell.configure(skill) { [weak self] in self?.toggle(skill) }
+            return cell
+        }
         let cell = tableView.dequeueReusableCell(withIdentifier: "skill")
             ?? UITableViewCell(style: .subtitle, reuseIdentifier: "skill")
         var content = UIListContentConfiguration.stackedValueCell()
@@ -166,6 +173,21 @@ final class SkillsController: TableController {
         content.leadingGlyph(.skills)
         cell.contentConfiguration = content
         return cell
+    }
+
+    private func toggle(_ skill: AgentSkill) {
+        guard skill.source == .user, let location = skill.location else { return }
+        do {
+            try SkillActivationStore(root: DataFolder.app.root).setEnabled(!skill.isEnabled, for: location)
+            SPIndicator.present(
+                title: skill.isEnabled ? "已停用技能" : "已启用技能",
+                preset: .done,
+                haptic: .success,
+            )
+            load()
+        } catch {
+            presentNotice(title: "无法更新技能", message: error.readableMessage)
+        }
     }
 
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
@@ -309,5 +331,62 @@ extension SkillsController: UIDocumentPickerDelegate {
     @objc dynamic func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
         add(url, replacing: false)
+    }
+}
+
+private final class UserSkillCell: UITableViewCell {
+    static let reuseIdentifier = "user-skill"
+
+    private let activationButton = UIButton(type: .system)
+    private let skillContent = UIListContentView(configuration: .explanatoryCell())
+    private var onToggle: (() -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        accessoryType = .disclosureIndicator
+        activationButton.translatesAutoresizingMaskIntoConstraints = false
+        skillContent.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(activationButton)
+        contentView.addSubview(skillContent)
+        NSLayoutConstraint.activate([
+            activationButton.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
+            activationButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            activationButton.widthAnchor.constraint(equalToConstant: 44),
+            activationButton.heightAnchor.constraint(equalToConstant: 44),
+            skillContent.leadingAnchor.constraint(equalTo: activationButton.trailingAnchor, constant: 8),
+            skillContent.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            skillContent.topAnchor.constraint(equalTo: contentView.layoutMarginsGuide.topAnchor),
+            skillContent.bottomAnchor.constraint(equalTo: contentView.layoutMarginsGuide.bottomAnchor),
+        ])
+        activationButton.addTarget(self, action: #selector(toggle), for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("Use init(style:reuseIdentifier:)")
+    }
+
+    func configure(_ skill: AgentSkill, onToggle: @escaping () -> Void) {
+        self.onToggle = onToggle
+        var content = UIListContentConfiguration.explanatoryCell()
+        content.text = skill.name
+        content.textProperties.numberOfLines = 1
+        content.secondaryText = (skill.isEnabled ? "已启用" : "已停用") + " · " + skill.description
+        content.secondaryTextProperties.numberOfLines = 2
+        skillContent.configuration = content
+
+        let symbol = skill.isEnabled ? "checkmark.circle.fill" : "circle"
+        activationButton.setImage(
+            UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)),
+            for: .normal,
+        )
+        activationButton.tintColor = skill.isEnabled ? .systemGreen : .tertiaryLabel
+        activationButton.accessibilityLabel = (skill.isEnabled ? "停用技能" : "启用技能") + "，" + skill.name
+        activationButton.accessibilityValue = skill.isEnabled ? "已启用" : "已停用"
+        activationButton.accessibilityHint = "轻点以切换该技能在对话中的可用状态"
+    }
+
+    @objc private func toggle() {
+        onToggle?()
     }
 }

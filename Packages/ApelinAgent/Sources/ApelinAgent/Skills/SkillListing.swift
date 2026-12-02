@@ -6,7 +6,7 @@ public extension SkillCatalog {
     /// reads them, each with the instructions and files `apelin_skill_read` would
     /// serve, and what in the skills folder is not offered as it stands.
     static func listing(userDirectory: URL) -> AgentSkillListResponse {
-        let catalog = load(userDirectory: userDirectory)
+        let catalog = load(userDirectory: userDirectory, includeDisabledUserSkills: true)
         return AgentSkillListResponse(
             skills: catalog.skills.map { skill in
                 AgentSkill(
@@ -16,6 +16,7 @@ public extension SkillCatalog {
                     body: SkillReader.bounded(Data(skill.body.utf8), SkillReader.maxBodyBytes),
                     files: skill.files.keys.sorted() + (skill.directory.map(SkillReader.files(in:)) ?? []),
                     location: skill.location,
+                    isEnabled: skill.isEnabled,
                 )
             },
             problems: catalog.diagnostics.map { AgentSkillProblem(location: $0.location, message: $0.message) },

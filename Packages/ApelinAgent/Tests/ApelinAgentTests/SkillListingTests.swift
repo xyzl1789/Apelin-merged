@@ -1,6 +1,8 @@
 @testable import ApelinAgent
+import ApelinCore
 import ApelinProtocol
 import Foundation
+import KWWKAI
 import Testing
 
 /// Settings ▸ Skills reads the catalogue a session reads: the built-ins,
@@ -32,6 +34,36 @@ struct SkillListingTests {
         #expect(!listing.skills.contains { $0.name == "broken" })
         #expect(listing.problems.contains { $0.location == "broken" && $0.message.contains("description") })
         #expect(listing.problems.contains { $0.location == "clash" && $0.message.contains("built-in") })
+    }
+
+    @Test
+    func `disabled user skills stay visible in Settings but are not offered or readable`() throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let skills = home.dataRoot.skills
+        let directory = skills.appendingPathComponent("hidden", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try "---\nname: hidden-skill\ndescription: A disabled skill.\n---\nPrivate instructions."
+            .write(to: directory.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        try SkillActivationStore(root: skills.deletingLastPathComponent()).setEnabled(false, for: "hidden")
+
+        let session = SkillCatalog.load(userDirectory: skills)
+        #expect(!session.skills.contains { $0.name == "hidden-skill" })
+        #expect(session.skills.contains { $0.name == "apelin-tweak-development" })
+
+        let all = SkillCatalog.load(userDirectory: skills, includeDisabledUserSkills: true)
+        let disabled = try #require(all.skills.first { $0.name == "hidden-skill" })
+        #expect(!disabled.isEnabled)
+        #expect(!SkillCatalog.promptSection(all.skills).contains("hidden-skill"))
+        #expect(SkillCatalog.promptSection(all.skills).contains("apelin-tweak-development"))
+
+        let listing = SkillCatalog.listing(userDirectory: skills)
+        #expect(listing.skills.first { $0.name == "hidden-skill" }?.isEnabled == false)
+        #expect(listing.skills.first { $0.name == "apelin-tweak-development" }?.isEnabled == true)
+        #expect(!SkillTools(directory: skills).list().skills.contains { $0.name == "hidden-skill" })
+        #expect(throws: ToolArgumentError.self) {
+            try SkillReader(userDirectory: skills).read(["name": "hidden-skill"])
+        }
     }
 
     @Test
