@@ -186,7 +186,7 @@ final class SkillsController: TableController {
             )
             load()
         } catch {
-            presentNotice(title: "无法更新技能", message: error.readableMessage)
+            presentNotice(title: String(localized: "Unable to Update"), message: error.readableMessage)
         }
     }
 
