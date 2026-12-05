@@ -112,6 +112,13 @@ static NSString *LPCAOption(const char *name) {
     return address ? (__bridge NSString *)*address : nil;
 }
 
+static os_log_t LPPetHUDLog(void) {
+    static os_log_t log;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ log = os_log_create("wiki.qaq.apelin", "PetHUD"); });
+    return log;
+}
+
 typedef struct {
     CGSize fixed, canvas;
     CGRect pet;
@@ -319,8 +326,15 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _isBlanked = (initialBlank != 0);
     }
 
-    if (!_observingLock || !_observingBlank || _isLocked || _isBlanked) return NO;
-    if (interactive && ![LPPetWindow prepareApplication]) return NO;
+    if (!_observingLock || !_observingBlank || _isLocked || _isBlanked) {
+        os_log_error(LPPetHUDLog(), "桌宠窗口等待状态未满足：lockObserver=%d blankObserver=%d locked=%d blanked=%d",
+                     _observingLock, _observingBlank, _isLocked, _isBlanked);
+        return NO;
+    }
+    if (interactive && ![LPPetWindow prepareApplication]) {
+        os_log_error(LPPetHUDLog(), "桌宠 UIKit 初始化失败：diagnostic=%{public}@", [LPPetWindow diagnostic]);
+        return NO;
+    }
     dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_LAZY | RTLD_LOCAL);
     Class cls = NSClassFromString(@"SBSAccessibilityWindowHostingController");
     if ([cls instancesRespondToSelector:@selector(registerWindowWithContextID:atLevel:)]) {
@@ -329,9 +343,15 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 
     if (interactive) {
         LPGeometry g = ComputePetGeometry(_settings, _orientation);
-        if (CGRectIsEmpty(g.pet)) return NO;
+        if (CGRectIsEmpty(g.pet)) {
+            os_log_error(LPPetHUDLog(), "桌宠窗口几何为空");
+            return NO;
+        }
         _petWindow = [[LPPetWindow alloc] initWithFrame:g.pet];
-        if (!_petWindow) return NO;
+        if (!_petWindow) {
+            os_log_error(LPPetHUDLog(), "桌宠窗口创建失败：diagnostic=%{public}@", [LPPetWindow diagnostic]);
+            return NO;
+        }
         _petLayer = _petWindow.petLayer;
         _petWindow.tap = ^{ [weakOwner handlePetTap]; };
         _petWindow.openMenu = ^{ [weakOwner openContextMenu]; };
@@ -339,6 +359,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
             [weakOwner moveToFixedCenter:center phase:phase];
         };
     } else if (![self makePassiveCanvas]) {
+        os_log_error(LPPetHUDLog(), "桌宠被动画布创建失败");
         return NO;
     }
 
@@ -353,7 +374,10 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     [self fetchArbitratedState];
-    if (![self layoutPet]) return NO;
+    if (![self layoutPet]) {
+        os_log_error(LPPetHUDLog(), "桌宠首帧布局失败");
+        return NO;
+    }
 
     dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices", RTLD_LAZY | RTLD_LOCAL);
     Class orientationClass = NSClassFromString(@"FBSOrientationObserver");
@@ -1147,21 +1171,35 @@ static dispatch_source_t WatchOwnExecutable(void) {
 }
 
 int LPPetHUDRun(BOOL interactive) {
+    os_log_t log = LPPetHUDLog();
     // 二次门禁必须先于 UIKit/私有窗口初始化。这里没有自动开启偏好的路径。
-    if (!LPLoadEnabled()) return 69;
+    if (!LPLoadEnabled()) {
+        os_log_info(log, "桌宠启动被关闭的总开关阻止");
+        return 69;
+    }
     LPOverlay *overlay = [LPOverlay new];
     // 模式切换只交还主应用，禁止旧实例自行并发拉起新 HUD。
     overlay.onRequestPassThroughSwitch = ^{ LPOpenDeepLink(@"apelin://"); };
 
     @try {
-        if (![overlay openInteractive:interactive]) return interactive ? 68 : 69;
-        if (gShouldKeepRunningBlock && !gShouldKeepRunningBlock()) return 0;
+        if (![overlay openInteractive:interactive]) {
+            os_log_error(log, "桌宠窗口初始化未完成：interactive=%d diagnostic=%{public}@",
+                         interactive, [LPPetWindow diagnostic]);
+            return interactive ? 68 : 69;
+        }
+        if (gShouldKeepRunningBlock && !gShouldKeepRunningBlock()) {
+            os_log_info(log, "监督器在就绪确认前取消了本次 HUD 启动");
+            return 0;
+        }
         // 认证控制服务持有单例锁；只有窗口、隐私观察与可执行文件观察均就绪才确认启动。
-
-        os_log(OS_LOG_DEFAULT, "Apelin 桌宠窗口已创建：context=%{public}u interactive=%d", overlay.contextID, interactive);
+        os_log_info(log, "桌宠窗口已创建：context=%{public}u interactive=%d", overlay.contextID, interactive);
         dispatch_source_t watch = WatchOwnExecutable();
-        if (!watch) return 73;
+        if (!watch) {
+            os_log_error(log, "桌宠窗口已建但可执行文件观察器启动失败");
+            return 73;
+        }
         if (gWindowReadyBlock) gWindowReadyBlock(YES);
+        else os_log_error(log, "桌宠窗口已建但 supervisor ready 回调缺失");
         CFRunLoopSourceContext hold = {.perform = HoldRunLoop};
         CFRunLoopSourceRef source = CFRunLoopSourceCreate(NULL, 0, &hold);
         CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopDefaultMode);
@@ -1170,7 +1208,7 @@ int LPPetHUDRun(BOOL interactive) {
         CFRelease(source);
         if (watch) dispatch_source_cancel(watch);
     } @catch (NSException *exception) {
-        os_log_error(OS_LOG_DEFAULT, "Apelin 桌宠初始化失败：%{public}@", exception.name);
+        os_log_error(log, "桌宠窗口初始化抛出异常：name=%{public}@", exception.name);
         return interactive ? 68 : 69;
     } @finally {
         if (gWindowReadyBlock) gWindowReadyBlock(NO);

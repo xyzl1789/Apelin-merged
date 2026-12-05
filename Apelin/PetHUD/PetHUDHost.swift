@@ -1,27 +1,50 @@
 import Darwin
 import Foundation
+import os
 import ApelinCore
 
 /// 仅 HUD 角色可进入；不初始化主应用的网络、通知、后台或实时活动发布器。
 /// 控制端点只处理认证的查询/退出；会话状态与审批仍不授予 HUD 直接执行权限。
 @MainActor
 enum PetHUDHost {
+    private static let startupLog = Logger(subsystem: "wiki.qaq.apelin", category: "PetHUD")
+
     static func run(interactive: Bool, instance: UUID) -> Int32 {
-        guard let own = AppProcessKernelSnapshot.read(pid: getpid()),
-              own.isMobile,
-              let executable = Bundle.main.executablePath,
-              own.isTrustedApplicationExecutable(executable),
-              own.identity.role == .petHUD(interactive: interactive, instance: instance)
-        else { return EX_NOPERM }
+        guard let own = AppProcessKernelSnapshot.read(pid: getpid()) else {
+            startupLog.error("HUD startup rejected: kernel identity unavailable")
+            return EX_NOPERM
+        }
+        guard own.isMobile else {
+            startupLog.error("HUD startup rejected: process credentials are not mobile")
+            return EX_NOPERM
+        }
+        guard let executable = Bundle.main.executablePath else {
+            startupLog.error("HUD startup rejected: application executable unavailable")
+            return EX_NOPERM
+        }
+        guard own.isTrustedApplicationExecutable(executable) else {
+            startupLog.error("HUD startup rejected: application executable is not trusted")
+            return EX_NOPERM
+        }
+        guard own.identity.role == .petHUD(interactive: interactive, instance: instance) else {
+            startupLog.error("HUD startup rejected: process role does not match requested HUD")
+            return EX_NOPERM
+        }
         // 必须是用户显式打开的桌宠总开关；任意参数或任务数不能隐式开启。
-        guard LPLoadEnabled() else { return EX_UNAVAILABLE }
+        guard LPLoadEnabled() else {
+            startupLog.info("HUD startup blocked: desktop pet switch is off")
+            return EX_UNAVAILABLE
+        }
         let mode = LPLoadLifecycle()
         let owner: AppProcessKernelSnapshot?
         if mode == PetHUDLifecycleMode.exitWithApp.rawValue {
             guard let parent = AppProcessKernelSnapshot.read(pid: getppid()),
                   parent.isMobile, parent.identity.role == .application,
                   parent.isTrustedApplicationExecutable(executable)
-            else { return EX_NOPERM }
+            else {
+                startupLog.error("HUD startup rejected: parent application identity unavailable")
+                return EX_NOPERM
+            }
             owner = parent
         } else {
             owner = nil
@@ -32,7 +55,14 @@ enum PetHUDHost {
                   let binding = PetHUDPeerBinding(hud: own, application: application, expectedExecutable: executable)
             else { return false }
             return binding.authenticateApplication(on: fd)
-        }, mirror: mirror), control.start() else { return EX_TEMPFAIL }
+        }, mirror: mirror) else {
+            startupLog.error("HUD startup failed: control server initialization returned nil")
+            return EX_TEMPFAIL
+        }
+        guard control.start() else {
+            startupLog.error("HUD startup failed: authenticated control endpoint could not start")
+            return EX_TEMPFAIL
+        }
         defer { control.finish() }
         LPPetHUDRegisterLifecycleCallbacks({ ready in
             control.setWindowReady(ready)

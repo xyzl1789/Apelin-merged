@@ -235,6 +235,7 @@ static NSString *gWindowDiagnostic = @"尚未启动";
     [_body addGestureRecognizer:_pan];
 
     if (![self placeInFrame:[self screenRectForFixed:fixedFrame] rotation:0]) {
+        gWindowDiagnostic = @"桌宠窗口初始布局失败";
         return nil;
     }
     _window.hidden = NO;
@@ -255,6 +256,7 @@ static NSString *gWindowDiagnostic = @"尚未启动";
         if (!context) context = [self attachOwnContext];
     }
     if (!placed || !context) {
+        gWindowDiagnostic = !placed ? @"桌宠窗口布局失败" : @"系统窗口显示上下文不可用";
         [self close];
         return nil;
     }

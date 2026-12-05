@@ -192,8 +192,9 @@ class PetBoundary(unittest.TestCase):
         overlay = read("Apelin/PetHUD/LPOverlay.m")
         self.assertIn("own.identity.role == .petHUD(interactive: interactive, instance: instance)", host)
         self.assertIn("own.isMobile", host)
-        self.assertIn("guard LPLoadEnabled() else { return EX_UNAVAILABLE }", host)
-        self.assertLess(overlay.index("if (!LPLoadEnabled()) return 69"), overlay.index("[overlay openInteractive:interactive]"))
+        self.assertIn('guard LPLoadEnabled() else {', host)
+        self.assertIn('startupLog.info("HUD startup blocked: desktop pet switch is off")', host)
+        self.assertLess(overlay.index("if (!LPLoadEnabled())"), overlay.index("[overlay openInteractive:interactive]"))
         for path in (ROOT / "Apelin/PetHUD").glob("*"):
             if path.suffix in (".m", ".h", ".swift"):
                 with self.subTest(path=path.name):
@@ -208,9 +209,26 @@ class PetBoundary(unittest.TestCase):
         self.assertIn('isEqualToString:@"apelin"', prefs)
         self.assertIn('initWithUUIDString:session', prefs)
 
+    def test_hud_startup_failures_have_filtered_diagnostics_without_private_data(self):
+        host = read("Apelin/PetHUD/PetHUDHost.swift")
+        overlay = read("Apelin/PetHUD/LPOverlay.m")
+        window = read("Apelin/PetHUD/LPPetWindow.m")
+        for marker in (
+            'Logger(subsystem: "wiki.qaq.apelin", category: "PetHUD")',
+            'startupLog.error("HUD startup failed: authenticated control endpoint could not start")',
+            'os_log_create("wiki.qaq.apelin", "PetHUD")',
+            "桌宠窗口等待状态未满足", "桌宠 UIKit 初始化失败", "桌宠窗口初始化未完成",
+            "桌宠窗口已建但可执行文件观察器启动失败", "桌宠首帧布局失败",
+            'gWindowDiagnostic = !placed ? @"桌宠窗口布局失败" : @"系统窗口显示上下文不可用"',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, host + overlay + window)
+        for forbidden in ("argv=%{public}", "token=%{public}", "path=%{public}"):
+            self.assertNotIn(forbidden, host + overlay + window)
+
     def test_hud_privacy_and_accessibility_are_explicit(self):
         overlay = read("Apelin/PetHUD/LPOverlay.m")
-        for marker in ("if (!_observingLock || !_observingBlank || _isLocked || _isBlanked) return NO",
+        for marker in ("if (!_observingLock || !_observingBlank || _isLocked || _isBlanked) {",
                        "if (locked) [self hideForPrivacy]", "if (blanked) [self hideForPrivacy]",
                        "[_petWindow setPrivacyHidden:YES]", "_isLocked || _isBlanked) return;"):
             self.assertIn(marker, overlay)
