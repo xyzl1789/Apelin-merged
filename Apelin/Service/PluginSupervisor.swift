@@ -158,7 +158,8 @@ actor PluginSupervisor {
                     try host.client.start()
                     let panel: PluginPanelSource?
                     if let panelEntry {
-                        guard let files = try host.store.panelFiles(for: record.native), files[panelEntry] != nil else {
+                        let files = try host.store.panelFiles(for: record.native)
+                        guard files[panelEntry] != nil else {
                             throw PluginUIInstance.invalid
                         }
                         panel = PluginPanelSource(title: panelTitle, entry: panelEntry, files: files)

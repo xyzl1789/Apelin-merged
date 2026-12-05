@@ -133,7 +133,7 @@ final class SidebarController: UIViewController {
         view.addSubview(pluginSidebar)
         pluginSidebar.onHeightChanged = { [weak self] in
             guard let self else { return }
-            pluginSidebar.snp.updateConstraints { x in x.height.equalTo(pluginSidebar.preferredHeight) }
+            self.pluginSidebar.snp.updateConstraints { x in x.height.equalTo(self.pluginSidebar.preferredHeight) }
         }
 
         tabs.snp.makeConstraints { x in

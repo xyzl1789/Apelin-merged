@@ -142,6 +142,14 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("APPluginApplyIsolation(&own)", read("Apelin/Plugins/Host/APPluginHostMain.m"))
         self.assertNotIn('arguments.contains("--pet-', main)
 
+    def test_hud_cold_entry_enters_main_actor_synchronously(self):
+        main = read("Apelin/main.swift")
+        hud = main.split("case let .petHUD(interactive, instance):", 1)[1].split("case .pluginHost:", 1)[0]
+        self.assertRegex(hud, r"MainActor\.assumeIsolated\s*\{\s*exit\(PetHUDHost\.run\(interactive: interactive, instance: instance\)\)\s*\}")
+        for forbidden in ("Task {", "DispatchQueue.main.async", "UIApplicationMain("):
+            self.assertNotIn(forbidden, hud)
+        self.assertIn("@MainActor\nenum PetHUDHost", read("Apelin/PetHUD/PetHUDHost.swift"))
+
     def test_subroles_cannot_inherit_full_app_xpc_permissions(self):
         auth = read("Apelind/PeerAuthenticator.swift")
         self.assertIn("AppProcessKernelSnapshot.read(auditToken: token)", auth)

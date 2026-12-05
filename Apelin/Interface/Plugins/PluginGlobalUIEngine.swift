@@ -20,7 +20,7 @@ final class PluginGlobalUIEngine: NSObject {
     @objc(apelin_refreshPluginPages) private dynamic func refreshPages() {
         for page in pages.allObjects { apply(to: page) }
     }
-    @objc(apelin_applyPluginPage) private dynamic func apply(to page: UIViewController) {
+    @objc(apelin_applyPluginPage:) private dynamic func apply(to page: UIViewController) {
         let screen = page is ChatController ? "ChatController" : "SettingsViewController"
         let manager = PluginUISlotManager.shared
         let slots = manager.items("navbar", screen: screen)

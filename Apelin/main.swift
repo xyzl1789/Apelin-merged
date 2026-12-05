@@ -31,7 +31,10 @@ case .application:
     )
 case let .petHUD(interactive, instance):
     // 独立 HUD 返回前已关闭窗口及观察者，不退出一个正在前台运行的主应用。
-    exit(PetHUDHost.run(interactive: interactive, instance: instance))
+    // 冷启动入口由系统主线程同步执行，不能异步等待尚未启动的 HUD 运行循环。
+    MainActor.assumeIsolated {
+        exit(PetHUDHost.run(interactive: interactive, instance: instance))
+    }
 case .pluginHost:
     // 入口内部先验证真实父应用与内核对端，再通过隔离门禁；不创建 UIKit 或特权连接。
     exit(APPluginHostMain())

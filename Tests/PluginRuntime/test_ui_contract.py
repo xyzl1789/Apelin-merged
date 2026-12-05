@@ -59,6 +59,26 @@ class PluginHTMLPanelContract(unittest.TestCase):
         self.assertIn("let files: [String: Data]", self.supervisor)
         self.assertIn("PluginHTMLPanelSnapshot(binding: binding, title: panel.title, entry: panel.entry, files: panel.files)", self.supervisor)
 
+    def test_panel_resources_use_the_throwing_nonoptional_swift_import(self):
+        panel = self.supervisor.split("if let panelEntry {", 1)[1].split("} else {", 1)[0]
+        self.assertIn("let files = try host.store.panelFiles(for: record.native)", panel)
+        self.assertIn("guard files[panelEntry] != nil else", panel)
+        self.assertIn("throw PluginUIInstance.invalid", panel)
+        self.assertNotIn("guard let files", panel)
+        self.assertNotIn("try?", panel)
+
+    def test_page_apply_selector_names_its_argument(self):
+        engine = read("Apelin/Interface/Plugins/PluginGlobalUIEngine.swift")
+        self.assertIn("@objc(apelin_applyPluginPage:) private dynamic func apply(to page: UIViewController)", engine)
+
+    def test_sidebar_height_callback_keeps_explicit_self_capture(self):
+        sidebar = read("Apelin/Interface/Root/SidebarController.swift")
+        callback = sidebar.split("pluginSidebar.onHeightChanged =", 1)[1].split("tabs.snp.makeConstraints", 1)[0]
+        self.assertIn("[weak self]", callback)
+        self.assertIn("guard let self else { return }", callback)
+        self.assertIn("self.pluginSidebar.snp.updateConstraints", callback)
+        self.assertIn("x.height.equalTo(self.pluginSidebar.preferredHeight)", callback)
+
     def test_navigation_and_windows_cannot_escape_panel_origin(self):
         navigation = self.web.split("func webView(_ webView: WKWebView, decidePolicyFor", 1)[1].split("func webView(_ webView: WKWebView, didFinish", 1)[0]
         for check in (
