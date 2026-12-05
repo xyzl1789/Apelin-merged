@@ -36,6 +36,11 @@ static bool Reject(int error) {
     return false;
 }
 
+static void Wipe(void *bytes, size_t length) {
+    volatile unsigned char *cursor = bytes;
+    while (length--) *cursor++ = 0;
+}
+
 bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArguments *output) {
     if (!output) return Reject(EINVAL);
     memset(output, 0, sizeof(*output));
@@ -67,6 +72,7 @@ bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArgumen
         cursor = next + 1;
     }
     if (!error) memcpy(output, parsed, sizeof(*output));
+    Wipe(parsed, sizeof(*parsed));
     free(parsed);
     return error ? Reject(error) : true;
 }
@@ -130,8 +136,7 @@ static bool ReadSnapshot(pid_t pid, APProcessSnapshot *parsed) {
     bool decoded = sysctl(query, 3, arguments, &length, NULL, 0) == 0
         && APProcessArgumentsDecode(arguments, length, &parsed->arguments);
     // 参数缓冲可能临时包含环境变量；用完立即清除，不写日志、不传给上层。
-    volatile unsigned char *wipe = (volatile unsigned char *)arguments;
-    for (size_t index = 0; index < AP_PROCESS_ARGUMENT_BYTES; ++index) wipe[index] = 0;
+    Wipe(arguments, AP_PROCESS_ARGUMENT_BYTES);
     int error = errno;
     free(arguments);
     errno = error;
@@ -170,6 +175,7 @@ bool APProcessSnapshotRead(pid_t pid, APProcessSnapshot *output) {
     bool success = ReadSnapshot(pid, parsed);
     if (success) memcpy(output, parsed, sizeof(*output));
     int error = errno;
+    Wipe(parsed, sizeof(*parsed));
     free(parsed);
     errno = error;
     return success;
@@ -264,6 +270,7 @@ bool APProcessSnapshotReadForAuditToken(const void *tokenBytes, size_t length, A
     bool success = ReadSnapshotForAuditToken(tokenBytes, length, parsed);
     if (success) memcpy(output, parsed, sizeof(*output));
     int error = errno;
+    Wipe(parsed, sizeof(*parsed));
     free(parsed);
     errno = error;
     return success;
@@ -275,6 +282,7 @@ bool APProcessPeerMatches(int socketFD, const APProcessSnapshot *expected) {
     if (!peer) return false;
     bool matches = APProcessPeerRead(socketFD, peer) && APProcessSnapshotEqual(peer, expected);
     int error = errno;
+    Wipe(peer, sizeof(*peer));
     free(peer);
     errno = error;
     return matches;

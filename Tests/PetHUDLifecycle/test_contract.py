@@ -86,7 +86,8 @@ class PetBoundary(unittest.TestCase):
         peer = native[native.index("bool APProcessPeerRead("):]
         self.assertLess(peer.index("LOCAL_PEERTOKEN"), peer.index("APProcessSnapshotRead(pid"))
         self.assertLess(peer.index("pathForToken(&token, path"), peer.index("APProcessSnapshotRead(pid"))
-        self.assertIn("volatile unsigned char *wipe", native)
+        self.assertIn("static void Wipe(void *bytes, size_t length)", native)
+        self.assertIn("Wipe(arguments, AP_PROCESS_ARGUMENT_BYTES)", native)
 
     def test_swift_binding_requires_exact_roles_trusted_path_and_identity(self):
         kernel = read("Shared/Protocol/AppProcessKernelSnapshot.swift")
@@ -129,7 +130,10 @@ class PetBoundary(unittest.TestCase):
             self.assertIn(marker, kernel)
         for forbidden in ("APProcessSnapshot()", ".pointee", "withUnsafePointer(to: native", "var value = value"):
             self.assertNotIn(forbidden, kernel)
-        self.assertIn("APProcessSnapshotGetFields(pointer, &fields)", kernel)
+        self.assertIn("Wipe(parsed, sizeof(*parsed))", native)
+        self.assertIn("Wipe(peer, sizeof(*peer))", native)
+        self.assertIn("Wipe(arguments, AP_PROCESS_ARGUMENT_BYTES)", native)
+        self.assertNotIn("APProcessSnapshot peer =", native)
 
     def test_identity_regressions_cover_small_stacks_and_real_peers(self):
         probe = read("Tests/PetHUDLifecycle/process_identity.c")
