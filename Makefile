@@ -72,6 +72,8 @@ SHELL_DELETES_CHECK := $(ROOT_DIR)/Scripts/check-shell-deletes.py
 PERSISTED_READS_CHECK := $(ROOT_DIR)/Scripts/check-persisted-reads.py
 OBJC_DATA_CHECK := $(ROOT_DIR)/Scripts/check-objc-data.py
 CHAT_PAIRING_CHECK := $(ROOT_DIR)/Scripts/check-chat-pairing.py
+APP_EXIT_CHECK := $(ROOT_DIR)/Scripts/check-app-exits.py
+APP_EXIT_TEST := $(ROOT_DIR)/Tests/AppExitRule/test_check_app_exits.py
 RETIRED_APPS_CHECK := $(ROOT_DIR)/Scripts/check-retired-apps.py
 SYMBOL_CHECK        := $(ROOT_DIR)/Scripts/check-symbol-availability.py
 RPATH_CHECK         := $(ROOT_DIR)/Scripts/check-rpath-dependencies.py
@@ -399,12 +401,8 @@ check:
 		echo "$$hits" >&2; \
 		exit 65; \
 	fi
-	@hits="$$(grep -rnwE 'exit|_exit' --include='*.swift' "$(ROOT_DIR)/Apelin" | grep -vE '^[^:]+/QuietExit\.swift:|^[^:]+:[0-9]+:[[:space:]]*//' | grep -E '\b_?exit\(' || true)"; \
-	if [[ -n "$$hits" ]]; then \
-		echo "error: the app exits through QuietExit.run only:" >&2; \
-		echo "$$hits" >&2; \
-		exit 65; \
-	fi
+	@python3 -I -B "$(APP_EXIT_TEST)"
+	@python3 -I -B "$(APP_EXIT_CHECK)" "$(ROOT_DIR)"
 	@test ! -e "$(ROOT_DIR)/CLAUDE.md" || { echo "error: AGENTS.md is the only notes file; remove CLAUDE.md" >&2; exit 65; }
 	@"$(ACCESSIBILITY_CHECK)" "$(ROOT_DIR)/Apelin" "$(ROOT_DIR)/Shares"
 	@# Discipline: keys Xcode cannot see stay `extractionState: manual`, pruned
