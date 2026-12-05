@@ -56,7 +56,7 @@ extension ToolRunner {
         let result = try await approvedPlugin(invocation, cancellation: cancellation)
         let value = try invocation.result(result)
         // 出错仍保留原生来源，不把错误当作可用的成功工具结果。
-        guard value["isError"] == .bool(false) else { throw ToolDeniedError(message: "插件返回错误：" + result) }
+        guard value["isError"]?.boolValue == false else { throw ToolDeniedError(message: "插件返回错误：" + result) }
         return AgentToolResult(content: [.text(TextContent(text: result))])
     }
 
@@ -104,7 +104,7 @@ extension ToolRunner {
                 member: hook.rawValue, hook: hook, argumentsJSON: frozen)
             let result = try await approvedPlugin(invocation, cancellation: cancellation)
             let value = try invocation.result(result)
-            if value["blocked"] == .bool(true) { throw ToolDeniedError(message: "插件已阻断本工具；未授予原工具审批。来源结果：" + result) }
+            if value["blocked"]?.boolValue == true { throw ToolDeniedError(message: "插件已阻断本工具；未授予原工具审批。来源结果：" + result) }
             notes.append(result)
         }
         return notes

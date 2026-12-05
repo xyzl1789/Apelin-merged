@@ -444,7 +444,7 @@ public actor AgentSession {
             _ = try? await log.append(.error(message: "A skill has a problem. \(diagnostic)"))
         }
         try await log.append(.pendingQueue(messages: pending.state.messages, paused: pending.state.paused))
-        let subscription = agent.subscribe { [weak self] event, _ in
+        let subscription = agent.subscribe { [weak self] (event: AgentEvent, _: CancellationHandle?) in
             await self?.handle(event)
         }
         unsubscribe = subscription
@@ -453,7 +453,7 @@ public actor AgentSession {
         agent.betweenTurns = { [weak self] context, cancellation in
             await self?.compactIfAsked(context, cancellation: cancellation) ?? nil
         }
-        agent.afterToolCall = { [weak self] call, _ in
+        agent.afterToolCall = { [weak self] (call: AfterToolCallContext, _: CancellationHandle?) in
             await self?.noteContext(after: call) ?? nil
         }
         await runner.setCompaction { [weak self] in

@@ -11,6 +11,7 @@ import enum ApelinProtocol.BuildBootstrap
 import struct ApelinProtocol.GitPushLease
 import struct ApelinProtocol.GitRestoreRequest
 import enum ApelinProtocol.AgentRunMode
+import struct ApelinProtocol.AgentPluginInstance
 import enum ApelinProtocol.ApprovalMode
 import Foundation
 import KWWKAgent
@@ -60,7 +61,7 @@ actor ToolRunner {
     /// is decided, for the session's diagnostic journal.
     let journal: SessionJournal?
     /// 当前消息边界固定的手动运行实例；变化不会把旧批准转给新实例。
-    var pluginInstances: [ApelinProtocol.AgentPluginInstance] = []
+    var pluginInstances: [AgentPluginInstance] = []
     var pluginGeneration: UInt64 = 0
     var pluginCallsAllowed = true
     private var notices = UserNotices()
@@ -244,7 +245,7 @@ actor ToolRunner {
 
     /// kwwk tool definitions for the §7 tools, then wrapped MCP tools, then
     /// the tools of the agent tool extensions offered.
-    nonisolated func agentTools(mcp: [AgentTool], extensions: [OfferedToolExtension] = [], plugins: [ApelinProtocol.AgentPluginInstance] = []) -> [AgentTool] {
+    nonisolated func agentTools(mcp: [AgentTool], extensions: [OfferedToolExtension] = [], plugins: [AgentPluginInstance] = []) -> [AgentTool] {
         let offered = AgentToolName.allCases.filter { !project.isTemporary || !$0.isProjectOnly }
         var tools = offered.map { name in
             AgentTool(
