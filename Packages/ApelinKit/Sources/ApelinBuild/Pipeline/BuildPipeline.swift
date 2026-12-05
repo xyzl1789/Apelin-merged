@@ -338,8 +338,8 @@ public final class BuildPipeline: @unchecked Sendable {
         if let existing = stagedObfusheaderDirectory { return existing }
         let directory = work.appendingPathComponent("obfusheader-include")
         try makeDirectory(directory.path)
-        let header = directory + "/obfusheader.h"
-        try Data(EmbeddedObfusheader.header.utf8).write(to: URL(fileURLWithPath: header), options: .atomic)
+        let header = directory.appendingPathComponent("obfusheader.h")
+        try Data(EmbeddedObfusheader.header.utf8).write(to: header, options: .atomic)
         stagedObfusheaderDirectory = directory.path
         return directory.path
     }
