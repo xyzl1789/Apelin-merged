@@ -111,11 +111,32 @@ public final class QuotaCacheStore: @unchecked Sendable {
         loadPools().first { $0.poolID == poolID }
     }
 
-    public func upsertPool(_ entry: PersistedQuotaPool, secretToScrub: String? = nil) {
-        let cleaned = sanitizePool(entry, secretToScrub: secretToScrub)
+    public func upsertPool(_ entry: PersistedQuotaPool, secretToScrub: String? = nil, preserveUsageOnEmptyRefresh: Bool = false) {
         try? withCacheLock {
             var list: PreservedList<PersistedQuotaPool> = try readPreservedList(at: poolsFile)
-            if let index = list.items.firstIndex(where: { $0.poolID == cleaned.poolID }) {
+            let index = list.items.firstIndex { $0.poolID == entry.poolID }
+            var entry = entry
+            // 锁内读取最新数字，不能用请求开始前的副本覆盖期间到达的被动更新。
+            if preserveUsageOnEmptyRefresh, entry.snapshot.windows.isEmpty, entry.snapshot.balances.isEmpty, let index {
+                let previousPool = list.items[index]
+                let previous = previousPool.snapshot
+                let endpointMatches = previousPool.endpointKey == nil || previousPool.endpointKey == entry.endpointKey
+                if endpointMatches, previous.provider == entry.snapshot.provider, !previous.windows.isEmpty || !previous.balances.isEmpty {
+                    entry.snapshot.kind = previous.kind
+                    entry.snapshot.source = previous.source
+                    entry.snapshot.windows = previous.windows
+                    entry.snapshot.balances = previous.balances
+                    entry.snapshot.creditPackages = previous.creditPackages
+                    entry.snapshot.planName = entry.snapshot.planName ?? previous.planName
+                    if let observedAt = previous.updatedAt, let refreshedAt = entry.snapshot.updatedAt, observedAt > refreshedAt {
+                        entry.snapshot.status = previous.status
+                        entry.snapshot.errorSummary = previous.errorSummary
+                    }
+                    entry.snapshot.updatedAt = previous.updatedAt
+                }
+            }
+            let cleaned = sanitizePool(entry, secretToScrub: secretToScrub)
+            if let index {
                 list.items[index] = cleaned
             } else { list.items.append(cleaned) }
             try writePreservedList(list, to: poolsFile)
@@ -142,7 +163,21 @@ public final class QuotaCacheStore: @unchecked Sendable {
                 } else { mergedBalances.append(incoming) }
             }
             let effectiveKind = kind ?? existing?.snapshot.kind ?? (!mergedWindows.isEmpty ? .window : .balance)
-            let effectiveStatus: AgentQuotaStatus = isExhausted ? .exhausted : (mergedWindows.contains { $0.usedPercent >= 100 && $0.id != "overage" } ? .exhausted : .available)
+            let effectiveStatus: AgentQuotaStatus
+            if isExhausted {
+                effectiveStatus = .exhausted
+            } else if provider == .openAICodex, windows.isEmpty, balances.isEmpty {
+                effectiveStatus = existing?.snapshot.status ?? .available
+            } else if provider == .openAICodex {
+                let primaryIDs = ["fiveHour", "sevenDay", "primary", "secondary"]
+                let primaryExhausted = mergedWindows.contains { primaryIDs.contains($0.id) && $0.usedPercent >= 100 }
+                let creditsAvailable = mergedBalances.contains { $0.id == "codex-credits" && $0.isAvailable }
+                let spendLimitReached = mergedWindows.contains { $0.id == "spendControl" && $0.usedPercent >= 100 }
+                    || mergedBalances.contains { $0.id == "codex-spend-control" && !$0.isAvailable }
+                effectiveStatus = spendLimitReached || (primaryExhausted && !creditsAvailable) ? .exhausted : .available
+            } else {
+                effectiveStatus = mergedWindows.contains { $0.usedPercent >= 100 && $0.id != "overage" } ? .exhausted : .available
+            }
             let snapshot = AgentQuotaSnapshot(
                 poolID: poolID, provider: provider, accountLabel: accountLabel ?? existing?.snapshot.accountLabel,
                 kind: effectiveKind, source: .passiveHeaders, status: effectiveStatus,

@@ -334,70 +334,6 @@ public enum QuotaAdapters {
             balances: balances, planName: planName, billingURL: QuotaPoolIdentity.billingURL(for: provider), updatedAt: now)
     }
 
-    // MARK: - ChatGPT / Codex OAuth
-
-    private static func queryCodexOAuth(poolID: String, provider: AgentProvider, accountLabel: String?, credentials: OAuthCredentials, transport: any QuotaHTTPTransport, now: Date) async throws -> AgentQuotaSnapshot {
-        let accountId: String
-        if case let .string(stored)? = credentials.extras["accountId"], !stored.isEmpty { accountId = stored }
-        else if let claimed = OpenAICodexOAuthProvider.extractAccountId(fromJWT: credentials.access) { accountId = claimed }
-        else { throw QuotaAdapterError.missingAccountIdentifier }
-        var req = URLRequest(url: URL(string: "https://chatgpt.com/backend-api/wham/usage")!)
-        req.httpMethod = "GET"
-        req.setValue("Bearer \(credentials.access)", forHTTPHeaderField: "Authorization")
-        req.setValue("codex_cli_rs", forHTTPHeaderField: "User-Agent")
-        req.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
-        req.setValue(accountId, forHTTPHeaderField: "ChatGPT-Account-Id")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let data = try await sendChecked(req, transport: transport)
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw QuotaAdapterError.undecodable }
-        var windows: [AgentQuotaWindow] = []
-        if let rateLimit = root["rate_limit"] as? [String: Any] {
-            windows.append(contentsOf: parseCodexRateLimit(rateLimit, prefixID: nil, prefixName: nil))
-        }
-        for item in root["additional_rate_limits"] as? [[String: Any]] ?? [] {
-            let feature = (item["metered_feature"] as? String) ?? (item["limit_name"] as? String)
-            guard let feature, !feature.isEmpty, let limit = item["rate_limit"] as? [String: Any] else { continue }
-            windows.append(contentsOf: parseCodexRateLimit(limit, prefixID: feature, prefixName: item["limit_name"] as? String ?? feature))
-        }
-        var balances: [AgentQuotaBalance] = []
-        if let credits = root["credits"] as? [String: Any] {
-            let hasCredits = boolValue(credits["has_credits"]) ?? false
-            let unlimited = boolValue(credits["unlimited"]) ?? false
-            let balance = decimalValue(credits["balance"])
-            if hasCredits || unlimited || balance != nil {
-                balances.append(AgentQuotaBalance(id: "codex-credits", currency: "USD", isAvailable: unlimited || ((balance ?? 0) > 0), total: balance, remaining: balance, isUnlimited: unlimited))
-            }
-        }
-        let planName = (root["plan_type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let exhausted = windows.contains { $0.usedPercent >= 100 } && !(balances.contains { $0.isAvailable || $0.isUnlimited })
-        return AgentQuotaSnapshot(poolID: poolID, provider: provider, accountLabel: accountLabel, kind: .window, source: .activeAPI, status: exhausted ? .exhausted : .available, balances: balances, windows: windows, planName: planName, billingURL: QuotaPoolIdentity.billingURL(for: provider), updatedAt: now)
-    }
-
-    private static func parseCodexRateLimit(_ limit: [String: Any], prefixID: String?, prefixName: String?) -> [AgentQuotaWindow] {
-        var result: [AgentQuotaWindow] = []
-        let slots: [(String, [String: Any]?)] = [("primary", limit["primary_window"] as? [String: Any]), ("secondary", limit["secondary_window"] as? [String: Any])]
-        for (slot, obj) in slots {
-            guard let obj, let used = decimalValue(obj["used_percent"]) else { continue }
-            let seconds = intValue(obj["limit_window_seconds"])
-            if let seconds, seconds <= 0 { continue }
-            let resetAt = dateFromUnix(obj["reset_at"])
-            let id: String
-            let label: String
-            if let prefixID {
-                id = "\(prefixID):\(slot)"
-                label = windowDisplayLabel(seconds: seconds, prefix: prefixName ?? prefixID, fallbackSlot: slot)
-            } else {
-                switch seconds {
-                case 18000: id = "fiveHour"; label = "5 小时窗口"
-                case 604_800: id = "sevenDay"; label = "每周窗口"
-                default: id = slot; label = windowDisplayLabel(seconds: seconds, prefix: nil, fallbackSlot: slot)
-                }
-            }
-            result.append(AgentQuotaWindow(id: id, label: label, usedPercent: used, windowSeconds: seconds, resetsAt: resetAt))
-        }
-        return result
-    }
-
     // MARK: - Claude OAuth（主动接口利用率是 0…100）
 
     private static func queryClaudeOAuth(poolID: String, provider: AgentProvider, accountLabel: String?, credentials: OAuthCredentials, transport: any QuotaHTTPTransport, now: Date) async throws -> AgentQuotaSnapshot {
@@ -807,7 +743,7 @@ public enum QuotaAdapters {
         return nil
     }
 
-    private static func windowDisplayLabel(seconds: Int?, prefix: String?, fallbackSlot: String) -> String {
+    static func windowDisplayLabel(seconds: Int?, prefix: String?, fallbackSlot: String) -> String {
         let base: String = switch seconds {
         case 18000: "5 小时"
         case 604_800: "每周"

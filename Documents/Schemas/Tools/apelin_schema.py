@@ -172,6 +172,31 @@ def project_semantic_errors(project: dict) -> list[str]:
                 errors.append(f"/products/{index}/sources: {problem}")
     errors.extend(_swift_module_errors(project))
     errors.extend(_cxx_interop_errors(project))
+    for config_name in ("Debug", "Release"):
+        options = project["configurations"][config_name].get("obfuscation", {})
+        if options.get("autoObjCRename") is True:
+            field = f"/configurations/{config_name}/obfuscation/autoObjCRename"
+            if options.get("objcHeaderMap") is not None:
+                errors.append(f"{field}: 自动改名不能叠加手工映射头")
+            raw_flags = project["configurations"][config_name].get("cFlags", []) + project["configurations"][config_name].get("cxxFlags", [])
+            for step in project["build"]["steps"]:
+                if step["type"] == "compile":
+                    raw_flags += step.get("flags", [])
+            prefixes = ("-I", "-F", "-i", "-Xclang", "-D", "-U", "--sysroot", "-resource-dir", "-fmodule", "-fcxx-modules", "-trigraphs", "-Wp,")
+            if any(flag.startswith(prefixes) for flag in raw_flags):
+                errors.append(f"{field}: 自动改名不支持改变头文件搜索或预处理行为的原始编译标志，请使用已声明的目录及宏定义")
+            if any(step["type"] == "script" for step in project["build"]["steps"]):
+                errors.append(f"{field}: 自动改名暂不支持构建脚本生成源码")
+        if options.get("stripAll") is not True:
+            continue
+        eligible = [p for p in project["products"] if p["type"] in ("app", "executable")]
+        if not eligible:
+            errors.append(f"/configurations/{config_name}/obfuscation/stripAll: 完整符号裁剪只适用于应用和可执行文件")
+        for product in eligible:
+            has_strip = any(s["type"] == "strip" and s.get("product") == product["id"]
+                            and s.get("style", "non-global") == "non-global" for s in project["build"]["steps"])
+            if not has_strip:
+                errors.append(f"/configurations/{config_name}/obfuscation/stripAll: {product['id']} 需要 non-global 类型的 strip 步骤")
     return errors
 
 
@@ -633,6 +658,48 @@ _BUILD_PROJECT_MEMBERS = ("kind", "language", "deploymentTarget", "architectures
 _PRODUCT_INPUT_MEMBERS = ("sources", "headerSearchPaths", "resources")
 
 
+def read_protection_input(root: Path, path: str, maximum_bytes: int = 64 << 20) -> bytes:
+    """保护文件逐级防链接打开；摘要和实际构建使用同一有界读取规则。"""
+    components = path.split("/")
+    if "\x00" in path or any(part in ("", ".", "..") for part in components):
+        raise ValueError(f"保护输入不是规范相对路径：{path}")
+    real_root = root.resolve(strict=True)
+    real = (real_root / path).resolve(strict=True)
+    if real == real_root or not real.is_relative_to(real_root):
+        raise ValueError(f"保护输入越出项目：{path}")
+    directory = os.open(real_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        for component in components[:-1]:
+            next_directory = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                     dir_fd=directory)
+            os.close(directory)
+            directory = next_directory
+        descriptor = os.open(components[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                             dir_fd=directory)
+        try:
+            before = os.fstat(descriptor)
+            if not stat.S_ISREG(before.st_mode) or not 0 <= before.st_size <= maximum_bytes:
+                raise ValueError(f"保护输入不是有界普通文件：{path}")
+            chunks = []
+            size = 0
+            while True:
+                chunk = os.read(descriptor, min(65536, maximum_bytes - size + 1))
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > maximum_bytes:
+                    raise ValueError(f"保护输入超过大小限制：{path}")
+                chunks.append(chunk)
+            after = os.fstat(descriptor)
+            if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns) or size != after.st_size:
+                raise ValueError(f"保护输入在读取期间发生变化：{path}")
+            return b"".join(chunks)
+        finally:
+            os.close(descriptor)
+    finally:
+        os.close(directory)
+
+
 def build_description(project: dict, root: Path) -> dict:
     selected: dict = {k: project[k] for k in _BUILD_PROJECT_MEMBERS if k in project}
     selected["products"] = [
@@ -646,6 +713,12 @@ def build_description(project: dict, root: Path) -> dict:
     for step in project["build"]["steps"]:
         if step["type"] == "script":
             files[step["file"]] = sha256_tag(read_inside(root, step["file"]))
+    for name in ("Debug", "Release"):
+        options = project.get("configurations", {}).get(name, {}).get("obfuscation", {})
+        paths = ([(options["objcHeaderMap"], 2 << 20)] if "objcHeaderMap" in options else [])
+        paths += [(path, 64 << 20) for key in ("clangPassPlugins", "swiftPassPlugins") for path in options.get(key, [])]
+        for path, maximum in paths:
+            files[path] = sha256_tag(read_protection_input(root, path, maximum))
     return {"description": "apelin.build", "version": 1, "project": selected, "files": files}
 
 

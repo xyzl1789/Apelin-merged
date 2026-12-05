@@ -34,6 +34,8 @@ final class ComposerModelBar: ComposerSectionView {
     /// 当前模型供应商的实际余额，小胶囊纯文字；查不到余额时整个隐藏，
     /// 与推理强度图标的显隐规则一致。
     let balanceButton = ProviderBalanceButton()
+    private let pluginComposer = PluginUIStripView(surface: "composer")
+    private let pluginBanners = PluginUIStripView(surface: "banner")
 
 
     /// Attachments: the plus that opens the camera, photos, files and the web,
@@ -75,6 +77,14 @@ final class ComposerModelBar: ComposerSectionView {
 
         for control in [modePill, modelButton, effortButton, tierButton, usageButton, balanceButton, addButton, sendButton] {
             addSubview(control)
+        }
+        for strip in [pluginBanners, pluginComposer] {
+            addSubview(strip)
+            strip.onHeightChanged = { [weak self] in
+                guard let self else { return }
+                setNeedsLayout()
+                heightPublisher.send(isUserInteractionEnabled ? preferredHeight : 0)
+            }
         }
 
         modePill.onChange = { [weak self] mode in
@@ -243,7 +253,10 @@ final class ComposerModelBar: ComposerSectionView {
 
     /// As tall as the tallest thing on the row.
     private var preferredHeight: CGFloat {
-        max(modePill.intrinsicContentSize.height, ComposerMetrics.Send.diameter)
+        max(modePill.intrinsicContentSize.height, ComposerMetrics.Send.diameter) + pluginRowsHeight
+    }
+    private var pluginRowsHeight: CGFloat {
+        [pluginBanners, pluginComposer].reduce(0) { $0 + ($1.preferredHeight > 0 ? $1.preferredHeight + 6 : 0) }
     }
 
     private func updateControls(_ changes: @escaping () -> Void) {
@@ -283,8 +296,14 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let height = preferredHeight
-        let mid = (bounds.height - height) / 2
+        let height = preferredHeight - pluginRowsHeight
+        var stripY: CGFloat = 0
+        for strip in [pluginBanners, pluginComposer] {
+            strip.frame = CGRect(x: 0, y: stripY, width: bounds.width, height: strip.preferredHeight)
+            if strip.preferredHeight > 0 { stripY += strip.preferredHeight + 6 }
+        }
+        let rowMid = pluginRowsHeight + height / 2
+        let mid = rowMid - height / 2
         let spacing = ComposerMetrics.Spacing.xs
 
         // The right pair keeps the row's end: the plus, then the send, in the
@@ -292,7 +311,7 @@ final class ComposerModelBar: ComposerSectionView {
         let sendSize = ComposerMetrics.Send.diameter
         let sendFrame = CGRect(
             x: bounds.width - sendSize,
-            y: (bounds.height - sendSize) / 2,
+            y: rowMid - sendSize / 2,
             width: sendSize,
             height: sendSize,
         )
@@ -310,7 +329,7 @@ final class ComposerModelBar: ComposerSectionView {
         let pillSize = modePill.intrinsicContentSize
         modePill.frame = directionalFrame(CGRect(
             x: x,
-            y: (bounds.height - pillSize.height) / 2,
+            y: rowMid - pillSize.height / 2,
             width: pillSize.width,
             height: pillSize.height,
         ))
@@ -331,7 +350,7 @@ final class ComposerModelBar: ComposerSectionView {
         let lightning = iconSize * 0.75
         effortButton.iconInset = 0
         effortButton.frame = directionalFrame(CGRect(
-            x: x, y: (bounds.height - lightning) / 2, width: lightning, height: lightning,
+            x: x, y: rowMid - lightning / 2, width: lightning, height: lightning,
         )).offsetBy(dx: -4, dy: 0) // 累计向左微调4pt，不改变压缩按钮的排布基准。
         x += lightning + spacing
 
@@ -348,7 +367,7 @@ final class ComposerModelBar: ComposerSectionView {
         let ringSize = ContextUsageButton.size
         usageButton.frame = directionalFrame(CGRect(
             x: x,
-            y: (bounds.height - ringSize) / 2,
+            y: rowMid - ringSize / 2,
             width: ringSize,
             height: ringSize,
         ))
@@ -359,7 +378,7 @@ final class ComposerModelBar: ComposerSectionView {
         let width = balanceButton.preferredWidth()
         balanceButton.frame = directionalFrame(CGRect(
             x: x,
-            y: (bounds.height - ProviderBalanceButton.height) / 2,
+            y: rowMid - ProviderBalanceButton.height / 2,
             width: width,
             height: ProviderBalanceButton.height,
         )).offsetBy(dx: 3, dy: 0) // 相对固定的压缩按钮向右微调。

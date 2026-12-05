@@ -143,6 +143,34 @@ public enum ProjectValidation {
         }
         errors += swiftModuleErrors(project)
         errors += cxxInteropErrors(project)
+        for (name, config) in [("Debug", project.configurations.Debug), ("Release", project.configurations.Release)] {
+            if config.obfuscation?.autoObjCRename == true {
+                let field = "/configurations/\(name)/obfuscation/autoObjCRename"
+                if config.obfuscation?.objcHeaderMap != nil {
+                    errors.append("\(field): 自动改名不能叠加手工映射头")
+                }
+                if BasicProtection.hasUnscannedRenameFlags(project, configuration: config) {
+                    errors.append("\(field): 自动改名不支持改变头文件搜索或预处理行为的原始编译标志，请使用已声明的目录及宏定义")
+                }
+                if project.build.steps.contains(where: { if case .script = $0 { return true }; return false }) {
+                    errors.append("\(field): 自动改名暂不支持构建脚本生成源码")
+                }
+            }
+            guard config.obfuscation?.stripAll == true else { continue }
+            let eligible = project.products.filter { $0.type == .app || $0.type == .executable }
+            if eligible.isEmpty {
+                errors.append("/configurations/\(name)/obfuscation/stripAll: 完整符号裁剪只适用于应用和可执行文件")
+            }
+            for product in eligible {
+                let hasStrip = project.build.steps.contains {
+                    if case let .strip(id, style) = $0 { return id == product.id && style == .nonGlobal }
+                    return false
+                }
+                if !hasStrip {
+                    errors.append("/configurations/\(name)/obfuscation/stripAll: \(product.id) 需要 non-global 类型的 strip 步骤")
+                }
+            }
+        }
         return errors
     }
 

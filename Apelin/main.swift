@@ -1,31 +1,40 @@
+import Darwin
 import UIKit
 
-// Manual entry rather than `@main` on the app delegate: work that must finish
-// before UIKit reads saved sessions has to run here. Background resumes do
-// not enter `main`, so a live scene is left alone. Not on Mac Catalyst, where
-// the same folder is AppKit's and holds the window frames.
-#if !targetEnvironment(macCatalyst)
-    do {
-        if let bundleIdentifier = Bundle.main.bundleIdentifier {
-            let library = try FileManager.default.url(
-                for: .libraryDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: false,
-            )
-            try SceneRestorationReset.removeSavedState(
-                in: library,
-                bundleIdentifier: bundleIdentifier,
-            )
+// 子角色在任何主应用初始化之前分流。无效或尚未接入的角色不能误入 UIApplicationMain，
+// 也不能清除主应用的场景恢复记录。后台恢复不经过这个冷启动入口。
+switch AppProcessRole.resolve(arguments: CommandLine.arguments) {
+case .application:
+    #if !targetEnvironment(macCatalyst)
+        do {
+            if let bundleIdentifier = Bundle.main.bundleIdentifier {
+                let library = try FileManager.default.url(
+                    for: .libraryDirectory,
+                    in: .userDomainMask,
+                    appropriateFor: nil,
+                    create: false,
+                )
+                try SceneRestorationReset.removeSavedState(
+                    in: library,
+                    bundleIdentifier: bundleIdentifier,
+                )
+            }
+        } catch {
+            NSLog("无法清除已保存的场景状态：%@", String(describing: error))
         }
-    } catch {
-        NSLog("Could not clear saved scene state: %@", String(describing: error))
-    }
-#endif
-
-UIApplicationMain(
-    CommandLine.argc,
-    CommandLine.unsafeArgv,
-    nil,
-    NSStringFromClass(AppDelegate.self),
-)
+    #endif
+    UIApplicationMain(
+        CommandLine.argc,
+        CommandLine.unsafeArgv,
+        nil,
+        NSStringFromClass(AppDelegate.self),
+    )
+case let .petHUD(interactive, instance):
+    // 独立 HUD 返回前已关闭窗口及观察者，不退出一个正在前台运行的主应用。
+    exit(PetHUDHost.run(interactive: interactive, instance: instance))
+case .pluginHost:
+    // 入口内部先验证真实父应用与内核对端，再通过隔离门禁；不创建 UIKit 或特权连接。
+    exit(APPluginHostMain())
+case .invalid:
+    exit(EX_USAGE)
+}

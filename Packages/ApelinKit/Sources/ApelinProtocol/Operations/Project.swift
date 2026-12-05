@@ -409,7 +409,42 @@ public enum BuildSystemKind: String, Codable, Sendable {
     case external
 }
 
+public struct ProjectConfigureObfuscationRequest: OperationRequest {
+    public typealias Response = ProjectConfigureObfuscationResponse
+    public static let operation = AppOperation.projectConfigureObfuscation
+    public var projectID: String
+    public var configuration: BuildConfiguration
+    /// 仅写指定的基础选项；未知名称或空集合会被拒绝。
+    public var members: [String: Bool]
+
+    public init(projectID: String, configuration: BuildConfiguration, members: [String: Bool]) {
+        self.projectID = projectID
+        self.configuration = configuration
+        self.members = members
+    }
+}
+
+public struct ProjectConfigureObfuscationResponse: Codable, Sendable, Equatable {
+    public var projectID: String
+    public var configuration: BuildConfiguration
+    public var enabled: Bool
+    public var descriptionDigests: DescriptionDigests
+
+    public init(projectID: String, configuration: BuildConfiguration, enabled: Bool, descriptionDigests: DescriptionDigests) {
+        self.projectID = projectID
+        self.configuration = configuration
+        self.enabled = enabled
+        self.descriptionDigests = descriptionDigests
+    }
+}
+
 public extension ApelinService {
+    func projectConfigureObfuscation(
+        _ request: ProjectConfigureObfuscationRequest,
+    ) async throws -> ProjectConfigureObfuscationResponse {
+        try await send(request)
+    }
+
     func extensionList() async throws -> ExtensionListResponse {
         try await send(ExtensionListRequest())
     }

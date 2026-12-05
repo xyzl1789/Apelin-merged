@@ -200,7 +200,7 @@ final class GitHairlineView: UIView {
         super.init(frame: .zero)
         backgroundColor = color
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+        heightAnchor.constraint(equalToConstant: Hairline.length(for: self)).isActive = true
     }
 
     @available(*, unavailable)

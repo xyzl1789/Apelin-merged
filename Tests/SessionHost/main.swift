@@ -1688,6 +1688,7 @@ try await terminalChecks(scratch: scratch, scratchPath: scratchPath)
 // MARK: - Stopping a load check (LoadCheckCancelChecks.swift)
 
 await loadCheckCancelChecks(scratch: scratch, scratchPath: scratchPath)
+try await pluginRelayChecks()
 
 // MARK: - Install bridge against a fake irisind
 

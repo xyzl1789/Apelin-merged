@@ -9,9 +9,8 @@ import KWWKAI
 /// uses (`SkillFolder`). A save is checked as kwwk will read it before it is
 /// asked about, and again, staged, before it goes in.
 struct SkillTools {
-    /// kwwk's bounds on a skill's frontmatter (`Skills.validateName`).
+    /// 名称长度沿用 kwwk，描述和正文只保留格式及文件大小约束。
     static let maximumNameLength = SkillManifest.maximumNameLength
-    static let maximumDescriptionLength = SkillManifest.maximumDescriptionLength
 
     let directory: URL
 
@@ -69,14 +68,16 @@ struct SkillTools {
             throw ToolArgumentError("\(name) is a built-in skill's name; choose another.")
         }
         let description = try arguments.requireString("description").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !description.isEmpty, !description.contains(where: \.isNewline), !description.contains("\0"),
-              description.count <= Self.maximumDescriptionLength
-        else {
-            throw ToolArgumentError("描述为一行 1 到 \(Self.maximumDescriptionLength) 个字符的文本，说明何时使用该技能。")
+        guard !description.isEmpty, !description.contains(where: \.isNewline), !description.contains("\0") else {
+            throw ToolArgumentError("描述应为非空单行文本，说明何时使用该技能。")
         }
         let instructions = try arguments.requireString("instructions").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !instructions.isEmpty, !instructions.contains("\0"), instructions.utf8.count <= SkillReader.maxBodyBytes else {
-            throw ToolArgumentError("指令为 1 到 \(SkillReader.maxBodyBytes) 字节的文本。")
+        guard !instructions.isEmpty, !instructions.contains("\0") else {
+            throw ToolArgumentError("指令必须是非空且不含空字符的文本。")
+        }
+        let text = "---\nname: \(name)\ndescription: \(description)\n---\n\n\(instructions)\n"
+        guard text.utf8.count <= SkillFolder.maximumBytes else {
+            throw ToolArgumentError("技能文件不能超过 \(SkillFolder.maximumBytes) 字节。")
         }
         let place = directory.appendingPathComponent(name, isDirectory: true)
         let occupied = Self.exists(place)
@@ -91,7 +92,7 @@ struct SkillTools {
             name: name,
             location: name,
             replacing: occupied,
-            text: "---\nname: \(name)\ndescription: \(description)\n---\n\n\(instructions)\n",
+            text: text,
         )
     }
 
@@ -115,7 +116,7 @@ struct SkillTools {
         do {
             try SkillFolder(root: directory).write(text, named: change.location, replacing: change.replacing) { staged in
                 let loaded = Skills.load(directories: [staged.deletingLastPathComponent().path], useIndex: false)
-                if let diagnostic = loaded.diagnostics.first {
+                if let diagnostic = loaded.diagnostics.first(where: { !SkillCatalog.isIgnoredDiagnostic($0) }) {
                     throw ToolArgumentError("该技能不会被提供：\(diagnostic.message)。")
                 }
                 guard loaded.skills.contains(where: { $0.name == change.name }) else {

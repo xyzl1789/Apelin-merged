@@ -42,6 +42,8 @@ Rules for what comes next:
 
 | Component | Finding and distribution action |
 | --- | --- |
+| Luros 桌宠绘制与独立窗口 | 固定上游 `04b7ef0d88eb61724de28a4502a2b5107149506d` 的 MIT 源码，保留 OwnGoal Studio 与 Luros contributors 署名。完整许可在 `Apelin/PetHUD/LICENSE` 及 `Licenses/LurosPetHUD/`；仅链接应用，未迁入旧同用户控制协议和直接启动器。源码接入不代表独立 HUD 已运行验收。 |
+| Ark Pixel Font（中文像素字体） | 固定上游同提交随附的未改动字体，OFL-1.1。完整 TakWolf 署名与许可在 `Licenses/ark-pixel-font/`；只随应用捆绑，不单独售卖、不更改字体或保留名称。许可证通过统一收集器进入离线关于页，字体本体保持上游原始字节。 |
 | Apelin | MIT, `LICENSE`. |
 | IrisinExternalClient | MIT (OwnGoal Studio), Irisin 4.7.0's client for irisind, vendored as source in `Apelind/Vendor/IrisinExternalClient/` with its `LICENSE` beside it. System libraries only (XPC, CryptoKit); the one outside source apelind compiles, for the session host's install bridge. |
 | Irisin signing (`Licenses/IrisinCodeSign`) | MIT (OwnGoal Studio), Irisin's `LdidStyleSignature` and `LdidEntitlements` (revision `a0bd81d5`), vendored as source in `Packages/ApelinFormats/Sources/ApelinCodeSign/` with its `LICENSE` beside it. CryptoKit only. The one signer: linked into apelin-build (product signing) and, through ApelinToolchain, into apelin-environment (the toolchain retarget). |

@@ -108,7 +108,7 @@ final class ChatToolCallRow: UIView {
 
         line.snp.makeConstraints { make in
             make.top.leading.trailing.equalToSuperview()
-            make.height.greaterThanOrEqualTo(Style.lineHeight)
+            make.height.greaterThanOrEqualTo(Style.lineHeight).priority(999)
         }
         body.snp.makeConstraints { make in
             make.top.equalTo(line.snp.bottom)

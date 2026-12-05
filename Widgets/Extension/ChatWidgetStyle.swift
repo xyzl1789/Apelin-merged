@@ -4,9 +4,11 @@ import SwiftUI
 /// plain white or black ground, each with a variant for light and for dark.
 struct WidgetTheme {
     let isDark: Bool
+    let isTinted: Bool
 
-    init(_ colorScheme: ColorScheme) {
+    init(_ colorScheme: ColorScheme, tinted: Bool = false) {
         isDark = colorScheme == .dark
+        isTinted = tinted
     }
 
     /// The lock screen's live activity keeps a fixed dark look whatever the
@@ -25,7 +27,13 @@ struct WidgetTheme {
     }
 
     var ink: Color {
-        isDark ? .white : Color(hex: 0x111111)
+        if isTinted { return .primary }
+        return isDark ? .white : Color(hex: 0x111111)
+    }
+
+    /// 次要文字不再用过低透明度；着色模式交给系统处理。
+    var secondaryInk: Color {
+        isTinted ? .secondary : ink.opacity(0.62)
     }
 
     var braces: Color {
@@ -45,7 +53,8 @@ struct WidgetTheme {
     }
 
     var idle: Color {
-        isDark ? Color.white.opacity(0.32) : Color.black.opacity(0.24)
+        if isTinted { return Color.primary.opacity(0.45) }
+        return isDark ? Color.white.opacity(0.32) : Color.black.opacity(0.24)
     }
 
     func color(for status: ChatWidgetSnapshot.Chat.Status) -> Color {

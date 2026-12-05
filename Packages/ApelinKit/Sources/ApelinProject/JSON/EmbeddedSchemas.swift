@@ -309,7 +309,47 @@ enum EmbeddedSchemas {
           "items": { "$ref": "#/$defs/flag" }
         },
         "swiftFlags": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/flag" } },
-        "linkFlags": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/flag" } }
+        "linkFlags": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/flag" } },
+        "obfuscation": { "$ref": "#/$defs/obfuscation" }
+      }
+    },
+    "obfuscation": {
+      "description": "代码与符号保护选项；外部映射头和编译插件按实际字节审批，未配置时维持原有行为。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deadStrip": { "type": "boolean" },
+        "hideInlines": { "type": "boolean" },
+        "swiftReflection": { "enum": ["full", "without-names", "none"] },
+        "stripAll": { "type": "boolean" },
+        "cxxObfusheader": {
+          "description": "将随构建暂存的 obfusheader.h 暴露给 C++、Objective-C++ 及 Swift C++ 互操作；要求 C++14 或更新标准。",
+          "type": "boolean"
+        },
+        "stringEncryption": {
+          "description": "在 LLVM IR 阶段加密可安全识别的 C、Objective-C、C++、Objective-C++ 与 Swift 字符串常量；识别不完整的运行时元数据保持不变。",
+          "type": "boolean"
+        },
+        "bogusControlFlow": { "type": "boolean" },
+        "instructionSubstitution": { "type": "boolean" },
+        "autoObjCRename": { "type": "boolean" },
+        "objcExclude": {
+          "description": "自动改名排除名单：类名、协议名或方法选择子；多段选择子会保护每一段。",
+          "type": "array", "maxItems": 256, "uniqueItems": true,
+          "items": {
+            "type": "string", "maxLength": 255,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z_][A-Za-z0-9_]*)*:?$"
+          }
+        },
+        "objcHeaderMap": { "$ref": "#/$defs/relativePath" },
+        "clangPassPlugins": {
+          "type": "array", "maxItems": 8, "uniqueItems": true,
+          "items": { "$ref": "#/$defs/relativePath" }
+        },
+        "swiftPassPlugins": {
+          "type": "array", "maxItems": 8, "uniqueItems": true,
+          "items": { "$ref": "#/$defs/relativePath" }
+        }
       }
     },
     "extensionSupport": {

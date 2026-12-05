@@ -8,10 +8,8 @@ import UIKit
 /// the top where the surface catches it, and the middle darker where the glass
 /// is thick (2026-11-06).
 ///
-/// The face is drawn here in full, not just the rim, because the refraction and
-/// the shading that give it depth need every point of the surface. The backdrop
-/// is `CABackdropLayer`, the private layer UIKit's own materials read: it is
-/// live, costs nothing, and is read by Metal without a snapshot each frame.
+/// 表面由 Metal 绘制；每次需要更新时采样背景，再复用该视图自己的上传缓冲和纹理。
+/// 像素快照不会跨视图共享，也不会在 GPU 仍读取时被下一帧覆盖。
 final class GlassRenderer {
     struct Request {
         var bounds: CGRect          // in points
@@ -19,6 +17,89 @@ final class GlassRenderer {
         var backdrop: CALayer       // the backdrop layer to sample from
         var scale: CGFloat
         var dark: Bool
+    }
+
+    /// 每个表面独享三组 CPU 缓冲和纹理；完成票据控制复用，不靠轮转猜测 GPU 进度。
+    final class SurfaceCache {
+        private struct Slot {
+            var pixels: [UInt8]
+            let texture: MTLTexture
+        }
+
+        fileprivate struct Upload {
+            let texture: MTLTexture
+            let ticket: GlassFrameSlots.Ticket
+        }
+
+        private var dimensions = (width: 0, height: 0)
+        private var slots: [Slot] = []
+        private var reservations = GlassFrameSlots()
+        private let lock = NSLock()
+
+        fileprivate func complete(_ ticket: GlassFrameSlots.Ticket) {
+            lock.lock()
+            defer { lock.unlock() }
+            reservations.release(ticket)
+        }
+
+        fileprivate func renderAndUpload(
+            width: Int,
+            height: Int,
+            scale: CGFloat,
+            boundsHeight: CGFloat,
+            backdrop: CALayer,
+            device: MTLDevice
+        ) -> Upload? {
+            assert(Thread.isMainThread)
+            if dimensions.width != width || dimensions.height != height || slots.count != 3 {
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false
+                )
+                descriptor.usage = [.shaderRead]
+                descriptor.storageMode = .shared
+                var rebuilt: [Slot] = []
+                for _ in 0 ..< 3 {
+                    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+                    rebuilt.append(Slot(pixels: [UInt8](repeating: 0, count: width * height * 4), texture: texture))
+                }
+                dimensions = (width, height)
+                slots = rebuilt
+                lock.lock()
+                reservations.reset()
+                lock.unlock()
+            }
+
+            lock.lock()
+            let ticket = reservations.acquire()
+            lock.unlock()
+            guard let ticket else { return nil }
+            let rendered = slots[ticket.index].pixels.withUnsafeMutableBytes { raw -> Bool in
+                guard let context = CGContext(
+                    data: raw.baseAddress, width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                ) else { return false }
+                context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+                context.scaleBy(x: scale, y: scale)
+                context.translateBy(x: 0, y: boundsHeight)
+                context.scaleBy(x: 1, y: -1)
+                backdrop.render(in: context)
+                return true
+            }
+            guard rendered else {
+                complete(ticket)
+                return nil
+            }
+            let texture = slots[ticket.index].texture
+            slots[ticket.index].pixels.withUnsafeBytes { raw in
+                texture.replace(
+                    region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                    withBytes: raw.baseAddress!, bytesPerRow: width * 4
+                )
+            }
+            return Upload(texture: texture, ticket: ticket)
+        }
     }
 
     static let shared = GlassRenderer()
@@ -81,54 +162,28 @@ final class GlassRenderer {
         }
     }
 
-    func draw(_ request: Request, into layer: CAMetalLayer) {
-        guard isReady,
-              let device,
-              let queue,
-              let pipeline,
-              let drawable = layer.nextDrawable(),
-              let command = queue.makeCommandBuffer()
-        else { return }
+    func draw(_ request: Request, into layer: CAMetalLayer, cache: SurfaceCache? = nil) {
+        assert(Thread.isMainThread)
+        guard isReady, let device, let queue, let pipeline else { return }
 
-        // Capture the backdrop layer into a texture Metal can read: render the
-        // backdrop into a context, then upload.
         let scale = request.scale
-        let size = CGSize(width: request.bounds.width * scale, height: request.bounds.height * scale)
-        let width = Int(size.width), height = Int(size.height)
-        guard width > 0, height > 0 else { return }
-
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        pixels.withUnsafeMutableBytes { raw in
-            guard let ctx = CGContext(
-                data: raw.baseAddress,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-            ) else { return }
-            ctx.scaleBy(x: scale, y: scale)
-            ctx.translateBy(x: 0, y: request.bounds.height)
-            ctx.scaleBy(x: 1, y: -1)
-            request.backdrop.render(in: ctx)
+        let pixelWidth = request.bounds.width * scale
+        let pixelHeight = request.bounds.height * scale
+        guard scale.isFinite, scale > 0, pixelWidth.isFinite, pixelHeight.isFinite,
+              pixelWidth >= 1, pixelHeight >= 1, pixelWidth <= 16384, pixelHeight <= 16384
+        else { return }
+        let width = Int(pixelWidth), height = Int(pixelHeight)
+        let surfaceCache = cache ?? SurfaceCache()
+        guard let upload = surfaceCache.renderAndUpload(
+            width: width, height: height, scale: scale,
+            boundsHeight: request.bounds.height, backdrop: request.backdrop, device: device
+        ) else { return }
+        var submitted = false
+        defer {
+            // 编码前任何失败都归还借用；提交后的借用由 GPU 完成回调归还。
+            if !submitted { surfaceCache.complete(upload.ticket) }
         }
-
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm,
-            width: width,
-            height: height,
-            mipmapped: false
-        )
-        descriptor.usage = [.shaderRead]
-        descriptor.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: descriptor) else { return }
-        texture.replace(
-            region: MTLRegionMake2D(0, 0, width, height),
-            mipmapLevel: 0,
-            withBytes: pixels,
-            bytesPerRow: width * 4
-        )
+        guard let drawable = layer.nextDrawable(), let command = queue.makeCommandBuffer() else { return }
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
@@ -159,11 +214,16 @@ final class GlassRenderer {
         )
 
         encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentTexture(texture, index: 0)
+        encoder.setFragmentTexture(upload.texture, index: 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
+        command.addCompletedHandler { [surfaceCache, upload] _ in
+            // 重建尺寸时旧纹理也要活到 GPU 完成；旧票据不会释放新尺寸的槽。
+            withExtendedLifetime(upload.texture) { surfaceCache.complete(upload.ticket) }
+        }
         command.present(drawable)
+        submitted = true
         command.commit()
     }
 

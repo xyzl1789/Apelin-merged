@@ -94,6 +94,9 @@ public struct ApprovalDigests: Codable, Sendable, Equatable {
                 files[path] = try .string(CanonicalJSON.sha256Tag(ProjectFiles.read(path, in: root)))
             }
         }
+        for reference in ProtectionFiles.references(in: project) {
+            files[reference.path] = try .string(CanonicalJSON.sha256Tag(ProtectionFiles.read(reference, in: root)))
+        }
         return .object(JSONObject([
             ("description", .string("apelin.build")),
             ("version", .integer(1)),

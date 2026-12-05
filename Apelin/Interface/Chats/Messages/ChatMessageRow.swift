@@ -158,6 +158,11 @@ final class ChatMessageRow: ListRowView {
         updateGeneratedFilesCardAppearance()
         addSubview(generatedFilesCard)
         addSubview(markdownView)
+        markdownView.onDocumentApplied = { [weak self] in
+            // MarkdownView applies a new document before UIKit's next layout;
+            // let the row publish that document's measured height on that pass.
+            self?.setNeedsLayout()
+        }
         markdownView.linkHandler = { [weak self] link, _, _ in
             let url: URL? = switch link {
             case let .url(value): value
@@ -290,6 +295,7 @@ final class ChatMessageRow: ListRowView {
         markdownView.isHidden = message.role == .user
         if message.role == .assistant {
             let firstFill = markdownView.streamIdentity != AnyHashable(message.id)
+            let textSizeChanged = markdownView.refreshTextSize()
             if firstFill {
                 finishesStreamWhenStill = false
             }
@@ -304,12 +310,12 @@ final class ChatMessageRow: ListRowView {
                 finishesStreamWhenStill = false
                 markdownView.isStreaming = shouldStream && animates
             }
-            if firstFill || markdownText != message.text {
+            if firstFill || markdownText != message.text || textSizeChanged {
                 ChatPerformance.measure("markdown") {
-                    if firstFill || !markdownView.isStreaming {
+                    if firstFill || !markdownView.isStreaming || textSizeChanged {
                         markdownView.setMarkdown(message.text)
                     } else {
-                        markdownView.setContent(MarkdownContent(markdown: message.text, theme: markdownView.theme))
+                        markdownView.setContent(markdownView.document(id: message.id, text: message.text))
                     }
                 }
                 markdownText = message.text

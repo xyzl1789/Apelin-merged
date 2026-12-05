@@ -8,10 +8,12 @@ func event(_ seq: UInt64, _ kind: String, _ values: [String: JSONValue] = [:]) -
 
 checkStreamPresentation()
 checkPendingQueuePresentation()
+try checkPetHUDMirror()
 checkStepHeights()
 checkRowDelta()
 checkDocumentHeights()
 checkActivityLine()
+checkWidgetIncremental()
 try checkShareTransfer()
 
 // 实时活动显示本回合的工具摘要，但不公开完整网址、命令或绝对路径。

@@ -52,8 +52,8 @@ final class BuildCache {
 
     /// Bumped whenever the shape of a key or an entry changes: nothing older
     /// is read, and `prune` reaps it.
-    /// 第 2 版将产品自身的 Swift 源码摘要纳入缓存键。
-    static let version = 2
+    /// 第 3 版把所选配置的基础代码保护参数纳入每个编译单元。
+    static let version = 3
     /// What the cache may take on disk before its least recently used entries go.
     static let budget = 1 << 30
     /// Entries kept per unit, the most recently used ones.
@@ -67,6 +67,8 @@ final class BuildCache {
     /// Told once when an entry could not be written, so a cache that never
     /// fills says why instead of only being slow.
     var log: ((String) -> Void)?
+    /// 外部保护输入可能观察未声明状态，此时不读取也不写入对象缓存。
+    var allowsReuse = true
     private var reportedFailure = false
 
     init(root: URL, projectRoot: String, installRoot: String) {
@@ -146,6 +148,7 @@ final class BuildCache {
     /// Puts a stored entry's files where this build expects them, or answers
     /// false and leaves the work directory alone.
     func restore(_ unit: Unit, key: String, outputs: [Output]) -> Bool {
+        guard allowsReuse else { misses += 1; return false }
         let directory = entryDirectory(unit, key: key)
         let manifestURL = directory.appendingPathComponent("manifest.json")
         guard let data = try? Data(contentsOf: manifestURL),
@@ -191,6 +194,7 @@ final class BuildCache {
     /// place, so a build killed mid-write never leaves a half entry that
     /// reads; two builds racing for one key keep whichever landed first.
     func store(_ unit: Unit, key: String, outputs: [Output], members: [(String, JSONDocument)]) {
+        guard allowsReuse else { return }
         let unitDirectory = root.appendingPathComponent(unit.identifier, isDirectory: true)
         let temporary = unitDirectory.appendingPathComponent(".tmp-\(UUID().uuidString)", isDirectory: true)
         var total = 0

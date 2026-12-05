@@ -109,7 +109,7 @@ public enum PassiveQuotaHeaderParser {
             let prefix = "x-codex-\(slot)"
             guard let rawPercent = codex["\(prefix)-used-percent"].flatMap(QuotaDecimalCoding.parse) else { continue }
             let minutes = codex["\(prefix)-window-minutes"].flatMap(Int.init)
-            let seconds = minutes.flatMap { $0 > 0 ? $0 * 60 : nil }
+            let seconds = minutes.flatMap { (1...(Int.max / 60)).contains($0) ? $0 * 60 : nil }
             let resetAt = parseResetDate(codex["\(prefix)-reset-at"], afterSeconds: codex["\(prefix)-reset-after-seconds"], now: now)
             let (id, label): (String, String) = switch seconds {
             case 18000: ("fiveHour", "5 小时窗口")
@@ -121,11 +121,15 @@ public enum PassiveQuotaHeaderParser {
         var balances: [AgentQuotaBalance] = []
         let hasCredits = codex["x-codex-credits-has-credits"]?.lowercased() == "true"
         let unlimited = codex["x-codex-credits-unlimited"]?.lowercased() == "true"
+        let overageLimitReached = codex["x-codex-credits-overage-limit-reached"]?.lowercased() == "true"
         let creditBalance = codex["x-codex-credits-balance"].flatMap(QuotaDecimalCoding.parse)
-        if hasCredits || unlimited || creditBalance != nil {
-            balances.append(AgentQuotaBalance(id: "codex-credits", currency: "USD", isAvailable: unlimited || ((creditBalance ?? 0) > 0), total: creditBalance, remaining: creditBalance, isUnlimited: unlimited))
-        }
         let planName = codex["x-codex-plan-type"].flatMap { $0.isEmpty ? nil : $0 }
+        let isWorkspace = QuotaAdapters.isCodexWorkspacePlan(planName)
+        if hasCredits || unlimited || creditBalance != nil {
+            let available = !overageLimitReached && (unlimited || (creditBalance.map { $0 > 0 } ?? hasCredits))
+            balances.append(AgentQuotaBalance(id: "codex-credits", currency: isWorkspace ? nil : "USD", unitLabel: isWorkspace ? "积分" : nil,
+                isAvailable: available, total: creditBalance, remaining: creditBalance, isUnlimited: unlimited && !overageLimitReached))
+        }
         guard !windows.isEmpty || !balances.isEmpty || planName != nil else { return nil }
         let hasAvailableCredits = balances.contains { $0.isAvailable || $0.isUnlimited }
         let exhausted = ((statusCode == 429) || windows.contains { $0.usedPercent >= 100 }) && !hasAvailableCredits

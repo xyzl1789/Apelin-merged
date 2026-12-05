@@ -20,6 +20,14 @@
     }
   },
   "notices": {
+    "vendored/ark-pixel-font": {
+      "sha256": "3ab41567e68e3988ba1ef16dd2644eca95ca5648ea12e7d46e6287fc0bbe5aee",
+      "license": "OFL-1.1"
+    },
+    "vendored/LurosPetHUD": {
+      "sha256": "a24a20a63c7685ab69ff7eab013e89e19cd9bdd3e81d14e847cadd14423df320",
+      "license": "MIT"
+    },
     "standalone/Immortalizer": {
       "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
       "license": "GPL-3.0-or-later（仅独立 SpringBoard 模块，不提供担保）"

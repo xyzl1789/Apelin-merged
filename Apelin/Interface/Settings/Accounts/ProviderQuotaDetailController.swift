@@ -208,7 +208,7 @@ final class ProviderQuotaDetailController: TableController {
             if let total = balance.total, !balance.isUnlimited { parts.append(String(localized: "总额：\(QuotaFormatting.balanceAmountText(balance, amount: total))", table: "Quota")) }
             if let granted = balance.granted { parts.append(String(localized: "赠送：\(QuotaFormatting.balanceAmountText(balance, amount: granted))", table: "Quota")) }
             if let toppedUp = balance.toppedUp { parts.append(String(localized: "充值：\(QuotaFormatting.balanceAmountText(balance, amount: toppedUp))", table: "Quota")) }
-            if let used = balance.used { parts.append(String(localized: "已用：\(QuotaFormatting.balanceAmountText(balance, amount: used))", table: "Quota")) }
+            if let used = balance.used { parts.append(String(localized: "已用：\(QuotaFormatting.balanceAmountText(balance, amount: used, ignoringUnlimited: true))", table: "Quota")) }
             if case .creditPackage = row {
                 let expiry = balance.expiresAt?.formatted(date: .abbreviated, time: .shortened)
                     ?? String(localized: "暂无数据", table: "Quota")

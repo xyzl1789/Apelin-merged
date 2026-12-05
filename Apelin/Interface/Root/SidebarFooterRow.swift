@@ -10,13 +10,26 @@ import UIKit
 /// Settings while reading a file as while reading a conversation.
 final class SidebarFooterRow: UIView {
     private let action: () -> Void
+    private let surface = UIView()
+    private var transparencyObserver: NSObjectProtocol?
 
     init(symbol: String, title: String, action: @escaping () -> Void) {
         self.action = action
         super.init(frame: .zero)
-        let glass = GlassSurfaceView(cornerRadius: 12)
-        addSubview(glass)
-        glass.snp.makeConstraints { x in x.edges.equalToSuperview() }
+        // 抽屉本身已有玻璃；行内使用语义填充，避免重复采样背景。
+        surface.isUserInteractionEnabled = false
+        surface.layer.cornerRadius = 12
+        surface.layer.cornerCurve = .continuous
+        surface.clipsToBounds = true
+        addSubview(surface)
+        surface.snp.makeConstraints { x in x.edges.equalToSuperview() }
+        transparencyObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.applySurfaceAppearance()
+        }
+        applySurfaceAppearance()
 
         let icon = UIImageView(image: UIImage(systemName: symbol)).then {
             $0.tintColor = .label
@@ -73,6 +86,23 @@ final class SidebarFooterRow: UIView {
         // The row already says what it does; the label beside the symbol
         // would be read twice.
         isAccessibilityElement = false
+    }
+
+    deinit {
+        if let transparencyObserver { NotificationCenter.default.removeObserver(transparencyObserver) }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        applySurfaceAppearance()
+    }
+
+    @objc private dynamic func applySurfaceAppearance() {
+        let reduced = UIAccessibility.isReduceTransparencyEnabled
+        let highContrast = traitCollection.accessibilityContrast == .high
+        surface.backgroundColor = reduced ? .secondarySystemGroupedBackground : .secondarySystemFill
+        surface.layer.borderWidth = reduced || highContrast ? Hairline.length(for: self) : 0
+        surface.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
     }
 
     @available(*, unavailable)

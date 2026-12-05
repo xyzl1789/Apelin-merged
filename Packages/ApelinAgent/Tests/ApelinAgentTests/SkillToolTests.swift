@@ -1,5 +1,6 @@
+import ApelinProtocol
 @testable import ApelinAgent
-import enum ApelinProtocol.AgentToolName
+import ApelinCore
 import Foundation
 import KWWKAgent
 import KWWKAI
@@ -115,10 +116,42 @@ struct SkillToolTests {
         #expect(await refused { $0["name"] = "../escape" })
         #expect(await refused { $0["name"] = .string(BuiltInSkills.all[0].name) }, "a built-in's name")
         #expect(await refused { $0["description"] = "Two\nlines" })
-        #expect(await refused { $0["description"] = .string(String(repeating: "d", count: 1025)) })
+        #expect(await refused { $0["description"] = "\0" })
         #expect(await refused { $0["instructions"] = "  " })
+        #expect(await refused { $0["instructions"] = "正文\0" })
         #expect(await harness.events.events.isEmpty, "none of them reached the user")
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: harness.home.dataRoot.skills.path)) ?? []).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `长描述和超过64KiB的正文可完整保存并读取`() async throws {
+        let harness = try DigestApprovalTests.Harness(mode: .relaxed, skills: true)
+        defer { harness.home.remove() }
+        let description = String(repeating: "适用于长技能。", count: 400)
+        let body = String(repeating: "这是一行完整的技能指令。\n", count: 6000)
+        _ = try await harness.run(.skillSave, [
+            "name": "long-skill",
+            "description": .string(description),
+            "instructions": .string(body),
+        ])
+        let catalog = SkillCatalog.load(userDirectory: harness.home.dataRoot.skills)
+        #expect(catalog.diagnostics.isEmpty)
+        let saved = try #require(catalog.skills.first { $0.name == "long-skill" })
+        #expect(saved.description == description)
+        let expected = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(saved.body == expected)
+        let reader = SkillReader(userDirectory: harness.home.dataRoot.skills)
+        #expect(try reader.read(["name": "long-skill"]) == expected)
+        let listing = SkillCatalog.listing(userDirectory: harness.home.dataRoot.skills)
+        #expect(listing.skills.first { $0.name == "long-skill" }?.body == expected)
+    }
+
+    @Test
+    func `长描述兼容逻辑不吞掉其它元数据诊断`() {
+        let oldWarning = SkillDiagnostic(code: .invalidMetadata, message: "description exceeds 1024 characters", path: "skill/SKILL.md")
+        let missing = SkillDiagnostic(code: .invalidMetadata, message: "description is required", path: "skill/SKILL.md")
+        #expect(SkillCatalog.isIgnoredDiagnostic(oldWarning))
+        #expect(!SkillCatalog.isIgnoredDiagnostic(missing))
     }
 
     @Test(.timeLimit(.minutes(1)))

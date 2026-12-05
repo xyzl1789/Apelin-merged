@@ -6,6 +6,9 @@ import Foundation
 /// killed, resprung or suspended reattaches with `afterSeq` and misses
 /// nothing.
 public enum AgentSessionEvent: Sendable, Hashable, Codable {
+    /// 插件附注单列保存，不能覆盖真实工具结果，也不是用户／系统指令。
+    case pluginAnnotation(invocation: AgentPluginInvocation, resultJSON: String)
+    case pluginDiagnostic(message: String)
     /// A prompt entered the session (also queued follow-ups). `from`: the
     /// conversation of this project whose agent sent it, not the user.
     case promptSubmitted(text: String, from: String? = nil)

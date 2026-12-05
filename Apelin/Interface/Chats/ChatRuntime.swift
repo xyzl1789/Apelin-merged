@@ -71,6 +71,9 @@ final class ChatRuntime {
     /// 正文引用转出的附件，键是会话与路径；文件被改写后下次重开才更新。
     private var inlineCache: [String: ComposerAttachment] = [:]
     private var transcripts = ChatTranscriptCache()
+    /// 桌宠独立只读投影；不触碰 UI transcript 缓存、通知或实时活动。
+    var petHUDMirrorProjection = PetHUDMirrorProjection()
+    private(set) var petHUDHostCheckedAt: TimeInterval?
     /// Conversations whose events are not in memory. A launch reads each
     /// record's head and how many events sit beside it, and the events
     /// themselves are read when the conversation is opened or followed.
@@ -269,6 +272,7 @@ final class ChatRuntime {
         guard isLoaded else { return }
         do {
             let answer = try await ApelinService.app.agentList()
+            petHUDHostCheckedAt = ProcessInfo.processInfo.systemUptime
             reconcile(with: answer.sessions)
             if !isReconciled { finishInitialReconciliation(with: answer.sessions) }
         } catch let error as ApelinError where error.code == .backendUnavailable && !isReconciled {

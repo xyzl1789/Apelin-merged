@@ -11,8 +11,8 @@ enum QuotaFormatting {
         return formatter.string(from: value as NSDecimalNumber) ?? "\(value)"
     }
 
-    static func balanceAmountText(_ balance: AgentQuotaBalance, amount: Decimal?) -> String {
-        if balance.isUnlimited { return String(localized: "不限额", table: "Quota") }
+    static func balanceAmountText(_ balance: AgentQuotaBalance, amount: Decimal?, ignoringUnlimited: Bool = false) -> String {
+        if balance.isUnlimited && !ignoringUnlimited { return String(localized: "不限额", table: "Quota") }
         guard let amount else { return String(localized: "暂无数据", table: "Quota") }
         if let currency = balance.currency, !currency.isEmpty {
             let formatter = NumberFormatter()
@@ -44,14 +44,14 @@ enum QuotaFormatting {
         let unavailable = ![AgentQuotaStatus.available, .exhausted].contains(snapshot.status)
         let suffix = unavailable ? " · 上次数据" : ""
         if snapshot.usesCreditBalance, snapshot.balances.isEmpty { return String(localized: "无法查询用量", table: "Quota") }
-        if snapshot.kind == .balance, let balance = snapshot.balances.first(where: \.isAvailable) ?? snapshot.balances.first {
+        if snapshot.kind == .balance, let balance = snapshot.summaryBalances.first(where: \.isAvailable) ?? snapshot.summaryBalances.first {
             return balanceAmountText(balance, amount: balance.remaining ?? balance.total) + suffix
         }
         let windows = snapshot.windows.prefix(2).map {
             "\(shortWindowLabel($0)) \(percentText($0.usedPercent))"
         }
         if !windows.isEmpty { return windows.joined(separator: " · ") + suffix }
-        if let balance = snapshot.balances.first(where: \.isAvailable) ?? snapshot.balances.first {
+        if let balance = snapshot.summaryBalances.first(where: \.isAvailable) ?? snapshot.summaryBalances.first {
             return balanceAmountText(balance, amount: balance.remaining ?? balance.total) + suffix
         }
         if unavailable { return String(localized: "无法查询用量", table: "Quota") }

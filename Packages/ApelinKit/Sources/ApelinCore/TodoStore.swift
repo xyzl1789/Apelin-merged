@@ -96,11 +96,14 @@ public struct TodoStore: Sendable {
         var lists: [String: TodoList]
     }
 
-    /// `sessionID`'s list; empty when it has none yet or the file will not
-    /// read. A panel with no list and a panel that cannot read one draw the
-    /// same way, and the next write makes the file right again.
+    /// 读取会话列表；文件或条目不存在时为空，文件读取/解码失败则继续抛错。
     public func list(for sessionID: String) -> TodoList {
-        (try? read().lists[sessionID]) ?? TodoList()
+        (try? readList(for: sessionID)) ?? TodoList()
+    }
+
+    /// 不吞掉 I/O 或解码错误，供缓存校验及安全修改使用。
+    public func readList(for sessionID: String) throws -> TodoList {
+        try read().lists[sessionID] ?? TodoList()
     }
 
     /// Replaces `sessionID`'s list.
@@ -109,7 +112,7 @@ public struct TodoStore: Sendable {
         for item in list.items where item.title.count > Self.maximumTitleLength {
             throw TodoStoreError.titleTooLong
         }
-        var contents = (try? read()) ?? Contents(lists: [:])
+        var contents = try read()
         contents.lists[sessionID] = list
         try save(contents)
     }
@@ -122,7 +125,7 @@ public struct TodoStore: Sendable {
 
     /// The list with one item's status changed, read and written as one step.
     public func setStatus(_ status: TodoStatus, of id: String, for sessionID: String) throws {
-        var contents = (try? read()) ?? Contents(lists: [:])
+        var contents = try read()
         var list = contents.lists[sessionID] ?? TodoList()
         guard let index = list.items.firstIndex(where: { $0.id == id }) else {
             throw TodoStoreError.unknownItem(id)
@@ -134,15 +137,18 @@ public struct TodoStore: Sendable {
 
     /// Takes `sessionID`'s list away, for a conversation that is going.
     public func remove(for sessionID: String) throws {
-        var contents = (try? read()) ?? Contents(lists: [:])
+        var contents = try read()
         guard contents.lists.removeValue(forKey: sessionID) != nil else { return }
         try save(contents)
     }
 
     private func read() throws -> Contents {
-        guard FileManager.default.fileExists(atPath: file.path) else { return Contents(lists: [:]) }
-        let data = try Data(contentsOf: file)
-        return try JSONDecoder().decode(Contents.self, from: data)
+        do {
+            let data = try Data(contentsOf: file)
+            return try JSONDecoder().decode(Contents.self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return Contents(lists: [:])
+        }
     }
 
     private func save(_ contents: Contents) throws {

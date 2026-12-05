@@ -36,12 +36,9 @@
 	`SBAppUsesLocalNotifications` is the other half; the daemon, which posts
 	as the app, names the same id.
 
-	iCloud Drive (`~/Library/Mobile Documents`, `~/Library/CloudStorage`) is
-	a separate vault and is deliberately not opened here. An app that goes
-	there adds the storage classes `CloudDocsDB`, `CloudKit`,
-	`MobileDocuments`, `ciconia` and `iCloudDrive`, on the app and the daemon
-	both; SKILL.md says why the `exception.files.*` path keys are not part of
-	that set.
+	iCloud 文件由系统文件选择器授权，读取原始 URL 时由文件提供者协调下载。
+	CloudDocsDB、CloudKit、MobileDocuments、ciconia 和 iCloudDrive 五类
+	存储权限与后端保持一致，不使用宽泛的 exception.files 路径豁免。
 
 	`com.apple.CommCenter.fine-grained` (`spi`, `data-allowed-write`) lets
 	the app read and open its own Wi-Fi and cellular data policy at launch
@@ -148,6 +145,17 @@
 	<key>com.apple.private.security.storage.AppBundles</key>
 	<true/>
 	<key>com.apple.private.security.storage.AppDataContainers</key>
+	<true/>
+	<!-- 云文件的数据保护类别；文件选择仍由用户完成。 -->
+	<key>com.apple.private.security.storage.CloudDocsDB</key>
+	<true/>
+	<key>com.apple.private.security.storage.CloudKit</key>
+	<true/>
+	<key>com.apple.private.security.storage.MobileDocuments</key>
+	<true/>
+	<key>com.apple.private.security.storage.ciconia</key>
+	<true/>
+	<key>com.apple.private.security.storage.iCloudDrive</key>
 	<true/>
 	<key>com.apple.private.usernotifications.bundle-identifiers</key>
 	<array>

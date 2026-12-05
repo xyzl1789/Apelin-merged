@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 extension ChatWidgetSnapshot.Chat {
     /// What its status is called, alone.
@@ -78,7 +79,7 @@ struct ChatWidgetHeader: View {
             if let summary = snapshot.summaryLine {
                 Text(summary)
                     .font(.rounded(.subheadline))
-                    .opacity(0.6)
+                    .foregroundStyle(theme.secondaryInk)
                     .lineLimit(1)
                     .contentTransition(.numericText())
             }
@@ -114,7 +115,7 @@ struct ChatWidgetRows: View {
             if hidden > 0 {
                 Text(String(localized: "%lld more chats").replacingOccurrences(of: "%lld", with: "\(hidden)"))
                     .font(.rounded(.footnote))
-                    .opacity(0.5)
+                    .foregroundStyle(theme.secondaryInk)
                     .padding(.leading, WidgetSpacing.dotColumn)
             }
         }
@@ -129,6 +130,7 @@ struct ChatWidgetRow: View {
         HStack(alignment: .firstTextBaseline, spacing: WidgetSpacing.line) {
             StatusDot(color: theme.color(for: chat.status))
                 .alignmentGuide(.firstTextBaseline) { dimensions in dimensions[.bottom] + 1.5 }
+                .widgetAccentable()
             Text(verbatim: chat.title)
                 .font(.rounded(.subheadline))
                 .lineLimit(1)
@@ -136,7 +138,7 @@ struct ChatWidgetRow: View {
             Spacer(minLength: WidgetSpacing.line)
             Text(verbatim: chat.projectName)
                 .font(.rounded(.footnote))
-                .opacity(0.5)
+                .foregroundStyle(theme.secondaryInk)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)

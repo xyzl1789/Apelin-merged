@@ -24,6 +24,7 @@ final class ComposerContextPanel: ComposerPanel {
 
     private let track = UIView()
     private let fill = UIView()
+    private let fillGradient = CAGradientLayer()
     private let thresholdTick = UIView()
     private let usedLabel = UILabel()
     private let limitLabel = UILabel()
@@ -55,6 +56,9 @@ final class ComposerContextPanel: ComposerPanel {
 
         fill.layer.cornerRadius = Self.barHeight / 2
         fill.layer.cornerCurve = .continuous
+        fill.clipsToBounds = true
+        fillGradient.locations = [0.0, 0.5, 0.78, 1.0]
+        fill.layer.addSublayer(fillGradient)
         track.addSubview(fill)
 
         // The threshold, as a hairline standing on the bar rather than a
@@ -97,6 +101,23 @@ final class ComposerContextPanel: ComposerPanel {
         body.addSubview(compactButton)
 
         updateText()
+        updateGradientColors()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        updateGradientColors()
+    }
+
+    @objc private dynamic func updateGradientColors() {
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fillGradient.startPoint = CGPoint(x: rtl ? 1 : 0, y: 0.5)
+        fillGradient.endPoint = CGPoint(x: rtl ? 0 : 1, y: 0.5)
+        fillGradient.colors = [UIColor.systemGreen, .systemYellow, .systemOrange, .systemRed]
+            .map { $0.resolvedColor(with: traitCollection).cgColor }
+        CATransaction.commit()
     }
 
     override var preferredHeight: CGFloat {
@@ -159,7 +180,6 @@ final class ComposerContextPanel: ComposerPanel {
 
     private func updateText() {
         let ratio = fraction
-        let threshold = Double(Self.compactionThresholdPercent) / 100
 
         usedLabel.text = String(localized: "\(Self.tokenText(usedTokens)) tokens used")
         if let ratio {
@@ -170,18 +190,8 @@ final class ComposerContextPanel: ComposerPanel {
             limitLabel.text = String(localized: "Context limit unknown")
         }
         thresholdLabel.text = String(localized: "Auto-compacts at \(Self.compactionThresholdPercent)%")
-
-        let level: UIColor = if ratio == nil {
-            .tertiaryLabel
-        } else if let ratio, ratio >= 1 {
-            .systemRed
-        } else if let ratio, ratio >= threshold {
-            .systemOrange
-        } else {
-            .systemGreen
-        }
-        fill.backgroundColor = level
-
+        fillGradient.isHidden = ratio == nil
+        fill.backgroundColor = ratio == nil ? .tertiaryLabel : .clear
         updateButton()
     }
 
@@ -254,7 +264,15 @@ final class ComposerContextPanel: ComposerPanel {
         let threshold = CGFloat(Self.compactionThresholdPercent) / 100
 
         track.frame = CGRect(x: 0, y: 0, width: width, height: Self.barHeight)
-        fill.frame = CGRect(x: 0, y: 0, width: width * ratio, height: Self.barHeight)
+        fill.frame = directionalFrame(CGRect(x: 0, y: 0, width: width * ratio, height: Self.barHeight))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        fillGradient.frame = CGRect(
+            x: rtl ? fill.bounds.width - width : 0,
+            y: 0, width: width, height: Self.barHeight
+        )
+        CATransaction.commit()
         thresholdTick.frame = directionalFrame(CGRect(
             x: min(max(0, width - 2), width * threshold - 1),
             y: 0,

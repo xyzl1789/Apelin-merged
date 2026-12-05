@@ -7,7 +7,7 @@ enum SettingsGlyph {
 
     case preferences, modelProviders, defaultModels, permissionMode, promptInjection
     case mcpServers, autoAssistant, usageStats, checkIn, memories, skills
-    case toolchains, sdks, apps, templates, storage, background, channel, git
+    case toolchains, sdks, apps, templates, storage, background, petHUD, channel, plugins, git
     case version, licenses, logs
 
     // MARK: - 偏好与权限
@@ -51,6 +51,8 @@ enum SettingsGlyph {
         case .templates: UIImage(systemName: "rectangle.stack", withConfiguration: configuration)
         case .storage: UIImage(systemName: "internaldrive", withConfiguration: configuration)
         case .background: UIImage(systemName: "arrow.triangle.2.circlepath", withConfiguration: configuration)
+        case .petHUD: UIImage(systemName: "pawprint", withConfiguration: configuration)
+        case .plugins: UIImage(systemName: "curlybraces", withConfiguration: configuration)
         case .channel: UIImage(systemName: "bubble.left.and.bubble.right", withConfiguration: configuration)
         case .git: UIImage(systemName: "arrow.triangle.branch", withConfiguration: configuration)
         case .version, .code: UIImage(systemName: "number", withConfiguration: configuration)

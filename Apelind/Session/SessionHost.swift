@@ -30,6 +30,8 @@ final class SessionHost: @unchecked Sendable {
     let editor: ProtectedEditor
     let terminals: TerminalHost
     let toolHosts: ToolHostSessions
+    /// 仅内存中的有界插件邮箱；不保存或执行脚本，不持有通用审批权限。
+    let pluginRelay = AgentPluginRelay()
     /// Banners for agent sessions, posted as the app.
     let notices: AgentNotices
     /// Settings ▸ Plugins: the WeChat ClawBot channel — its sign-in, its long

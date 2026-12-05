@@ -1,0 +1,4 @@
+module CApelinPetControl {
+    header "PetControl.h"
+    export *
+}

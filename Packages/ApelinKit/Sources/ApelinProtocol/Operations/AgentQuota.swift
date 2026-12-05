@@ -57,6 +57,15 @@ public enum AgentQuotaStatus: String, Codable, Sendable, Equatable {
     case error
 }
 
+/// 额度查询本次返回的结果；区分新查询、缓存命中、防抖和失败。
+public enum AgentQuotaFetchOutcome: String, Codable, Sendable, Equatable {
+    case updated
+    case cached
+    case rateLimited
+    case failed
+    case unsupported
+}
+
 /// 单一币种或原始计量单位的余额池。
 public struct AgentQuotaBalance: Codable, Sendable, Equatable, Hashable {
     public var id: String
@@ -211,9 +220,16 @@ public struct AgentQuotaSnapshot: Codable, Sendable, Equatable {
     public var cooldownUntil: Date?
     public var circuitBrokenUntil: Date?
     public var errorSummary: String?
+    /// 本次调用的结果分类，不是额度快照自身的持久化状态。
+    public var outcome: AgentQuotaFetchOutcome?
 
     /// 这些账号必须显示实际积分，旧缓存中的百分比窗口不是余额。
     public var usesCreditBalance: Bool { provider == .workBuddy || provider == .workBuddyAI || provider == .trae }
+
+    /// 支出上限和累计用量只属于详情，不能冒充可支配积分。
+    public var summaryBalances: [AgentQuotaBalance] {
+        balances.filter { provider != .openAICodex || !["codex-spend-control", "codex-monthly-usage"].contains($0.id) }
+    }
 
     public var earliestCreditExpiry: Date? {
         creditPackages?.filter { ($0.remaining ?? 0) > 0 }.compactMap(\.expiresAt).min()
@@ -226,6 +242,7 @@ public struct AgentQuotaSnapshot: Codable, Sendable, Equatable {
         planName: String? = nil, relayKind: String? = nil, billingURL: URL? = nil,
         updatedAt: Date? = nil, nextAllowedAt: Date? = nil, manualDebounceUntil: Date? = nil,
         cooldownUntil: Date? = nil, circuitBrokenUntil: Date? = nil, errorSummary: String? = nil,
+        outcome: AgentQuotaFetchOutcome? = nil,
     ) {
         self.poolID = poolID
         self.provider = provider
@@ -245,6 +262,7 @@ public struct AgentQuotaSnapshot: Codable, Sendable, Equatable {
         self.cooldownUntil = cooldownUntil
         self.circuitBrokenUntil = circuitBrokenUntil
         self.errorSummary = errorSummary
+        self.outcome = outcome
     }
 }
 
@@ -301,7 +319,8 @@ public struct AgentQuotaDisplayRecord: Codable, Sendable, Equatable {
         let problem = stale ? "刷新失败，保留上次数据" : nil
         // 展示名由应用UI提供，协议模块只使用自身公开的服务商标识作回退。
         let label = snapshot.accountLabel ?? provider.rawValue
-        let figures = snapshot.balances.compactMap { balance -> ProviderBalance? in
+        // 工作区月度支出上限和累计用量只在详情展示，不冒充可支配积分。
+        let figures = snapshot.summaryBalances.compactMap { balance -> ProviderBalance? in
             let amount: String
             if balance.isUnlimited { amount = "不限额" }
             else if let value = balance.remaining ?? balance.total, !value.isNaN { amount = QuotaDecimalCoding.encode(value) }

@@ -65,6 +65,11 @@ public struct SkillProblem: Sendable, Hashable, CustomStringConvertible {
 /// `<available_skills>` does; the body is read on demand with `apelin_skill_read`,
 /// since the file tools cannot read outside the project.
 public enum SkillCatalog {
+    /// 固定版本 kwwk 仍会为长描述发出警告，但照常加载技能；只忽略这一条诊断。
+    static func isIgnoredDiagnostic(_ diagnostic: SkillDiagnostic) -> Bool {
+        diagnostic.code == .invalidMetadata && diagnostic.message.hasPrefix("description exceeds ")
+    }
+
     public static func load(
         userDirectory: URL,
         includeDisabledUserSkills: Bool = false,
@@ -80,9 +85,11 @@ public enum SkillCatalog {
         } catch {
             disabledLocations = nil
         }
-        var diagnostics = loaded.diagnostics.map {
-            SkillProblem(path: $0.path, location: location(of: $0.path, in: userRoot), message: $0.message)
-        }
+        var diagnostics = loaded.diagnostics
+            .filter { !Self.isIgnoredDiagnostic($0) }
+            .map {
+                SkillProblem(path: $0.path, location: location(of: $0.path, in: userRoot), message: $0.message)
+            }
         if disabledLocations == nil {
             diagnostics.append(SkillProblem(
                 path: "skill-activation.json",

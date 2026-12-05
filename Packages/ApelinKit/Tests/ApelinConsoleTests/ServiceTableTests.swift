@@ -64,6 +64,11 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ProjectCheckResponse(passed: true)) { _ = try await $0.projectCheck(projectID: "p") }
         case .projectRename:
             return Row(reply: ProjectRenameResponse(projectID: "p", displayName: "Hello", changed: true)) { _ = try await $0.projectRename(.init(projectID: "p", displayName: "Hello")) }
+        case .projectConfigureObfuscation:
+            return Row(reply: ProjectConfigureObfuscationResponse(
+                projectID: "p", configuration: .release, enabled: true,
+                descriptionDigests: DescriptionDigests(build: "sha256:01", packaging: "sha256:02"),
+            )) { _ = try await $0.projectConfigureObfuscation(.init(projectID: "p", configuration: .release, members: ["deadStrip": true])) }
         case .projectDelete:
             return Row(reply: ProjectDeleteResponse(projectID: "p", projectName: "Hello")) { _ = try await $0.projectDelete(.init(projectID: "p")) }
         case .buildStart:
@@ -180,6 +185,21 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: AgentListResponse()) { _ = try await $0.agentList() }
         case .agentClose:
             return Row(reply: ack) { try await $0.agentClose(sessionID: "s") }
+        case .agentPluginCatalog:
+            return Row(reply: AgentPluginCatalogResponse(instances: [])) { _ = try await $0.agentPluginCatalog(.init(sessionID: "s")) }
+        case .agentPluginSync:
+            return Row(reply: AgentPluginSyncResponse(claims: [])) { _ = try await $0.agentPluginSync(.init(epoch: UUID(), sequence: 1, instances: [])) }
+        case .agentPluginDispatch, .agentPluginReply:
+            let binding = AgentPluginBinding(pluginID: "test.plugin", version: "1", reviewDigest: String(repeating: "a", count: 64), instanceID: UUID())
+            let call = AgentPluginInvocation(sessionID: UUID().uuidString, toolCallID: "call", binding: binding, member: "PreToolUse", hook: .preToolUse, argumentsJSON: "{}")
+            if operation == .agentPluginDispatch {
+                return Row(reply: AgentPluginDispatchResponse(resultJSON: #"{"blocked":false,"annotations":[]}"#)) {
+                    _ = try await $0.agentPluginDispatch(.init(invocation: call, approvalID: UUID().uuidString))
+                }
+            }
+            return Row(reply: ack) {
+                _ = try await $0.agentPluginReply(.init(epoch: UUID(), claim: .init(claimID: UUID(), invocation: call, expiresUptime: 100), resultJSON: nil, failure: "合成故障"))
+            }
         case .agentRunCode:
             return Row(reply: AgentRunCodeResponse(exitCode: 0, stdout: "", stderr: "")) {
                 _ = try await $0.agentRunCode(AgentRunCodeRequest(sessionID: "s", spec: .argv(["true"]), approval: .relaxed))

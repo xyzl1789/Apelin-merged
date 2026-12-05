@@ -45,7 +45,11 @@ public enum ProviderRegistration {
         } else if baseStoreID != storeID {
             try await registerStored(
                 storeId: baseStoreID,
-                manager: OAuthManager(source: DeliveredCredentialSource([baseStoreID: credentials])),
+                manager: OAuthManager(
+                    source: AccountAliasedCredentialSource(manager: manager, alias: baseStoreID, target: storeID),
+                    providers: KimiIdentity.refreshers(for: baseStoreID),
+                    client: await manager.client,
+                ),
                 modelOverride: modelOverride,
             )
         } else {
@@ -149,19 +153,9 @@ public enum ProviderRegistration {
                 model.baseURL = normalized
             }
         }
-        if baseStoreID == CredentialProviderID.anthropicAPIKey {
-            // 原生 API 默认把密钥放在共享传输中；绑定本次解析，避免并发账号覆盖在途请求的密钥。
-            return ResolvedAuth(
-                model: model,
-                modelLabel: resolved.modelLabel,
-                authResolver: { _, _ in
-                    ResolvedProviderAuth(token: credentials.access, scheme: .apiKeyHeader(name: "x-api-key"))
-                },
-                providerSlots: resolved.providerSlots,
-                authResolvers: resolved.authResolvers,
-            )
-        }
-        guard CredentialProviderID.isOpenAICompatible(baseStoreID) else {
+        // OAuth 的解析器负责续期、拒绝重试和账号附加信息，不能替换成静态令牌。
+        // 兼容端点的密钥绑定继续走下面的独立分支，保留 Azure 认证方式。
+        guard compatible || resolved.authResolver == nil else {
             return ResolvedAuth(
                 model: model,
                 modelLabel: resolved.modelLabel,
@@ -170,17 +164,30 @@ public enum ProviderRegistration {
                 authResolvers: resolved.authResolvers,
             )
         }
-        // The registry's transport is shared. Bind the key to this resolution
-        // so another account verification cannot replace an in-flight key.
+        let scheme: AuthScheme
+        if azure {
+            scheme = .apiKeyHeader(name: "api-key")
+        } else {
+            scheme = Self.apiKeyAuthScheme(for: baseStoreID)
+        }
+        // API 密钥绑定到本次解析，其他账号或辅助请求不能覆盖在途请求的密钥。
         return ResolvedAuth(
             model: model,
             modelLabel: resolved.modelLabel,
             authResolver: { _, _ in
-                ResolvedProviderAuth(token: credentials.access, scheme: azure ? .apiKeyHeader(name: "api-key") : .bearer)
+                ResolvedProviderAuth(token: credentials.access, scheme: scheme)
             },
             providerSlots: resolved.providerSlots,
             authResolvers: resolved.authResolvers,
         )
+    }
+
+    static func apiKeyAuthScheme(for baseStoreID: String) -> AuthScheme {
+        switch baseStoreID {
+        case CredentialProviderID.anthropicAPIKey: .apiKeyHeader(name: "x-api-key")
+        case "google-api-key": .queryKey(name: "key")
+        default: .bearer
+        }
     }
 
     /// 每个账号使用独立传输作用域，防止共享注册器把第二个账号的额度头记到第一个账号。

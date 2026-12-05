@@ -100,6 +100,7 @@ final class SidebarController: UIViewController {
     /// Where a page is put; the other two stay loaded behind it, keeping
     /// their scroll position and what is expanded.
     private let content = UIView()
+    private let pluginSidebar = PluginUIStripView(surface: "sidebar")
 
     private lazy var settingsRow = SidebarFooterRow(
         symbol: "gearshape",
@@ -129,6 +130,11 @@ final class SidebarController: UIViewController {
         view.addSubview(tabs)
         view.addSubview(content)
         view.addSubview(settingsRow)
+        view.addSubview(pluginSidebar)
+        pluginSidebar.onHeightChanged = { [weak self] in
+            guard let self else { return }
+            pluginSidebar.snp.updateConstraints { x in x.height.equalTo(pluginSidebar.preferredHeight) }
+        }
 
         tabs.snp.makeConstraints { x in
             x.top.equalTo(view.safeAreaLayoutGuide).offset(10)
@@ -139,10 +145,15 @@ final class SidebarController: UIViewController {
             x.leading.trailing.equalTo(view).inset(16)
             x.bottom.equalTo(view.safeAreaLayoutGuide).inset(10)
         }
+        pluginSidebar.snp.makeConstraints { x in
+            x.leading.trailing.equalTo(view).inset(16)
+            x.bottom.equalTo(settingsRow.snp.top)
+            x.height.equalTo(pluginSidebar.preferredHeight)
+        }
         content.snp.makeConstraints { x in
             x.top.equalTo(tabs.snp.bottom).offset(12)
             x.leading.trailing.equalTo(view)
-            x.bottom.equalTo(settingsRow.snp.top).offset(-10)
+            x.bottom.equalTo(pluginSidebar.snp.top).offset(-10)
         }
 
         workspacesPage.onPick = { [weak self] summary in

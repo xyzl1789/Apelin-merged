@@ -14,6 +14,9 @@ import Foundation
 /// the agent's own approval gate acted on, so the host can refuse a forged
 /// approval instead of believing it.
 public protocol AgentHostBackend: Sendable {
+    /// 只读运行快照；缺省后台不提供插件，也不从磁盘启动插件。
+    func pluginCatalog() async throws -> [AgentPluginInstance]
+    func pluginDispatch(_ request: AgentPluginDispatchRequest) async throws -> AgentPluginDispatchResponse
     /// Run a command or script inside the project, as mobile.
     func runCode(_ request: RunCodeRequest) async throws -> RunCodeResponse
     /// Build the project with the registered toolchain and SDK.
@@ -197,6 +200,10 @@ public protocol AgentHostBackend: Sendable {
 
 /// A backend with no repository behind it saves no checkpoint.
 public extension AgentHostBackend {
+    func pluginCatalog() async throws -> [AgentPluginInstance] { [] }
+    func pluginDispatch(_: AgentPluginDispatchRequest) async throws -> AgentPluginDispatchResponse {
+        throw ToolDeniedError(message: "此后台没有已连接的插件桥。")
+    }
     func gitCheckpointSave(messageID _: UUID) async throws -> Bool {
         false
     }

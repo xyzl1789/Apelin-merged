@@ -126,22 +126,10 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
         Task { @MainActor [self] in
             for url in urls {
                 do {
-                    let attachment = try await Task.detached(priority: .userInitiated) {
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        defer {
-                            if scoped {
-                                url.stopAccessingSecurityScopedResource()
-                            }
-                        }
-                        var coordinationError: NSError?
-                        var result: Result<ComposerAttachment, Error>?
-                        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { local in
-                            result = Result { try Self.readAttachment(at: local, name: url.lastPathComponent) }
-                        }
-                        if let coordinationError { throw coordinationError }
-                        guard let result else { throw CocoaError(.fileReadUnknown) }
-                        return try result.get()
-                    }.value
+                    let name = url.lastPathComponent
+                    let attachment = try await SecurityScopedFileReader.coordinateRead(at: url) { local in
+                        try Self.readAttachment(at: local, name: name)
+                    }
                     receive(attachment)
                 } catch {
                     presenter?.presentNotice(title: "Unable to Import File", message: error.readableMessage)

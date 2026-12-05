@@ -1,4 +1,5 @@
 import ActivityKit
+import ApelinProtocol
 import Foundation
 import os
 import UIKit
@@ -46,12 +47,13 @@ final class ChatWidgetPublisher {
     private var pendingActivityReconcile = false
     private static var canonicalActivityID: String?
 
-    /// 每批事件都会来问一次：事件条数、工作状态、标题和项目都没变的会话，
-    /// 复用上次算出的行，不再把它的整份历史重扫一遍。
+    /// 每批事件都会来问一次：未变化的会话直接复用行；追加只增量归约，回退/替换尾事件时重建状态。
     private var chatRows: [UUID: CachedChat] = [:]
 
     private struct CachedChat {
         let events: Int
+        let lastEvent: TaskEvent?
+        let turnState: WidgetChatTurnState
         let working: Bool
         let isStopping: Bool
         let title: String
@@ -65,16 +67,21 @@ final class ChatWidgetPublisher {
         let title = record.summary.displayTitle
         let isStopping = record.run == .stopping
         let isPinned = pinnedChatID == id
-        if let cached = chatRows[id], cached.events == record.events.count,
+        let cached = chatRows[id]
+        if let cached, cached.events == record.events.count, cached.lastEvent == record.events.last,
            cached.working == record.summary.isWorking, cached.isStopping == isStopping,
            cached.title == title, cached.project == projectName, cached.isPinned == isPinned
         {
             return cached.chat
         }
-        var chat = record.widgetChat(projectName: projectName)
+        var turnState = cached?.turnState ?? WidgetChatTurnState()
+        turnState.update(events: record.events)
+        var chat = record.widgetChat(projectName: projectName, turnState: turnState)
         chat.isPinned = isPinned
         chatRows[id] = CachedChat(
             events: record.events.count,
+            lastEvent: record.events.last,
+            turnState: turnState,
             working: record.summary.isWorking,
             isStopping: isStopping,
             title: title,

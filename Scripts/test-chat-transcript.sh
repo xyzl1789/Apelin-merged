@@ -20,7 +20,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 modules="$1"
-work="$(mktemp -d -t apelin-chat-transcript)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/apelin-chat-transcript.XXXXXX")"
 trap 'rm -rf -- "${work:?}"' EXIT
 
 sources=(
@@ -50,6 +50,8 @@ sources=(
     "$root/Apelin/Interface/Chats/ChatTranscriptCache.swift"
     "$root/Apelin/Interface/Chats/ModelSwitchFit.swift"
     "$root/Apelin/Interface/Chats/ChatStore.swift"
+    "$root/Apelin/Service/PetHUDMirrorProjection.swift"
+    "$root/Tests/ChatTranscript/PetHUDMirrorCheck.swift"
     "$root/Apelin/Interface/Chats/Messages/ToolSymbol.swift"
     "$root/Apelin/Widgets/ChatWidgetState.swift"
     "$root/Widgets/Shared/ChatWidgetSnapshot.swift"
@@ -101,6 +103,7 @@ sources=(
     "$root/Tests/ChatTranscript/ConversationSourceCheck.swift"
     "$root/Tests/ChatTranscript/StreamPacingCheck.swift"
     "$root/Tests/ChatTranscript/StepHeightsCheck.swift"
+    "$root/Tests/ChatTranscript/WidgetIncrementalCheck.swift"
     "$root/Tests/ChatTranscript/ForcePushCardCheck.swift"
     "$root/Tests/ChatTranscript/SquashCardCheck.swift"
     "$root/Tests/ChatTranscript/QuestionCardCheck.swift"
@@ -149,3 +152,62 @@ xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple
     "${objects[@]}" "$root/Apelin/Service/CheckInStore.swift" \
     "$root/Tests/QuotaDisplay/CheckInStoreCheck.swift" -o "$work/checkin-store"
 "$work/checkin-store"
+
+# 无限套餐的详情仍展示实际已用数字；工作区积分不变成货币。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" \
+    "${objects[@]}" "$root/Apelin/Interface/Settings/Accounts/QuotaFormatting.swift" \
+    "$root/Tests/QuotaDisplay/QuotaFormattingCheck.swift" -o "$work/quota-formatting"
+"$work/quota-formatting"
+
+# 玻璃帧资源只测试生产占用模型；Metal 渲染与外观仍需设备验收。
+python3 "$root/Tests/GlassSurface/test_contract.py"
+python3 -I -B "$root/Tests/CodeProtection/test_contract.py"
+# 从生产源码抽取 IR 模板，交由 iOS 后端检查；不执行生成程序。
+python3 -I -B "$root/Tests/CodeProtection/verify_ir_templates.py"
+python3 -I -B "$root/Tests/CodeProtection/verify_string_templates.py"
+python3 -I -B "$root/Tests/PetHUDLifecycle/test_contract.py"
+xcrun --sdk macosx swiftc -swift-version 5 \
+    "$root/Shared/Protocol/AppProcessRole.swift" \
+    "$root/Shared/Protocol/PetHUDLifecycle.swift" \
+    "$root/Shared/Protocol/PetHUDRetryBudget.swift" \
+    "$root/Tests/PetHUDLifecycle/main.swift" -o "$work/pet-hud-lifecycle"
+"$work/pet-hud-lifecycle"
+# 原生探针只控制项目临时测试子进程；Swift 桥直接链接相同的生产 C 对象。
+bash "$root/Scripts/test-pet-process-identity.sh"
+bash "$root/Scripts/test-pet-control.sh"
+# 无窗口的 iOS ObjC 编译链接；设备上的纯绘制/读取回归显式传 --device。
+bash "$root/Scripts/test-pet-render-assets.sh"
+bash "$root/Scripts/test-pet-state-mirror.sh"
+bash "$root/Scripts/test-pet-settings.sh"
+bash "$root/Scripts/test-pet-pack-core.sh"
+bash "$root/Scripts/test-pet-pack-store.sh"
+# 仅封闭计算核心；不启动真实插件宿主或连接生产工具／审批。
+python3 -I -B "$root/Tests/PluginRuntime/test_contract.py"
+python3 -I -B "$root/Tests/PluginRuntime/test_agent_bridge_contract.py"
+bash "$root/Scripts/test-plugin-runtime-core.sh"
+bash "$root/Scripts/test-plugin-ui.sh"
+python3 -I -B "$root/Tests/PluginRuntime/test_ui_contract.py"
+# 只检查固定字节及授权事务，不执行插件或建立生产端点。
+bash "$root/Scripts/test-plugin-store.sh"
+bash "$root/Scripts/test-plugin-host.sh"
+# 人工管理不赋权启动；同时检查一次性确认桥接与跨暂停点维护模型。
+bash "$root/Scripts/test-plugin-management.sh"
+xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -std=c11 -O2 -Wall -Wextra -Werror \
+    -c "$root/Shared/ProcessIdentity/ProcessIdentity.c" -o "$work/pet-process-identity.o"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/ProcessIdentity" "$work/pet-process-identity.o" \
+    "$root/Shared/Protocol/AppProcessRole.swift" \
+    "$root/Shared/Protocol/AppProcessKernelSnapshot.swift" \
+    "$root/Tests/PetHUDLifecycle/KernelSnapshotCheck.swift" -o "$work/pet-process-kernel-bridge"
+"$work/pet-process-kernel-bridge"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    "$root/Apelin/Interface/Root/GlassFrameSlots.swift" \
+    "$root/Tests/GlassSurface/GlassFrameSlotsCheck.swift" -o "$work/glass-frame-slots"
+"$work/glass-frame-slots"
+
+# 只验证本地协调读取和取消；真实云文件下载需设备另行验收。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    "$root/Apelin/Application/SecurityScopedFileReader.swift" \
+    "$root/Tests/CloudFileImport/SecurityScopedFileReaderCheck.swift" -o "$work/cloud-file-import"
+"$work/cloud-file-import"

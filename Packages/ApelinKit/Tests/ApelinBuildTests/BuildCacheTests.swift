@@ -51,6 +51,42 @@ final class BuildCacheTests: XCTestCase {
         XCTAssertNotEqual(one, cache.key(other, [("sources", .string("a")), ("flags", .string("-g"))]))
     }
 
+    func testProtectionChangesEveryCompileKindsCacheKey() {
+        let cache = BuildCache(root: URL(fileURLWithPath: "/tmp/cache"), projectRoot: "/p", installRoot: "/")
+        for kind: BuildCache.Kind in [.clangObject, .swiftProduct, .swiftModule] {
+            let unit = BuildCache.Unit(kind: kind, name: "Core", arch: "arm64e")
+            let baseline = cache.key(unit, [("obfuscation", BasicProtection.cacheValue(nil))])
+            for options in [
+                ProjectDocument.Obfuscation(deadStrip: true), .init(hideInlines: true),
+                .init(swiftReflection: .withoutNames), .init(swiftReflection: .some(.none)), .init(stripAll: true),
+                .init(bogusControlFlow: true), .init(instructionSubstitution: true),
+                .init(autoObjCRename: true), .init(objcExclude: ["SecretManager"]),
+            ] {
+                XCTAssertNotEqual(baseline, cache.key(unit, [("obfuscation", BasicProtection.cacheValue(options))]))
+            }
+        }
+    }
+
+    func testExternalProtectionDisablesBothRestoreAndStore() throws {
+        let scratch = try scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let cache = scratchCache(scratch)
+        let unit = BuildCache.Unit(kind: .clangObject, name: "protected", arch: "arm64")
+        let object = try makeWork(scratch, "protected.o", "old")
+        let members: [(String, JSONDocument)] = [("input", .string("map.h"))]
+        let key = cache.key(unit, members)
+        let outputs = [BuildCache.Output(name: "object.o", destination: object)]
+        cache.store(unit, key: key, outputs: outputs, members: members)
+        cache.allowsReuse = false
+        try Data("fresh".utf8).write(to: URL(fileURLWithPath: object))
+        XCTAssertFalse(cache.restore(unit, key: key, outputs: outputs))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: object)), Data("fresh".utf8))
+        cache.store(unit, key: key, outputs: outputs, members: members)
+        cache.allowsReuse = true
+        XCTAssertTrue(cache.restore(unit, key: key, outputs: outputs))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: object)), Data("old".utf8))
+    }
+
     func testAUnitIdentifierCarriesNoPath() {
         let unit = BuildCache.Unit(kind: .clangObject, name: "app:Sources/Core/a.c", arch: "arm64")
         XCTAssertFalse(unit.identifier.contains("/"), unit.identifier)

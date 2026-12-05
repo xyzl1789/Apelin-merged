@@ -307,9 +307,14 @@ final class ChatMessageRuler: UIView {
         preview.frame = CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    /// A touch on the card is the list's: only the ruler's own strip scrubs.
+    /// 预览卡片不抢列表触摸；标尺自身向内扩到至少 44 点，不改变可见宽度。
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.contains(point)
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return false }
+        let extra = max(0, 44 - bounds.width)
+        let rect = laysOutRightToLeft
+            ? CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width + extra, height: bounds.height)
+            : CGRect(x: bounds.minX - extra, y: bounds.minY, width: bounds.width + extra, height: bounds.height)
+        return rect.contains(point)
     }
 }
 

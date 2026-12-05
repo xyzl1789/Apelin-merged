@@ -1,0 +1,238 @@
+#include "ProcessIdentity.h"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
+#include <mach/message.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+// iPhoneOS SDK 不公开 libproc 的声明；这些函数由 libSystem 导出。
+extern int proc_pidinfo(int pid, int flavor, uint64_t argument, void *buffer, int size);
+extern int proc_pidpath(int pid, void *buffer, uint32_t size);
+
+// XNU 的 PROC_PIDTBSDINFO（flavor 3）稳定 ABI，仅声明本次读取所需的布局。
+// 不从未对齐的 Swift 字节数组猜偏移。结构大小和启动时间位置均编译期核对。
+struct APBSDInfo {
+    uint32_t flags, status, exitStatus, pid, parentPID;
+    uint32_t uid, gid, realUID, realGID, savedUID, savedGID, reserved;
+    char command[16], name[32];
+    uint32_t files, processGroup, jobControl, terminal, terminalGroup;
+    int32_t nice;
+    uint64_t startSeconds, startMicroseconds;
+};
+_Static_assert(sizeof(struct APBSDInfo) == 136, "内核进程结构大小不匹配");
+_Static_assert(offsetof(struct APBSDInfo, startSeconds) == 120, "内核启动时间位置不匹配");
+_Static_assert(sizeof(audit_token_t) == 8 * sizeof(uint32_t), "审计 token 结构大小不匹配");
+
+static bool Reject(int error) {
+    errno = error;
+    return false;
+}
+
+bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArguments *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    if (!bytes || length < sizeof(int) + 2 || length > AP_PROCESS_ARGUMENT_BYTES) return Reject(EINVAL);
+    int count = 0;
+    memcpy(&count, bytes, sizeof(count));
+    if (count < 1 || count > AP_PROCESS_MAX_ARGUMENTS) return Reject(E2BIG);
+    const char *begin = bytes, *end = begin + length;
+    const char *cursor = begin + sizeof(count);
+    const char *pathEnd = memchr(cursor, 0, (size_t)(end - cursor));
+    if (!pathEnd || pathEnd == cursor) return Reject(EPROTO);
+    cursor = pathEnd + 1;
+    // KERN_PROCARGS2 在执行路径和 argv[0] 之间包含 NUL 补齐。argv[0] 必须非空。
+    while (cursor < end && !*cursor) ++cursor;
+    if (cursor == end) return Reject(EPROTO);
+    APProcessArguments parsed = {0};
+    for (int index = 0; index < count; ++index) {
+        const char *next = memchr(cursor, 0, (size_t)(end - cursor));
+        if (!next) return Reject(EPROTO);
+        size_t size = (size_t)(next - cursor) + 1;
+        if (size > sizeof(parsed.bytes) - parsed.used) return Reject(E2BIG);
+        parsed.offsets[index] = parsed.used;
+        memcpy(parsed.bytes + parsed.used, cursor, size);
+        parsed.used += (uint32_t)size;
+        ++parsed.count;
+        cursor = next + 1;
+    }
+    *output = parsed;
+    return true;
+}
+
+const char *APProcessArgument(const APProcessSnapshot *snapshot, uint32_t index) {
+    if (!snapshot || index >= snapshot->arguments.count || index >= AP_PROCESS_MAX_ARGUMENTS) return NULL;
+    uint32_t offset = snapshot->arguments.offsets[index];
+    if (snapshot->arguments.used > AP_PROCESS_ARGUMENT_BYTES || offset >= snapshot->arguments.used) return NULL;
+    const char *argument = snapshot->arguments.bytes + offset;
+    return memchr(argument, 0, snapshot->arguments.used - offset) ? argument : NULL;
+}
+
+const char *APProcessExecutable(const APProcessSnapshot *snapshot) {
+    return snapshot && memchr(snapshot->executable, 0, sizeof(snapshot->executable)) ? snapshot->executable : NULL;
+}
+
+static bool ReadBSD(pid_t pid, struct APBSDInfo *output) {
+    memset(output, 0, sizeof(*output));
+    if (proc_pidinfo(pid, 3, 0, output, sizeof(*output)) != sizeof(*output)) return false;
+    return output->pid == (uint32_t)pid && output->startSeconds > 0 && output->startMicroseconds < 1000000;
+}
+
+static bool SameBSD(const struct APBSDInfo *a, const struct APBSDInfo *b) {
+    return a->pid == b->pid && a->startSeconds == b->startSeconds && a->startMicroseconds == b->startMicroseconds
+        && a->uid == b->uid && a->gid == b->gid && a->realUID == b->realUID && a->realGID == b->realGID
+        && a->savedUID == b->savedUID && a->savedGID == b->savedGID;
+}
+
+static bool ReadPath(pid_t pid, char output[AP_PROCESS_PATH_BYTES], struct stat *metadata) {
+    char path[AP_PROCESS_PATH_BYTES] = {0};
+    int size = proc_pidpath(pid, path, sizeof(path));
+    if (size <= 0 || !memchr(path, 0, sizeof(path)) || path[0] != '/') return false;
+    // realpath 先于所有路径和权限判断；不保存运行期路径到磁盘。
+    if (!realpath(path, output) || stat(output, metadata) != 0 || !S_ISREG(metadata->st_mode)) return false;
+    return true;
+}
+
+bool APProcessSnapshotRead(pid_t pid, APProcessSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    if (pid <= 1) return Reject(EINVAL);
+    struct APBSDInfo before, after;
+    APProcessSnapshot parsed = {0};
+    struct stat executable, finalExecutable;
+    char finalPath[AP_PROCESS_PATH_BYTES] = {0};
+    if (!ReadBSD(pid, &before) || !ReadPath(pid, parsed.executable, &executable)) return false;
+
+    int query[] = {CTL_KERN, KERN_PROCARGS2, pid};
+    char *arguments = calloc(1, AP_PROCESS_ARGUMENT_BYTES);
+    if (!arguments) return false;
+    size_t length = AP_PROCESS_ARGUMENT_BYTES;
+    bool decoded = sysctl(query, 3, arguments, &length, NULL, 0) == 0
+        && APProcessArgumentsDecode(arguments, length, &parsed.arguments);
+    // 参数缓冲可能临时包含环境变量；用完立即清除，不写日志、不传给上层。
+    volatile unsigned char *wipe = (volatile unsigned char *)arguments;
+    for (size_t index = 0; index < AP_PROCESS_ARGUMENT_BYTES; ++index) wipe[index] = 0;
+    free(arguments);
+    if (!decoded) return false;
+    if (!ReadBSD(pid, &after) || !SameBSD(&before, &after)
+        || !ReadPath(pid, finalPath, &finalExecutable)
+        || strcmp(parsed.executable, finalPath) != 0 || executable.st_dev != finalExecutable.st_dev
+        || executable.st_ino != finalExecutable.st_ino || executable.st_uid != finalExecutable.st_uid
+        || executable.st_mode != finalExecutable.st_mode) return Reject(ESTALE);
+    // argv[0] 不是内核路径证据。空 argv[0] 还可能与 KERN_PROCARGS2 的 NUL 补齐混淆，
+    // 导致角色旗标被误当 argv[0] 丢掉；必须独立规范化并与内核路径完全匹配。
+    const char *argumentZero = APProcessArgument(&parsed, 0);
+    char argumentPath[AP_PROCESS_PATH_BYTES] = {0};
+    if (!argumentZero || argumentZero[0] != '/' || !realpath(argumentZero, argumentPath)
+        || strcmp(argumentPath, parsed.executable) != 0) return Reject(EPROTO);
+
+    parsed.pid = pid;
+    parsed.effectiveUID = before.uid; parsed.effectiveGID = before.gid;
+    parsed.realUID = before.realUID; parsed.realGID = before.realGID;
+    parsed.savedUID = before.savedUID; parsed.savedGID = before.savedGID;
+    parsed.startedAtSeconds = before.startSeconds;
+    parsed.startedAtMicroseconds = (uint32_t)before.startMicroseconds;
+    parsed.executableDevice = (uint64_t)executable.st_dev;
+    parsed.executableInode = executable.st_ino;
+    parsed.executableOwner = executable.st_uid;
+    parsed.executableMode = executable.st_mode;
+    *output = parsed;
+    return true;
+}
+
+bool APProcessSnapshotEqual(const APProcessSnapshot *a, const APProcessSnapshot *b) {
+    if (!a || !b || a->pid <= 1 || b->pid <= 1 || !a->startedAtSeconds || !b->startedAtSeconds) return false;
+    if (a->pid != b->pid || a->startedAtSeconds != b->startedAtSeconds || a->startedAtMicroseconds != b->startedAtMicroseconds
+        || a->effectiveUID != b->effectiveUID || a->effectiveGID != b->effectiveGID || a->realUID != b->realUID
+        || a->realGID != b->realGID || a->savedUID != b->savedUID || a->savedGID != b->savedGID
+        || a->executableDevice != b->executableDevice || a->executableInode != b->executableInode
+        || a->executableOwner != b->executableOwner || a->executableMode != b->executableMode
+        || a->arguments.count != b->arguments.count || a->arguments.count < 1 || a->arguments.count > AP_PROCESS_MAX_ARGUMENTS) return false;
+    const char *ap = APProcessExecutable(a), *bp = APProcessExecutable(b);
+    if (!ap || !bp || !*ap || strcmp(ap, bp) != 0) return false;
+    for (uint32_t index = 0; index < a->arguments.count; ++index) {
+        const char *av = APProcessArgument(a, index), *bv = APProcessArgument(b, index);
+        if (!av || !bv || strcmp(av, bv) != 0) return false;
+    }
+    return true;
+}
+
+bool APProcessSnapshotIsMobile(const APProcessSnapshot *snapshot) {
+    return snapshot && snapshot->effectiveUID == 501 && snapshot->realUID == 501 && snapshot->savedUID == 501
+        && snapshot->effectiveGID == 501 && snapshot->realGID == 501 && snapshot->savedGID == 501;
+}
+
+bool APProcessSnapshotHasTrustedExecutable(const APProcessSnapshot *snapshot) {
+    return snapshot && snapshot->executableOwner == 0 && S_ISREG(snapshot->executableMode)
+        && (snapshot->executableMode & S_IXUSR) && !(snapshot->executableMode & (S_IWGRP | S_IWOTH));
+}
+
+bool APProcessSnapshotHasExited(const APProcessSnapshot *snapshot) {
+    if (!snapshot || snapshot->pid <= 1 || !snapshot->startedAtSeconds || snapshot->startedAtMicroseconds >= 1000000) return false;
+    struct APBSDInfo current;
+    errno = 0;
+    if (!ReadBSD(snapshot->pid, &current)) return errno == ESRCH;
+    return current.startSeconds != snapshot->startedAtSeconds || current.startMicroseconds != snapshot->startedAtMicroseconds;
+}
+
+bool APProcessPeerRead(int socketFD, APProcessSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    struct sockaddr_storage local = {0}, peer = {0};
+    socklen_t size = sizeof(local);
+    int type = 0;
+    if (getsockname(socketFD, (struct sockaddr *)&local, &size) != 0 || local.ss_family != AF_UNIX) return Reject(EACCES);
+    size = sizeof(peer);
+    if (getpeername(socketFD, (struct sockaddr *)&peer, &size) != 0 || peer.ss_family != AF_UNIX) return Reject(EACCES);
+    size = sizeof(type);
+    if (getsockopt(socketFD, SOL_SOCKET, SO_TYPE, &type, &size) != 0 || size != sizeof(type) || type != SOCK_STREAM) return Reject(EACCES);
+
+    audit_token_t token = {0};
+    size = sizeof(token);
+    if (getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) != 0 || size != sizeof(token)) return false;
+    pid_t pid = 0;
+    size = sizeof(pid);
+    if (getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) != 0 || size != sizeof(pid)
+        || pid <= 1 || (uint32_t)pid != token.val[5]) return Reject(EACCES);
+
+    return APProcessSnapshotReadForAuditToken(&token, sizeof(token), output);
+}
+
+bool APProcessSnapshotReadForAuditToken(const void *tokenBytes, size_t length, APProcessSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    if (!tokenBytes || length != sizeof(audit_token_t)) return Reject(EINVAL);
+    audit_token_t token;
+    memcpy(&token, tokenBytes, sizeof(token));
+    pid_t pid = (pid_t)token.val[5];
+    if (pid <= 1) return Reject(EINVAL);
+    // 该 SPI 由 SDK 的 libSystem 导出。按 token 查询时，内核校验 PID 与 pidversion，
+    // 不能让已退出的对端借一个被重用的 PID 获得新进程的角色。缺失时绝不降级。
+    typedef int (*PathForToken)(audit_token_t *, void *, uint32_t);
+    PathForToken pathForToken = (PathForToken)dlsym(RTLD_DEFAULT, "proc_pidpath_audittoken");
+    if (!pathForToken) return Reject(ENOTSUP);
+    char path[AP_PROCESS_PATH_BYTES] = {0}, finalPath[AP_PROCESS_PATH_BYTES] = {0};
+    char canonical[AP_PROCESS_PATH_BYTES] = {0};
+    APProcessSnapshot parsed = {0};
+    if (pathForToken(&token, path, sizeof(path)) <= 0 || !memchr(path, 0, sizeof(path))
+        || !realpath(path, canonical) || !APProcessSnapshotRead(pid, &parsed)
+        || strcmp(canonical, parsed.executable) != 0) return Reject(ESTALE);
+    if (token.val[1] != parsed.effectiveUID || token.val[2] != parsed.effectiveGID
+        || token.val[3] != parsed.realUID || token.val[4] != parsed.realGID) return Reject(EACCES);
+    if (pathForToken(&token, finalPath, sizeof(finalPath)) <= 0 || !memchr(finalPath, 0, sizeof(finalPath))
+        || strcmp(path, finalPath) != 0) return Reject(ESTALE);
+    *output = parsed;
+    return true;
+}
+
+bool APProcessPeerMatches(int socketFD, const APProcessSnapshot *expected) {
+    APProcessSnapshot peer = {0};
+    return expected && APProcessPeerRead(socketFD, &peer) && APProcessSnapshotEqual(&peer, expected);
+}

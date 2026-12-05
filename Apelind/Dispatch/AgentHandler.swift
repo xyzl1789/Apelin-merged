@@ -22,6 +22,8 @@ enum AgentHandler: DomainHandler {
 
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {
         switch request.operation {
+        case .agentPluginCatalog, .agentPluginDispatch, .agentPluginSync, .agentPluginReply:
+            return await AgentPluginHandler.handle(request, host: host)
         case .agentDelegation:
             return await AgentDelegationHandler.handle(request, host: host)
         case .agentOpen:
@@ -153,6 +155,7 @@ enum AgentHandler: DomainHandler {
     /// it goes on.
     private static func forgetClosed(_ sessionID: String, host: SessionHost) async {
         await host.approvals.forgetSession(sessionID)
+        await host.pluginRelay.cancel(sessionID: sessionID)
         await AgentSessionTable.shared.forgetGrants(sessionID)
         AgentRunCode.stop(session: sessionID)
     }
@@ -599,6 +602,10 @@ enum AgentHandler: DomainHandler {
             return request.fail(error)
         }
         let reply = await deliver(request, wire, to: prompt.sessionID, host: host) {
+            if let entry = await AgentSessionTable.shared.entry(prompt.sessionID),
+               let record = await host.registry.record(entry.task.taskID) {
+                await host.pluginRelay.beginInput(sessionID: prompt.sessionID, taskID: entry.task.taskID.rawValue, through: record.lastSeq.rawValue)
+            }
             // Applied before forwarding: the worker can start tools before its reply arrives.
             if let asks = prompt.asksBeforeScreen {
                 await AgentSessionTable.shared.setAsksBeforeScreen(asks, session: prompt.sessionID)
@@ -725,6 +732,7 @@ enum AgentHandler: DomainHandler {
         // The stop is bound to the turn this session's task is in before the
         // request is forwarded, so the report that turn closes says who
         // stopped it without guessing from a clock.
+        await host.pluginRelay.cancel(sessionID: id)
         let by: AgentTurnStoppedBy = request.caller == .app ? .user : .opener
         let taken = await Patience.answer(within: stopPatience) {
             await deliver(request, request.request, to: id, host: host, stopping: by)

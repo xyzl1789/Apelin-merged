@@ -74,6 +74,45 @@ struct ChatActivityFocus: Hashable {
     private var rank: Int { approvalID != nil ? 0 : (isStopping ? 1 : 2) }
 }
 
+/// 小组件行只需回合起点和失败状态；逐条追加归约，并在历史回退/尾事件替换时重建。
+struct WidgetChatTurnState: Equatable, Sendable {
+    private(set) var eventCount = 0
+    private var lastEvent: TaskEvent?
+    private(set) var turnOpen = false
+    private(set) var turnStart: Date?
+    private(set) var failed = false
+
+    init(events: [TaskEvent] = []) {
+        update(events: events)
+    }
+
+    mutating func update(events: [TaskEvent]) {
+        if eventCount > events.count || (eventCount > 0 && events[eventCount - 1] != lastEvent) {
+            self = WidgetChatTurnState()
+        }
+        for event in events.dropFirst(eventCount) {
+            switch event.kind {
+            case "prompt", "steer", "messageStarted":
+                if !turnOpen { turnStart = event.time }
+                turnOpen = true
+                failed = false
+            case "finished":
+                failed = event.payload?["reason"]?.stringValue == "failed"
+                turnOpen = false
+            case TaskEvent.stateKind:
+                if let state = event.payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue:)), state.isTerminal {
+                    if turnOpen, state == .failed || state == .interrupted { failed = true }
+                    turnOpen = false
+                }
+            default:
+                break
+            }
+        }
+        eventCount = events.count
+        lastEvent = events.last
+    }
+}
+
 extension ChatRecord {
     var widgetFocus: ChatActivityFocus? {
         guard summary.isWorking else { return nil }
@@ -550,35 +589,12 @@ extension ChatRecord {
     /// What the widgets say about it, from the same events the transcript
     /// is built from. Waiting needs a running turn (`isWorking`): an
     /// approval left asking by a session that ended with the host waits
-    /// for nothing. Failed is a last turn that finished `failed`, or one
-    /// cut off by its task failing; a session that merely ended after its
-    /// turn finished is done.
-    func widgetChat(projectName: String?) -> ChatWidgetSnapshot.Chat {
-        var turnOpen = false
-        var turnStart: Date?
-        var failed = false
-        for event in events {
-            let payload = event.payload
-            switch event.kind {
-            case "prompt", "steer", "messageStarted":
-                // 同一回合的多个助手消息段不应让计时器回到 0。
-                if !turnOpen { turnStart = event.time }
-                turnOpen = true
-                failed = false
-            case "finished":
-                failed = payload?["reason"]?.stringValue == "failed"
-                turnOpen = false
-            case TaskEvent.stateKind:
-                if let state = payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue:)), state.isTerminal {
-                    if turnOpen, state == .failed || state == .interrupted {
-                        failed = true
-                    }
-                    turnOpen = false
-                }
-            default:
-                break
-            }
-        }
+    /// for nothing. 发布器传入按事件增量归约的回合状态。
+    func widgetChat(projectName: String?, turnState cachedTurnState: WidgetChatTurnState? = nil) -> ChatWidgetSnapshot.Chat {
+        let turnState = cachedTurnState ?? WidgetChatTurnState(events: events)
+        let turnOpen = turnState.turnOpen
+        let turnStart = turnState.turnStart
+        let failed = turnState.failed
         let approval = summary.isWorking ? widgetPendingApproval : nil
         let status: ChatWidgetSnapshot.Chat.Status = if summary.isWorking {
             if run == .stopping {

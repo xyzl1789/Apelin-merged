@@ -3,12 +3,7 @@ import ApelinProtocol
 import Then
 import UIKit
 
-/// Creates a project through the same template API the agent host uses: its
-/// name first, then every template the installed extensions offer, one
-/// section per kind, the chosen one ticked. With the empty workspace ticked,
-/// a Git repository's address may go under it: the project is made empty as
-/// ever, and its first message asks the agent to import the repository and
-/// work out how it builds.
+/// 选项紧跟所属模板：应用下面选择 .deb / .ipa，空工作区下面填写可选仓库地址。
 final class NewProjectController: TableController, UITextFieldDelegate {
     /// The project made, and the message its first conversation sends, if any.
     var onCreate: ((ProjectSummary, _ firstPrompt: String?) -> Void)?
@@ -23,21 +18,20 @@ final class NewProjectController: TableController, UITextFieldDelegate {
 
     private enum Section: Hashable {
         case name
-        case format
         case kind(DevelopmentExtensionKind)
         case repository
     }
 
     private enum Row: Equatable {
         case name
-        case format(ProjectOutputFormat, selected: Bool)
+        case outputFormat(ProjectOutputFormat)
         case template(Choice, selected: Bool)
         case repository
 
         var id: String {
             switch self {
             case .name: "name"
-            case let .format(format, _): "format:" + format.rawValue
+            case .outputFormat: "outputFormat"
             case let .template(choice, _): "template:" + choice.template.id
             case .repository: "repository"
             }
@@ -64,11 +58,18 @@ final class NewProjectController: TableController, UITextFieldDelegate {
     private var outputFormat = ProjectOutputFormat.deb
     private var draft = ProjectCreationDraft()
     private var loading = false
+    private let selectionFeedback = UISelectionFeedbackGenerator()
 
     private let nameField = UITextField()
     private lazy var nameCell = Self.cell(containing: nameField)
     private let repositoryField = UITextField()
     private lazy var repositoryCell = Self.cell(containing: repositoryField)
+    private lazy var outputFormatCell = ProjectOutputFormatCell { [weak self] format in
+        guard let self, outputFormat != format else { return }
+        outputFormat = format
+        selectionFeedback.selectionChanged()
+        updateRows()
+    }
 
     private static func cell(containing field: UITextField) -> UITableViewCell {
         UITableViewCell(style: .default, reuseIdentifier: nil).then { cell in
@@ -97,10 +98,9 @@ final class NewProjectController: TableController, UITextFieldDelegate {
             return nameCell
         case .repository:
             return repositoryCell
-        case let .format(format, selected):
-            let cell = table.dequeueReusableCell(withIdentifier: Self.templateCellID, for: indexPath)
-            configure(cell, format: format, selected: selected)
-            return cell
+        case let .outputFormat(format):
+            outputFormatCell.setFormat(format)
+            return outputFormatCell
         case let .template(choice, selected):
             let cell = table.dequeueReusableCell(withIdentifier: Self.templateCellID, for: indexPath)
             configure(cell, choice: choice, selected: selected)
@@ -151,26 +151,30 @@ final class NewProjectController: TableController, UITextFieldDelegate {
         repositoryField.spellCheckingType = .no
         repositoryField.clearButtonMode = .whileEditing
         repositoryField.returnKeyType = .done
+        repositoryField.addTarget(self, action: #selector(repositoryChanged), for: .editingChanged)
         navigationItem.rightBarButtonItem = createButton
         dataSource.headerTitle = { section in
             switch section {
             case .name: String(localized: "Name")
-            case .format: String(localized: "Output")
             case let .kind(kind): kind.displayName
             case .repository: String(localized: "Git Repository")
             }
         }
         dataSource.footerTitle = { [weak self] section in
+            guard let self else { return nil }
             switch section {
             case .name:
-                String(localized: "Leave it empty to use the name shown for now. Your agent will name the project once it knows what you’re making.")
-            case .format:
-                self?.outputFormat == .ipa
+                return String(localized: "Leave it empty to use the name shown for now. Your agent will name the project once it knows what you’re making.")
+            case .kind(.app) where isAppTemplate:
+                return outputFormat == .ipa
                     ? String(localized: "The build makes one minimal app as an .ipa. Install it on this device, or export it in Distribute… to sign it for another.")
                     : String(localized: "The build makes a .deb your package manager installs on a jailbroken device.")
             case .repository:
-                String(localized: "Optional. Your agent imports the repository into the new project and works out how to build it.")
-            case .kind: nil
+                if let address = repositoryAddress, !Self.isImportable(address) {
+                    return String(localized: "Enter an HTTPS address, such as https://github.com/owner/repository, with no username or token in it. Save a token in Settings ▸ Git instead.")
+                }
+                return String(localized: "Optional. Your agent imports the repository into the new project and works out how to build it.")
+            case .kind: return nil
             }
         }
         updateCreate()
@@ -219,25 +223,19 @@ final class NewProjectController: TableController, UITextFieldDelegate {
         $0.accessibilityLabel = String(localized: "Creating Project…")
     })
 
-    /// The repository field shows above the workspace section while the
-    /// empty workspace is ticked.
+    /// 选项紧跟所属模板组：输出格式在应用模板下，仓库地址在工作区后。
     private func updateRows() {
         var sections: [(Section, [Row])] = [(.name, [.name])]
-        if isAppTemplate {
-            sections.append((.format, ProjectOutputFormat.allCases.map { format in
-                .format(format, selected: format == outputFormat)
-            }))
-        }
         for kind in DevelopmentExtensionKind.displayOrder {
-            let rows = choices.filter { $0.kind == kind }
+            var rows = choices.filter { $0.kind == kind }
                 .map { Row.template($0, selected: $0.template.id == selectedID) }
             guard !rows.isEmpty else { continue }
-            if kind == .workspace, importsRepository {
-                sections.append((.repository, [.repository]))
-            }
+            if kind == .app, isAppTemplate { rows.append(.outputFormat(outputFormat)) }
             sections.append((.kind(kind), rows))
+            if kind == .workspace, importsRepository { sections.append((.repository, [.repository])) }
         }
         dataSource.update(sections, reconfigure: true)
+        updateCreate()
     }
 
     private var importsRepository: Bool {
@@ -258,12 +256,9 @@ final class NewProjectController: TableController, UITextFieldDelegate {
         return address.isEmpty ? nil : address
     }
 
-    /// Only the basics: HTTPS, a host, and no user or token written into it,
-    /// which would go into the conversation. The agent reports the rest.
+    /// 与实际 Git 操作共用校验，避免把查询参数中的令牌写进会话。
     private static func isImportable(_ address: String) -> Bool {
-        guard let url = URLComponents(string: address), url.scheme?.lowercased() == "https",
-              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return false }
-        return true
+        GitRemoteURL.problem(address) == nil
     }
 
     private func configure(_ cell: UITableViewCell, choice: Choice, selected: Bool) {
@@ -289,54 +284,33 @@ final class NewProjectController: TableController, UITextFieldDelegate {
         String(localized: String.LocalizationValue(text))
     }
 
-    /// A row of the output format: what the build hands back, in the words
-    /// the agent's tool description and the project description skill use.
-    private func configure(_ cell: UITableViewCell, format: ProjectOutputFormat, selected: Bool) {
-        var content = UIListContentConfiguration.subtitleCell()
-        content.text = switch format {
-        case .deb: String(localized: ".deb Package")
-        case .ipa: String(localized: ".ipa")
-        }
-        content.secondaryText = switch format {
-        case .deb: String(localized: "A package your package manager installs on a jailbroken device.")
-        case .ipa: String(localized: "A minimal iOS app, zipped. Installs on this device, or signs for another with a certificate.")
-        }
-        content.secondaryTextProperties.color = .secondaryLabel
-        cell.contentConfiguration = content
-        cell.accessoryType = selected ? .checkmark : .none
-        // the tick is drawn; the trait says it
-        cell.isAccessibilityElement = true
-        cell.accessibilityLabel = [content.text, content.secondaryText].compactMap(\.self).joined(separator: ", ")
-        cell.accessibilityTraits = selected ? [.button, .selected] : .button
-    }
-
     override func tableView(_: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
         switch dataSource.value(at: indexPath) {
-        case .template, .format:
-            break
+        case .template: return indexPath
+        case .outputFormat: return nil
         case .repository:
             repositoryField.becomeFirstResponder()
             return nil
         default:
-            // a tap beside the field still means the field
             nameField.becomeFirstResponder()
             return nil
         }
-        return indexPath
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch dataSource.value(at: indexPath) {
-        case let .format(format, _):
-            outputFormat = format
-            updateRows()
         case let .template(choice, _):
+            guard selectedID != choice.template.id else { return }
             selectedID = choice.template.id
+            selectionFeedback.selectionChanged()
             updateRows()
-        default:
-            break
+        default: break
         }
+    }
+
+    @objc private func repositoryChanged() {
+        updateRows()
     }
 
     @objc private func nameChanged() {

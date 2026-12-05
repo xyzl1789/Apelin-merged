@@ -126,6 +126,8 @@ sources=(
     "$root/Apelind/Session/Agent/AgentRunCode.swift"
     "$root/Apelind/Session/Agent/AgentRunCodePresets.swift"
     "$root/Apelind/Session/Agent/AgentApprovals.swift"
+    "$root/Apelind/Session/Agent/AgentPluginRelay.swift"
+    "$root/Tests/SessionHost/AgentPluginRelayChecks.swift"
     "$root/Apelind/Session/Agent/AgentOpenTurns.swift"
     "$root/Apelind/Session/Agent/AgentHostRun.swift"
     "$root/Apelind/Session/Agent/AgentConversationRules.swift"

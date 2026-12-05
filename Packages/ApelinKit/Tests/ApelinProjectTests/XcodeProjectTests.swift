@@ -121,6 +121,71 @@ final class XcodeProjectTests: XCTestCase {
         return try XCTUnwrap(configuration["buildSettings"] as? [String: Any])
     }
 
+    func testBasicProtectionExportUsesTheSelectedConfiguration() throws {
+        let scratch = try scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let root = scratch.appendingPathComponent("Protected App")
+        var document = try project(Self.app, in: root, files: [
+            "Sources/main.swift": "import UIKit\n",
+            "Resources/Info.plist": "<plist version=\"1.0\"><dict/></plist>\n",
+            "Packaging/App.entitlements": "<plist version=\"1.0\"><dict/></plist>\n",
+        ])
+        document.configurations.Release.obfuscation = .init(deadStrip: true, hideInlines: true, swiftReflection: .withoutNames, stripAll: true)
+        document.build.steps.append(.strip(product: "app", style: .nonGlobal))
+        let written = try XcodeProject.write(document, name: "Protected App", root: root)
+        let (_, objects) = try objects(written)
+        let target = try XCTUnwrap(body(objects, isa: "PBXNativeTarget").first)
+        let release = try settings(objects, owner: target, name: "Release")
+        XCTAssertEqual(release["SWIFT_REFLECTION_METADATA_LEVEL"] as? String, "without-names")
+        XCTAssertEqual(release["STRIP_STYLE"] as? String, "all")
+        XCTAssertEqual(release["DEAD_CODE_STRIPPING"] as? String, "YES")
+        XCTAssertTrue((release["OTHER_CPLUSPLUSFLAGS"] as? [String] ?? []).contains("-fvisibility-inlines-hidden"))
+        let debug = try settings(objects, owner: target, name: "Debug")
+        XCTAssertNil(debug["SWIFT_REFLECTION_METADATA_LEVEL"])
+        XCTAssertNil(debug["STRIP_STYLE"])
+        XCTAssertNil(debug["DEAD_CODE_STRIPPING"])
+    }
+
+    func testIRProtectionExportFailsBeforeWritingAnySupportOrProject() throws {
+        let scratch = try scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for (index, options) in [ProjectDocument.Obfuscation(bogusControlFlow: true), .init(instructionSubstitution: true)].enumerated() {
+            for configuration in ["Debug", "Release"] {
+                let root = scratch.appendingPathComponent("IR-\(index)-\(configuration)")
+                var document = try project(Self.app, in: root, files: [
+                    "Sources/main.swift": "import UIKit\n",
+                    "Resources/Info.plist": "<plist version=\"1.0\"><dict/></plist>\n",
+                    "Packaging/App.entitlements": "<plist version=\"1.0\"><dict/></plist>\n",
+                ])
+                if configuration == "Debug" { document.configurations.Debug.obfuscation = options }
+                else { document.configurations.Release.obfuscation = options }
+                XCTAssertThrowsError(try XcodeProject.write(document, name: "IR Export", root: root)) { error in
+                    XCTAssertTrue(String(describing: error).contains(configuration))
+                    XCTAssertTrue(String(describing: error).contains("IR"))
+                }
+                XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("IR Export.xcodeproj").path))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Xcode").path))
+            }
+        }
+    }
+
+    func testAutoRenameExportRejectsBothConfigurationsBeforeAnyWrite() throws {
+        let scratch = try scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for configuration in ["Debug", "Release"] {
+            let root = scratch.appendingPathComponent("Rename-" + configuration)
+            var document = try project(Self.tweak, in: root, files: ["Sources/Tweak.m": "@implementation SecretManager\n@end\n"])
+            if configuration == "Debug" { document.configurations.Debug.obfuscation = .init(autoObjCRename: true) }
+            else { document.configurations.Release.obfuscation = .init(autoObjCRename: true) }
+            XCTAssertThrowsError(try XcodeProject.write(document, name: "Rename", root: root)) { error in
+                XCTAssertTrue(String(describing: error).contains(configuration))
+                XCTAssertTrue(String(describing: error).contains("自动 Objective-C 改名"))
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Rename.xcodeproj").path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Xcode").path))
+        }
+    }
+
     func testATweakBecomesADylibTarget() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }

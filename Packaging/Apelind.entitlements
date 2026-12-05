@@ -19,7 +19,7 @@
 
 	`wiki.qaq.irisin.client` is what irisind (Irisin 4.7 and later) asks of a
 	client, beside `platform-application` and `no-sandbox`: the session host,
-	which is this executable started with `--session`, installs, removes
+	which is this executable started in session mode, installs, removes
 	and resprings through it. It is eligibility, not identity — any
 	installed package can carry it (Irisin's Documentation/ExternalClients.md).
 	The app never carries it: installing is the host's alone.
@@ -37,6 +37,17 @@
 	<key>com.apple.private.security.storage.AppBundles</key>
 	<true/>
 	<key>com.apple.private.security.storage.AppDataContainers</key>
+	<true/>
+	<!-- 文件选择器和协调读取所需的 iCloud 数据保护类别。 -->
+	<key>com.apple.private.security.storage.CloudDocsDB</key>
+	<true/>
+	<key>com.apple.private.security.storage.CloudKit</key>
+	<true/>
+	<key>com.apple.private.security.storage.MobileDocuments</key>
+	<true/>
+	<key>com.apple.private.security.storage.ciconia</key>
+	<true/>
+	<key>com.apple.private.security.storage.iCloudDrive</key>
 	<true/>
 	<key>com.apple.private.usernotifications.bundle-identifiers</key>
 	<array>

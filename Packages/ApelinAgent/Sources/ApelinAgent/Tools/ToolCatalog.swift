@@ -612,7 +612,7 @@ public extension AgentToolName {
         case .skillSave:
             Schema.object([
                 "name": Schema.string("The skill's name: lowercase letters, digits and single hyphens, at most \(SkillTools.maximumNameLength) characters, e.g. release-notes. It is also its folder's name."),
-                "description": Schema.string("One line, at most \(SkillTools.maximumDescriptionLength) characters, saying when to use the skill: every conversation reads it to decide."),
+                "description": Schema.string("说明何时使用技能的非空单行文本；每个会话都会读取它来决定是否使用。"),
                 "instructions": Schema.string("The skill's instructions in Markdown, which apelin_skill_read answers."),
                 "replace": Schema.boolean("Replace the user's skill of that name. Default false: a skill already there is refused."),
             ], required: ["name", "description", "instructions"])

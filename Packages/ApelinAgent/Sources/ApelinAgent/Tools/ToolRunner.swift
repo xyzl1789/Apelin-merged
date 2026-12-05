@@ -59,6 +59,10 @@ actor ToolRunner {
     /// Hears how a call was refused, stopped or ran out of time, where that
     /// is decided, for the session's diagnostic journal.
     let journal: SessionJournal?
+    /// 当前消息边界固定的手动运行实例；变化不会把旧批准转给新实例。
+    var pluginInstances: [ApelinProtocol.AgentPluginInstance] = []
+    var pluginGeneration: UInt64 = 0
+    var pluginCallsAllowed = true
     private var notices = UserNotices()
     /// apelin_conversation_compact's: asks the session to compact at the
     /// run's next step, and answers what the model is told.
@@ -240,7 +244,7 @@ actor ToolRunner {
 
     /// kwwk tool definitions for the §7 tools, then wrapped MCP tools, then
     /// the tools of the agent tool extensions offered.
-    nonisolated func agentTools(mcp: [AgentTool], extensions: [OfferedToolExtension] = []) -> [AgentTool] {
+    nonisolated func agentTools(mcp: [AgentTool], extensions: [OfferedToolExtension] = [], plugins: [ApelinProtocol.AgentPluginInstance] = []) -> [AgentTool] {
         let offered = AgentToolName.allCases.filter { !project.isTemporary || !$0.isProjectOnly }
         var tools = offered.map { name in
             AgentTool(
@@ -296,7 +300,7 @@ actor ToolRunner {
             agentTool.omitsBlankOptionalArguments = true
             tools.append(agentTool)
         }
-        return tools
+        return tools + pluginTools(plugins)
     }
 
     // MARK: - Gate
@@ -371,6 +375,10 @@ actor ToolRunner {
         case let .mcp(name): name
         case let .toolExtension(tool): tool.name
         }
+        try await pluginBeforeTool(name: toolName, callID: toolCallID, arguments: arguments, cancellation: cancellation)
+        // 钩子通过并不改变 arguments／facts／fingerprint，也不是原工具的审批。
+        try cancellation?.throwIfCancelled()
+        try Task.checkCancellation()
         // A delegated conversation is an ordinary conversation. Its brief
         // records the requested work and reports, but it does not narrow the
         // tools or permissions; the session's normal approval policy applies.

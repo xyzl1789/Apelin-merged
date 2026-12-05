@@ -71,6 +71,7 @@ extension UIView {
     func puddingAnimate() {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         transform = CGAffineTransform(scaleX: 0.975, y: 0.975)
         doWithAnimation { self.transform = .identity }
     }

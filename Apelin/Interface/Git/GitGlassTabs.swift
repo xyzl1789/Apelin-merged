@@ -15,15 +15,11 @@ final class GitGlassTabs: UIView {
     private let glass = UIVisualEffectView()
     private let row = UIStackView()
     private var buttons: [UIButton] = []
+    private var observer: NSObjectProtocol?
 
     init(items: [Item]) {
         super.init(frame: .zero)
 
-        if #available(iOS 26.0, *) {
-            glass.effect = UIGlassEffect(style: .regular)
-        } else {
-            glass.effect = UIBlurEffect(style: .systemThickMaterial)
-        }
         glass.layer.cornerRadius = 23
         glass.layer.cornerCurve = .continuous
         glass.clipsToBounds = true
@@ -59,6 +55,34 @@ final class GitGlassTabs: UIView {
             row.addArrangedSubview(button)
         }
         select(0)
+        observer = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main,
+        ) { [weak self] _ in self?.applySurfaceAppearance() }
+        applySurfaceAppearance()
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applySurfaceAppearance()
+    }
+
+    private func applySurfaceAppearance() {
+        let reduced = UIAccessibility.isReduceTransparencyEnabled
+        let contrast = traitCollection.accessibilityContrast == .high
+        glass.layer.borderWidth = reduced || contrast ? Hairline.length(for: self) : 0
+        glass.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+        if reduced {
+            glass.effect = nil
+            glass.backgroundColor = .secondarySystemGroupedBackground
+        } else {
+            glass.backgroundColor = .clear
+            if #available(iOS 26.0, *) { glass.effect = UIGlassEffect(style: .regular) }
+            else { glass.effect = UIBlurEffect(style: .systemThickMaterial) }
+        }
     }
 
     @available(*, unavailable)

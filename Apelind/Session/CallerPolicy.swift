@@ -105,6 +105,8 @@ enum CallerPolicy {
         // (AgentReleaseRules).
         .distributionRelease,
         .agentRunCode,
+        // 只读目录与派发自己的已审批输入；发布／领取／回复仍只属于主应用。
+        .agentPluginCatalog, .agentPluginDispatch,
         // The project's other conversations (AgentConversations): AgentHandler
         // keeps an agent to its own project, and to the sessions it opened
         // for abort and close. Approving, steering, agentQueue and compacting stay the app's.

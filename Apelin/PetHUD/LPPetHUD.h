@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+// 桌宠独立渲染层；基于固定上游 Luros 的选择性移植。
+#pragma once
+
+#import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
+#import <stdbool.h>
+#import <stdint.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, LPMood) {
+    LPMoodIdle = 0,
+    LPMoodThinking,
+    LPMoodTyping,
+    LPMoodHappy,
+    LPMoodSad,
+    LPMoodSleeping,
+    LPMoodToolUse,
+    LPMoodWaitingTool,
+    LPMoodNeedsInput,
+    LPMoodRetrying,
+    LPMoodCount
+};
+
+typedef NS_ENUM(NSInteger, LPBuiltinAvatar) {
+    LPBuiltinCat = 0,
+    LPBuiltinGirl,
+    LPBuiltinPony,
+    LPBuiltinWhale,
+    LPBuiltinCount
+};
+
+typedef NS_ENUM(NSInteger, LPEdge) {
+    LPEdgeFree = 0,
+    LPEdgeLeft,
+    LPEdgeRight
+};
+
+typedef NS_ENUM(NSInteger, LPBubbleMode) {
+    LPBubbleSmartTap = 0,
+    LPBubbleManualOnly = 1,
+    LPBubbleTapAutoHide = 2,
+    LPBubbleAlwaysWorking = 3
+};
+
+typedef struct {
+    double size;
+    double x;
+    double y;
+    double fps;
+    double action;
+    double edge;
+    double bubbleMode;
+} LPSettings;
+
+typedef struct {
+    uint32_t contextID;
+    int32_t pid;
+    LPSettings settings;
+    double left, top, width, height;
+    double canvasWidth, canvasHeight;
+    uint32_t frames;
+    uint32_t interactive;
+    uint32_t taps;
+    uint32_t drags;
+    uint32_t dragging;
+    uint32_t agentState;
+} LPReport;
+@interface LPHUDMenuSessionItem : NSObject
+@property (nonatomic, copy) NSString *sessionID;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy, nullable) NSString *project;
+@property (nonatomic, copy) NSString *statusLabel;
+@property (nonatomic) BOOL waitingApproval;
+@property (nonatomic) BOOL isWorking;
+@property (nonatomic) BOOL isFailed;
+@end
+@interface LPHUDQuestionOption : NSObject
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic, copy, nullable) NSString *detail;
+@end
+@interface LPHUDPendingApproval : NSObject
+@property (nonatomic, copy) NSString *sessionID;
+@property (nonatomic, copy) NSString *approvalID;
+@property (nonatomic, copy) NSString *sessionTitle;
+@property (nonatomic, copy) NSString *tool;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *detail;
+@property (nonatomic) BOOL allowsSessionScope;
+@property (nonatomic) BOOL requiresRoot;
+@property (nonatomic, copy, nullable) NSString *questionText;
+@property (nonatomic, copy) NSArray<LPHUDQuestionOption *> *questionOptions;
+@property (nonatomic) BOOL questionMultiple;
+@end
+@interface LPHUDPluginAction : NSObject
+@property (nonatomic, copy) NSString *pluginID;
+@property (nonatomic, copy) NSString *actionID;
+@property (nonatomic, copy) NSString *title;
+@end
+@interface LPHUDResolvedSnapshot : NSObject
+@property (nonatomic) LPMood mood;
+@property (nonatomic, copy) NSString *headline;
+@property (nonatomic, copy) NSString *marqueeText;
+@property (nonatomic, copy, nullable) NSString *badgeText;
+@property (nonatomic) BOOL badgeUrgent;
+@property (nonatomic) BOOL celebrationFlash;
+@property (nonatomic) double focusCompletedAt;
+@property (nonatomic, copy, nullable) NSString *focusSessionID;
+@property (nonatomic, copy) NSArray<LPHUDMenuSessionItem *> *activeSessions;
+@property (nonatomic, strong, nullable) LPHUDPendingApproval *pendingApproval;
+@property (nonatomic, copy) NSArray<LPHUDPluginAction *> *pluginActions;
+@property (nonatomic, copy, nullable) NSString *pluginBubbleID;
+@property (nonatomic, copy, nullable) NSString *pluginBubbleText;
+@property (nonatomic) double pluginBubbleDuration;
+@end
+typedef NSString * _Nonnull (^LPResolveDataRootBlock)(void);
+typedef LPHUDResolvedSnapshot * _Nonnull (^LPResolveSnapshotBlock)(NSString * _Nullable pinnedSessionID,
+                                                                   NSString * _Nullable currentFocusID);
+typedef void (^LPStopSessionBlock)(NSString *sessionID);
+typedef NSArray<NSString *> * _Nonnull (^LPListAvatarIDsBlock)(void);
+typedef NSString * _Nonnull (^LPResolveLocalizedBlock)(NSString *key);
+typedef void (^LPSubmitApprovalBlock)(NSString *sessionID,
+                                      NSString *approvalID,
+                                      BOOL approved,
+                                      BOOL sessionScope,
+                                      NSArray<NSString *> *selectedOptions);
+typedef void (^LPRunPluginActionBlock)(NSString *pluginID, NSString *actionID);
+
+FOUNDATION_EXPORT void LPPetHUDRegisterCallbacks(
+    LPResolveDataRootBlock dataRootBlock,
+    LPResolveSnapshotBlock snapshotBlock,
+    LPStopSessionBlock stopSessionBlock,
+    LPListAvatarIDsBlock listAvatarsBlock,
+    LPResolveLocalizedBlock localizedBlock
+);
+FOUNDATION_EXPORT void LPPetHUDRegisterApprovalCallback(LPSubmitApprovalBlock submitApprovalBlock);
+FOUNDATION_EXPORT void LPPetHUDRegisterPluginActionCallback(LPRunPluginActionBlock runPluginActionBlock);
+typedef BOOL (^LPShouldKeepHUDRunningBlock)(void);
+typedef void (^LPHUDWindowReadyBlock)(BOOL ready);
+FOUNDATION_EXPORT void LPPetHUDRegisterLifecycleCallbacks(LPHUDWindowReadyBlock windowReady,
+                                                         LPShouldKeepHUDRunningBlock shouldKeepRunning);
+FOUNDATION_EXPORT int LPPetHUDRun(BOOL interactive);
+FOUNDATION_EXPORT LPSettings LPDefaultSettings(void);
+FOUNDATION_EXPORT LPSettings LPSanitizeSettings(LPSettings settings);
+FOUNDATION_EXPORT LPSettings LPLoadSettings(void);
+FOUNDATION_EXPORT BOOL LPSaveSettings(LPSettings settings);
+FOUNDATION_EXPORT NSString *LPLoadAvatarID(void);
+FOUNDATION_EXPORT BOOL LPSaveAvatarID(NSString *avatarID);
+FOUNDATION_EXPORT CALayer *LPNewPreviewLayer(void);
+FOUNDATION_EXPORT void LPAnimateLayerWithAvatar(CALayer *layer,
+                                                NSString * _Nullable avatarID,
+                                                LPMood mood,
+                                                double fps,
+                                                BOOL reduceMotion,
+                                                LPEdge edge,
+                                                NSString * _Nullable petsRootPath);
+FOUNDATION_EXPORT void LPClearExternalAvatarCache(void);
+
+typedef NS_OPTIONS(uint32_t, LPFieldMask) {
+    LPFieldSize       = 1 << 0,
+    LPFieldHorizontal = 1 << 1,
+    LPFieldVertical   = 1 << 2,
+    LPFieldRate       = 1 << 3,
+    LPFieldAction     = 1 << 4,
+    LPFieldEdge       = 1 << 5,
+    LPFieldBubbleMode = 1 << 6,
+    LPFieldPosition   = LPFieldHorizontal | LPFieldVertical,
+    LPFieldAll        = LPFieldSize | LPFieldPosition | LPFieldRate | LPFieldAction | LPFieldEdge | LPFieldBubbleMode
+};
+
+NS_ASSUME_NONNULL_END

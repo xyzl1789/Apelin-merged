@@ -36,6 +36,24 @@ public enum XcodeProject {
         guard !project.products.isEmpty else {
             throw ProjectFiles.Refused(description: "\(name) 没有可构建的产物")
         }
+        for (configuration, options) in [("Debug", project.configurations.Debug.obfuscation),
+                                         ("Release", project.configurations.Release.obfuscation)] {
+            guard options?.autoObjCRename != true else {
+                throw ProjectFiles.Refused(description: "\(configuration) 使用设备端自动 Objective-C 改名，暂不支持导出；不能生成静默忽略映射和排除规则的工程。")
+            }
+            guard options?.stringEncryption != true else {
+                throw ProjectFiles.Refused(description: "\(configuration) 使用设备端 LLVM 字符串加密，暂不支持导出；不能生成静默忽略字符串保护的工程。")
+            }
+            guard !BasicProtection.rewritesIR(options) else {
+                throw ProjectFiles.Refused(description: "\(configuration) 使用设备端 IR 变换，暂不支持导出；不能生成静默忽略控制流或指令保护的工程。")
+            }
+            guard options?.cxxObfusheader != true else {
+                throw ProjectFiles.Refused(description: "\(configuration) 使用设备端 obfusheader 暂存头，暂不支持导出；不能生成静默忽略 C++ 保护的工程。")
+            }
+            guard ProtectionFiles.references(options).isEmpty else {
+                throw ProjectFiles.Refused(description: "\(configuration) 使用设备端外部保护输入，暂不支持安全导出；不能生成静默忽略映射头或编译插件的工程。")
+            }
+        }
         let folder = folderName(name)
         let bundle = root.appendingPathComponent(folder + ".xcodeproj", isDirectory: true)
         var info = stat()
@@ -576,6 +594,7 @@ private final class Builder {
         flags += (product.weakFrameworks ?? []).flatMap { ["-weak_framework", $0] }
         flags += (product.libraries ?? []).map { "-l" + $0 }
         flags += configuration.linkFlags ?? []
+        if configuration.obfuscation?.deadStrip == true { flags += ["-Wl,-dead_strip"] }
         out.append(("OTHER_LDFLAGS", .list(flags)))
 
         var libraries = ["$(inherited)"]
@@ -597,11 +616,40 @@ private final class Builder {
         if let flags = configuration.cFlags, !flags.isEmpty {
             out.append(("OTHER_CFLAGS", .list(flags)))
         }
-        if let flags = configuration.cxxFlags, !flags.isEmpty {
-            out.append(("OTHER_CPLUSPLUSFLAGS", .list(flags)))
+        let cxxFlags = (configuration.cxxFlags ?? []) + BasicProtection.cxxFlags(configuration.obfuscation)
+        if !cxxFlags.isEmpty {
+            out.append(("OTHER_CPLUSPLUSFLAGS", .list(cxxFlags)))
         }
-        if let flags = configuration.swiftFlags, !flags.isEmpty {
-            out.append(("OTHER_SWIFT_FLAGS", .list(flags)))
+        var swiftFlags = configuration.swiftFlags ?? []
+        if (try? project.cxxInteropSettings(for: product).enabled) == true {
+            swiftFlags += BasicProtection.cxxFlags(configuration.obfuscation).flatMap { ["-Xcc", $0] }
+        }
+        if !swiftFlags.isEmpty {
+            out.append(("OTHER_SWIFT_FLAGS", .list(swiftFlags)))
+        }
+        if let reflection = configuration.obfuscation?.swiftReflection {
+            let level: String
+            switch reflection {
+            case .full: level = "all"
+            case .withoutNames: level = "without-names"
+            case .none: level = "none"
+            }
+            out.append(("SWIFT_REFLECTION_METADATA_LEVEL", .text(level)))
+        }
+        if configuration.obfuscation?.deadStrip == true {
+            out.append(("DEAD_CODE_STRIPPING", .text("YES")))
+        }
+        if configuration.obfuscation?.stripAll == true {
+            // 沿用产物已有步骤；无 strip 不额外引入裁剪，debug 样式仍保留。
+            for step in project.build.steps {
+                guard case let .strip(id, style) = step, id == product.id else { continue }
+                let full = product.type == .app || product.type == .executable
+                let stripStyle = style == .debug ? "debugging" : full ? "all" : "non-global"
+                out.append(("STRIP_STYLE", .text(stripStyle)))
+                out.append(("DEPLOYMENT_POSTPROCESSING", .text("YES")))
+                out.append(("STRIP_INSTALLED_PRODUCT", .text("YES")))
+                break
+            }
         }
         if let path = product.infoPlist {
             out.append(("INFOPLIST_FILE", .text(path)))

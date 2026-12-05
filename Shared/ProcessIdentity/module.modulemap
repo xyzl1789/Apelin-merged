@@ -1,0 +1,4 @@
+module CAppProcessIdentity {
+    header "ProcessIdentity.h"
+    export *
+}

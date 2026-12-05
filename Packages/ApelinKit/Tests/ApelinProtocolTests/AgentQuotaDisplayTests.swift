@@ -145,6 +145,26 @@ final class AgentQuotaDisplayTests: XCTestCase {
         XCTAssertNil(balance.expiresAt)
     }
 
+    func testCodexSpendLimitNeverProjectsAsAvailableCredits() {
+        var quota = snapshot("42.5", currency: nil, unit: "积分")
+        quota.provider = .openAICodex
+        quota.balances[0].id = "codex-credits"
+        quota.balances.insert(AgentQuotaBalance(id: "codex-spend-control", unitLabel: "积分", total: 1000, used: 100, remaining: 900), at: 0)
+        quota.balances.append(AgentQuotaBalance(id: "codex-monthly-usage", unitLabel: "积分", used: 100, isUnlimited: true))
+        let record = AgentQuotaDisplayRecord(accountID: "openai-codex#2", snapshot: quota)
+        XCTAssertEqual(record.balances.count, 1)
+        XCTAssertEqual(record.balances.first?.amount, "42.5")
+        XCTAssertEqual(record.balances.first?.currency, "积分")
+        XCTAssertEqual(record.snapshot.balances.count, 3)
+
+        quota.balances.removeAll { $0.id == "codex-credits" }
+        quota.windows = [AgentQuotaWindow(id: "fiveHour", label: "5 小时", usedPercent: 20)]
+        let windows = AgentQuotaDisplayRecord(accountID: "openai-codex#2", snapshot: quota)
+        XCTAssertEqual(windows.balances.count, 1)
+        XCTAssertEqual(windows.balances.first?.currency, "%")
+        XCTAssertEqual(windows.balances.first?.amount, "80")
+    }
+
     func testPersistenceRoundTripKeepsDecimalAndTimestamp() throws {
         let record = AgentQuotaDisplayRecord(accountID: "deepseek#2", snapshot: snapshot("1234567890123456.123456789"))
         let restored = try JSONDecoder().decode(AgentQuotaDisplayRecord.self, from: JSONEncoder().encode(record))

@@ -32,20 +32,56 @@ final class ChatMarkdownView: MarkdownStreamView {
         maxBatches: 32,
     )
 
+    var onDocumentApplied: (() -> Void)?
+    private var appliedSize: UIContentSizeCategory?
+    private static var sharedTheme: (size: UIContentSizeCategory, theme: MarkdownTheme)?
+    private static var documents: [UUID: (text: String, theme: MarkdownTheme, content: MarkdownContent)] = [:]
+    private static var documentOrder: [UUID] = []
+
+    static func forgetDocuments() {
+        documents.removeAll(keepingCapacity: true)
+        documentOrder.removeAll(keepingCapacity: true)
+    }
+
+    func document(id: UUID, text: String) -> MarkdownContent {
+        if let cached = Self.documents[id], cached.text == text, cached.theme == theme {
+            return cached.content
+        }
+        let content = MarkdownContent(markdown: text, theme: theme)
+        if Self.documents[id] == nil {
+            if Self.documentOrder.count == 12 { Self.documents[Self.documentOrder.removeFirst()] = nil }
+            Self.documentOrder.append(id)
+        }
+        Self.documents[id] = (text, theme, content)
+        return content
+    }
+
+    /// 离屏测量与显示使用同一份主题；调大系统字号后重新创建字体。
+    @discardableResult
+    func refreshTextSize() -> Bool {
+        let size = UIApplication.shared.preferredContentSizeCategory
+        guard appliedSize != size else { return false }
+        if Self.sharedTheme?.size != size {
+            var style = MarkdownTheme.default
+            style.fonts = MarkdownTheme().fonts
+            style.colors.selectionBackground = nil
+            style.spacings.paragraph = Self.blockSpacing
+            style.spacings.list = 0
+            style.colors.codeBackground = Self.halved(style.colors.codeBackground)
+            Self.sharedTheme = (size, style)
+        }
+        if let shared = Self.sharedTheme { theme = shared.theme }
+        appliedSize = size
+        return true
+    }
+
     convenience init() {
         self.init(viewProvider: ReusableViewProvider())
     }
 
     override init(viewProvider: ReusableViewProvider) {
         super.init(viewProvider: viewProvider)
-        // A custom highlight color opts Litext out of UIKit's selection handles.
-        // Let the system draw selection just as it does in other read-only text.
-        theme.colors.selectionBackground = nil
-        theme.spacings.paragraph = Self.blockSpacing
-        theme.spacings.list = 0
-        // Inline code is quieter than the text around it: half its colours'
-        // opacity. Code blocks have their own background and are left alone.
-        theme.colors.codeBackground = Self.halved(theme.colors.codeBackground)
+        refreshTextSize()
         // Code blocks and table cells copy this configuration, so text
         // streamed into them is revealed the same way.
         animator = LTXFadeInAnimator(configuration: Self.reveal)
@@ -65,6 +101,7 @@ final class ChatMarkdownView: MarkdownStreamView {
 
     /// 搜索状态变化（或行被重配、文档被重建）后刷新高亮。
     func setSearchHighlight(_ state: ChatSearchHighlightCenter.State?) {
+        guard searchState != state else { return }
         searchState = state
         refreshSearchHighlight()
         // 文本没变时 Litext 不会因赋值重绘，显式要求一次重绘。
@@ -94,9 +131,10 @@ final class ChatMarkdownView: MarkdownStreamView {
         while text.length > 0, [10, 13].contains((text.string as NSString).character(at: text.length - 1)) {
             text.deleteCharacters(in: NSRange(location: text.length - 1, length: 1))
         }
-        // `colors.code` also colours a code block's plain text, so only the
-        // inline runs, set in the inline code font, take the halved colour.
-        let inlineCodeColor = Self.halved(theme.colors.code)
+        // 仅行内代码使用语义次要文字色；高对比度下用正文色，不再简单减半透明度。
+        let inlineCodeColor = UIColor { traits in
+            traits.accessibilityContrast == .high ? .label : .secondaryLabel
+        }
         text.enumerateAttribute(.font, in: NSRange(location: 0, length: text.length)) { font, range, _ in
             guard let font = font as? UIFont, font == theme.fonts.codeInline else { return }
             text.addAttribute(.foregroundColor, value: inlineCodeColor, range: range)
@@ -160,6 +198,7 @@ final class ChatMarkdownView: MarkdownStreamView {
         }
         spokenTextIsCurrent = false
         updateSpokenText()
+        onDocumentApplied?()
     }
 
     override func didMoveToWindow() {

@@ -993,6 +993,15 @@ actor EventRelay {
                 resolved.append((TaskEvent.stateKind, .object(["state": .string(TaskState.running.rawValue)])))
             }
             return resolved
+        case let .pluginDiagnostic(message):
+            return [("pluginDiagnostic", .object(["message": .string(message)]))]
+        case let .pluginAnnotation(invocation, resultJSON):
+            return [("pluginAnnotation", .object([
+                "requestID": .string(invocation.requestID.uuidString), "sessionID": .string(invocation.sessionID),
+                "toolCallID": .string(invocation.toolCallID), "member": .string(invocation.member),
+                "binding": (try? ApelinCore.JSONValue(encoding: invocation.binding)) ?? .null,
+                "resultJSON": .string(resultJSON),
+            ]))]
         case let .notice(title, body):
             var payload: [String: ApelinCore.JSONValue] = ["body": .string(body)]
             if let title {

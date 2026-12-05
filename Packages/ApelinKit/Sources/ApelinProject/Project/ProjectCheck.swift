@@ -150,6 +150,9 @@ public struct ProjectCheck: Sendable {
         // asked about.
         var compilesSwift = !(project.swiftModules ?? []).isEmpty
         var usesCXXInterop = false
+        var usesCXX = false
+        var usesObjC = false
+        var compilesClang = false
         for (index, product) in project.products.enumerated() {
             let field = "/products/\(index)"
             var languages: Set<SourceLanguage> = []
@@ -169,6 +172,9 @@ public struct ProjectCheck: Sendable {
                         continue
                     }
                     languages.insert(language)
+                    usesCXX = usesCXX || language.isCXX
+                    usesObjC = usesObjC || language.isObjC
+                    compilesClang = compilesClang || language != .swift
                 }
             }
             if languages.contains(.swift) {
@@ -455,6 +461,91 @@ public struct ProjectCheck: Sendable {
                     + "it uses an instruction its CPU lacks (FEAT_SHA3, from the A13 on); put the C++ behind a C facade",
                 field: "/products",
             )
+        }
+        for (name, config) in [("Debug", project.configurations.Debug), ("Release", project.configurations.Release)] {
+            guard let options = config.obfuscation else { continue }
+            let base = "/configurations/\(name)/obfuscation"
+            for reference in ProtectionFiles.references(options) {
+                do {
+                    _ = try ProtectionFiles.read(reference, in: root)
+                } catch {
+                    add("project.obfuscation.input", .error, String(describing: error),
+                        file: reference.path, field: "\(base)/\(reference.field)")
+                }
+            }
+            if options.objcHeaderMap != nil, !usesObjC {
+                add("project.obfuscation.objcHeaderMapUnused", .error,
+                    "映射头只用于 Objective-C／Objective-C++，当前项目没有相应源码。",
+                    field: "\(base)/objcHeaderMap")
+            }
+            if !(options.clangPassPlugins ?? []).isEmpty, !compilesClang {
+                add("project.obfuscation.clangPassPluginUnused", .error,
+                    "Clang pass 插件需要 C、C++、Objective-C 或 Objective-C++ 源码。",
+                    field: "\(base)/clangPassPlugins")
+            }
+            if !(options.swiftPassPlugins ?? []).isEmpty {
+                if !compilesSwift {
+                    add("project.obfuscation.swiftPassPluginUnused", .error,
+                        "Swift pass 插件需要 Swift 源码或项目自带的 Swift 模块。",
+                        field: "\(base)/swiftPassPlugins")
+                }
+                if !ProtectionFiles.supportsSwiftPassPlugins(version: toolchain?.swiftRequirements?.version) {
+                    add("environment.toolchain.swiftPassPluginUnsupported", .error,
+                        "Swift pass 插件要求工具链明确登记 Swift 6.0 或更新版本；不能从 CLT 版本推断支持。",
+                        field: "\(base)/swiftPassPlugins", fixes: ["rebindToolchain"])
+                }
+            }
+            if !(options.clangPassPlugins ?? []).isEmpty || !(options.swiftPassPlugins ?? []).isEmpty {
+                add("project.obfuscation.pluginExecution", .warning,
+                    "编译插件会在编译器进程内执行本地代码，不是沙盒插件；只使用可信且匹配该编译器 ABI 的插件。",
+                    field: base)
+            }
+            if options.cxxObfusheader == true {
+                if !usesCXX && !usesCXXInterop {
+                    add("project.obfuscation.cxxObfusheaderUnused", .error,
+                        "obfusheader 需要 C++、Objective-C++ 源码或 Swift C++ 互操作。",
+                        field: "\(base)/cxxObfusheader")
+                }
+                for (pIndex, product) in project.products.enumerated()
+                    where product.cxxStandard == "c++11" || product.cxxStandard == "gnu++11"
+                {
+                    add("project.obfuscation.cxxObfusheaderStandard", .error,
+                        "obfusheader 需要 C++14 或更高标准，\(product.id) 当前为 \(product.cxxStandard ?? "")。",
+                        field: "/products/\(pIndex)/cxxStandard")
+                }
+            }
+            if options.stringEncryption == true {
+                add("project.obfuscation.stringEncryption", .warning,
+                    "字符串加密只改写可安全识别的私有 IR 常量；运行时元数据、日志格式和无法完整解析的常量会保留，整次构建不复用缓存。",
+                    field: "\(base)/stringEncryption")
+            }
+            if options.autoObjCRename == true {
+                if !usesObjC {
+                    add("project.obfuscation.autoObjCRenameUnused", .error,
+                        "自动改名需要 Objective-C 或 Objective-C++ 源码。", field: "\(base)/autoObjCRename")
+                }
+                if compilesSwift {
+                    add("project.obfuscation.autoObjCRenameSwift", .error,
+                        "自动改名暂不支持 Swift 混编或 Swift 模块；未验证的桥接接口不能自动改名。", field: "\(base)/autoObjCRename")
+                }
+                add("project.obfuscation.autoObjCRename", .warning,
+                    "自动改名会改变运行时名称。已知的系统、资源、属性及字符串引用会被排除，但运行时拼接、远程配置或预编译库中的引用仍须手工排除并验证；整次构建不复用缓存。", field: base)
+            }
+            if BasicProtection.rewritesIR(options) {
+                add("project.obfuscation.irRewrite", .warning,
+                    "IR 变换停用编译缓存，只处理可识别的标量指令及分支；特殊函数可能保持原样。编译器版本不兼容时构建直接失败，不回退到未保护对象。",
+                    field: base)
+            }
+            if options.hideInlines == true, !usesCXX, !usesCXXInterop {
+                add("project.obfuscation.hideInlinesUnused", .warning,
+                    "已设置内联隐藏，但项目不编译 C++、Objective-C++，也未启用 C++ 互操作。",
+                    field: "/configurations/\(name)/obfuscation/hideInlines")
+            }
+            if let reflection = options.swiftReflection, reflection != .full, !compilesSwift {
+                add("project.obfuscation.swiftReflectionUnused", .warning,
+                    "已设置反射控制，但项目没有 Swift 源码。",
+                    field: "/configurations/\(name)/obfuscation/swiftReflection")
+            }
         }
         let sdk = (try? registry.sdk(project.environment.sdk.id)) ?? nil
         if let sdk {

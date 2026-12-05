@@ -5,9 +5,9 @@
 	jailbroken device. Changing this file changes the build description, so
 	under Confirm the next build is reviewed.
 
-	platform-application and no-sandbox: an ad-hoc signed app outside any
-	container. Add com.apple.private.security.storage.AppBundles and
-	.AppDataContainers only if the app reads other apps' bundles or data.
+	platform-application：越狱设备上以 adhoc 签名运行的应用身份。
+	不默认授予 no-sandbox：它会阻止 WKWebView 内容进程启动；仅按实际用途
+	添加访问其他应用 bundle 或数据容器所需的存储权限。
 
 	The IOKit user-client classes name the GPU and what sits beside it. A
 	bootstrap withholds them from an ad-hoc signed binary until they are
@@ -22,8 +22,6 @@
 	<key>application-identifier</key>
 	<string>{{bundleID}}</string>
 	<key>platform-application</key>
-	<true/>
-	<key>com.apple.private.security.no-sandbox</key>
 	<true/>
 	<key>com.apple.security.iokit-user-client-class</key>
 	<array>

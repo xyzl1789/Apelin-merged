@@ -41,7 +41,8 @@ PACKAGE_SKIP_AUTO_EMBEDDING_STATIC_BINARY_FRAMEWORKS = YES
 // C module maps that Swift needs on the include path — the XPC constant shim
 // among them. A directory named here is not a compile-sources group; it is a
 // header the importer finds.
-SWIFT_INCLUDE_PATHS = $(inherited) $(SRCROOT)/Shared/XPCShim
+SWIFT_INCLUDE_PATHS = $(inherited) $(SRCROOT)/Shared/XPCShim $(SRCROOT)/Shared/ProcessIdentity $(SRCROOT)/Shared/PetControl
+HEADER_SEARCH_PATHS = $(inherited) $(SRCROOT)/Shared/ProcessIdentity $(SRCROOT)/Shared/PetControl
 
 // The string catalogue's settings, for every target rather than the app's
 // alone: this file is the project's only one, and the daemon and the workers

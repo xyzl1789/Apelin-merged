@@ -80,5 +80,20 @@ func checkTraceStep() {
     let step = ChatMessage(role: .tool, text: "List files")
     standIn.trace = [step, step, ChatMessage(role: .tool, text: "Search files")]
     precondition(TraceStep.messages(of: standIn).map(\.text) == ["List files", "Search files"], "each id once")
+    let pluginEvents = Array(events.prefix(7)) + [
+        event(8, "pluginAnnotation", ["binding": .object(["pluginID": .string("test.plugin")]),
+            "member": .string("PostToolUse"), "resultJSON": .string("合成插件附注，不是真实输出")]),
+        event(9, "pluginDiagnostic", ["message": .string("附注失败不改变原工具结果")]),
+        event(10, "message", ["text": .string("Done")]), event(11, "finished"),
+    ]
+    let withPlugins = ChatTranscript(events: pluginEvents, attachment: { _ in nil })
+    let separated = withPlugins.messages.flatMap { TraceStep.messages(of: $0) }
+    let original = separated.first { $0.tool == "file_read" }
+    precondition(original?.detail.contains("# Demo") == true)
+    precondition(original?.detail.contains("合成插件附注") == false, "插件不能替换或混入原工具结果")
+    precondition(separated.contains { $0.tool == "plugin_annotation" && $0.detail.contains("test.plugin") == false && $0.text.contains("test.plugin") })
+    precondition(separated.contains { $0.tool == "plugin_diagnostic" })
+    precondition(separated.allSatisfy { $0.failure == nil }, "插件诊断不是会话失败")
+    precondition(!withPlugins.isWorking, "插件附注不重启已结束会话")
     print("ok: the trace lists each step by its kind over a line of its detail, and opens only what has more")
 }

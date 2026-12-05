@@ -43,7 +43,10 @@ final class SettingsViewController: TableController {
         case storage
         /// Settings ▸ Plugins: the WeChat ClawBot channel.
         case weChat
+        /// 本机 JS 计算插件，与微信渠道和开发扩展分开。
+        case jsPlugins
         case foregroundBackground
+        case petHUD
         case git
         case about
     }
@@ -75,6 +78,7 @@ final class SettingsViewController: TableController {
                     ? String(localized: "On")
                     : String(localized: "Off")
                 case .mcpServers: Preferences.MCPServers.snapshot.servers.items.filter(\.enabled).count.formatted()
+                case .petHUD: LPLoadEnabled() ? "已开启" : "已关闭"
                 case .weChat: channelSummary
                 case .memories: memorySummary
                 default: nil
@@ -88,6 +92,8 @@ final class SettingsViewController: TableController {
     /// Whether the WeChat channel is on, as the background service has it.
     @objc private dynamic var channelSummary: String?
     private var loader: Task<Void, Never>?
+    private var pluginFooter: UIView?
+    private var originalPluginFooter: UIView?
 
     init() {
         super.init(style: .insetGrouped)
@@ -113,9 +119,13 @@ final class SettingsViewController: TableController {
                     title: String(localized: "Report a Problem"),
                     image: UIImage(systemName: "exclamationmark.bubble"),
                 ) { _ in Self.reportProblem() },
+                UIDeferredMenuElement.uncached { [weak self] completion in
+                    completion(PluginUISlotManager.shared.menuItems(slot: "settings.more", from: self))
+                },
             ]),
         ).then { $0.accessibilityLabel = String(localized: "More") }
         updateRows()
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginFooter), name: .apelinPluginUIChanged, object: nil)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(updateRows),
@@ -126,10 +136,51 @@ final class SettingsViewController: TableController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PluginGlobalUIEngine.shared.attach(self)
+        reloadPluginFooter()
         dataSource.beginLoad()
         updateRows()
         loadMemorySummary()
         loadChannelSummary()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        sizePluginFooter()
+    }
+    @objc(apelin_reloadPluginFooter) private dynamic func reloadPluginFooter() {
+        guard isViewLoaded else { return }
+        let items = PluginUISlotManager.shared.items("settings")
+        guard !items.isEmpty else {
+            if tableView.tableFooterView === pluginFooter { tableView.tableFooterView = originalPluginFooter }
+            pluginFooter = nil; originalPluginFooter = nil
+            return
+        }
+        if pluginFooter == nil { originalPluginFooter = tableView.tableFooterView }
+        let footer = UIView()
+        let rows = UIStackView()
+        rows.axis = .vertical; rows.spacing = 10; rows.translatesAutoresizingMaskIntoConstraints = false
+        let title = UILabel()
+        title.text = "插件自述设置（不替代应用设置）"
+        title.font = .preferredFont(forTextStyle: .footnote)
+        title.adjustsFontForContentSizeCategory = true; title.numberOfLines = 0
+        rows.addArrangedSubview(title)
+        for (instance, item) in items { rows.addArrangedSubview(PluginUIControlRow(instance: instance, item: item)) }
+        footer.addSubview(rows)
+        NSLayoutConstraint.activate([
+            rows.topAnchor.constraint(equalTo: footer.topAnchor, constant: 16), rows.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -16),
+            rows.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16), rows.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -16)
+        ])
+        pluginFooter = footer
+        tableView.tableFooterView = footer
+        sizePluginFooter()
+    }
+    @objc(apelin_sizePluginFooter) private dynamic func sizePluginFooter() {
+        guard let footer = pluginFooter, tableView.tableFooterView === footer, tableView.bounds.width > 0 else { return }
+        let width = tableView.bounds.width
+        let size = footer.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let frame = CGRect(x: 0, y: 0, width: width, height: ceil(size.height))
+        if footer.frame != frame { footer.frame = frame; tableView.tableFooterView = footer }
     }
 
     /// The channel's switch, read from the service that holds it: the page
@@ -148,7 +199,7 @@ final class SettingsViewController: TableController {
         case .chat: [.preferences]
         case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills]
         case .environment: [.toolchain, .sdks, .apps, .templates]
-        case .other: [.storage, .git, .weChat, .foregroundBackground]
+        case .other: [.storage, .git, .weChat, .jsPlugins, .foregroundBackground, .petHUD]
         case .about: [.about]
         }
     }
@@ -245,6 +296,12 @@ final class SettingsViewController: TableController {
         case .foregroundBackground:
             content.text = "后台运行"
             content.leadingGlyph(.background)
+        case .petHUD:
+            content.text = String(localized: "桌宠", table: "PetHUD")
+            content.leadingGlyph(.petHUD)
+        case .jsPlugins:
+            content.text = "JS 插件"
+            content.leadingGlyph(.plugins)
         case .weChat:
             content.text = String(localized: "WeChat ClawBot")
             content.leadingGlyph(.channel)
@@ -281,7 +338,9 @@ final class SettingsViewController: TableController {
         case .templates: page = TemplatesController()
         case .storage: page = StorageController()
         case .foregroundBackground: page = ForegroundBackgroundController()
+        case .petHUD: page = PetHUDSettingsController()
         case .weChat: page = ChannelController()
+        case .jsPlugins: page = PluginManagerController()
         case .git: page = GitSettingsController()
         case .about: page = AboutController()
         }

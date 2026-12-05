@@ -107,6 +107,10 @@ func checkDocumentHeights() {
     let first = UUID(), second = UUID()
     ChatRowHeights.store(80, id: first, text: "甲乙", width: 320, textSize: "large")
     precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 320, textSize: "large") == 80)
+    ChatRowHeights.store(96, id: first, text: "甲乙丙", width: 320, textSize: "large")
+    precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 320, textSize: "large") == nil)
+    precondition(ChatRowHeights.height(id: first, text: "甲乙丙", width: 320, textSize: "large") == 96,
+                 "相同消息 ID 的新文本替换旧测量")
     precondition(ChatRowHeights.height(id: second, text: "甲乙", width: 320, textSize: "large") == nil)
     precondition(ChatRowHeights.height(id: first, text: "丙丁", width: 320, textSize: "large") == nil)
     precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 280, textSize: "large") == nil)

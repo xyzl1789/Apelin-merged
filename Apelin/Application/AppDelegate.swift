@@ -31,6 +31,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NetworkAccess.start()
         EnabledModels.forgetRetiredProviders()
         ForegroundBackground.start()
+        Task { await PetHUDSupervisor.shared.start() }
+        PluginUISlotManager.shared.start()
+        Task { await PluginSupervisor.shared.startMonitoring() }
+        Task { await PluginAgentBridge.shared.start() }
         ConversationNotices.start()
         // 偏好设置页改外观后，本进程所有 window 跟着变。
         AppAppearance.observe()

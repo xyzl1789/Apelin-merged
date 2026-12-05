@@ -34,6 +34,7 @@ final class ChatController: UIViewController {
     @objc dynamic private var openingQueueEditor = false
     private let composer = ComposerView()
     private let topBlur = ChatTopBlurView()
+    private let pluginOverlays = PluginOverlayHostView(frame: .zero)
     private let liveActivityPinButton = UIBarButtonItem(
         image: UIImage(systemName: "pin"), style: .plain, target: nil, action: nil,
     )
@@ -78,6 +79,31 @@ final class ChatController: UIViewController {
     private var followedTurn: UUID?
     /// 自动压缩请求仍在等待；防重快照保存在会话记录，不随页面销毁丢失。
     private var autoCompacting: Set<UUID> = []
+    /// 每秒最多刷新一次的流式 UI 不应每批都读取和解码所有 Todo 列表。
+    private struct TodoFileStamp: Equatable {
+        let device: NSNumber
+        let inode: NSNumber
+        let modified: Date
+        let size: NSNumber
+
+        init?(_ url: URL) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let device = attributes[.systemNumber] as? NSNumber,
+                  let inode = attributes[.systemFileNumber] as? NSNumber,
+                  let modified = attributes[.modificationDate] as? Date,
+                  let size = attributes[.size] as? NSNumber else { return nil }
+            self.device = device
+            self.inode = inode
+            self.modified = modified
+            self.size = size
+        }
+    }
+    private struct TodoCache {
+        let sessionID: String
+        let stamp: TodoFileStamp
+        let list: TodoList
+    }
+    private var todoCache: TodoCache?
     /// The request the composer shows in place of the input, and the
     /// conversation its Stop stops. Each change to either lays the whole
     /// window out on the composer's spring, so the composer is told only of
@@ -174,6 +200,7 @@ final class ChatController: UIViewController {
                             self?.showTeam()
                         })
                     }
+                    items.append(contentsOf: PluginUISlotManager.shared.menuItems(slot: "chat.more", from: self))
                     completion(items)
                 },
             )
@@ -318,8 +345,16 @@ final class ChatController: UIViewController {
             name: UIApplication.didBecomeActiveNotification,
             object: nil,
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applyTransparencyPreferences),
+            name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil,
+        )
         updateModelSelection()
         view.addSubview(composer)
+        view.addSubview(pluginOverlays)
+        NotificationCenter.default.addObserver(self, selector: #selector(layoutPluginOverlays), name: .apelinPluginUIChanged, object: nil)
         composer.snp.makeConstraints { make in
             if #available(iOS 17.0, *) {
                 // Above a keyboard, the gap the bands keep between
@@ -342,23 +377,9 @@ final class ChatController: UIViewController {
         }
         addWelcome()
 
-        var latestConfiguration: UIButton.Configuration
-        if #available(iOS 26, *) {
-            latestConfiguration = .glass()
-        } else {
-            latestConfiguration = .plain()
-            latestConfiguration.background.customView = UIVisualEffectView(
-                effect: UIBlurEffect(style: .systemMaterial),
-            )
-        }
-        latestConfiguration.image = UIImage(systemName: "chevron.down")
-        latestConfiguration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-            pointSize: 17,
-            weight: .semibold,
+        latestMessageButton.configuration = Self.latestButtonConfiguration(
+            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled
         )
-        latestConfiguration.baseForegroundColor = .label
-        latestConfiguration.cornerStyle = .capsule
-        latestMessageButton.configuration = latestConfiguration
         latestMessageButton.accessibilityLabel = String(localized: "Scroll to latest message")
         latestMessageButton.isHidden = true
         latestMessageButton.alpha = 0
@@ -409,6 +430,32 @@ final class ChatController: UIViewController {
         view.addSubview(rulerVeil)
         view.bringSubviewToFront(messageRuler)
         view.accessibilityCustomRotors = [yourMessagesRotor()]
+        applyTransparencyPreferences()
+    }
+
+    private static func latestButtonConfiguration(reduceTransparency: Bool) -> UIButton.Configuration {
+        var configuration: UIButton.Configuration
+        if reduceTransparency {
+            configuration = .filled()
+            configuration.baseBackgroundColor = .secondarySystemGroupedBackground
+        } else if #available(iOS 26, *) {
+            configuration = .glass()
+        } else {
+            configuration = .plain()
+            configuration.background.customView = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        }
+        configuration.image = UIImage(systemName: "chevron.down")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        configuration.baseForegroundColor = .label
+        configuration.cornerStyle = .capsule
+        return configuration
+    }
+
+    @objc private dynamic func applyTransparencyPreferences() {
+        let reduced = UIAccessibility.isReduceTransparencyEnabled
+        latestMessageButton.configuration = Self.latestButtonConfiguration(reduceTransparency: reduced)
+        rulerVeil.effect = reduced ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
+        rulerVeil.backgroundColor = reduced ? UIColor.pageBackground.withAlphaComponent(0.92) : .clear
     }
 
     private func shareBuildArtifact(_ artifactID: String) {
@@ -585,6 +632,9 @@ final class ChatController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        PluginUISlotManager.shared.setInteractionBlocked(shownApproval != nil)
+        PluginGlobalUIEngine.shared.attach(self)
+        layoutPluginOverlays()
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self
         withdrawNotifications()
@@ -608,6 +658,7 @@ final class ChatController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        pluginOverlays.isHidden = true
         ChatPerformance.stop()
         runReconcile?.cancel()
         runReconcile = nil
@@ -661,6 +712,7 @@ final class ChatController: UIViewController {
         else { return }
         // 字号变化不是消息变化，列表不会经由增量 diff 主动重新配置它们。
         ChatRowHeights.forget()
+        ChatMarkdownView.forgetDocuments()
         for message in shownRows {
             messageList.reconfigureRow(with: message.id)
             messageList.invalidateLayout(forRowWith: message.id)
@@ -824,6 +876,7 @@ final class ChatController: UIViewController {
         }
         updateLatestMessageButton()
         layoutMessageRuler()
+        layoutPluginOverlays()
         // 首次历史显示并完成布局后才撤销标记，超时退出后的下次启动
         // 才能避开同一个页面；这里只保存 UUID，不保存安装根目录。
         if let id = pendingOpeningChat, chat?.id == id,
@@ -946,6 +999,7 @@ final class ChatController: UIViewController {
         // nothing to this one.
         ChatStreamPacing.forget()
         ChatRowHeights.forget()
+        ChatMarkdownView.forgetDocuments()
         defer { isSwitchingChat = false }
         replaceMessageList()
 
@@ -1084,13 +1138,27 @@ final class ChatController: UIViewController {
             composer.setBusy(summary.isWorking)
             composer.queuePanel.show(transcript.pendingMessages, paused: transcript.pendingPaused,
                                      held: transcript.pendingHeld, canSteer: summary.isWorking)
-            // The agent writes the list through a tool; reading it here is what
-            // makes a change the app never saw an event for show up.
+            // Agent 通过工具写入；先比较文件戳，避免每个流式批次都同步解码待办文件。
             if let sessionID = runtime.records[chat.id]?.sessionID {
-                let list = TodoStore(root: DataFolder.app.root).list(for: sessionID)
+                let todoURL = DataFolder.app.root.appendingPathComponent("Todos.json")
+                let stamp = TodoFileStamp(todoURL)
+                let list: TodoList
+                if let stamp, let cached = todoCache,
+                   cached.sessionID == sessionID, cached.stamp == stamp
+                {
+                    list = cached.list
+                } else {
+                    todoCache = nil
+                    let loaded = try? TodoStore(root: DataFolder.app.root).readList(for: sessionID)
+                    list = loaded ?? TodoList()
+                    if let loaded, let stamp, TodoFileStamp(todoURL) == stamp {
+                        todoCache = TodoCache(sessionID: sessionID, stamp: stamp, list: loaded)
+                    }
+                }
                 let shown = TodoListHiding.isHidden(list, for: sessionID) ? TodoList() : list
                 composer.todoPanel.show(shown, for: sessionID)
             } else {
+                todoCache = nil
                 composer.todoPanel.show(TodoList(), for: nil)
             }
             // The conversation's project decides what an `@` can offer; a
@@ -1224,9 +1292,21 @@ final class ChatController: UIViewController {
         }
     }
 
+    @objc(apelin_layoutPluginOverlays) private dynamic func layoutPluginOverlays() {
+        guard isViewLoaded else { return }
+        let top = view.safeAreaInsets.top
+        let bottom = min(composer.frame.minY - 12, view.bounds.height - view.safeAreaInsets.bottom)
+        pluginOverlays.frame = CGRect(x: view.safeAreaInsets.left, y: top,
+            width: max(0, view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right), height: max(0, bottom - top))
+        pluginOverlays.show(screen: "ChatController", allowed: shownApproval == nil && view.window != nil &&
+            navigationController?.topViewController === self && presentedViewController == nil && navigationController?.presentedViewController == nil)
+    }
+
     private func showApproval(_ request: ChatMessage?) {
         guard request != shownApproval else { return }
         shownApproval = request
+        PluginUISlotManager.shared.setInteractionBlocked(request != nil)
+        layoutPluginOverlays()
         composer.showApproval(request)
     }
 

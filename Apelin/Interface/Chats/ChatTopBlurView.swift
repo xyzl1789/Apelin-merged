@@ -24,6 +24,8 @@ final class ChatTopBlurView: UIView {
     /// 盖在 material 之上、向下淡出的本页颜色：单靠系统的磨砂在亮图片上
     /// 仍是透明的，这一层让顶栏读作页面的磨砂边缘，而不是看穿它的窗口。
     private var veil: TintVeil?
+    private var variableBlurFilter: NSObject?
+    private var transparencyObserver: NSObjectProtocol?
 
     private func installStandardBlur() {
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
@@ -51,6 +53,12 @@ final class ChatTopBlurView: UIView {
         isAccessibilityElement = false
         backgroundColor = .clear
         frost.locations = [0, 1]
+        transparencyObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.updateFrost()
+        }
         defer {
             // 底色仍在普通图层上，保留冷启动首帧的修复。
             layer.addSublayer(frost)
@@ -81,7 +89,12 @@ final class ChatTopBlurView: UIView {
         filter.setValue(5.0, forKey: "inputRadius")
         filter.setValue(mask.cgImage, forKey: "inputMaskImage")
         filter.setValue(true, forKey: "inputNormalizeEdges")
-        backdrop.layer.filters = [filter]
+        variableBlurFilter = filter
+        updateFrost()
+    }
+
+    deinit {
+        if let transparencyObserver { NotificationCenter.default.removeObserver(transparencyObserver) }
     }
 
     @available(*, unavailable)
@@ -122,21 +135,28 @@ final class ChatTopBlurView: UIView {
                 ChatBackgroundView.over($0, on: ground, opacity: CGFloat(ChatBackground.opacity))
             } ?? ground
         }
-        if material != nil {
-            // 保留默认背景的渐隐磨砂和冷启动底色；页面颜色只在导航栏底边淡出。
+        let reduced = UIAccessibility.isReduceTransparencyEnabled
+        backdrop.isHidden = reduced
+        backdrop.layer.filters = reduced ? nil : variableBlurFilter.map { [$0] }
+        if let material {
+            material.isHidden = reduced
+            // 保留普通图层上的冷启动底色；减少透明度时让大部分顶栏不透明。
             frost.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
-            veil?.gradient.locations = [0, 0.7, 1]
+            veil?.gradient.locations = reduced ? [0, 0.85, 1] : [0, 0.7, 1]
             veil?.gradient.colors = color.map {
                 [
                     $0.cgColor,
-                    $0.withAlphaComponent(0.85).cgColor,
+                    $0.withAlphaComponent(reduced ? 1 : 0.85).cgColor,
                     $0.withAlphaComponent(0).cgColor,
                 ]
             } ?? [UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor]
             return
         }
+        frost.locations = reduced ? [0, 0.85, 1] : [0, 1]
         frost.colors = color.map {
-            [$0.cgColor, $0.withAlphaComponent(0).cgColor]
+            reduced
+                ? [$0.cgColor, $0.cgColor, $0.withAlphaComponent(0).cgColor]
+                : [$0.cgColor, $0.withAlphaComponent(0).cgColor]
         } ?? [UIColor.clear.cgColor, UIColor.clear.cgColor]
     }
 

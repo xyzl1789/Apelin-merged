@@ -85,12 +85,14 @@ public actor QuotaCoordinator {
 
         // 只读缓存模式绝不发起网络请求。
         if mode == .cachedOnly {
-            return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL, now: now)
+            return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL,
+                                     outcome: .cached, now: now)
         }
         // 没有公开接口的提供商仅返回账单入口。
         if !supportsNetworkQuery(account: account, baseURL: baseURL) {
-            let billing = QuotaAdapters.billingOnlySnapshot(poolID: poolID, provider: account.provider, accountLabel: account.accountLabel, baseURL: baseURL, now: now)
+            var billing = QuotaAdapters.billingOnlySnapshot(poolID: poolID, provider: account.provider, accountLabel: account.accountLabel, baseURL: baseURL, now: now)
             store.upsertPool(PersistedQuotaPool(poolID: poolID, endpointKey: endpointKey, snapshot: billing), secretToScrub: account.credentials.access)
+            billing.outcome = .unsupported
             return billing
         }
         // 端点未改变时才复用旧门禁。
@@ -99,31 +101,41 @@ public actor QuotaCoordinator {
                 if let lastManual = existing.lastManualRefreshAt {
                     let debounceUntil = lastManual.addingTimeInterval(Self.manualDebounceInterval)
                     if now < debounceUntil {
-                        return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL, manualDebounceOverride: debounceUntil, now: now)
+                        return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL,
+                                                 manualDebounceOverride: debounceUntil, outcome: .rateLimited, now: now)
                     }
                 }
                 if !force, let brokenUntil = existing.circuitBrokenUntil, now < brokenUntil {
-                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL, nextAllowedOverride: brokenUntil, now: now)
+                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL,
+                                             nextAllowedOverride: brokenUntil, outcome: .rateLimited, now: now)
                 }
             } else {
                 if let brokenUntil = existing.circuitBrokenUntil, now < brokenUntil {
-                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL, nextAllowedOverride: brokenUntil, now: now)
+                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL,
+                                             nextAllowedOverride: brokenUntil, outcome: .rateLimited, now: now)
                 }
                 if let cooldownUntil = existing.cooldownUntil, now < cooldownUntil {
-                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL, nextAllowedOverride: cooldownUntil, now: now)
+                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL,
+                                             nextAllowedOverride: cooldownUntil, outcome: .rateLimited, now: now)
                 }
-                let isSubscription = QuotaPoolIdentity.isOAuthSubscription(account.provider) && !account.usesAPIKey
-                let stalenessInterval: TimeInterval = if !foreground {
-                    Self.backgroundInterval
-                } else if isSubscription {
-                    Self.foregroundSubscriptionInterval
-                } else { Self.foregroundOrdinaryInterval }
-                let lastFetch = foreground
-                    ? (existing.lastForegroundFetchAt ?? existing.snapshot.updatedAt)
-                    : (existing.lastBackgroundFetchAt ?? existing.lastForegroundFetchAt ?? existing.snapshot.updatedAt)
-                if let lastFetch, now.timeIntervalSince(lastFetch) < stalenessInterval {
-                    // 刷新间隔门禁不占用 nextAllowedAt，该字段仅表示冷却和熔断。
-                    return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL, now: now)
+                let hasFigures = !existing.snapshot.windows.isEmpty || !existing.snapshot.balances.isEmpty
+                // 只见套餐名称、没有任何窗口或余额的被动响应，不阻塞第一次主动查询。
+                let canUseStalenessGate = hasFigures || existing.lastForegroundFetchAt != nil || existing.snapshot.source != .passiveHeaders
+                if canUseStalenessGate {
+                    let isSubscription = QuotaPoolIdentity.isOAuthSubscription(account.provider) && !account.usesAPIKey
+                    let stalenessInterval: TimeInterval = if !foreground {
+                        Self.backgroundInterval
+                    } else if isSubscription {
+                        Self.foregroundSubscriptionInterval
+                    } else { Self.foregroundOrdinaryInterval }
+                    let lastFetch = foreground
+                        ? (existing.lastForegroundFetchAt ?? existing.snapshot.updatedAt)
+                        : (existing.lastBackgroundFetchAt ?? existing.lastForegroundFetchAt ?? existing.snapshot.updatedAt)
+                    if let lastFetch, now.timeIntervalSince(lastFetch) < stalenessInterval {
+                        // 刷新间隔门禁不占用 nextAllowedAt，该字段仅表示冷却和熔断。
+                        return projectedSnapshot(existing: existing, account: account, poolID: poolID, baseURL: baseURL,
+                                                 outcome: .cached, now: now)
+                    }
                 }
             }
         }
@@ -170,9 +182,11 @@ public actor QuotaCoordinator {
         }
     }
 
-    private func projectedSnapshot(existing: PersistedQuotaPool?, account: QuotaAccountDescriptor, poolID: String, baseURL: String?, nextAllowedOverride: Date? = nil, manualDebounceOverride: Date? = nil, now: Date) -> AgentQuotaSnapshot {
+    private func projectedSnapshot(existing: PersistedQuotaPool?, account: QuotaAccountDescriptor, poolID: String, baseURL: String?, nextAllowedOverride: Date? = nil, manualDebounceOverride: Date? = nil, outcome: AgentQuotaFetchOutcome? = nil, now: Date) -> AgentQuotaSnapshot {
         guard var snap = existing?.snapshot else {
-            return QuotaAdapters.billingOnlySnapshot(poolID: poolID, provider: account.provider, accountLabel: account.accountLabel, baseURL: baseURL, now: now)
+            var billing = QuotaAdapters.billingOnlySnapshot(poolID: poolID, provider: account.provider, accountLabel: account.accountLabel, baseURL: baseURL, now: now)
+            billing.outcome = outcome
+            return billing
         }
         snap.provider = account.provider
         snap.accountLabel = account.accountLabel ?? snap.accountLabel
@@ -191,6 +205,7 @@ public actor QuotaCoordinator {
             snap.cooldownUntil = cooldownUntil
             snap.nextAllowedAt = snap.nextAllowedAt ?? cooldownUntil
         }
+        snap.outcome = outcome
         return snap
     }
 
@@ -218,9 +233,12 @@ public actor QuotaCoordinator {
                 lastManualRefreshAt: mode == .manualRefresh ? now : existing?.lastManualRefreshAt,
                 consecutiveFailures: 0, cooldownUntil: nil, circuitBrokenUntil: nil)
             generation.performIfCurrent {
-                store.upsertPool(pool, secretToScrub: account.credentials.access)
+                store.upsertPool(pool, secretToScrub: account.credentials.access,
+                    preserveUsageOnEmptyRefresh: account.provider == .openAICodex && !account.usesAPIKey && snap.status == .error)
             }
-            return store.pool(for: poolID)?.snapshot ?? snap
+            var out = store.pool(for: poolID)?.snapshot ?? snap
+            out.outcome = (account.provider == .openAICodex && !account.usesAPIKey && snap.status == .error) ? .failed : .updated
+            return out
         } catch let error as QuotaAdapterError {
             if case .relayProbeExhausted = error, let endpointKey {
                 generation.performIfCurrent {
@@ -261,7 +279,9 @@ public actor QuotaCoordinator {
             generation.performIfCurrent {
                 store.upsertPool(pool, secretToScrub: account.credentials.access)
             }
-            return store.pool(for: poolID)?.snapshot ?? snap
+            var out = store.pool(for: poolID)?.snapshot ?? snap
+            out.outcome = if case .rateLimited = error { .rateLimited } else { .failed }
+            return out
         } catch {
             let failures = (existing?.consecutiveFailures ?? 0) + 1
             let exponent = min(5, max(0, failures - 1))
@@ -288,7 +308,9 @@ public actor QuotaCoordinator {
             generation.performIfCurrent {
                 store.upsertPool(pool, secretToScrub: account.credentials.access)
             }
-            return store.pool(for: poolID)?.snapshot ?? snap
+            var out = store.pool(for: poolID)?.snapshot ?? snap
+            out.outcome = .failed
+            return out
         }
     }
 

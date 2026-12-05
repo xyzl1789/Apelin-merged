@@ -391,7 +391,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `toolchainSelfTest`, `toolchainSetDefault`; `sdkList`,
   `sdkImport`, `sdkRemove`; `environmentAttach`, `environmentCancel`;
   `extensionList`, `projectCreate`, `projectCheck`, `projectRename`,
-  `projectDelete`; `buildStart`,
+  `projectConfigureObfuscation`（仅应用手工设置页，工作进程无权调用）, `projectDelete`; `buildStart`,
   `buildAttach`, `buildCancel`; `installPackage`, `removePackage`,
   `installationList`, `respring`, `approvalDigestState`;
   `fileRead`, `protectedEditOpen`, `protectedEditCommit`; `ptyOpen`,
@@ -2936,6 +2936,24 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   the old names (`SystemPrompt.renamedToolsNote`). `ToolNameReferenceTests`
   fails on an old name in the prompt, a tool's description, a built-in
   skill or any source of the agent.
+- **多账号认证与 Codex 工作区额度（2026-12-04，源码已接入，尚未完整验收）。**
+  附加 OAuth 账号通过 `AccountAliasedCredentialSource` 映射回原账号实时读取与拒绝回调，
+  保留提供商续期器及客户端；API 密钥按本次解析绑定，Anthropic 用 `x-api-key`，
+  Google 用查询键 `key`，Azure 用 `api-key`，其它密钥沿用 Bearer，不替换 OAuth
+  自带的认证解析器。Codex 查询由 `QuotaAdapters+Codex.swift` 独立承载：仅主端点
+  明确永久不支持时回退兼容端点；工作区补充可用积分及月度支出上限，积分不标作美元，
+  代码审查限额与主限额分开，明确支出封顶优先于额外积分。月度限额和累计用量只进详情，
+  `summaryBalances` 不将其投影成余额；无限套餐详情仍显示实际已用数字。
+  空刷新在缓存锁内保留最新真实数字与成功时间，不能覆盖请求期间到达的被动更新；
+  只有套餐名称的被动缓存不阻塞第一次主动查询。保留本地账号失效代次、跨进程缓存锁、
+  精确账号/池绑定、原有 WorkBuddy/Trae 积分接口和 30 秒门禁。
+  回归：ApelinAgent 的 `ProviderAuthBindingTests`、`CodexWorkspaceQuotaTests`、
+  `ProviderQuotaTests` 和 `SkillToolTests`；ApelinKit 的 `AgentQuotaDisplayTests`、
+  `GitRepositoryAddressTests`；`Scripts/test-chat-transcript.sh` 接入云文件协调读取和
+  额度格式化回归。当前手机通过清单后缺少 Xcode，`make check` 未能完整运行；
+  `swift test` 也因缺少 swift-test 子命令未启动测试。兼容旧 Swift 的语法解析不等于
+  类型检查或回归通过，完整编译与真机云文件、续期、工作区额度及界面验收仍需补做。
+
 - **Agent credentials** are the keychain's: `KeychainCredentialSource`,
   service `wiki.qaq.apelin.agent`, access group `wiki.qaq.apelin.agent`
   (`keychain-access-groups` on apelin-agent only), after first unlock, this
@@ -5471,6 +5489,12 @@ folder skill or a problem's place, after asking, never through a link out of
 the folder. The app writes the folder itself, as mobile; an open session is
 told in its next message's `<system-state>`.
 
+文件选择器导入附件和技能时共用 `SecurityScopedFileReader`：在后台对用户选择的
+原始 URL 开启安全作用域并由 `NSFileCoordinator` 协调读取，回调内完成读取或复制，
+最后释放作用域；不将 iCloud 占位文件猜成另一条系统路径，不新增云目录浏览入口。
+取消同时传给读取任务和协调器。本地回归在 `Tests/CloudFileImport/`，从
+`Scripts/test-chat-transcript.sh` 运行；真实 iCloud 下载和目录导入仍需安装后验收。
+
 An empty frontmatter stops kwwk (2026-11-22): its `parseFrontmatter`, at
 the pinned revision, slices a text that opens `---` and at once another
 `---` line with a range whose end comes before its start, and the process
@@ -5525,11 +5549,11 @@ below its folder but what `SkillFolder` leaves behind — hidden entries,
 links and submodules, which the preview lists under Left Behind. Each
 `SKILL.md` is read and judged before anything is ticked
 (`GitHubSkillLayout.candidate`) by ApelinCore's `SkillManifest`, kwwk's
-frontmatter reader and name and description rules ported, which
+frontmatter reader and name rules ported, which
 `SkillManifestTests` hold to kwwk's own loader and apelin_skill_save's
 name check now reads too: a skill whose name kwwk refuses, with no
 description or one written as a YAML block (`description: >`, which kwwk
-takes as that one character), one over 1,024 characters,
+takes as that one character),
 `disable-model-invocation: true` (for typing as a command, which Apelin's
 chats do not take and its catalogue leaves out without a word), a
 built-in's name, a link or a `SKILL.md` that is not UTF-8, or past 2,000
@@ -5555,9 +5579,12 @@ in every chat, no host request — the worker is mobile too):
 apelin_skill_list (a read preset: name, description, source, files,
 `location` and the folder's problems, no bodies), apelin_skill_save
 {name, description, instructions, replace?} and apelin_skill_remove {name}.
-A save is checked before asking as kwwk reads a skill — the name lowercase
-letters, digits and single hyphens, at most 64, not a built-in's; the
-description one line of at most 1024; the instructions at most 64 KB —,
+保存前检查名称、单行非空描述与正文格式，不再限制描述字符数或把正文
+截断到 64 KB；整个技能文件仍受 `SkillFolder.maximumBytes` 的 32 MB
+安全上限约束。锁定的 kwwk 只为长描述产生非致命的
+`description exceeds …` 告警，目录和保存校验只过滤这一项，其它诊断照常保留。
+正文通过列表和 `apelin_skill_read` 完整返回；附件读取仍有原来的文件大小限制。
+名称仍为不超过 64 个小写字母、数字和单个连字符，且不能占用内置技能名。
 refused when `<name>.md` sits at the top or a skill is there without
 `replace`, written as `<name>/SKILL.md` with `name` and `description`
 frontmatter through `SkillFolder.write`, which stages the folder, has kwwk
@@ -5802,6 +5829,11 @@ updates for changed titles, activity or order, rather than each streamed text
 fragment. The chat's ListViewKit keeps its own update mechanism.
 
 ## Widgets, the Live Activity and `apelin://` links (2026-10-22)
+
+- **实时活动不参与本次上游融合（用户，2026-12-04）。** 保留现有灵动岛、锁屏卡片、
+  活动发布、置顶及详情展示；撤回本轮实时活动视图改动。桌面小组件与实时活动分别处理，
+  桌面着色或对比度调整不得通过共享主题、快照或发布器间接改变实时活动；共享主题的
+  默认颜色及 `lockScreen`、`island` 颜色保持原样。
 
 - **Links.** `apelin://conversation/<id>` opens a conversation: `<id>` is its
   agent session ID (what the conversation tools return), or the app's own
@@ -6195,6 +6227,74 @@ arm64／arm64e；包内回读核对后，再汇总两份 deb、源码与核验�
 rootless 实机、大型真实应用 ObjC 准确性与恶意样本审计仍未验收。`make check` 通过51项
 清单后仍缺少 xcodebuild，完整检查欠具备 Xcode 的环境，不降低门槛。
 
+## Luros 基础代码保护分批接入（2026-12-04）
+
+仍以 `37648aa338746d6f8264b76be7a7bb01543c22cb` 到
+`04b7ef0d88eb61724de28a4502a2b5107149506d` 为固定比较范围。首批只迁入
+`deadStrip`、`hideInlines`、`swiftReflection`、`stripAll`，默认均不启用。
+后续外部文件安全链及 IR 引擎的进度见文末“高级保护外部文件与 IR 分批接入”；
+自动 Objective-C 改名的后续源码进度见文末“自动改名分批接入”；字符串加密和
+obfusheader 已接入（见文末“高级保护字符串与 C++ 头分批接入”）；高级设置入口的补漏见文末，统一验收仍待完成。
+
+- `BasicProtection` 集中生产编译参数和缓存值；Swift 产物与项目自带模块都接入反射
+  选项，C++／Objective-C++ 与 Swift C++ 导入器都接入内联隐藏。缓存格式为 3，每个
+  编译单元包含基础选项；配置变化沿现有构建审批摘要生效，不改变打包摘要。
+- 完整符号裁剪只用于 app／executable，要求每个适用产物实际有 non-global strip
+  步骤；dylib／bundle／appex 仍用 `-x`，debug 样式仍用 `-S`。它不是加密或反调试，
+  也不保证动态符号查找、反射或依赖它们的代码兼容。
+- `projectConfigureObfuscation` 仅应用手工设置页可调用，未加入 `CallerPolicy` 的代理
+  许可。逐项写入所选配置；目录规范化后打开禁止链接的项目文件，先完整校验候选与
+  摘要，再沿用文件身份／字节版本检查原子替换。空集合、未知选项、不适用语言及无
+  裁剪步骤均拒绝，未选择成员和另一个配置保留。
+- 分发页新增中文基础保护页；deb 对应 Release，ipa 跟随所选配置。读写期间禁用行，
+  写后从清单回读；失败不继续使用旧状态写入。反射显示实际 full／without-names／none
+  等级，界面启用使用 none；反射与全量裁剪启用前提示风险。工作区脚本项目无此入口。
+- 新生成 Xcode 工程携带本批选项；既有工程不自动更新或覆盖，vendored Swift 模块
+  仍是原生成器已声明的范围之外，不宣称新增了模块目标支持。
+
+可复验入口：`python3 -I -B Tests/CodeProtection/test_contract.py -v` 检查真实 Python
+参考模式／审批描述及源码边界，最终 10 项通过，不执行 Swift 配置写入；已接入
+transcript harness。既有模式、摘要及模板夹具的 151 项检查也通过。
+`verify_native_flags.py` 只编译和读取临时产物的符号，不执行二进制、不制作安装包：
+arm64 和 arm64e 实测未用函数裁除、`strip -x` 保留显式导出符号、完整 strip 移除
+对应符号表条目；C++ 内联隐藏参数被工具链接受，尚未验证其运行行为。
+首版原生探针误把默认隐藏的 main 当作必须保留的导出符号而断言失败，已换成显式导出
+且被调用的测试函数后重跑两种架构通过，没有更改生产裁剪规则。
+
+新增 Swift 回归覆盖参数、缓存、写入隔离／失败不落盘、链接拒绝、审批摘要、生成工程
+解析及真实原生流水线；当前手机不能执行，完整类型检查、selector 审计及界面验收均欠
+有 Xcode 的环境。旧前端去尾随逗号临时副本解析只用于语法诊断，不算构建。
+`make check` 的 51 项清单通过后仍缺少 xcodebuild，未弱化任何门禁。没有安装、提交、
+推送或发布本批代码，未改主应用自身保护开关、版本或依赖锁；实时活动不在本批范围。
+
+## Luros 界面补充融合（2026-12-04）
+
+固定比较范围为 `37648aa338746d6f8264b76be7a7bb01543c22cb` 到
+`04b7ef0d88eb61724de28a4502a2b5107149506d`。本轮仅接入非插件界面修复，
+不改变实时活动、共享快照及发布器；聊天页里的置顶方法和调用点也保持原样。
+
+- `GlassRenderer.SurfaceCache` 由每个 `GlassHost` 独享，复用三组上传缓冲和纹理。
+  `GlassFrameSlots` 为每次借用生成独立票据，槽位用完则跳帧，不阻塞主线程；提交失败
+  立即归还，已提交的借用只能从 GPU 完成回调归还。尺寸重建不重置票据编号，完成回调
+  持有旧纹理直到 GPU 完成，不能以“轮换了三次”代替同步。
+- 玻璃轮询降至 30 帧；隐藏祖先不绘制，进后台停止轮询，减少动态效果时只在布局等明确
+  更新点绘制。减少透明度时停用玻璃，使用不透明语义背景。高对比或减少透明度的边框、
+  侧栏树和工具详情分隔线使用 `Hairline`，不固定取主屏幕像素密度。
+- 侧栏底部入口和搜索框改用语义填充，不在抽屉玻璃里再次叠加玻璃；搜索框跟随动态字体，
+  最低 44 点高。消息按钮与搜索清空使用 `HitExpandedButton`，标尺向内扩展触控区域。
+  行内代码使用语义文字色，编辑器字体使用系统缩放；上下文占用条采用完整轨道的连续渐变，
+  仍保留本地精简面板，不重新加入本地已移除的配额区域。
+- 保留本地顶栏普通图层首帧底色、图片混色、标准模糊回退、搜索高亮、文件链接颜色、
+  消息回退规则和 `SidebarFocusGlow`；欢迎流程不在本轮修改范围。
+
+`Tests/GlassSurface/test_contract.py` 只检查源码约束；
+`Tests/GlassSurface/GlassFrameSlotsCheck.swift` 验证生产帧占用模型的乱序完成、槽满、
+重复完成和尺寸重建隔离，两者均接入 `Scripts/test-chat-transcript.sh`。当前手机可运行
+Python 约束和安全静态检查，不能运行 Swift 回归、完整编译或 selector 审计；旧 Swift
+语法对照仅用于发现新增语法诊断，不算类型检查。`make check` 在 51 项清单后仍因缺少
+xcodebuild 停止；原有后台设置分组断言与当前设置布局不符，完整 harness 欠项保留。
+Metal 慢帧及尺寸切换、辅助功能开关、实际触控区域、动态字体与渐变外观均须构建后验收。
+
 ## Luros 1.0.7 选择性融合与复验
 
 本轮从正式提交 `37648aa338746d6f8264b76be7a7bb01543c22cb` 迁入三项更新，基线为
@@ -6269,3 +6369,764 @@ SpringBoard、focal 列表不含 GOFast，但该查询 `verified` 为 false；�
 项目 `make check` 的 51 项清单通过，但随后因设备无 `xcodebuild` 停止；主应用构建、完整检查、
 harness 与运行中技能加载仍待有 Xcode 的环境验证。不得把离线测试或以上单一设备实测扩大为
 通用兼容性结论。
+
+## Luros 高级保护外部文件与 IR 分批接入（2026-12-04）
+
+继续固定比较范围，不改主应用自身保护配置、版本、标识、依赖锁或实时活动。
+先接完源码再集中验收的约定不变；下述接入和本机探针不等于主应用可用。
+
+- 外部输入为 `objcHeaderMap`、`clangPassPlugins`、`swiftPassPlugins`，严格限制项目内
+  相对路径、插件数组长度及去重。`ProtectionFiles` 按目录分量禁止链接，限制文件大小，
+  前后检查文件身份、大小及修改时间。两配置引用的实际字节都进入构建审批，打包审批不变。
+- `StagedProtectionInputs` 在任何构建步骤前比对检查摘要，再写入本次构建专用只读副本；
+  编译器只接收这些副本。插件只离线检查 Mach-O 结构，不会为了检查而加载；当前只接受
+  自包含或只依赖系统库的插件。签名存在不代表密码学验签通过，最终平台和 LLVM ABI
+  仍交真实编译器判定。Swift pass 插件须工具链明确登记 Swift 6.0+，不能从 CLT 版本猜测。
+- 有外部输入时整次构建禁用编译缓存的恢复与保存，不能把文件摘要当作插件的全部外部
+  依赖。文件缺失、审批后替换、越界或版本不兼容不能退回空摘要。含这些输入的工程导出
+  在写任何文件前拒绝，不能静默丢弃保护。
+- 新接入 `bogusControlFlow` 与 `instructionSubstitution`，默认均关闭，尚无新增设置页
+  开关。四种原生语言、产物 Swift 及项目自带 Swift 模块都接入“原前端输出 IR → 保守
+  改写 → 同一登记 Clang 后端生成对象”的路径；后端不再跑常规 LLVM 优化流水线。
+  随机 IR 构建同样整次禁用编译缓存；出错直接失败，不回退到未保护对象。导出也先行拒绝。
+- `ObfuscationIRControlFlow` 为生成的全局、SSA 值和块标签选择未占用命名空间。只改写
+  无 nowrap 标志及额外元数据的已知标量整数运算；遇到异常处理、协程、间接跳转、
+  musttail、内联汇编、naked 等特殊形状保持原函数。未知／多行／聚合 PHI 所在的边不改；
+  多个 PHI 必须全部补边成功才替换原分支，不能保留一半 CFG。新增易失读的函数会获得
+  放宽内存声明的独立属性组，未改函数和声明继续引用原组，字符串属性原样保留。
+- 首次模板探针发现，上游单值 `x * (x + 1)` 条件即使关掉 LLVM pass，O2 后端仍会去掉
+  分支。本地改用两次独立易失读，伪块再读一次私有状态；两臂仍把同一个 PHI 值传给原
+  后继。`verify_ir_templates.py` 直接抽取生产条件块和伪块，在 arm64／arm64e 的 O0／O2
+  生成汇编，实际均保留条件分支；也检查四前端输出 IR 再编译对象的参数。它不执行 Swift
+  改写器或生成程序，不代表防逆向强度、所有优化级别或运行语义已通过。
+
+本机可复验入口：`python3 -I -B Tests/CodeProtection/test_contract.py -v`（20 项），
+`python3 -I -B Tests/CodeProtection/verify_ir_templates.py` 和既有 schema fixtures，均通过。
+模板探针接入 `Scripts/test-chat-transcript.sh`；七项直接调用生产改写器的 Swift 回归包含
+实际输出 IR 的 8 位全输入与 16／32／64 位边界运算解释、PHI 补边、属性隔离、名称碰撞
+和特殊函数跳过，另有真实四前端流水线、缓存键及两配置导出拒绝回归源码，尚未运行。
+
+九项安全静态检查及差异空白检查通过。旧 Swift 前端去尾随逗号的临时副本仅作语法诊断：
+十文件中九个可解析，`ProjectCheck` 的旧 if 表达式仍报错，与 HEAD 的错误类型和数量相同，
+前批源码仅改变行号；这不是 Swift 6 类型检查。完整 `make check` 通过 51 项清单后仍因
+缺少 xcodebuild 停止，完整构建、selector 审计、Swift 回归、真实流水线和运行行为欠
+具备 Xcode 的环境统一验收，没有降低门槛、安装、提交、推送或发布。
+
+下一批继续桌宠、JS 插件宿主及插件原生界面；自动 Objective-C 改名源码进度见下一节，
+字符串加密与 obfusheader 已在后续批次接入。桌宠不接管主应用保活，并须核对同一
+可执行文件的 PID／角色隔离；源码进度不替代最后的统一编译与真机验收。
+
+## Luros 自动改名分批接入（2026-12-04）
+
+本批只接 `autoObjCRename` 与 `objcExclude` 的源码链，默认关闭；高级设置页尚未接入。
+不修改主应用自身保护配置，继续保留固定上游比较范围、版本与全部既有验收欠项。
+
+- `ObjCAutoRename` 使用保守词法扫描，避免 category／forward 声明的正则回退截断。
+  只选项目实际实现的类，以及这些类明确采用且有本地定义的协议；方法只从对应作用域
+  收集。属性、默认与自定义访问器、ARC 方法族、生命周期、已知动态字符串和宏名保留。
+  普通、转义、相邻和带编码前缀的 C++ 原始字面量不会冒充声明；C／C++ 文件也参与排除。
+- `StagedObjCRename` 在所有步骤前为全项目生成唯一映射，所有产物及架构共用，不为
+  每个产物分别随机改名；类和协议同名时仅一个宏值，生成名称避开已扫描项目标识符。
+  头文件与 JSON 对照表只写入项目外的独立构建目录，权限为只读，不成为打包资源。
+- 项目及扩展输入拒绝链接，读取逐级 `openat`／`O_NOFOLLOW` 并限制大小；SDK 的合法
+  头别名仅在规范化后仍位于同一 SDK 的非隐藏目录时接受。SDK 与扩展头的排除集每次
+  重扫，不沿用可能过期的名称缓存。本机只核对了登记 SDK 的文件形状：5809 个头类
+  文件、49722708 字节、76 个链接；这不是生产 Swift 扫描器已执行的证据。
+- 项目读取与解码文本合计不超过 64 MiB，单文件 8 MiB；元数据展开最多 16 MiB、128 层，
+  外部头最多 512 MiB／50000 个。plist／JSON 的所有字符串键值、配置宏、编译器注入
+  的产品名称、过滤类名等都参与排除。每次 Objective-C 编译前及收集产物前复核快照，
+  新增源码／资源、文件修改、读取不全或超限都失败，不重新随机生成另一张表掩盖变化。
+- 当前明确拒绝 Swift 混编／Swift 模块、构建脚本、归档界面资源、字符串化／token 拼接
+  宏、宏生成／越级 include、影响头搜索或预处理行为的原始标志，以及与手工映射头叠加；
+  没有照搬上游宽松放行。
+  运行时拼接、远程数据及预编译库中的名称仍不能靠扫描证明安全，须手工排除并验收。
+- `BasicProtection.randomizesBuild` 对自动改名禁用全部编译缓存的恢复与保存，排除名单
+  进入编译身份，两配置沿原构建审批生效。Xcode 导出在写任何支持文件或工程前拒绝，
+  不能静默丢掉映射。原生编译接点只将自动映射头传给 Objective-C／Objective-C++。
+
+复验入口仍为 `Tests/CodeProtection/test_contract.py`，扩充严格模式、审批和源码约束，
+已接入既有 transcript harness。新增 `ObjCAutoRenameTests.swift` 的 11 项生产引擎回归与
+`AutoRenamePipelineTests.swift` 的 3 项准备／双产物双架构原生流水线回归，另扩展缓存键、
+默认状态与双配置导出拒绝测试；Swift 测试尚未执行。旧前端语法解析不是类型检查，
+`make check` 通过 51 项先行清单后仍因缺少 xcodebuild 停止；完整构建、改名后的真实
+动态调用、所有拒绝路径、缓存与导出行为留待具备 Xcode 的环境统一验收，不降低门槛。
+
+本批最终本机检查：25 项 Python 保护回归、全部既有 schema／摘要夹具、九项安全静态
+检查、IR 双架构 O0／O2 与四前端模板探针均通过。新增四份 Swift 文件可由旧前端直接
+语法解析；受影响既有文件只在临时副本去尾逗号后对照解析，`ProjectCheck` 的旧 if
+表达式诊断与 HEAD 类型和数量相同，未把这些检查当作 Swift 6 类型检查或行为验收。
+
+## Luros 高级保护字符串与 C++ 头分批接入（2026-12-04）
+
+本轮继续固定比较范围，不改主应用自身保护配置、版本、标识、依赖锁或实时活动；选项
+默认关闭。`stringEncryption` 和 `cxxObfusheader` 已进入项目模型、schema、摘要、项目
+检查、设置页回读和构建流水线。Xcode 工程导出遇到任一选项会明确拒绝，不能静默丢掉保护。
+
+- 字符串保护只在编译暂存的 LLVM IR 上工作，不改项目源文件。它只接受默认字符串布局或
+  显式位于 `__TEXT,__cstring`／`__TEXT,__ustring`、长度受限、可完整解析的私有字符串全局；
+  Objective-C／Swift 运行时元数据、相对指针、C++ RTTI、block 描述符、os_log／signpost
+  格式、自定义显式节和无法识别的常量保持不变。全局初始化器／别名引用的常量保留，避免
+  地址在模块代码解密前逃逸；汇编模块无法核对隐藏地址使用，明确拒绝。引用按完整 LLVM
+  全局标识符改名，不做字符串子串替换。
+- 每个构建生成独立随机 XOR 密钥，将常量改成可写私有全局；模块中每个可安全改写的函数
+  入口调用一次性解密函数，由原子状态保证仅首个调用者解密，逐字节／字使用 volatile 读写。
+  不合成 `llvm.global_ctors`，已有构造器数据保持原样；若无法安全解析函数并注入解密逻辑，
+  报告失败并由流水线中止，不能静默编译未保护对象。字符串保护与 IR 变换共用原有后端重编译
+  路径，因此整次构建停用编译缓存复用和保存。
+- `cxxObfusheader` 不携带上游的关键字变异、导入隐藏、内联汇编或伪签名功能；暂存头是
+  明确的 iOS 安全兼容子集，只提供 C++14+ 的窄字符串 `OBF`／`MAKEOBF` 编译期编码和
+  线程局部解码。它按需写到本次构建目录，传给 C++、Objective-C++ 与 Swift C++ 互操作，
+  未写入项目或安装包；项目检查拒绝无 C++ 能力以及 C++11 产品。
+- 本机检查：Python 保护契约原 25 项扩充为 27 项、schema 夹具、既有 IR 模板探针通过；
+  新增 `verify_string_templates.py` 从生产函数抽取字节／UTF-16 解密循环和原子状态模板，
+  交给 arm64／arm64e 的 O0／O2 Clang 后端编译通过，并检查真实 C 前端默认节的声明形状。
+  它不是 Swift 引擎执行：完整改写、地址使用顺序、并发语义和完整流水线仍未验收。
+  新增 Swift 回归覆盖函数入口注释、默认节、自定义节、日志 SSA 中转、全局逃逸、汇编拒绝、
+  保留既有构造器、失败关闭和无空格定义；这些回归只做了语法解析，尚待 Xcode 执行。
+  本机 `make check` 仍在 51 项先行清单后因缺少 xcodebuild 停止，不降低门槛。
+
+## 高级保护入口补漏及桌宠角色基础层（2026-12-04）
+
+复核发现，上一轮“高级入口已补齐”的状态不准确：实际手工页、写入允许清单和分发回读
+只含基础四项、字符串加密与 obfusheader，遗漏自动改名、伪控制流、指令替换。本轮补齐
+这三项的中文行、风险确认、写入及磁盘回读；自动改名写入前核对真实 Objective-C 源码，
+拒绝 Swift 混编，保留既有排除名单和所有已有校验。新 Python 契约逐项比较三套清单；
+Swift 回归新增 Debug 隔离、构建／打包摘要隔离、排除名单保留和不适用配置不落盘。
+实际设置点击、完整 Swift 类型检查、开关后的构建与导出仍待统一验收。
+
+桌宠只开始接入基础层，尚不能运行：
+
+- `Shared/Protocol/AppProcessRole.swift` 严格区分主应用、HUD 和插件宿主；HUD 必须携带
+  本次实例 UUID。缺失参数、混合／重复角色、未知保留参数或 NUL 都拒绝，不能回退主应用。
+  `AppProcessIdentity` 同时持有 PID、内核启动时间和角色，不把同路径视作同角色。
+- `PetHUDLifecycle.swift` 是无副作用的串行状态机。总开关默认关闭并先于任务／手工模式，
+  随主应用退出时只接受明确的主应用完整身份；异步启停有票据，新选择只更新期望，旧启动
+  回调在关闭后只能进入停止，不能把偏好重新开启。停止必须核实精确实例退出才算成功；
+  失败不无限重试，重启节流仍由后续执行器负责。本模型不发信号、不申请保活、不改通知。
+- `Tests/PetHUDLifecycle/main.swift` 直接调用生产模型，覆盖未知角色、PID 重用、快速模式
+  切换、启动中关闭、旧／重复回调、停止失败及崩溃回收；已接入集中 transcript harness，
+  尚未执行。7 项 Python 边界检查通过；新增三文件只通过旧前端语法解析，不算类型检查。
+- 固定上游的监督器、LPSession、LPOverlay、主入口、审批与状态发布器已审阅。上游任务
+  模式未始终检查总开关，启停操作缺少代次隔离；不直接照搬。待接的执行器须读取真实内核
+  身份、校验 IPC 对端并绑定实例，不能按进程名／路径杀进程。HUD 根审批仍只能跳回主应用
+  验证，回传保留原 sessionID／approvalID，不能设置 ownerVerified=true。
+- 本轮独立核对 10 份现有主入口、后台、通知、实时活动关键源码与 HEAD 逐字节一致。
+  新模型尚未接入主入口、监督器或窗口，也尚无桌宠设置；这不是已完成桌宠融合。
+
+本轮九项安全静态检查、27 项保护契约、全部 schema 夹具、两类双架构 IR 模板探针及
+7 项桌宠边界检查通过。变更的保护新文件通过临时副本去尾逗号后语法解析；分发页旧
+if／switch 表达式的四条旧前端诊断与 HEAD 类型及数量一致。没有完整构建、Swift 测试
+执行、安装、提交、推送或发布。接下来仍按桌宠 HUD／状态桥／设置、JS 插件宿主、插件
+原生界面的顺序接源码，最后统一验收，不降低原门禁。
+
+## 桌宠真实内核身份与 IPC 基础层（源码接入，尚未接窗口）
+
+本批继续保留默认关闭、既有后台机制和实时活动边界，不提前接入主应用入口或监督器。
+新增基础 API 还没有生产调用者，不能把它写成桌宠已经可用。
+
+- `Shared/ProcessIdentity/ProcessIdentity.c` 读取一个明确 PID 的内核启动秒／微秒、六个
+  UID／GID、规范化执行路径、文件身份与完整 argv。读取前后复核启动时间、凭据和执行
+  文件；argv[0] 须规范化后与内核路径匹配，避免空值／伪造值使角色旗标错位。参数数目
+  最多 64、原始缓冲最多 32 KiB，截断、未知或超限读取失败关闭。只保存
+  argc 指定的参数，原始缓冲可能含环境变量，使用后通过 volatile 写清零，不记录其内容。
+- `APProcessPeerRead` 仅读取已连接的本地 stream socket 的内核 `LOCAL_PEERTOKEN` 与
+  `LOCAL_PEERPID`，再调用 `proc_pidpath_audittoken` 校验 PID 代次，前后复核路径。
+  接口缺失、旧对端退出、PID 代次不符或读取失败不能退回到同 UID／同路径。此函数只取
+  证据，不授予控制权限，不收发报文，不枚举、启动或终止进程。
+- `AppProcessKernelSnapshot.swift` 将真实 argv 交给原有严格角色解析器；无效 UTF-8、
+  无效角色或不完整身份都不能成为快照。`PetHUDPeerBinding` 只接受两个不同 PID 的明确
+  HUD／主应用角色，全部凭据均为 mobile，执行文件 root 所有且不可被组或其他用户写入，
+  两端都须匹配调用方明确提供的本应用规范化执行路径。每次控制请求仍须在报文解码前
+  校验绑定的 socket 对端；同用户、同文件名或磁盘 PID 记录都不能替代这一步。
+- 基础 API 不接受会话审批、root 或任意命令，也不绕过已有设备所有者验证。后续 daemon
+  监督器的独立控制通道仍须另按其角色设计，不能把 root 对端自动当作主应用放行。
+- 共享 C 模块供应用与 daemon 两个现有目标编译；modulemap 和头排除出资源。新增
+  `Tests/PetHUDLifecycle/KernelSnapshotCheck.swift` 直接调用生产 Swift 桥，已接入集中
+  harness，但尚未执行；不能以本机语法解析替代 Swift 类型检查、链接或模型运行。
+
+本机验证：`bash Scripts/test-pet-process-identity.sh --device` 在 arm64 与 arm64e 各通过
+191 项断言，程序每次链接后先签名，再只启动自身的临时测试子进程。真实本地 socket 的
+两端均校验内核证据；将实际 audit token 的 PID 代次改错时，系统接口实际拒绝。另覆盖
+同 UID 不同进程、启动时间不符、退出后的旧连接、错误 socket 类型、空／伪造 argv[0]、
+参数截断、环境变量不保留等路径。测试中出现的 HUD／插件参数只是测试子分支，不是真实桌宠或插件宿主。
+测试端点与编译产物只在项目临时目录内生成并清理，不运行系统服务，不申请 root。
+
+11 项桌宠 Python 源码契约、27 项保护契约、全部模式夹具及九项安全静态检查通过；新增
+Swift 桥和回归仅通过语法解析，shell 语法及差异空白检查通过。`make check` 的 51 项先行
+清单通过后仍因缺少 xcodebuild 停止，完整构建、Swift 回归与真实桌宠行为统一验收仍欠。
+冷启动路由、实际启停执行器／监督器、HUD 窗口与角色包、状态／审批桥和设置仍未接入；
+JS 插件及插件原生界面也仍待后续批次。未安装、提交、推送或发布。
+
+## 桌宠冷启动、唯一监督与封闭控制（2026-12-04，源码接入）
+
+本节更新前两节的阶段记录：HUD 绘制和冷启动路由已经接入，唯一监督器与认证查询／
+停止通道也已有生产调用者；仍不能把源码接入写成桌宠已经可用。
+
+- `main.swift` 先按严格角色规则解析启动参数，再决定进入主应用或独立 HUD。未知角色
+  不回退主应用；`PeerAuthenticator` 在任何 XPC 请求解码前拒绝 HUD 与插件子角色，
+  不因它们与主应用共享签名、路径和 entitlement 而给予完整应用权限。
+- `PetHUDSupervisor` 只在主应用启动中启动一次，构造器私有、actor 串行调度，阻塞工作
+  另在专用串行队列。没有新增 root 服务或后台断言，也不借桌宠启动主应用保活。
+  `PetHUDProcessExecutor` 只运行当前可信应用可执行文件，固定 HUD 参数、UUID 与最小
+  环境；实际 spawn 前重读默认关闭总开关并核对真实 mobile 凭据、主应用角色和文件权限。
+  不提供任意路径／命令接口，不按进程名、路径或包名发信号。
+- `LPControl` 在创建窗口前取得 HUD 自持的单例文件锁。私有端点目录 0700、锁与 socket
+  0600；只回收持锁目录内上次留下的 socket，普通文件和链接保持原样并拒绝。打开目录、
+  锁和监听前后比对设备与 inode；关闭旧对象不删除端点名字，监听 FD 只由 dispatch 取消
+  回调关闭，避免旧回调删除新端点或关闭复用的 FD。端点在系统短临时目录中，名字只是
+  发现信息，不是身份或权限证据；不存储解析后的 bootstrap 路径。
+- 控制协议只含固定 16 字节的查询／停止和就绪应答，有版本、保留位、显式字节序及
+  800 ms 总传输时限，不解码 JSON，不接收路径、脚本、会话审批或 root 请求。双端先从
+  内核取得 socket 对端和角色、完整身份、可信可执行路径，随后每次接收前及解释操作码前
+  再比对原始内核证据。相同 UID、文件名、客户端声明或失败后的路径猜测不能替代认证。
+- 监督器只把真实窗口及观察器就绪应答计为 didStart，重开主应用时同样从认证端点恢复，
+  不读取磁盘 PID。停止应答不算退出：必须 waitpid 回收自己创建的子进程，或内核证明原
+  PID 消失／启动时间改变；权限、读取和通信错误均保留原实例，不并发启动第二只。启动中
+  关闭或切换只更新最新期望；旧启动回调不能重新打开开关。慢启动未知时保守保留实例，
+  不以超时当作已回收。每分钟最多三次启动尝试、至少相隔五秒，预算不因失败或崩溃清空。
+- HUD 自身每次心跳核对总开关、模式和交互选项。随主应用退出模式还绑定真实父应用完整
+  身份；控制停止位优先于迟到的窗口就绪回调。所有审批操作仍只打开原会话深链，不返回
+  ownerVerified，不直接执行 agentApprove 或停止会话。会话镜像、真实任务计数发布、设置
+  页和安全角色包管理仍待接入；当前气泡明确显示会话状态尚未连接。
+
+本机已运行 `Scripts/test-pet-control.sh --device`：arm64／arm64e 各 140 项断言，包括
+真实 socket 传输、单例争用、残留回收、目录替换、链接／普通文件拒绝、坏版本／操作／
+保留位、慢速分片总时限、错误身份在读取报文前拒绝及错误应答不能成为就绪证据。
+`test-pet-process-identity.sh --device` 两架构各 239 项断言，包括真实合作子进程存活和
+回收后的退出证据；`test-pet-render-assets.sh --device` 两架构各 327 项无窗口断言，
+全部 HUD 原生文件及启动适配器严格编译链接，Foundation 实际解析工程并核对格式 77。
+这些探针只在项目临时目录运行，不建立生产端点、不启动真实桌宠、主应用或系统服务。
+
+25 项桌宠源码边界、27 项代码保护契约和全部模式夹具通过；可访问性、持久化读取、
+Data 桥、递归删除、旧目录键、格式参数和 launchd 路径检查通过。翻译完整检查受本机
+plutil 不支持 macOS 的输出参数阻塞；系统符号检查因缺失 name_availability.plist 自行
+跳过，均不记为已通过完整门禁。新增 Swift 已直接语法解析，生产模型、重试预算及
+内核桥回归已挂接 transcript harness，但没有 Swift 类型检查或执行。
+
+`make check` 的 51 项决策清单通过后仍因缺少 xcodebuild 停止；完整 Xcode 构建、
+选择器审计、监督器快速切换／重开恢复／崩溃节流及真实角色拒绝、HUD 外观、手势、锁屏
+隐私和 VoiceOver 一并保留到统一验收，不降低门禁。本批再次逐字节核对 7 个后台／实时
+活动关键文件、版本、依赖锁与固定上游模型。未安装、提交、推送或发布。
+
+## 桌宠状态镜像与中文设置（源码已接，统一验收仍欠）
+
+本节更新前文“会话镜像／设置未接入”及“协议只有查询／停止”的阶段记录：两者现在
+已有生产调用者，但仍未完成整个应用的 Swift 类型检查、构建与真实界面验收。
+
+- 控制协议新增只读 `AP_PET_MIRROR`，JSON 正文最多 64 KiB，与帧头共用 800 ms 总时限，
+  接收正文前后再次校验内核对端身份。没有审批、root、路径或任意命令操作码。
+  `LPStateMirror` 只持有内存状态，严格校验字段、源进程、epoch、单调序号及 uptime；
+  租约 8 秒，活动菜单最多 24 项，断联、过期或源进程退出会撤下旧审批。
+- `PetHUDMirrorProjection` 从主应用已接纳的会话记录增量归约，真实任务计数不按菜单上限
+  截断；发布器不构造 transcript、不加载历史或附件，不替换现有观察者。镜像只含短标题、
+  项目名、状态、原 sessionID／approvalID 和问题／root 标记，不发送正文、思考、参数或
+  决策凭证。HUD 所有审批、问题及停止入口只回到原会话，不能直接批准、作答或停止任务。
+  监督器不会把任务状态未知当成已结束，也不会据未知状态重新创建实例。
+- 设置新增独立的“桌宠”入口（`PetHUDSettingsController`），包含默认关闭总开关、实际
+  监督结果、四种生命周期、交互与本轮手动显示、四个内置角色、气泡、贴边、大小、帧率及
+  相对位置。开关开启不显示为窗口就绪；仅手动显示不持久化点击，总开关／模式变更清除
+  旧手动请求。独立运行不为主应用保活，随主应用退出指进程退出而非进入后台。
+- 设置与 HUD 复用 `LPSettings`：总开关缺失、类型错误或同步失败均关闭；数值拒绝把
+  布尔值当数字。保存接口回传同步结果，界面重新读取实际偏好；数值仅接受范围内整数，
+  每次只写选中字段，水平位置与取消贴边一起保存，不拿设置页旧快照覆盖拖动位置。
+  外观成功写入只发桌宠外观通知，HUD 回读偏好并以心跳补偿通知丢失，拖动中延后应用。
+  选择行具有可朗读选中态，开关独立命名；本轮 30 个目录键齐备十三种既有语言。
+- `Tests/ChatTranscript/PetHUDMirrorCheck.swift` 直接调用生产投影器，覆盖原 ID、审批
+  解决、问题、断联、结束、增量、隐私和菜单限额；已经接入集中 harness，尚未执行。
+  `Scripts/test-pet-settings.sh` 编译生产 `LPSettings.m`，只把偏好、通知和 bundle 依赖
+  替换为测试进程内实现，不读取真实偏好、不发送系统通知，也没有生产测试开关。
+
+本机实际运行：桌宠源码契约 35 项、保护契约 27 项及全部 schema 夹具通过；
+`test-pet-settings.sh --device` 两架构各 170 项断言；`test-pet-state-mirror.sh --device`
+两架构各 48 项断言；`test-pet-render-assets.sh --device` 两架构各 327 项无窗口断言，
+全部 HUD ObjC 模块严格编译链接通过。新设置／监督器／发布器／投影器及投影回归的
+Swift 语法解析通过；旧前端对设置根页的 18 项、图标文件的 2 项诊断与 HEAD 类型和
+数量一致。这些都不是 Swift 6 类型检查、选择器审计或 UI 运行结果。
+
+可访问性、持久化读取、Data 桥、递归删除、会话配对、旧应用引用、launchd 路径、失效
+目录键、格式参数、shell 语法及差异空白检查通过。目录翻译部分单独检查通过；完整
+翻译门禁仍被本机 plutil 的输出参数限制阻塞，不能记作完整通过。`make check` 在
+51 项清单后仍因没有 xcodebuild 停止，不降低门禁。15 份后台／实时活动、版本及依赖锁
+文件与 HEAD 逐字节一致，模型与固定上游原文一致（326 个供应商、9813 个模型）。
+
+真实会话镜像、菜单回跳、四模式快速切换／恢复、设置写入及外观更新、动画／拖动、锁屏
+隐藏和 VoiceOver 均待统一设备验收。角色包安全导入／导出／管理、JS 插件宿主和插件
+原生界面仍未接入；本轮没有安装、提交、推送或发布。
+
+## 桌宠角色包固定字节与 ZIP 核心（2026-12-04，未接存储／界面）
+
+本节更新前文“角色包完全未接”的阶段状态：`LPPetPack.h/.m`、`LPPetPackInternal.h`
+和 `LPPetPackZIP.m` 已实现只读准备与内存 ZIP 导出。目前仅原生回归调用这些接口，
+尚未导入 Swift 桥，也没有文件选择器、原子落盘、更新／移除、角色选择或分享界面调用。
+不得把准备成功写成角色已经安装，或把测试产物当成完整应用构建。
+
+- 调用方后续必须在 `SecurityScopedFileReader` 的协调读取回调内完成准备，返回只含
+  私有不可变字节的 `LPPreparedPetPack`，不把原始 URL 交到异步确认后的读取阶段。
+  本地来源先 `lstat`／`realpath`，再 `O_NOFOLLOW`／`O_NONBLOCK` 固定 FD；只读普通
+  单硬链接文件。单层目录通过 `openat` 逐文件读取，独立目录游标复扫名字，末尾复核每个
+  文件的设备、inode、大小、模式、链接数与修改／变化时间，以及源目录／归档名字绑定。
+- 清单最多 64 KiB、单图 8 MiB、展开总量 32 MiB；ZIP 输入最多另加 128 KiB 元数据，
+  文件最多 17 个。只接明确字段和十二种已有状态，必须有 idle；重复／转义重复 JSON 键、
+  未知字段、数组、过深结构、布尔冒充数字、危险组件和所有大小写的 `builtin.*` 均拒绝。
+  当前标识和资产文件名只接 ASCII 字母数字及 `._-`，展示名称支持中文和本地化文本。
+- 只接单帧 PNG／JPEG，扩展名与实际类型须一致。解码前检查宽高最多 4096、单图最多
+  4 Mi 像素，所有独立图累计 8 Mi 像素；帧宽高 8–512、每状态 1–120 帧／4 Mi 像素，
+  全状态帧累计 8 Mi 像素，帧率 4–16。逐图解码后释放，不沿路径重新读取。
+- 原生 ZIP32 核心只用系统 zlib 支持 store／raw-deflate，可有统一的单层外包装目录，
+  拒绝加密、分卷、ZIP64、链接、特殊文件、路径别名、未知扩展及未引用资产。中央目录与
+  本地头的名字、标志、尺寸、时间和 CRC 一致；每条数据与可选描述符连续覆盖整个归档，
+  deflate 实际消耗和展开大小必须精确一致，不解压到磁盘。导出只用已经固定的清单和
+  图像原字节，排序、固定时间、普通 0644 文件；不重读原 URL，也不保留外来权限或注释。
+- 应用 Debug／Release 显式链接 `-lz`；新头排除出资源，daemon／扩展配置没有改动。
+  原生字节接口标记 Swift 不可用，后续须用不含动态 Data 的原生存储封装接入。
+
+复验入口：`bash Scripts/test-pet-pack-core.sh --device`。Python 标准库独立生成 134 份
+ZIP／清单／图像夹具，arm64／arm64e 先严格编译链接、签名，再各执行 812 项断言，
+覆盖目录链接／硬链接／FIFO、清单和累计资源预算、尺寸／帧参数、头不一致／CRC／压缩
+错误、输入逐字节扰动、输入覆盖后快照不变及准备／导出不落盘；两份导出另由 Python
+`zipfile` 回读内容和权限。默认不传参数只做 iOS 双架构编译，已接集中 transcript harness。
+这些测试不访问真实角色目录、偏好、会话、窗口或系统服务。
+
+初次负向图像夹具暴露局部 autoreleasepool 内设置 NSError 出参后悬空的问题；先读两次
+实际崩溃报告，匹配复现二进制与 dSYM 的 UUID，并核对实际返回后 ARC 持有点，再将
+错误构造移到局部池外。修复后两架构完整回归通过，无新增测试崩溃；失败取证材料保留在
+项目 `.build/pet-pack-core.lqWUdV/`，脚本失败时不再自动删除二进制和 dSYM。
+
+本机另通过：Clang 静态分析、41 项桌宠源码契约、27 项保护契约、全部 schema／摘要
+夹具、双架构各 327 项既有无窗口绘制断言、九项安全静态检查、shell 语法和差异空白检查。
+19 份后台／通知／实时活动、版本与依赖锁文件与 HEAD 字节一致；模型与固定上游原文
+一致，仍为 326 个供应商、9813 个模型。`make check` 仍只通过 51 项先行清单，随后
+因缺少 xcodebuild 停止；完整 Swift 构建、桥接／选择器审计、真实云文件协调、安装更新
+及所有设置／HUD 交互仍欠统一验收，原门禁不变。本轮未安装、提交、推送或发布。
+
+下一批先接原子角色包存储、替换／移除、选择和中文管理页，再接 JS 插件宿主与插件原生
+界面；桌宠默认关闭、主应用后台职责和实时活动排除边界均保持。
+
+## 桌宠角色包事务与中文管理（源码已接，统一验收仍欠）
+
+本节更新上一节尚无生产调用的阶段状态：`LPPetPackStore.h/.m`、
+`Service/PetPackService.swift` 和 `Interface/Settings/PetPackController.swift`
+已接到“桌宠 → 角色”。这只是源码与原生隔离回归接入，不代表完整应用已经编译、
+安装或角色管理界面已经可用；不得降低统一编译、桥接／选择器审计和真机验收门禁。
+
+- 原生存储只接受当前用户拥有且其他用户不可写的真实数据根及 `Pets` 直接子目录。
+  先规范化根路径，持有根与角色目录 FD，用 `openat`／`fstatat`／`O_NOFOLLOW`
+  固定名字绑定；每次操作前后复核数据根和 `Pets`，串行同步器之外再用目录 `flock`
+  拒绝其他实例的并发操作。不授予 root，不经过 daemon，不访问或写入任何偏好。
+- 列表逐包校验；记录只持有不可变清单、文件／目录身份和 SHA-256 摘要，不同时保存
+  所有图像。无效、大小写别名、未知或旧 `.txn-*` 条目留在原处并显示警告，不因一个
+  失败清空其他记录。遍历最多 128 项，新增预算含未知条目最多 64 项；现有坏条目不会
+  为凑预算被删除。`builtin.*` 的所有大小写仍为保留标识。
+- 来源在 `SecurityScopedFileReader.coordinateRead` 回调内准备为私有固定字节。
+  确认页只持有已准备对象、目标快照和本次锚定的存储对象，不保留或重新读取原 URL。
+  新增只用 `RENAME_EXCL`；同名替换必须显式确认，重新验证目录／文件身份、内容摘要
+  和大小写唯一性，再用 `RENAME_SWAP` 发布完整暂存目录。交换后再次核对移出的对象，
+  最后一刻被换入的未知目录不获得删除授权；能安全恢复才交换回去，否则明确报结果
+  不确定并保留现场。移除也先快照复核、独占改名，再受限清理。
+- 暂存文件由 `O_EXCL` 新建，完整短写／EINTR 循环和 `fsync` 后再发布；发布后同步或
+  清理失败单独报“可能已更新、请重新读取”，不能声称原文件未变。只清理本次已知、
+  身份未变的单硬链接普通文件及空目录；不递归、不跟随链接、不扫描删除历史暂存。
+- 管理页包含四个内置角色、外部包清单／详情、单目录或 ZIP 选择器，以及导入、替换和
+  移除确认。选择前复核记录，只写头像偏好；导入不自动选择，不打开桌宠总开关。
+  成功移除后，仅在回读头像仍指向被移除角色时回退像素猫，并检查偏好同步结果。
+  HUD 菜单快捷切换仍只循环四个内置角色；外部角色从主应用管理页选择。
+- 分享只导出当前快照的原字节 ZIP，在已有的安全临时根内创建独占私有目录和文件。
+  iPad 弹窗锚定角色行；分享完成或取消都收回本次身份未变的文件。未知条目或同字节
+  重写也阻止清理，保留现场，不递归删除。后台队列每次操作有独立 autoreleasepool；
+  Swift 只传只读原生对象包装，不增加动态 Data 字节桥。
+- `LPNotifyPetAppearanceChanged()` 只发外观刷新，不重写头像，也不写总开关。
+  补齐 HUD 心跳此前只重读数值外观的遗漏：同时比较头像与外部目录身份／时间版本，
+  同 ID 原子换包、移除或角色选择的通知丢失时也可失效缓存；版本探针不读取或解码
+  图像。拖动中延后应用。真实心跳、缓存切换和视觉效果仍须在安装的应用中验收。
+
+本机复验入口与结果（只访问项目临时合成夹具，不访问真实角色、偏好、窗口或系统服务）：
+
+- `bash Scripts/test-pet-pack-store.sh --device`：arm64／arm64e 严格编译链接、签名后
+  各执行 **342 项**断言，覆盖新增／替换／移除／导出、来源改写后固定字节、同字节
+  重写使快照失效、目标链接／硬链接／FIFO／嵌套／权限／别名、目录锁和根换绑、数量
+  预算、短写与 EINTR、发布前写入／同步／改名失败、发布后同步／清理失败，以及
+  交换／移除最后一刻目标替换与安全恢复、受限导出清理、同 ID 目录版本变化。
+- `bash Scripts/test-pet-pack-core.sh --device`：独立生成 134 份夹具，两架构各
+  **812 项**核心断言通过，导出 ZIP 另由 Python 标准库回读内容与权限。
+- `bash Scripts/test-pet-settings.sh --device`：两架构各 **177 项**偏好隔离断言
+  通过，包含仅发外观通知不写任何偏好及不能开启桌宠。
+- `bash Scripts/test-pet-render-assets.sh --device`：两架构全部桌宠 Objective-C 模块
+  严格编译链接，既有 **327 项**无窗口绘制断言各自通过，不代表真实窗口验收。
+- 桌宠源码契约 **51 项**、保护契约 27 项、全部 schema／摘要夹具通过；原生核心、
+  事务与目录版本的 Clang 静态分析无诊断。新 Swift 源码直接语法解析、可访问性、
+  持久化读取、shell 删除守卫、动态 Data、会话配对、退役应用引用、字符串格式与
+  stale 键、launchd 路径、签名媒体权限、shell 语法及差异空白检查通过。
+- 另逐字节复核 18 份后台、实时活动、共享状态、版本和依赖锁文件与 HEAD 一致；
+  模型仍与固定上游原文一致（326 个供应商、9813 个模型），没有重排或改写模型。
+
+`Scripts/test-pet-pack-store.sh` 已接集中 transcript harness；有 Xcode 时还会对两架构
+执行 `PetPackBridgeCheck.swift` 的真实 iOS 类型检查，锁定 NSError、合法空快照、
+原生方法名称及不含 Data 的返回接口。此设备没有可用 Swift iOS 类型检查环境，
+因此本次只解析了这些 Swift 文件，**没有执行桥接类型检查或选择器审计**。
+`make check` 仍仅通过 51 项先行清单，随后因缺少 xcodebuild 停止；完整构建、
+真实文件提供者／云目录协调、确认取消、选中态／VoiceOver、分享取消／iPad 布局、
+选择及同 ID 替换后的 HUD 绘制／拖动／丢失通知补偿均待统一验收。
+本批未安装、提交、推送或发布。下一批继续 JS 插件宿主、管理、权限与工具钩子，
+之后接插件原生界面，再集中完成完整编译、运行回归和真机验收。
+
+## JS 插件封闭计算核心（2026-12-04，尚未接生产宿主）
+
+本批仅实现插件平台的第一层，不是整套宿主、管理或工具集成完成。
+新增 `Apelin/Plugins/Runtime/APPluginRuntime.h/.m`、`APPluginValidation.m`、
+`APPluginInternal.h` 与 `APPluginBootstrap.h`。应用 Debug／Release 链接系统
+JavaScriptCore，三个头排除出资源；没有新增第三方依赖，也没有把 JS 引擎链进 daemon。
+`Apelin/main.swift` 的 `.pluginHost` 仍返回 `EX_UNAVAILABLE`；主应用没有进程内回退
+执行，已有特权 XPC 仍只接纳 `.application`，本批核心的唯一执行调用者是隔离测试。
+
+固定上游 `04b7ef0d88eb61724de28a4502a2b5107149506d` 的运行时、清单、存储、IPC
+及 Agent 工具桥已定点审阅：不能原样迁移其缺失状态默认开启、同 UID／root 即接受
+socket 客户端、直接移动／解压可执行插件、裸文件系统／命令／网络／监听接口和主应用
+内回退执行。上游的钩子直接改写工具参数／输出也不能绕过现有会话审批链；这里只保留
+CommonJS `activate(ctx)`、工具和四个钩子事件的兼容概念，重新实现封闭基础层。
+
+- 准备接口只接清单与入口字符串，不读取路径、不联网、不执行脚本；复制固定 UTF-8
+  原字节，带域分隔和长度的 SHA-256 同时覆盖清单与入口。原输入后续改写不会改变准备
+  对象。清单的语义相同但原字节变化也使摘要变化，版本号不是授权凭证。
+- 本批清单为严格字段子集：schemaVersion=1、合法小写 ID、中文可用名称／描述、
+  version、可选 author／localizedNames／localizedDescriptions、固定 backend.js、
+  contributes.tools／hooks 和 permissions。未知字段、重复／转义重复键、未知能力、
+  布尔冒充数字、危险／保留 ID、重复贡献均拒绝；不把上游 UI／settings／后台服务字段
+  当成已经支持。声明的权限必须与贡献推导的 `tools.register`／`hooks.<事件>` 完全一致。
+- 构造器和准备从不启用。激活还须显式 enabled、同一 reviewDigest 和完全相同的能力集。
+  这不是可信授权记录的实现：后续人工授权适配器必须从主应用已核验的磁盘记录取得这
+  三项，不能信任插件、RPC 或 Agent 自己回传的摘要／布尔值。持久化授权、导入更新、
+  撤销同步尚未接入生产，不得让现有子角色开始执行。
+- 纯 C JavaScriptCore API，原生函数只在可信引导闭包内；不向 JS 导出 Objective-C
+  对象、路径、会话、审批、反射或任意 host 函数。当前只提供 ctx.pluginID、
+  ctx.tools.register、ctx.hooks.on；没有 fs、exec、http、service、timer、UI、桌宠
+  写入、主应用保活或实时活动桥。也不自动安装目录源或联网下载。
+- 工具注册仅激活窗口内，最多 32 项；单事件钩子最多 8 个。本地工具名最多 32 ASCII
+  字符，无连写／末尾下划线；对外名称由宿主按 ID 摘要派生 `xyzl_plugin_<摘要>_<名>`，
+  满足既有供应商 64 字节规则，不接原样内置工具名，且不能自称 readOnly。
+  参数模式只支持有界的 object／array／string／boolean／integer／number／null、
+  properties、required、additionalProperties、items 和 enum，未知模式字段拒绝。
+  布尔、整数、枚举类型和未知参数在进入 JS 前重新校验。
+- 仅同步结果。工具只回 text／isError；四个钩子为 PreToolUse／PostToolUse／
+  BeforePrompt／AfterTurn。PreToolUse 只能阻断和给理由，不能改写 arguments；
+  其他事件只返回 prompt／note 附注数据，不自行发送模型提示、改写真实输出、触发任务
+  或完成审批。来源 pluginID／reviewDigest 由原生封装，不能由 JS 结果指定。
+  后续适配器必须继续走原 sessionID／approvalID 及完整权限链；blocked=false 不是批准。
+- 清单 64 KiB、入口 256 KiB，单次输入及包括来源封装后的输出最多 64 KiB，JSON 最多
+  4096 节点／16 层。先有界扫描再解析，重复键和非有限数字拒绝。可信闭包按自有数据
+  属性逐节点编码，拒绝访问器、稀疏数组、循环、函数、符号、Promise／非纯对象；
+  不用不可信 toString／toJSON，插件改写 JSON.stringify 不能伪造结果。Proxy 陷阱仍
+  可能执行，因此编码也在同一 JS 执行预算内，不声称仅靠 JSON 就能隔离恶意脚本。
+- 预算接口从当前已链接的系统框架解析；任一符号或线程 CPU 时钟不可用即拒绝执行。
+  每轮激活、工具或整个多钩子操作使用固定 50 ms 线程 CPU 截止时间，每次实际 JS 调用
+  前按剩余额度设置 JSC 中断，返回后复核累计量；中断有框架调度粒度，不是硬实时保证。
+  回归曾抓到只设置一次 context group 时，多次 C API 重入会重启内部计时，不能累计
+  限制的缺口，已改为同一截止时间。原生解析／编译和堆分配仍不是硬隔离，**这不是 OS
+  沙箱，也没有 JS 堆内存上限**；真实执行必须等后续独立宿主监督和资源隔离验收。
+- revoke 原子设置，不等运行锁；忙循环由预算回调终止，返回时优先报撤销。stop 幂等，
+  清空工具、钩子和受保护 JS 引用，销毁 context；不调用可再次卡死的插件 deactivate。
+  越权／重名／过量注册使整个实例失败关闭，脚本 catch 或 Promise 未处理拒绝不能抹掉
+  原生拒绝标记。回归补齐微任务迟到注册的吞错缺口，Promise／async 忙循环预算亦实测。
+
+复验入口 `bash Scripts/test-plugin-runtime-core.sh --device`：arm64／arm64e 严格
+编译链接，ldid 签名后各执行 **430 项**真实 JSC 断言；另各用独立进程模拟预算符号
+缺失，**5 项**拒绝执行断言通过。覆盖固定输入、摘要变化、默认不执行、能力集不一致、
+中文纯工具、模式参数、名称冲突／预算、原生能力缺失、恶意结果／访问器／Proxy、
+四事件限制、来源封装总量、顶层／激活／工具／编码／微任务忙循环、整轮多钩子累计
+预算、撤销中断、实例隔离与停止失效。探针只运行合成脚本，不读取真实插件、偏好、
+会话或系统服务；每个探针另有 45 秒测试看门狗，仅监管它本次启动的子进程。
+失败只发生在断言／编译，没有本批崩溃；失败产物按脚本规则保留，不能当成应用构建。
+
+另通过：13 项插件源码边界契约、51 项桌宠契约、27 项保护契约、全部 schema／摘要
+夹具，Clang 静态分析无诊断；双架构既有各 327 项桌宠无窗口断言和工程实际解析通过；
+九项安全静态检查、shell 语法与差异空白检查通过。18 份后台／实时活动／共享状态／
+版本和依赖锁文件与 HEAD 逐字节一致；模型与固定上游原文一致，仍为 326 供应商、
+9813 模型。`Scripts/test-plugin-runtime-core.sh` 已接集中 transcript harness。
+
+`make check` 本批仍只通过 51 项先行清单，因无 xcodebuild 停止，不能记为通过。
+完整应用编译／桥接和选择器审计、真实子角色认证启动、内存／崩溃资源监督、固定字节
+存储与人工权限管理、生产动态工具和钩子审批适配、热更新及停用恢复均未接或未测。
+下一批先补这些生产接点，再接插件原生界面；不以本批核心通过代替整套功能验收。
+本批没有安装、启动生产宿主、提交、推送或发布。
+
+## JS 插件固定字节存储与授权事务（源码与原生回归已接，生产仍关闭）
+
+本节只更新上一节中“固定字节存储未接”的状态，不代表插件管理或生产宿主完成。
+新增 `Apelin/Plugins/Storage/APPluginStore.h/.m`，仅隔离探针调用；没有设置入口、
+生产 Swift 调用者、JS/RPC 桥或 daemon 能力。`.pluginHost` 仍返回 `EX_UNAVAILABLE`，
+特权对端仍只接纳 `.application`。主应用不回退到进程内执行，也未启动任何真实插件。
+
+- `APPreparePluginAtDirectory` 必须在未来文件提供者的协调读取回调内调用，只接单层
+  `manifest.json` 和 `backend.js`，不接 ZIP、额外文件或外来 `authorization.json`。
+  规范化根后固定 FD，使用 `openat`、`O_NOFOLLOW`、`O_NONBLOCK`；只读单硬链接
+  普通文件，受既有 64 KiB 清单／256 KiB 入口预算约束。读完复核目录与文件身份、
+  名字、大小和时间；UTF-8 必须可逐字节回编码，重复键等仍由原核心拒绝，不编译执行。
+- 准备对象另保留清单原文本，存储不重新编码清单。真实数据根须已存在、当前用户拥有
+  且其他用户不可写，只能创建直接子目录 `Plugins`；新建后同步父目录。存储逐操作
+  检查根名字绑定，串行并取得非阻塞目录锁；不向磁盘保存本次解析出的绝对根路径。
+- 每个插件是清单、入口与授权三文件的完整目录，快照覆盖三者原字节摘要和各自 stat。
+  授权严格校验六个字段、真实布尔值、插件 ID、原清单＋入口摘要、规范完整能力数组与
+  UUID 修订；缺失、损坏或不匹配均不载入，不默认启用。每次新增、替换、授权或停用
+  都生成新修订；新增和任何重装／更新一律停用，即使 ID、版本、摘要都未变化。
+- 授权只接受当前原生确认快照、明确审核的摘要和 `requestedCapabilities` 的原规范
+  数组。回取执行输入前再次核验全部快照，只返回不可变准备对象，不创建运行实例。
+  此记录不是密码学凭证，不能抵御同 UID 或 root 篡改；不能据此省掉后续宿主身份认证、
+  OS／内存隔离和资源监督。已取回的字节不会随源变化，但不是持续有效的执行许可。
+- 新文件以 0600 独占创建、处理短写与 EINTR、逐文件及目录同步，再用 `RENAME_EXCL`
+  或明确确认后的 `RENAME_SWAP` 发布。交换后核对移出的对象，未知目标只在能安全
+  回退时恢复，否则报告结果不确定并保留现场。清理只处理本次固定身份的普通文件及
+  空目录，不递归，不扫旧事务。发布后同步、核验或清理失败不能说成未修改。
+- 停用／移除只改变磁盘，不自动撤销已有运行实例。未来调用者必须先撤销、停止实例，
+  再持久化并回读；发布前失败可能保留旧启用记录，发布后失败可能已停用，均不能猜测
+  成功或据旧授权自动重启。当前没有监督器接点，不能把存储停用回归说成运行撤销验收。
+- 列表逐条保留坏条目、大小写别名和旧事务并给出警告；新增最多 64 项（含未知条目），
+  遍历最多 128 项，超限明确报错，不用假空列表覆盖磁盘，也不为腾预算删除用户文件。
+
+复验入口：`bash Scripts/test-plugin-store.sh --device`。两架构严格编译链接、ldid
+签名后各执行 **840 项**断言，覆盖固定来源、默认停用、原字节保留、同摘要重装、
+同版本能力变化、授权严格类型与重复／转义键、旧快照、目录换绑／锁、链接／硬链接／
+FIFO／嵌套／权限、短读写与 EINTR、遍历预算及逐项保留、最后一瞬目标替换及回退、
+发布前后故障、父目录同步失败和授权／停用／移除的失败状态。探针只链接 Foundation，
+不链接 JSC，不执行 JS，不访问真实插件／偏好／会话／窗口；45 秒看门狗只监管本次子进程。
+
+既有 JS 核心两架构各 **430＋5 项**、桌宠两架构各 **327 项**无窗口绘制与工程解析
+复验通过；插件边界 **18 项**、桌宠 **51 项**、保护 **27 项**契约、全部模式／摘要
+夹具、九项安全静态检查、shell 语法及差异空白检查通过。存储和清单的 Clang 分析在
+修复无效 UTF-8 授权解码的空值接口诊断后无诊断。21 份后台／实时活动／共享状态／
+版本及全部依赖锁与 HEAD 字节一致，模型与固定上游原文一致，版本仍为 0.4.12／45。
+
+已将存储探针和插件边界契约接到集中 transcript harness；有 Xcode 时会对两架构执行
+`Tests/PluginRuntime/StoreBridgeCheck.swift` 的真实 Swift 6 iOS 类型检查，锁定原生
+名称、合法空快照、NSError 和无 Data 返回接口。本机没有执行此桥接类型检查或选择器
+审计，也没有运行整套 harness。`make check` 仍仅通过 51 项清单，随后因无 xcodebuild
+停止；完整应用编译与生产启动／实际资源监督／人工管理页及停用恢复仍欠统一验收。
+插件 ZIP、管理界面、认证传输、资源监督、生产工具和四类钩子审批适配留后续，不以本批
+底层通过替代这些接点。本批未安装、启动生产宿主、提交、推送或发布。
+
+## JS 插件认证子宿主与主应用监督（源码已接，真实隔离尚未验收）
+
+本节更新上一节“认证传输、资源监督尚未接”的阶段状态。新增
+`Apelin/Plugins/Host/APPluginChannel.h/.m`、`APPluginHost.h`、
+`APPluginHostMain.m`、`APPluginHostClient.m`、`APPluginIsolation.m` 与
+`Service/PluginSupervisor.swift`。严格 `.pluginHost` 现在分流到封闭原生入口，
+仍须通过真实父应用、内核对端与隔离门禁；主应用启动只开监测，不扫描或自动执行记录。
+人工管理页、生产动态工具／四类钩子的审批适配、插件原生界面仍未接。
+
+- 客户端只接受当前原生授权记录及锚定存储，构造器不执行。固定 spawn 当前可信应用
+  可执行文件及 `--plugin-host`，不继承 HOME、凭据或 DYLD 插入库；没有任意命令、
+  路径、root 或 daemon 入口。每轮私有目录 0700、socket 0600。继承 FD 3 只发现
+  端点，子角色重新 connect；不能用 spawn 前 socketpair 伪造子进程内核身份。
+- 双端核对 audit token、PID 代次、六个 mobile 凭据、完整 argv 角色及 root 所有的
+  同一可信执行文件；父端绑定本对象新 spawn 且未回收的直接子进程。每次 recv 前及
+  帧头／正文解释前后重新校验。帧头固定 24 字节，版本、操作、单调序号、大端长度和
+  保留位严格校验后才分配正文。源码包仍受 64 KiB／256 KiB／4096 字节三段预算，
+  请求／结果最多 64 KiB；沿用重复键、深度和节点门禁，整轮启动／请求各四秒。
+- 子角色在接收清单与源码之前申请默认拒绝沙箱，限制 core、文件写入、FD 和 CPU。
+  系统库／符号缺失、限制回读未生效、申请失败都关闭。不能只信 sandbox_init 返回：
+  须先证明本执行文件可读，申请后实际 open 被 EACCES／EPERM 拒绝，且文件读写、
+  exec／fork、网络、Mach 查询都明确拒绝。no-sandbox 或补丁忽略申请时不执行，
+  不回退主应用。**本机未申请真实生产沙箱**，profile、现有连接及 JSC 的兼容性仍欠；
+  不支持时维持不可用，不放宽配置迁就测试。
+- 父端等待 I/O 时按 20 ms 轮询采样真实 footprint 和累计 CPU，空闲监测约一秒；
+  256 MiB、八秒 CPU、三十秒存活租约或证据不可读即撤销，核心仍用每轮 50 ms CPU。
+  这是采样监督，不是 JS 堆硬上限或硬实时保证，瞬时分配可能先超限或被 OS 杀掉。
+  子宿主空闲十秒、父身份消失或通道关闭后退出，不是长期后台服务。未实际制造 OOM。
+- 发源码前和每次派发前后复核存储快照及修订，执行期间撤销或换包则丢弃结果。
+  revoke 只写原子位。停止先 waitpid，只向本对象尚未回收的直接子进程发固定 SIGKILL；
+  ECHILD 不发信号，读取错误不当作退出，无法回收则保留句柄，不能释放槽位另建实例。
+  端点改权限前后比较 inode，只清理本轮身份未变的 socket／空目录，不扫历史残留。
+- Swift actor 使用票据和最新状态隔离迟到启动／请求回调，取消不复活旧实例。最多四个
+  槽位、同插件至少隔五秒且每分钟三次，本轮历史最多 128 个 ID；失败不重置预算、不
+  据旧授权自动重启。不新增后台断言，不改变通知、桌宠或实时活动；只返回纯计算数据，
+  不批准／作答／停止任务，不改写已审批参数，后续仍须保留原会话的完整审批链。
+
+复验入口 `bash Scripts/test-plugin-host.sh --device`：两架构全部生产模块严格编译，
+并以完全无测试宏的对象链接通过，生产产物未加载。测试另编同源对象，仅在强制包含
+的测试头替换夹具可信文件判定、项目内端点位置、隔离申请和故障注入；生产无测试开关。
+探针均链接后先 ldid 签名，45 秒外层看门狗只启动项目内夹具，不访问真实插件／会话。
+
+- arm64／arm64e 各 **246 项**宿主断言通过：真实子进程／内核 peer、中文工具及钩子、
+  错误代次在读前拒绝、分片时限、真实授权修订在派发前变化和结果头返回后撤销、
+  忙循环／执行中撤销、隔离拒绝／慢启动／退出、真实资源采样、注入超内存／缺资源
+  接口／waitpid 证据不可读，以及真实子进程回收证明。
+- 两架构各 **368 项**隔离门禁替身断言通过：缺库／缺符号、原本不可读、资源限制失败
+  或被忽略、申请失败与缓冲释放、no-sandbox 忽略申请、文件不存在不算拒绝、任一
+  禁用能力仍放行及查询错误。未申请真实沙箱或改变系统限制，**不等于 OS 隔离验收**。
+- 原生回归发现本机 SO_ACCEPTCONN 返回 ENOPROTOOPT，已改受支持的 SO_TYPE；
+  端点只是发现信息，内核认证未放宽。失败仅断言或编译，无本轮崩溃；诊断产物保留。
+- 插件契约 **26 项**、桌宠 **51 项**、保护 **27 项**、全部模式／摘要夹具通过；核心
+  两架构各 **430＋5 项**、存储各 **840 项**、桌宠无窗口各 **327 项**复验通过。
+  生产宿主 Clang 分析无诊断，十项适用安全静态检查、shell 语法和差异空白检查通过。
+
+宿主脚本与 `HostBridgeCheck.swift` 已接集中 harness。新 Swift 仅语法解析通过，
+真实 Swift 6 iOS 类型检查、桥接／选择器审计和整套 harness 未执行；make check
+仍只通过 51 项先行清单后因缺 xcodebuild 停止，未降低门禁。完整应用构建、生产认证
+启动／沙箱／现有连接／JSC 兼容性、Swift 监督快速取消／代次／节流、真实内存压力和
+主应用退出行为仍欠统一验收。21 份后台／通知／实时活动／共享状态／版本及全部依赖
+锁与 HEAD 字节一致，模型与固定上游原文一致（326 供应商、9813 模型），版本仍为
+0.4.12／45。本轮未安装、启动生产宿主、提交、推送或发布。
+
+
+## JS 插件人工管理与先停后写（源码已接，界面及生产操作尚未验收）
+
+本节更新上一节中“人工管理页未接”的状态；这批管理页面不是插件声明的原生界面或
+全局插槽，也没有接入生产动态工具与四类钩子审批链。这两类仍属源码未融合，不是测试欠项。
+
+- `Apelin/Plugins/Management/APPluginManagement.h/.m` 为原生存储增加只读确认对象与
+  一次性管理 session。确认绑定本次 owner、固定清单与脚本字节、旧目录及授权快照；
+  任一次本 owner 的提交先消费再检查和写入，失败也不能重放，须回读后另行人工确认。
+- 导入、替换（即使同版本同字节）一律停用；授权只保存本摘要的完整能力，不启动。
+  提交成功必须回读校验 ID、摘要、完整能力、启用值、新授权修订及真实目录快照；
+  删除必须回读空位，故障不能当作成功或“磁盘未变”，也不恢复旧实例。
+- `PluginManagementService` 只在串行队列操作原生存储，确认包装不接受页面重建的
+  摘要或能力。文件操作入队后取消仍等原生提交与回读结束，不能抢先释放维护租约。
+- `PluginMaintenanceLedger` 在监督 actor 内建立有界代次票据；同 ID 在第一次异步
+  停止前即进入维护，直至停止、提交及回读全部结束才释放。新启动、派发及迟到结果
+  都查维护状态；旧票据不能解除新维护。停止失败保留原监督句柄，不执行存储写入。
+- 设置新增独立“JS 插件”入口，原微信 ClawBot 渠道分开。中文列表、详情与完整确认
+  位于 `Apelin/Interface/Settings/Plugins/`；列表或快照回读失败只保留旧显示，不能
+  用旧显示授权、启动、停用或删除，但可手工停止原监督句柄。摘要及能力不截短。
+- 目录选择经 `SecurityScopedFileReader.coordinateRead` 固定字节，确认页不保留来源
+  URL 或再次读取来源。只支持 manifest.json、backend.js 两个普通文件的单层目录，
+  不接 ZIP、下载或额外文件。准备导入可建立空存储目录，但不安装、授权或运行插件。
+- 启动是详情中的另一项明确人工操作；保存授权不启动，主应用启动或监测也不列举并
+  自动运行插件。失败仍关闭，不回退主应用执行。现有短寿命、隔离和资源门禁不变。
+
+本机实际执行的验证：
+
+- `bash Scripts/test-plugin-management.sh --device`：arm64、arm64e 严格编译链接，
+  生产管理对象无测试宏独立编译；签名后的 Foundation 合成目录探针各 **156 项**通过。
+  包含一次性及并发重放、失败消费、来源改写不影响冻结字节、同字节重写使快照失效、
+  发布前后及回读故障、跨页面空位／授权竞争、删除后同 ID 同字节重新导入时旧确认失效。
+  不链接 JSC、不读取真实插件、不启动任何生产宿主。
+- 插件源码安全契约 **35 项**、桌宠契约 **51 项**、保护契约 **27 项**及全部模式／
+  摘要夹具通过。新增九份管理及回归 Swift 文件仅 `swiftc -frontend -parse` 通过，
+  **不等于 Swift 编译、类型检查或并发断言执行**。生产管理 Clang 静态分析无诊断。
+- 可访问性、stale 键、字符串格式、shell 删除守卫、持久化读取、动态 Data、会话配对、
+  退役应用、launchd 路径和 GPU 权限十项适用静态检查通过；shell 语法、已跟踪差异与
+  新增管理文件的空白检查通过。21 份后台、通知、实时活动、共享状态、版本及全部
+  依赖锁逐字节与 HEAD 一致；版本保持 0.4.12／45。
+
+`Scripts/test-plugin-management.sh` 已接集中 transcript harness。Xcode 分支对 iOS
+双架构执行 `ManagementBridgeCheck.swift` 真实桥接类型检查，并签名执行直接编译
+生产租约模型的 `PluginMaintenanceCheck.swift`。后者用可控 actor 暂停替身检查停止／
+写入／回读期间的竞争、故障和取消，有四十五秒看门狗；不以模型替身代替真实监督器。
+这些 Swift 断言和桥接本机均未执行，脚本明确提示未执行，不把解析算作通过。
+
+未验收项及验收入口：
+
+- 完整 Swift 6／目标 SDK 编译、桥接／选择器审计、维护并发模型及集中 harness：在
+  具备项目所需 Xcode 的环境执行。`make check` 本机只通过 51 项先行清单，随后因
+  缺少 xcodebuild 停止，门禁未降低，仍欠首次可执行环境的完整检查。
+- 列表、详情、确认取消、长摘要、完整能力、动态字体与 VoiceOver：构建后从设置 ▸
+  JS 插件逐页操作；核对返回取消不提交、失败旧显示不可操作、确认只能尝试一次。
+- 本地及 iCloud 目录协调：选合成目录，取消或在确认前后更换来源／目标，核对固定字节、
+  失败提示与回读，确认没有自动授权或启动。
+- 真正的授权／单独启动／停止／停用／移除及快速交错取消：在获准的生产测试中核对
+  实例回收、整轮先停后写、隔离拒绝、旧结果丢弃、失败不重启及真实磁盘授权状态。
+
+本批未安装、运行生产宿主、提交、推送或发布，也没有系统服务或权限变更。剩余源码融合
+仅继续生产动态工具／四类钩子审批链（保留原会话及审批身份，参数改变重新审批），然后
+接插件声明的原生界面、全局插槽及停用恢复；完整构建与真机验收仍按约定最后统一进行。
+
+## JS 插件生产动态工具与四类钩子（源码已接，统一验收仍欠）
+
+本节更新前批“生产动态工具／四类钩子未接”的状态，不代表完整编译或功能验收通过。
+新增 Operations/AgentPlugins.swift、AgentPluginHandler／AgentPluginRelay、
+PluginAgentBridge、ToolRunner+Plugins、ChannelHostBackend+Plugins，并接入原会话、
+监督器及独立追踪。插件声明的原生界面、全局插槽与对应停用恢复仍属源码未融合。
+
+- 封闭协议新增 agentPluginCatalog、agentPluginDispatch、agentPluginSync、
+  agentPluginReply。前两项只接服务原 sessionID 的开放 Agent worker；sync／reply
+  仅已认证主应用可调用，所有请求拒绝描述符。daemon 只持有纯数据邮箱，不加载 JS、
+  源码、路径或命令，不授予 root、内置工具能力或代批权限。
+- 主应用只发布人工明确启动、认证成功且未维护的内存实例；ID、版本、reviewDigest
+  与启动 UUID 票据一同绑定。派发前、原生 I/O 前和返回后复核实例、维护及原截止时间。
+  不扫描旧授权自动运行，不读取日志恢复派发，没有实例和任务时不持续向 daemon 心跳。
+- 三种批准模式均在原会话逐次审批每个插件输入，保留原 approvalID／sessionID；没有
+  session／preset 授权。卡片完整绑定 requestID、toolCallID、插件 ID／版本／摘要／
+  实例、成员、输入种类及原 JSON 全文。宿主从真实任务日志读取原批准事件，逐项核对
+  工具、项目、工作目录和全部输入，再消费一次；不能复用或转授内置工具批准。
+- 三秒心跳租约、八秒派发期限；最多四实例、十六待回请求、4096 个已用请求 ID。
+  快照总量 256 KiB，单输入／输出及含全部输入的批准封装各 64 KiB；JSON 4096 节点、
+  十六层，转义重复键亦拒绝。应用 epoch 和单调序号防回放，领取后不重投；回复绑定
+  claimID、完整 invocation、epoch 和原 deadline，第一次匹配回复先消费再验证，坏
+  结果不能修正重放。身份、租约、来源或隔离证据失败均关闭，不回退主应用执行。
+- 原会话停止先设宿主栅栏，连尚未入队的旧批准也拒绝；只有下一条合法输入才解除，
+  同时以真实任务序号截断先前插件批准。停止／截断记录最多 1024 项，超限拒绝新插件
+  派发，不清空旧记录或改变内置批准。Runner 另以停止代次跨批准等待、回传、提示准备
+  和多插件循环，防止停止后新开下一张卡片。失败、取消和断联均不自动重放。
+- 工具目录只在消息边界刷新，拒绝内置／MCP／代理工具扩展重名，永远不是 readOnly。
+  旧闭包不能投给同 ID 新实例；JS 只有明确批准的纯数据，不持有 transcript、图片、
+  附件、会话、审批或 backend。凭据保存命令的参数不传给任何前后置插件钩子。
+- BeforePrompt 只为原输入附加明确注明来源的插件数据，批准后再核对停止和队列修订。
+  PreToolUse 只能阻断，原 arguments、facts、fingerprint 和内置批准链保持不变，
+  不接任何新参数。PostToolUse 由实际 toolExecutionEnd 触发，含成功／错误／拒绝的
+  真实 isError 和有界文本摘录；原 toolCallFinished 先保存，附注之后另记，绝不覆盖
+  原结果、附件或错误。每个实际开始的调用只取一次临时参数，回合结束即清，不从历史
+  回放触发；暂存最多 128 项。AfterTurn 只接结束原因，停止不新开收尾审批。
+- pluginAnnotation／pluginDiagnostic 独立持久化、转发及画在原会话追踪；不改 toolRows，
+  不把附注失败写成原会话 error，不触发配额／网络恢复，不发送新任务或完成审批。
+  没有新增后台断言、主应用保活、通知、桌宠或实时活动职责。
+
+本机实际检查：新桥安全契约 24 项、既有插件 35 项、桌宠 51 项、保护 27 项及全部
+模式／摘要夹具通过；可访问性、持久化读取、动态 Data、shell 删除守卫、会话配对、
+退役应用、stale 键、格式参数与 launchd 路径九项适用安全检查通过。脚本语法、跟踪
+差异空白检查通过。新增协议、邮箱、处理器、监督器、应用桥及通道文件直接语法解析
+通过。旧前端对 ToolRunner／AgentSession 各六条、AgentWorker 两条诊断，与去尾逗号
+后的 HEAD 类型及数量一致；新增 Testing 宏文件原文不能用旧前端解析，只验证去宏
+标记的临时兼容副本，不是宏展开、Swift 编译、类型检查、链接或并发模型执行。
+
+已补并挂接集中验收：AgentPluginWireTests 六组协议／来源／预算用例，
+PluginApprovalTests 六组直接调用生产 Runner 的逐次批准／计划拒绝／阻断／旧实例／
+停止／真实后置错误标志用例；AgentPluginRelayChecks 直接编译生产邮箱，覆盖真实
+CallerPolicy、一次领取、坏回复消费、未入队旧批准、下轮重放、撤销、过期及代次。
+聊天 TraceStep 模型补独立附注、原结果不变和诊断不改会话状态。这些 Swift 用例本机
+均未执行。make check 本批只通过 51 项决策清单，随后因缺 xcodebuild 停止；完整
+Swift 6、桥接／选择器审计、模型与集中 harness 执行仍欠首次可执行环境，不降门禁。
+
+十五份后台／实时活动／共享状态／版本和全部依赖锁与 HEAD 字节一致，仍为
+0.4.12／45。模型直接与固定提交 04b7ef0d88eb61724de28a4502a2b5107149506d 的
+Luros/Resources/models.dev.json 比较原字节，一致：326 个供应商、9813 个模型。
+Attachments/luros-1.0.4/head 是更早的副本，不能用它误判当前固定模型；统计层级应
+为根 models → 供应商 → 模型，不是根三字段或供应商.models。本批没有重写模型。
+
+未测试：完整构建后获准手动启动合成插件，在原会话检查目录刷新、四钩子逐次卡片、
+拒绝／停止、换实例、撤销、主应用断联、短租约、真实输出与独立附注、动态字体及
+VoiceOver；原宿主真实 OS 隔离、资源压力与监督竞态也仍欠统一验收。
+本批未安装、启动生产宿主、提交、推送或发布，未以静态契约代替以上真机结果。
+
+## 插件 HTML 多资源面板与冻结资源读取（源码已接，统一验收仍欠）
+
+本节记录独立 HTML 插件面板、资源归档导入及受限消息通道已经接入源码；不代表完整
+Swift 编译、WebKit 渲染、生产隔离或设备操作已验收。
+
+- 插件清单的 `ui.entry`、资源路径、类型与预算在准备时严格检查；目录／ZIP 的资源字节
+  固定在导入快照中，随清单与审核摘要原子存储。经授权的 `panelFilesForRecord` 回读
+  只返回内存字节，不向 WebView 传来源 URL 或目录。替换、授权修订变化或停用后，旧
+  快照不能继续启动面板。
+- 详情页单独打开当前实例的面板，不自动启动插件。`PluginHTMLPanelSnapshot` 持有
+  启动时冻结资源；`WKURLSchemeHandler` 只按当前实例 UUID 与清单内键返回字节，不做
+  URL 到文件路径转换。相对资源使用专用 scheme；导航拒绝其他来源、弹窗和非主框架。
+- HTML 响应注入限制网络的 CSP，并在 WebKit 编译成功的内容规则后才创建视图；不允许
+  HTTP(S)、连接、表单、对象或外部 frame。WebView 使用非持久数据存储；交互停用时
+  停止加载，实例恢复后只重载冻结内容，离开面板时撤销消息 handler 和委托。
+- `ctx.ui.onMessage(handler)` 仅在启动注册阶段、具备 `ui.register` 时接受一次。网页
+  桥只提供插件标识与 `invoke(method, payload)`；主框架、scheme／实例来源、当前代次、
+  深度、节点数、字符串及 JSON 总量均检查，每面板最多一个未完成调用。消息只抵达该
+  插件自有运行时 handler，结果再次校验实例与授权修订；不提供会话、内置工具、审批、
+  文件、网络或系统服务能力。
+- 详情入口与 HTML 面板状态通过现有插件 UI 更新通知同步；面板不改变既有原生插槽、
+  审批控件、聊天主题、Live Activities 或桌宠行为。导入仍需用户从目录／ZIP 选择并
+  经完整人工审核；安装默认停用，授权不启动。
+
+本机实际检查：arm64 与 arm64e 上，插件存储／授权各 **875 项**、原生界面各 **211 项**、
+封闭运行时各 **430＋5 项**、隔离替身各 **368 项**、宿主各 **256 项**及管理各 **156 项**
+回归通过；插件源码安全契约 **37 项**、Agent 消息契约 **24 项**通过。新 Swift 文件及
+桥接探针仅 `swiftc -frontend -parse` 通过；SDK 头确认 WebKit reply handler 可异步导入，
+这不替代 Swift 类型检查或编译。脚本语法检查通过。
+
+`make check` 通过 `CHECKLIST.md` 全部 51 项先行清单后，在 Makefile:259 因环境缺少
+`xcodebuild` 停止；未运行完整集中 harness，也未降低门禁。双架构真实 Swift 6 桥接、
+可选择文件的 UI 验证、WebKit 资源渲染／外链拦截、生产沙箱、真实启停撤销与快速恢复
+仍欠在具备 Xcode 的环境完整构建并于设备验收。本批没有安装、启动生产宿主、提交、
+推送或发布。

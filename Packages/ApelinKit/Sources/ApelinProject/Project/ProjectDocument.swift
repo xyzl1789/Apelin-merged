@@ -117,6 +117,72 @@ public struct ProjectDocument: Codable, Sendable, Equatable {
         }
     }
 
+    /// 每个配置可选的保护；未配置时不改变现有编译行为。
+    /// 外部文件须经字节审批并固定到本次构建；IR 变换只处理明确支持的指令形状。
+    public struct Obfuscation: Codable, Sendable, Equatable {
+        public enum SwiftReflection: String, Codable, Sendable, CaseIterable {
+            case full
+            case withoutNames = "without-names"
+            case none
+        }
+
+        public var deadStrip: Bool?
+        public var hideInlines: Bool?
+        public var swiftReflection: SwiftReflection?
+        public var stripAll: Bool?
+        /// 暴露随构建暂存的 obfusheader.h，供 C++、Objective-C++ 及 Swift C++ 互操作使用。
+        public var cxxObfusheader: Bool?
+        /// 在 LLVM IR 中加密可安全识别的字符串常量，并保留显式 OBF 宏的兼容入口。
+        public var stringEncryption: Bool?
+        public var bogusControlFlow: Bool?
+        public var instructionSubstitution: Bool?
+        public var autoObjCRename: Bool?
+        public var objcExclude: [String]?
+        public var objcHeaderMap: String?
+        public var clangPassPlugins: [String]?
+        public var swiftPassPlugins: [String]?
+
+        public init(
+            deadStrip: Bool? = nil,
+            hideInlines: Bool? = nil,
+            swiftReflection: SwiftReflection? = nil,
+            stripAll: Bool? = nil,
+            cxxObfusheader: Bool? = nil,
+            stringEncryption: Bool? = nil,
+            bogusControlFlow: Bool? = nil,
+            instructionSubstitution: Bool? = nil,
+            autoObjCRename: Bool? = nil,
+            objcExclude: [String]? = nil,
+            objcHeaderMap: String? = nil,
+            clangPassPlugins: [String]? = nil,
+            swiftPassPlugins: [String]? = nil,
+        ) {
+            self.deadStrip = deadStrip
+            self.hideInlines = hideInlines
+            self.swiftReflection = swiftReflection
+            self.stripAll = stripAll
+            self.cxxObfusheader = cxxObfusheader
+            self.stringEncryption = stringEncryption
+            self.bogusControlFlow = bogusControlFlow
+            self.instructionSubstitution = instructionSubstitution
+            self.autoObjCRename = autoObjCRename
+            self.objcExclude = objcExclude
+            self.objcHeaderMap = objcHeaderMap
+            self.clangPassPlugins = clangPassPlugins
+            self.swiftPassPlugins = swiftPassPlugins
+        }
+
+        public var isActive: Bool {
+            deadStrip == true || hideInlines == true || stripAll == true
+                || cxxObfusheader == true || stringEncryption == true
+                || (swiftReflection != nil && swiftReflection != .full)
+                || bogusControlFlow == true || instructionSubstitution == true
+                || autoObjCRename == true
+                || objcHeaderMap != nil || !(clangPassPlugins ?? []).isEmpty
+                || !(swiftPassPlugins ?? []).isEmpty
+        }
+    }
+
     public struct Configuration: Codable, Sendable, Equatable {
         public var optimization: String
         public var debugInfo: Bool
@@ -127,6 +193,7 @@ public struct ProjectDocument: Codable, Sendable, Equatable {
         public var cxxFlags: [String]?
         public var swiftFlags: [String]?
         public var linkFlags: [String]?
+        public var obfuscation: Obfuscation?
     }
 
     public struct Configurations: Codable, Sendable, Equatable {

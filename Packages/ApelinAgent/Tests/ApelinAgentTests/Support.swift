@@ -6,6 +6,9 @@ import struct ApelinProtocol.GitBranchComparison
 import struct ApelinProtocol.GitCommitSummary
 import struct ApelinProtocol.GitPushLease
 import struct ApelinProtocol.GitSquashResponse
+import struct ApelinProtocol.AgentPluginInstance
+import struct ApelinProtocol.AgentPluginDispatchRequest
+import struct ApelinProtocol.AgentPluginDispatchResponse
 import Foundation
 
 /// A throwaway home with `Documents/wiki.qaq.apelin/Projects/<name>/`.
@@ -313,6 +316,29 @@ actor MockBackend: AgentHostBackend {
     }
 
     var calls: [Call] = []
+    var pluginOffered: [AgentPluginInstance] = []
+    var pluginDispatched: [AgentPluginDispatchRequest] = []
+    var pluginBlocksPreHook = false
+    func offerPlugins(_ instances: [AgentPluginInstance], blocksPreHook: Bool = false) {
+        pluginOffered = instances; pluginBlocksPreHook = blocksPreHook
+    }
+    func pluginCatalog() -> [AgentPluginInstance] { pluginOffered }
+    func pluginDispatch(_ request: AgentPluginDispatchRequest) throws -> AgentPluginDispatchResponse {
+        guard try pluginOffered.contains(where: { try $0.contains(request.invocation) }) else {
+            throw ToolDeniedError(message: "测试实例已撤销。")
+        }
+        pluginDispatched.append(request)
+        let binding = request.invocation.binding
+        if let hook = request.invocation.hook {
+            if hook == .preToolUse, pluginBlocksPreHook {
+                let text = "{\"blocked\":true,\"annotations\":[{\"pluginID\":\"" + binding.pluginID
+                    + "\",\"reviewDigest\":\"" + binding.reviewDigest + "\",\"event\":\"PreToolUse\",\"value\":{\"block\":true,\"reason\":\"合成阻断\"}}]}"
+                return .init(resultJSON: text)
+            }
+            return .init(resultJSON: #"{"blocked":false,"annotations":[]}"#)
+        }
+        return .init(resultJSON: "{\"pluginID\":\"" + binding.pluginID + "\",\"reviewDigest\":\"" + binding.reviewDigest + "\",\"text\":\"合成结果\",\"isError\":false}")
+    }
     /// Each load check's wait, as the tool passed it on.
     var confirmWaits: [Int?] = []
     var sdkRoot: String = "/nonexistent"

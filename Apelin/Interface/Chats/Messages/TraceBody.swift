@@ -98,7 +98,7 @@ enum TraceBody {
         /// Between a rule and what follows it.
         static let ruleSpacing: CGFloat = 10
 
-        static var hairline: CGFloat { 1 / max(UIScreen.main.scale, 1) }
+        static var hairline: CGFloat { Hairline.standard }
 
         /// The label above a value: small, quiet, and never the point.
         static var labelFont: UIFont {

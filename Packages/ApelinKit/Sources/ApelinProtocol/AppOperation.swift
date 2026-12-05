@@ -28,6 +28,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case projectCreate
     case projectCheck
     case projectRename
+    /// 应用手工设置页修改所选配置的基础代码保护选项。
+    case projectConfigureObfuscation
     case projectDelete
 
     case buildStart
@@ -86,6 +88,11 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case agentList
     case agentClose
     case agentRunCode
+    // 纯数据插件桥：不在 daemon 执行插件；sync／reply 仅主应用可调用。
+    case agentPluginCatalog
+    case agentPluginDispatch
+    case agentPluginSync
+    case agentPluginReply
     case agentCredentialImport
     case agentAccountList
     /// Read-only live `tools/list` for one configured HTTP MCP server.
@@ -206,7 +213,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainRemove, .toolchainSelfTest, .toolchainSetDefault: .toolchain
         case .sdkList, .sdkImport, .sdkRemove: .sdk
         case .environmentAttach, .environmentCancel: .environment
-        case .extensionList, .projectCreate, .projectCheck, .projectRename, .projectDelete: .project
+        case .extensionList, .projectCreate, .projectCheck, .projectRename, .projectConfigureObfuscation, .projectDelete: .project
         case .buildStart, .buildAttach, .buildCancel: .build
         case .installPackage, .removePackage, .installationList, .applicationList, .applicationRemove,
              .respring, .approvalDigestState: .install
@@ -217,6 +224,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove:
             .diagnostics
         case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetRunMode, .agentQueue, .agentApprove, .agentAttach, .agentList,
+             .agentPluginCatalog, .agentPluginDispatch, .agentPluginSync, .agentPluginReply,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
              .agentRewritePrompt, .agentModelTest, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentMCPTools,
              .agentAPIConfiguration, .agentModelList,
@@ -265,6 +273,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .projectCreate: ProjectCreateRequest.self
         case .projectCheck: ProjectCheckRequest.self
         case .projectRename: ProjectRenameRequest.self
+        case .projectConfigureObfuscation: ProjectConfigureObfuscationRequest.self
         case .projectDelete: ProjectDeleteRequest.self
         case .buildStart: BuildStartRequest.self
         case .buildAttach: BuildAttachRequest.self
@@ -310,6 +319,10 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentAttach: AgentAttachRequest.self
         case .agentList: AgentListRequest.self
         case .agentClose: AgentCloseRequest.self
+        case .agentPluginCatalog: AgentPluginCatalogRequest.self
+        case .agentPluginDispatch: AgentPluginDispatchRequest.self
+        case .agentPluginSync: AgentPluginSyncRequest.self
+        case .agentPluginReply: AgentPluginReplyRequest.self
         case .agentRunCode: AgentRunCodeRequest.self
         case .agentCredentialImport: AgentCredentialImportRequest.self
         case .agentAccountList: AgentAccountListRequest.self
