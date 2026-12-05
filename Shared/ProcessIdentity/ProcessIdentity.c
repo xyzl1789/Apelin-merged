@@ -51,20 +51,24 @@ bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArgumen
     // KERN_PROCARGS2 在执行路径和 argv[0] 之间包含 NUL 补齐。argv[0] 必须非空。
     while (cursor < end && !*cursor) ++cursor;
     if (cursor == end) return Reject(EPROTO);
-    APProcessArguments parsed = {0};
+    // 不把 32 KiB 的参数区放到调用链栈上；发布前只在私有堆缓冲中解码。
+    APProcessArguments *parsed = calloc(1, sizeof(*parsed));
+    if (!parsed) return false;
+    int error = 0;
     for (int index = 0; index < count; ++index) {
         const char *next = memchr(cursor, 0, (size_t)(end - cursor));
-        if (!next) return Reject(EPROTO);
+        if (!next) { error = EPROTO; break; }
         size_t size = (size_t)(next - cursor) + 1;
-        if (size > sizeof(parsed.bytes) - parsed.used) return Reject(E2BIG);
-        parsed.offsets[index] = parsed.used;
-        memcpy(parsed.bytes + parsed.used, cursor, size);
-        parsed.used += (uint32_t)size;
-        ++parsed.count;
+        if (size > sizeof(parsed->bytes) - parsed->used) { error = E2BIG; break; }
+        parsed->offsets[index] = parsed->used;
+        memcpy(parsed->bytes + parsed->used, cursor, size);
+        parsed->used += (uint32_t)size;
+        ++parsed->count;
         cursor = next + 1;
     }
-    *output = parsed;
-    return true;
+    if (!error) memcpy(output, parsed, sizeof(*output));
+    free(parsed);
+    return error ? Reject(error) : true;
 }
 
 const char *APProcessArgument(const APProcessSnapshot *snapshot, uint32_t index) {
@@ -77,6 +81,18 @@ const char *APProcessArgument(const APProcessSnapshot *snapshot, uint32_t index)
 
 const char *APProcessExecutable(const APProcessSnapshot *snapshot) {
     return snapshot && memchr(snapshot->executable, 0, sizeof(snapshot->executable)) ? snapshot->executable : NULL;
+}
+
+bool APProcessSnapshotGetFields(const APProcessSnapshot *snapshot, APProcessSnapshotFields *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    if (!snapshot || snapshot->pid <= 1 || !snapshot->startedAtSeconds || snapshot->startedAtMicroseconds >= 1000000
+        || snapshot->arguments.count < 1 || snapshot->arguments.count > AP_PROCESS_MAX_ARGUMENTS) return Reject(EINVAL);
+    output->pid = snapshot->pid;
+    output->argumentCount = snapshot->arguments.count;
+    output->startedAtSeconds = snapshot->startedAtSeconds;
+    output->startedAtMicroseconds = snapshot->startedAtMicroseconds;
+    return true;
 }
 
 static bool ReadBSD(pid_t pid, struct APBSDInfo *output) {
@@ -100,51 +116,63 @@ static bool ReadPath(pid_t pid, char output[AP_PROCESS_PATH_BYTES], struct stat 
     return true;
 }
 
-bool APProcessSnapshotRead(pid_t pid, APProcessSnapshot *output) {
-    if (!output) return Reject(EINVAL);
-    memset(output, 0, sizeof(*output));
-    if (pid <= 1) return Reject(EINVAL);
+// 调用方持有私有的已清零堆存储；任意失败都不会向外发布半份身份。
+static bool ReadSnapshot(pid_t pid, APProcessSnapshot *parsed) {
     struct APBSDInfo before, after;
-    APProcessSnapshot parsed = {0};
     struct stat executable, finalExecutable;
     char finalPath[AP_PROCESS_PATH_BYTES] = {0};
-    if (!ReadBSD(pid, &before) || !ReadPath(pid, parsed.executable, &executable)) return false;
+    if (!ReadBSD(pid, &before) || !ReadPath(pid, parsed->executable, &executable)) return false;
 
     int query[] = {CTL_KERN, KERN_PROCARGS2, pid};
     char *arguments = calloc(1, AP_PROCESS_ARGUMENT_BYTES);
     if (!arguments) return false;
     size_t length = AP_PROCESS_ARGUMENT_BYTES;
     bool decoded = sysctl(query, 3, arguments, &length, NULL, 0) == 0
-        && APProcessArgumentsDecode(arguments, length, &parsed.arguments);
+        && APProcessArgumentsDecode(arguments, length, &parsed->arguments);
     // 参数缓冲可能临时包含环境变量；用完立即清除，不写日志、不传给上层。
     volatile unsigned char *wipe = (volatile unsigned char *)arguments;
     for (size_t index = 0; index < AP_PROCESS_ARGUMENT_BYTES; ++index) wipe[index] = 0;
+    int error = errno;
     free(arguments);
+    errno = error;
     if (!decoded) return false;
     if (!ReadBSD(pid, &after) || !SameBSD(&before, &after)
         || !ReadPath(pid, finalPath, &finalExecutable)
-        || strcmp(parsed.executable, finalPath) != 0 || executable.st_dev != finalExecutable.st_dev
+        || strcmp(parsed->executable, finalPath) != 0 || executable.st_dev != finalExecutable.st_dev
         || executable.st_ino != finalExecutable.st_ino || executable.st_uid != finalExecutable.st_uid
         || executable.st_mode != finalExecutable.st_mode) return Reject(ESTALE);
     // argv[0] 不是内核路径证据。空 argv[0] 还可能与 KERN_PROCARGS2 的 NUL 补齐混淆，
     // 导致角色旗标被误当 argv[0] 丢掉；必须独立规范化并与内核路径完全匹配。
-    const char *argumentZero = APProcessArgument(&parsed, 0);
+    const char *argumentZero = APProcessArgument(parsed, 0);
     char argumentPath[AP_PROCESS_PATH_BYTES] = {0};
     if (!argumentZero || argumentZero[0] != '/' || !realpath(argumentZero, argumentPath)
-        || strcmp(argumentPath, parsed.executable) != 0) return Reject(EPROTO);
+        || strcmp(argumentPath, parsed->executable) != 0) return Reject(EPROTO);
 
-    parsed.pid = pid;
-    parsed.effectiveUID = before.uid; parsed.effectiveGID = before.gid;
-    parsed.realUID = before.realUID; parsed.realGID = before.realGID;
-    parsed.savedUID = before.savedUID; parsed.savedGID = before.savedGID;
-    parsed.startedAtSeconds = before.startSeconds;
-    parsed.startedAtMicroseconds = (uint32_t)before.startMicroseconds;
-    parsed.executableDevice = (uint64_t)executable.st_dev;
-    parsed.executableInode = executable.st_ino;
-    parsed.executableOwner = executable.st_uid;
-    parsed.executableMode = executable.st_mode;
-    *output = parsed;
+    parsed->pid = pid;
+    parsed->effectiveUID = before.uid; parsed->effectiveGID = before.gid;
+    parsed->realUID = before.realUID; parsed->realGID = before.realGID;
+    parsed->savedUID = before.savedUID; parsed->savedGID = before.savedGID;
+    parsed->startedAtSeconds = before.startSeconds;
+    parsed->startedAtMicroseconds = (uint32_t)before.startMicroseconds;
+    parsed->executableDevice = (uint64_t)executable.st_dev;
+    parsed->executableInode = executable.st_ino;
+    parsed->executableOwner = executable.st_uid;
+    parsed->executableMode = executable.st_mode;
     return true;
+}
+
+bool APProcessSnapshotRead(pid_t pid, APProcessSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    if (pid <= 1) return Reject(EINVAL);
+    APProcessSnapshot *parsed = calloc(1, sizeof(*parsed));
+    if (!parsed) return false;
+    bool success = ReadSnapshot(pid, parsed);
+    if (success) memcpy(output, parsed, sizeof(*output));
+    int error = errno;
+    free(parsed);
+    errno = error;
+    return success;
 }
 
 bool APProcessSnapshotEqual(const APProcessSnapshot *a, const APProcessSnapshot *b) {
@@ -205,9 +233,7 @@ bool APProcessPeerRead(int socketFD, APProcessSnapshot *output) {
     return APProcessSnapshotReadForAuditToken(&token, sizeof(token), output);
 }
 
-bool APProcessSnapshotReadForAuditToken(const void *tokenBytes, size_t length, APProcessSnapshot *output) {
-    if (!output) return Reject(EINVAL);
-    memset(output, 0, sizeof(*output));
+static bool ReadSnapshotForAuditToken(const void *tokenBytes, size_t length, APProcessSnapshot *parsed) {
     if (!tokenBytes || length != sizeof(audit_token_t)) return Reject(EINVAL);
     audit_token_t token;
     memcpy(&token, tokenBytes, sizeof(token));
@@ -220,19 +246,36 @@ bool APProcessSnapshotReadForAuditToken(const void *tokenBytes, size_t length, A
     if (!pathForToken) return Reject(ENOTSUP);
     char path[AP_PROCESS_PATH_BYTES] = {0}, finalPath[AP_PROCESS_PATH_BYTES] = {0};
     char canonical[AP_PROCESS_PATH_BYTES] = {0};
-    APProcessSnapshot parsed = {0};
     if (pathForToken(&token, path, sizeof(path)) <= 0 || !memchr(path, 0, sizeof(path))
-        || !realpath(path, canonical) || !APProcessSnapshotRead(pid, &parsed)
-        || strcmp(canonical, parsed.executable) != 0) return Reject(ESTALE);
-    if (token.val[1] != parsed.effectiveUID || token.val[2] != parsed.effectiveGID
-        || token.val[3] != parsed.realUID || token.val[4] != parsed.realGID) return Reject(EACCES);
+        || !realpath(path, canonical) || !APProcessSnapshotRead(pid, parsed)
+        || strcmp(canonical, parsed->executable) != 0) return Reject(ESTALE);
+    if (token.val[1] != parsed->effectiveUID || token.val[2] != parsed->effectiveGID
+        || token.val[3] != parsed->realUID || token.val[4] != parsed->realGID) return Reject(EACCES);
     if (pathForToken(&token, finalPath, sizeof(finalPath)) <= 0 || !memchr(finalPath, 0, sizeof(finalPath))
         || strcmp(path, finalPath) != 0) return Reject(ESTALE);
-    *output = parsed;
     return true;
 }
 
+bool APProcessSnapshotReadForAuditToken(const void *tokenBytes, size_t length, APProcessSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    APProcessSnapshot *parsed = calloc(1, sizeof(*parsed));
+    if (!parsed) return false;
+    bool success = ReadSnapshotForAuditToken(tokenBytes, length, parsed);
+    if (success) memcpy(output, parsed, sizeof(*output));
+    int error = errno;
+    free(parsed);
+    errno = error;
+    return success;
+}
+
 bool APProcessPeerMatches(int socketFD, const APProcessSnapshot *expected) {
-    APProcessSnapshot peer = {0};
-    return expected && APProcessPeerRead(socketFD, &peer) && APProcessSnapshotEqual(&peer, expected);
+    if (!expected) return Reject(EINVAL);
+    APProcessSnapshot *peer = calloc(1, sizeof(*peer));
+    if (!peer) return false;
+    bool matches = APProcessPeerRead(socketFD, peer) && APProcessSnapshotEqual(peer, expected);
+    int error = errno;
+    free(peer);
+    errno = error;
+    return matches;
 }

@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <mach/message.h>
 #include <poll.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,6 +84,81 @@ static void TestArguments(void) {
     Require(APProcessArgument(&value, 0) == NULL, "损坏参数不能越界找终止符");
 }
 
+static bool AllZero(const void *bytes, size_t length) {
+    const unsigned char *cursor = bytes;
+    for (size_t index = 0; index < length; ++index) if (cursor[index]) return false;
+    return true;
+}
+
+struct SmallStackWork {
+    const APProcessSnapshot *expected;
+    APProcessSnapshot *observed;
+    const char *arguments;
+    int fd;
+};
+
+static void *SmallStackRead(void *context) {
+    struct SmallStackWork *work = context;
+    // 不在此线程声明大型结构，也不在工作线程修改主线程的断言计数。
+    for (unsigned pass = 0; pass < 8; ++pass) {
+        if (!APProcessArgumentsDecode(work->arguments, AP_PROCESS_ARGUMENT_BYTES, &work->observed->arguments)
+            || work->observed->arguments.count != 2) return (void *)"小栈读取上限参数失败";
+        if (APProcessArgumentsDecode(work->arguments, AP_PROCESS_ARGUMENT_BYTES - 1, &work->observed->arguments)
+            || !AllZero(&work->observed->arguments, sizeof(work->observed->arguments)))
+            return (void *)"参数部分解码失败后必须完整清空";
+        if (!APProcessSnapshotRead(work->expected->pid, work->observed)
+            || !APProcessSnapshotEqual(work->expected, work->observed)) return (void *)"小栈真实 PID 读取不一致";
+        APProcessSnapshotFields fields;
+        if (!APProcessSnapshotGetFields(work->observed, &fields) || fields.pid != work->expected->pid
+            || fields.argumentCount != work->expected->arguments.count
+            || fields.startedAtSeconds != work->expected->startedAtSeconds
+            || fields.startedAtMicroseconds != work->expected->startedAtMicroseconds)
+            return (void *)"小栈标量投影未保留完整身份";
+        if (work->fd >= 0) {
+            if (!APProcessPeerRead(work->fd, work->observed)
+                || !APProcessSnapshotEqual(work->expected, work->observed)
+                || !APProcessPeerMatches(work->fd, work->expected)) return (void *)"小栈真实 socket 认证失败";
+            audit_token_t token = {0};
+            socklen_t size = sizeof(token);
+            if (getsockopt(work->fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) != 0 || size != sizeof(token)
+                || !APProcessSnapshotReadForAuditToken(&token, sizeof(token), work->observed)
+                || !APProcessSnapshotEqual(work->expected, work->observed)) return (void *)"小栈审计 token 读取失败";
+            token.val[1] ^= 1;
+            if (APProcessSnapshotReadForAuditToken(&token, sizeof(token), work->observed)
+                || !AllZero(work->observed, sizeof(*work->observed))) return (void *)"认证后置失败不能残留部分身份";
+        }
+        if (APProcessSnapshotRead(1, work->observed) || !AllZero(work->observed, sizeof(*work->observed)))
+            return (void *)"小栈读取失败不能残留旧快照";
+    }
+    return NULL;
+}
+
+static void TestSmallStack(const APProcessSnapshot *expected, int fd) {
+    APProcessSnapshot *observed = calloc(1, sizeof(*observed));
+    char *arguments = calloc(1, AP_PROCESS_ARGUMENT_BYTES);
+    Require(observed && arguments, "小栈测试数据由堆持有");
+    int count = 2;
+    memcpy(arguments, &count, sizeof(count));
+    size_t length = sizeof(count);
+    Append(arguments, &length, "/kernel/executable");
+    arguments[length++] = 0;
+    Append(arguments, &length, "argv0");
+    memset(arguments + length, 'x', AP_PROCESS_ARGUMENT_BYTES - length - 1);
+    struct SmallStackWork work = {expected, observed, arguments, fd};
+    pthread_attr_t attributes;
+    Require(pthread_attr_init(&attributes) == 0, "初始化小栈线程属性");
+    Require(pthread_attr_setstacksize(&attributes, 64 * 1024) == 0, "回归线程固定为 64 KiB，不扩大生产线程栈");
+    Require(pthread_attr_setguardsize(&attributes, (size_t)getpagesize()) == 0, "保留小栈保护页");
+    pthread_t thread;
+    Require(pthread_create(&thread, &attributes, SmallStackRead, &work) == 0, "启动独立小栈回归线程");
+    Require(pthread_attr_destroy(&attributes) == 0, "回收小栈线程属性");
+    void *failure = NULL;
+    Require(pthread_join(thread, &failure) == 0, "等待小栈回归结束");
+    Require(failure == NULL, failure ? (const char *)failure : "小栈认证回归通过");
+    free(arguments);
+    free(observed);
+}
+
 static void TestSelf(APProcessSnapshot *self, int argc, char **argv) {
     Require(APProcessSnapshotRead(getpid(), self), "真实内核启动时间、参数与执行路径读取");
     Require(self->pid == getpid() && self->startedAtSeconds > 0 && self->startedAtMicroseconds < 1000000, "真实 PID 和启动时间有效");
@@ -91,6 +167,13 @@ static void TestSelf(APProcessSnapshot *self, int argc, char **argv) {
     char path[AP_PROCESS_PATH_BYTES];
     Require(realpath(argv[0], path) && !strcmp(path, APProcessExecutable(self)), "先规范化再比对真实执行路径");
     Require(self->effectiveUID == geteuid() && self->realUID == getuid(), "真实凭据不是调用者提供");
+    APProcessSnapshotFields fields;
+    Require(sizeof(fields) <= 32, "标量投影必须保持小型结构");
+    Require(APProcessSnapshotGetFields(self, &fields) && fields.pid == self->pid
+            && fields.argumentCount == self->arguments.count && fields.startedAtSeconds == self->startedAtSeconds
+            && fields.startedAtMicroseconds == self->startedAtMicroseconds, "投影只读取已有快照的身份字段");
+    Require(!APProcessSnapshotGetFields(self, NULL), "空投影输出拒绝");
+    Require(!APProcessSnapshotGetFields(NULL, &fields) && AllZero(&fields, sizeof(fields)), "投影失败完整清空标量输出");
     APProcessSnapshot again;
     Require(APProcessSnapshotRead(getpid(), &again) && APProcessSnapshotEqual(self, &again), "连续读取同一身份一致");
     APProcessSnapshot altered = *self;
@@ -217,6 +300,7 @@ static void TestPeer(const APProcessSnapshot *self, const char *role, const char
         Require(!APProcessSnapshotHasExited(&expected), "仍在握手的真实子进程不能算已退出");
         Require(APProcessPeerRead(fd, &peer), "服务端解码前核对真实 audit token 和 PID 代次");
         TestAuditGeneration(fd);
+        TestSmallStack(&expected, fd);
         Require(APProcessSnapshotEqual(&expected, &peer) && APProcessPeerMatches(fd, &expected), "服务端绑定明确实例而非同 UID");
         Require(!APProcessPeerMatches(fd, self), "同执行文件和同 UID 的另一个进程必须拒绝");
         Require(!strcmp(APProcessArgument(&peer, 1), role), "不同角色参数真实可见");
@@ -263,6 +347,7 @@ int main(int argc, char **argv) {
     TestArguments();
     APProcessSnapshot self;
     TestSelf(&self, argc, argv);
+    TestSmallStack(&self, -1);
     TestInvalidPeers();
     TestPeer(&self, "--pet-hud-touch", "6D49A16C-C13A-4DB9-9629-A39BC0930944", NULL);
     TestPeer(&self, "--pet-hud", "501D2D8F-7F3A-45D6-B3ED-46ECB5E026A1", NULL);

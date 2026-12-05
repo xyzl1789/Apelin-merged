@@ -3,31 +3,45 @@ import Darwin
 import Foundation
 
 /// 本值只能从生产 C 读取器建立；模型身份、路径或磁盘 PID 文件都不能伪造它。
-/// C 结构仅含值与固定大小数组，不含跨线程指针；创建后不再修改。
+/// 大型原生数组只在堆上持有；创建成功后只读共享，复制 Swift 值不复制整份数组。
 struct AppProcessKernelSnapshot: @unchecked Sendable {
+    /// 可变指针只供构造阶段的 C 读取器使用，不逃逸到并发调用方。
+    /// 构造结束后只借出只读指针，最后一个快照释放时回收，借用期间保持所有者存活。
+    private final class Storage: @unchecked Sendable {
+        let pointer: UnsafeMutablePointer<APProcessSnapshot>
+
+        init?() {
+            guard let bytes = calloc(1, MemoryLayout<APProcessSnapshot>.stride) else { return nil }
+            pointer = bytes.bindMemory(to: APProcessSnapshot.self, capacity: 1)
+        }
+
+        deinit { free(pointer) }
+    }
+
     let identity: AppProcessIdentity
     let executable: String
     let arguments: [String]
-    private let native: APProcessSnapshot
+    private let native: Storage
 
-    private init?(_ value: APProcessSnapshot) {
-        var value = value
-        guard let pathBytes = APProcessExecutable(&value),
-              let executable = String(validatingUTF8: pathBytes), !executable.isEmpty,
-              value.arguments.count > 0, value.arguments.count <= UInt32(AP_PROCESS_MAX_ARGUMENTS)
+    private init?(_ value: Storage) {
+        let pointer = value.pointer
+        var fields = APProcessSnapshotFields()
+        guard APProcessSnapshotGetFields(pointer, &fields),
+              let pathBytes = APProcessExecutable(pointer),
+              let executable = String(validatingUTF8: pathBytes), !executable.isEmpty
         else { return nil }
         var arguments: [String] = []
-        for index in 0 ..< value.arguments.count {
-            guard let bytes = APProcessArgument(&value, index),
+        for index in 0 ..< fields.argumentCount {
+            guard let bytes = APProcessArgument(pointer, index),
                   let argument = String(validatingUTF8: bytes)
             else { return nil }
             arguments.append(argument)
         }
         let role = AppProcessRole.resolve(arguments: arguments)
         guard let identity = AppProcessIdentity(
-            pid: value.pid,
-            startedAtSeconds: value.startedAtSeconds,
-            startedAtMicroseconds: value.startedAtMicroseconds,
+            pid: fields.pid,
+            startedAtSeconds: fields.startedAtSeconds,
+            startedAtMicroseconds: fields.startedAtMicroseconds,
             role: role
         ) else { return nil }
         self.identity = identity
@@ -38,46 +52,43 @@ struct AppProcessKernelSnapshot: @unchecked Sendable {
 
     /// 只读一个明确 PID；不按进程名枚举，也不把插件宿主或 HUD 当作主应用。
     static func read(pid: Int32) -> AppProcessKernelSnapshot? {
-        var value = APProcessSnapshot()
-        guard APProcessSnapshotRead(pid, &value) else { return nil }
+        guard let value = Storage(), APProcessSnapshotRead(pid, value.pointer) else { return nil }
         return AppProcessKernelSnapshot(value)
     }
 
     /// 仅接收调用方从 XPC 内核接口拿到的 token，不能从 JSON 解码此字段。
     static func read(auditToken: audit_token_t) -> AppProcessKernelSnapshot? {
         var token = auditToken
-        var value = APProcessSnapshot()
-        guard withUnsafePointer(to: &token, {
-            APProcessSnapshotReadForAuditToken($0, MemoryLayout<audit_token_t>.size, &value)
+        guard let value = Storage(), withUnsafePointer(to: &token, {
+            APProcessSnapshotReadForAuditToken($0, MemoryLayout<audit_token_t>.size, value.pointer)
         }) else { return nil }
         return AppProcessKernelSnapshot(value)
     }
 
     /// 对端 PID、审计 token 与 pidversion 均由内核取得，必须先于任何报文读取。
     static func peer(on socketFD: Int32) -> AppProcessKernelSnapshot? {
-        var value = APProcessSnapshot()
-        guard APProcessPeerRead(socketFD, &value) else { return nil }
+        guard let value = Storage(), APProcessPeerRead(socketFD, value.pointer) else { return nil }
         return AppProcessKernelSnapshot(value)
     }
 
-    var isMobile: Bool { withUnsafePointer(to: native) { APProcessSnapshotIsMobile($0) } }
-    var hasExited: Bool { withUnsafePointer(to: native) { APProcessSnapshotHasExited($0) } }
+    var isMobile: Bool { withNativeSnapshot { APProcessSnapshotIsMobile($0) } }
+    var hasExited: Bool { withNativeSnapshot { APProcessSnapshotHasExited($0) } }
 
-    /// 原生传输只借用本快照，不能从控制报文构造或覆盖内核证据。
+    /// 原生传输只借用本快照，不能从控制报文构造或覆盖内核证据；指针不得逃出闭包。
     func withNativeSnapshot<Result>(_ body: (UnsafePointer<APProcessSnapshot>) -> Result) -> Result {
-        withUnsafePointer(to: native, body)
+        withExtendedLifetime(native) { body(UnsafePointer(native.pointer)) }
     }
-    var hasTrustedExecutable: Bool { withUnsafePointer(to: native) { APProcessSnapshotHasTrustedExecutable($0) } }
+    var hasTrustedExecutable: Bool { withNativeSnapshot { APProcessSnapshotHasTrustedExecutable($0) } }
 
     func isSameProcess(as other: AppProcessKernelSnapshot) -> Bool {
-        withUnsafePointer(to: native) { left in
-            withUnsafePointer(to: other.native) { right in APProcessSnapshotEqual(left, right) }
+        withNativeSnapshot { left in
+            other.withNativeSnapshot { right in APProcessSnapshotEqual(left, right) }
         }
     }
 
     /// 每次命令都重新读同一个 socket 的内核对端，不沿用可被 PID 重用的数字缓存。
     func stillOwnsPeer(on socketFD: Int32) -> Bool {
-        withUnsafePointer(to: native) { APProcessPeerMatches(socketFD, $0) }
+        withNativeSnapshot { APProcessPeerMatches(socketFD, $0) }
     }
 
     func isTrustedApplicationExecutable(_ expected: String) -> Bool {

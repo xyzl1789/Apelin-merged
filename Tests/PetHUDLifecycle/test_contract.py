@@ -76,7 +76,7 @@ class PetBoundary(unittest.TestCase):
         native = read("Shared/ProcessIdentity/ProcessIdentity.c")
         for marker in ("KERN_PROCARGS2", "ReadBSD(pid, &before)", "ReadBSD(pid, &after)",
                        "SameBSD(&before, &after)", "realpath(path, output)", "executable.st_ino != finalExecutable.st_ino",
-                       "argumentZero[0] != '/'", "strcmp(argumentPath, parsed.executable) != 0",
+                       "argumentZero[0] != '/'", "strcmp(argumentPath, parsed->executable) != 0",
                        "LOCAL_PEERTOKEN", "LOCAL_PEERPID", '"proc_pidpath_audittoken"',
                        "pathForToken(&token, finalPath", "if (!pathForToken) return Reject(ENOTSUP)"):
             self.assertIn(marker, native)
@@ -90,7 +90,7 @@ class PetBoundary(unittest.TestCase):
 
     def test_swift_binding_requires_exact_roles_trusted_path_and_identity(self):
         kernel = read("Shared/Protocol/AppProcessKernelSnapshot.swift")
-        for marker in ("private init?(_ value: APProcessSnapshot)", "String(validatingUTF8:",
+        for marker in ("private init?(_ value: Storage)", "String(validatingUTF8:",
                        "AppProcessRole.resolve(arguments: arguments)", "case .petHUD = hud.identity.role",
                        "application.identity.role == .application", "hud.isMobile, application.isMobile",
                        "hud.isTrustedApplicationExecutable(expectedExecutable)",
@@ -119,6 +119,28 @@ class PetBoundary(unittest.TestCase):
         for path in ("Scripts/test-pet-process-identity.sh", "Shared/Protocol/AppProcessKernelSnapshot.swift",
                      "Tests/PetHUDLifecycle/KernelSnapshotCheck.swift"):
             self.assertIn(path, harness)
+
+    def test_identity_snapshot_storage_does_not_expand_worker_stack(self):
+        native = read("Shared/ProcessIdentity/ProcessIdentity.c")
+        self.assertNotRegex(native, r"\bAPProcess(?:Snapshot|Arguments)\s+\w+\s*(?:=|;)")
+        kernel = read("Shared/Protocol/AppProcessKernelSnapshot.swift")
+        for marker in ("private final class Storage: @unchecked Sendable", "private let native: Storage",
+                       "calloc(", "deinit", "free(pointer)", "withExtendedLifetime(native)"):
+            self.assertIn(marker, kernel)
+        for forbidden in ("APProcessSnapshot()", ".pointee", "withUnsafePointer(to: native", "var value = value"):
+            self.assertNotIn(forbidden, kernel)
+        self.assertIn("APProcessSnapshotGetFields(pointer, &fields)", kernel)
+
+    def test_identity_regressions_cover_small_stacks_and_real_peers(self):
+        probe = read("Tests/PetHUDLifecycle/process_identity.c")
+        for marker in ("pthread_attr_setstacksize", "64 * 1024", "TestSmallStack(&expected, fd)",
+                       "APProcessSnapshotReadForAuditToken(&token", "pthread_join"):
+            self.assertIn(marker, probe)
+        swift = read("Tests/PetHUDLifecycle/KernelSnapshotCheck.swift")
+        for marker in ("MemoryLayout<AppProcessKernelSnapshot>.size", "pthread_attr_setstacksize",
+                       "checkSmallStack(own)", "withNativeSnapshot", "stillOwnsPeer"):
+            self.assertIn(marker, swift)
+        self.assertIn("-Wframe-larger-than=16384", read("Scripts/test-pet-process-identity.sh"))
 
     def test_module_is_shared_without_packaging_headers_as_resources(self):
         project = read("Apelin.xcodeproj/project.pbxproj")

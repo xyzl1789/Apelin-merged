@@ -27,6 +27,14 @@ typedef struct {
     APProcessArguments arguments;
 } APProcessSnapshot;
 
+// Swift 只投影这份小型标量，绝不通过 pointee 读取大型导入结构的值访问器。
+typedef struct {
+    int32_t pid;
+    uint32_t argumentCount;
+    uint64_t startedAtSeconds;
+    uint32_t startedAtMicroseconds;
+} APProcessSnapshotFields;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,6 +44,8 @@ extern "C" {
 bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArguments *output);
 const char *APProcessArgument(const APProcessSnapshot *snapshot, uint32_t index);
 const char *APProcessExecutable(const APProcessSnapshot *snapshot);
+// 仅投影已经建立的内核证据；不是另一条身份构造或认证入口。
+bool APProcessSnapshotGetFields(const APProcessSnapshot *snapshot, APProcessSnapshotFields *output);
 
 // 从内核读取启动时间、全部六个 UID/GID、规范化路径和真实 argv，前后复核身份。
 // argv[0] 须为规范化后匹配内核执行路径的绝对路径；空值或伪造值拒绝。

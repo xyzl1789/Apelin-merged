@@ -21,8 +21,12 @@ else
 fi
 for arch in "${architectures[@]}"; do
     mkdir -p "${work:?}/$arch"
+    # 单独限制生产读取器栈帧；不能让测试程序主线程的大型反例掩盖工作线程问题。
+    "${compiler[@]}" -arch "$arch" -std=c11 -O2 -Wall -Wextra -Werror -Wframe-larger-than=16384 \
+        -IShared/ProcessIdentity -c Shared/ProcessIdentity/ProcessIdentity.c \
+        -o "${work:?}/$arch/process-identity.o"
     "${compiler[@]}" -arch "$arch" -std=c11 -O2 -Wall -Wextra -Werror \
-        -IShared/ProcessIdentity Shared/ProcessIdentity/ProcessIdentity.c \
+        -IShared/ProcessIdentity "${work:?}/$arch/process-identity.o" \
         Tests/PetHUDLifecycle/process_identity.c -o "${work:?}/$arch/identity-probe"
     if [[ "${1:-}" == --device ]]; then
         ldid -STests/PetHUDLifecycle/Tool.entitlements "${work:?}/$arch/identity-probe"
