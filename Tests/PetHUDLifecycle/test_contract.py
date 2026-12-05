@@ -226,6 +226,13 @@ class PetBoundary(unittest.TestCase):
         for forbidden in ("argv=%{public}", "token=%{public}", "path=%{public}"):
             self.assertNotIn(forbidden, host + overlay + window)
 
+    def test_privacy_hidden_window_is_restored_after_display_rebind(self):
+        overlay = read("Apelin/PetHUD/LPOverlay.m")
+        rebind = overlay[overlay.index("- (void)rebindAllDisplayContexts {"):overlay.index("- (void)refreshState {")]
+        self.assertIn("[_petWindow setPrivacyHidden:NO]", rebind)
+        self.assertLess(rebind.index("[_petWindow rebindDisplayContext]"),
+                        rebind.index("[_petWindow setPrivacyHidden:NO]"))
+
     def test_hud_privacy_and_accessibility_are_explicit(self):
         overlay = read("Apelin/PetHUD/LPOverlay.m")
         for marker in ("if (!_observingLock || !_observingBlank || _isLocked || _isBlanked) {",
@@ -322,7 +329,9 @@ class PetBoundary(unittest.TestCase):
         self.assertLess(executor.index("if (!LPLoadEnabled())"), executor.index("posix_spawn(&pid"))
         for marker in ("APProcessSnapshotIsMobile(&own)", "APProcessSnapshotHasTrustedExecutable(&own)",
                        'strncmp(argument, "--pet-", 6)', 'strncmp(argument, "--plugin-host", 13)',
-                       "POSIX_SPAWN_CLOEXEC_DEFAULT", "NSBundle.mainBundle.executablePath", "waitpid(pid, &status, WNOHANG)"):
+                       "POSIX_SPAWN_CLOEXEC_DEFAULT", "POSIX_SPAWN_SETSID", "POSIX_SPAWN_SETPGROUP",
+                       "posix_spawnattr_setpgroup(&attributes, 0)", "NSBundle.mainBundle.executablePath",
+                       "waitpid(pid, &status, WNOHANG)"):
             self.assertIn(marker, executor)
         for forbidden in ("kill(", "environ", "setuid(", "setgid(", "getpeereid("):
             if forbidden == "environ":

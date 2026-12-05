@@ -718,6 +718,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
             }
         }
 
+        // 只有通过锁屏/息屏门禁后才会执行到这里。隐私隐藏还设置了 UIWindow.hidden，
+        // 因此恢复 CoreAnimation 显示上下文后必须显式撤销窗口隐藏状态。
+        if (!_isLocked && !_isBlanked && _petWindow) [_petWindow setPrivacyHidden:NO];
         [_bubble rebindWithHost:_host];
         [_contextMenu rebindWithHost:_host];
         _appearanceEpoch++;

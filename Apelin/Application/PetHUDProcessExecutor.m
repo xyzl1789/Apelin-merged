@@ -43,8 +43,18 @@ pid_t LPPetStartChild(BOOL interactive, NSString *instance, NSString *mobileHome
     sigfillset(&every); sigemptyset(&none);
     if (!error) error = posix_spawnattr_setsigdefault(&attributes, &every);
     if (!error) error = posix_spawnattr_setsigmask(&attributes, &none);
-    if (!error) error = posix_spawnattr_setflags(&attributes,
-        POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+    short spawnFlags = POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
+#ifdef POSIX_SPAWN_SETSID
+    // Luros 的 HUD 是独立 session；不能和前台主 App 共用 process group。
+    spawnFlags |= POSIX_SPAWN_SETSID;
+#else
+    // 旧 SDK 没有 SETSID 时，至少隔离 process group，保持可定向回收语义。
+    spawnFlags |= POSIX_SPAWN_SETPGROUP;
+#endif
+    if (!error) error = posix_spawnattr_setflags(&attributes, spawnFlags);
+#ifndef POSIX_SPAWN_SETSID
+    if (!error) error = posix_spawnattr_setpgroup(&attributes, 0);
+#endif
     char *arguments[] = {executable, interactive ? "--pet-hud-touch" : "--pet-hud",
                          "--pet-instance", (char *)instance.UTF8String, NULL};
     NSString *home = [@"HOME=" stringByAppendingString:mobileHome];
