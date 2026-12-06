@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""本轮融合的源码边界检查；不是 Swift 执行或真机交互验收。"""
+"""融合源码与合成本地化检查；不是 Swift 执行或真机交互验收。"""
 from pathlib import Path
+import json
+import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -123,6 +128,70 @@ class FusionContract(unittest.TestCase):
         self.assertIn("nextOrder.difference(from: order).inferringMoves()", trace)
         self.assertIn("ChatToolCallRow(step: step, measuring: true)", trace)
         self.assertIn("(view is ChatThoughtRow) != isThought", trace)
+
+    def plugin_command_notice_keys(self):
+        source = read("Apelin/Interface/Chats/ChatController.swift")
+        refusal = source.split("if !accepted {", 1)[1].split("completion()", 1)[0]
+        notice = re.search(r'presentNotice\(title:\s*"([^"]+)",\s*message:\s*"([^"]+)"\)', refusal)
+        self.assertIsNotNone(notice, "拒绝提示必须继续使用可提取的本地化字面量")
+        return notice.groups()
+
+    def test_plugin_command_notice_translations_cover_every_language(self):
+        strings = json.loads(read("Apelin/Resources/Localizable.xcstrings"))["strings"]
+        languages = {"en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"}
+        for key in self.plugin_command_notice_keys():
+            with self.subTest(key=key):
+                self.assertTrue(key in strings, f"目录缺少提示键：{key}")
+                entry = strings[key]
+                self.assertIsNot(entry.get("shouldTranslate"), False)
+                self.assertNotEqual(entry.get("extractionState"), "stale")
+                for language in languages:
+                    unit = entry.get("localizations", {}).get(language, {}).get("stringUnit", {})
+                    self.assertEqual(unit.get("state"), "translated", language)
+                    self.assertTrue(unit.get("value"), language)
+                self.assertEqual(entry["localizations"]["zh-Hans"]["stringUnit"]["value"], key)
+
+    def run_plugin_notice_catalog_gate(self, catalog, fixture):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(ROOT / "Scripts/check-catalog-keys.py"), str(catalog), str(fixture)],
+            cwd=ROOT, text=True, capture_output=True, timeout=15,
+        )
+
+    def write_plugin_notice_fixture(self, directory):
+        fixture = directory / "extracted"
+        fixture.mkdir()
+        # 合成编译器输出，但由生产检查器读取，来源必须是仍存在的真实源码。
+        payload = {"source": str(ROOT / "Apelin/Interface/Chats/ChatController.swift"),
+                   "tables": {"Localizable": [{"key": key, "location": {"startingLine": 1}}
+                                              for key in self.plugin_command_notice_keys()]}}
+        (fixture / "ChatController.stringsdata").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return fixture
+
+    def test_plugin_command_notice_passes_production_catalog_gate(self):
+        scratch = ROOT / ".build"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="plugin-notice-catalog-", dir=scratch) as directory:
+            fixture = self.write_plugin_notice_fixture(Path(directory))
+            result = self.run_plugin_notice_catalog_gate(ROOT / "Apelin/Resources/Localizable.xcstrings", fixture)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_production_catalog_gate_rejects_each_missing_plugin_notice(self):
+        scratch = ROOT / ".build"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="plugin-notice-missing-", dir=scratch) as directory:
+            directory = Path(directory)
+            fixture = self.write_plugin_notice_fixture(directory)
+            strings = json.loads(read("Apelin/Resources/Localizable.xcstrings"))["strings"]
+            keys = self.plugin_command_notice_keys()
+            for missing in keys:
+                with self.subTest(missing=missing):
+                    reduced = {"sourceLanguage": "en", "version": "1.0",
+                               "strings": {key: strings.get(key, {}) for key in keys if key != missing}}
+                    catalog = directory / "Localizable.xcstrings"
+                    catalog.write_text(json.dumps(reduced, ensure_ascii=False), encoding="utf-8")
+                    result = self.run_plugin_notice_catalog_gate(catalog, fixture)
+                    self.assertEqual(result.returncode, 65, result.stderr)
+                    self.assertIn(missing, result.stderr)
 
 if __name__ == "__main__":
     unittest.main()

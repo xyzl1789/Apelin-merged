@@ -1,6 +1,172 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "插件命令暂不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أمر الإضافة غير متاح مؤقتًا"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin-Befehl vorübergehend nicht verfügbar"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin Command Temporarily Unavailable"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comando del complemento no disponible temporalmente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commande du module temporairement indisponible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comando del plugin temporaneamente non disponibile"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プラグインコマンドは一時的に利用できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플러그인 명령을 일시적으로 사용할 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comando do plugin temporariamente indisponível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команда плагина временно недоступна"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lệnh của tiện ích tạm thời không khả dụng"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插件命令暂不可用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛指令暫時無法使用"
+          }
+        }
+      }
+    },
+    "请确认插件仍已启用、当前页面可交互，且参数不超过 4096 字节。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأكد من أن الإضافة ما زالت مفعّلة، وأن هذه الشاشة قابلة للتفاعل، وأن الوسائط لا تتجاوز 4096 بايت."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stelle sicher, dass das Plugin weiterhin aktiviert ist, diese Ansicht bedienbar ist und die Argumente höchstens 4096 Byte umfassen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make sure the plugin is still enabled, this screen is interactive, and the arguments do not exceed 4096 bytes."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asegúrate de que el complemento siga activado, que esta pantalla permita interactuar y que los argumentos no superen los 4096 bytes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que le module est toujours activé, que cet écran permet les interactions et que les arguments ne dépassent pas 4096 octets."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assicurati che il plugin sia ancora attivo, che sia possibile interagire con questa schermata e che gli argomenti non superino 4096 byte."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プラグインが引き続き有効で、この画面を操作でき、引数が4096バイト以下であることを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플러그인이 계속 활성화되어 있고 이 화면에서 상호 작용할 수 있으며 인수가 4096바이트를 초과하지 않는지 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se o plugin continua ativado, se é possível interagir com esta tela e se os argumentos não excedem 4096 bytes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убедитесь, что плагин всё ещё включён, с этим экраном можно взаимодействовать, а объём аргументов не превышает 4096 байт."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hãy đảm bảo tiện ích vẫn được bật, màn hình này cho phép tương tác và các tham số không vượt quá 4096 byte."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请确认插件仍已启用、当前页面可交互，且参数不超过 4096 字节。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請確認外掛仍已啟用、目前頁面可互動，且參數不超過 4096 位元組。"
+          }
+        }
+      }
+    },
     "数值无效": {
       "extractionState": "manual",
       "localizations": {
