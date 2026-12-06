@@ -13,7 +13,11 @@ final class PluginReviewController: TableController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("请指定本次原生确认对象") }
     deinit { operation?.cancel() }
-    override func viewDidLoad() { super.viewDidLoad(); title = "确认插件操作" }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        APPluginNativeSetProtectedRoot(view, true)
+        title = "确认插件操作"
+    }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if isMovingFromParent || navigationController?.isBeingDismissed == true { operation?.cancel() }
@@ -42,7 +46,7 @@ final class PluginReviewController: TableController {
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0: return review.previous == nil ? 3 : 5
-        case 1: return 1
+        case 1: return 4
         case 2: return max(1, review.capabilities.count)
         default: return 2
         }
@@ -73,7 +77,13 @@ final class PluginReviewController: TableController {
             case 3: return PluginManagementPresentation.cell("原版本与授权", detail: review.previous.map { "\($0.version) · \($0.enabled ? "授权已保存" : "未授权／已停用")" })
             default: return PluginManagementPresentation.cell("原审核摘要", detail: review.previous?.reviewDigest, monospaced: true)
             }
-        case 1: return PluginManagementPresentation.cell("清单、入口与面板资源的固定字节摘要", detail: review.digest, monospaced: true)
+        case 1:
+            switch indexPath.row {
+            case 0: return PluginManagementPresentation.cell("清单、入口与面板资源的固定字节摘要", detail: review.digest, monospaced: true)
+            case 1: return PluginManagementPresentation.cell("查看本次 manifest.json 原文", action: true, enabled: !busy)
+            case 2: return PluginManagementPresentation.cell("查看本次 backend.js 原文", action: true, enabled: !busy)
+            default: return PluginManagementPresentation.cell("固定面板资源", detail: review.resourcePaths.isEmpty ? "没有面板资源" : review.resourcePaths.joined(separator: "\n"), monospaced: true)
+            }
         case 2:
             guard !review.capabilities.isEmpty else { return PluginManagementPresentation.cell("无声明能力") }
             let value = review.capabilities[indexPath.row]
@@ -85,10 +95,26 @@ final class PluginReviewController: TableController {
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)
+        if indexPath.section == 1, !busy, indexPath.row == 1 || indexPath.row == 2 {
+            let manifest = indexPath.row == 1
+            navigationController?.pushViewController(PluginReviewedTextController(title: manifest ? "固定清单原文" : "固定源码原文", source: manifest ? review.manifestJSON : review.entrySource), animated: !UIAccessibility.isReduceMotionEnabled)
+            return
+        }
         guard indexPath.section == 3, indexPath.row == 1, !busy, !attempted else { return }
-        commit()
+        confirmCommit()
+    }
+    @objc private dynamic func confirmCommit() {
+        guard !busy, !attempted, presentedViewController == nil else { return }
+        let capabilities = review.capabilities.isEmpty ? "无声明能力" : review.capabilities.joined(separator: "\n")
+        let alert = UIAlertController(title: "确认本次插件操作？", message: "插件：\(review.identifier)\n审核摘要：\(review.digest)\n完整能力：\n\(capabilities)\n\n\(effect)", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: actionTitle, style: review.action == .authorize ? .default : .destructive) { [weak self] _ in self?.commit() })
+        alert.loadViewIfNeeded()
+        APPluginNativeSetProtectedRoot(alert.view, true)
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
     private func commit() {
+        guard !busy, !attempted else { return }
         attempted = true
         busy = true
         message = "正在撤销旧宿主、等待回收并提交回读；不自动重启"
@@ -103,6 +129,7 @@ final class PluginReviewController: TableController {
                 else if let record = result.record {
                     self?.message = record.enabled ? "已回读确认本摘要与完整能力授权已保存；宿主未启动" : "已回读确认当前记录停用；宿主未启动"
                 }
+                if !result.warnings.isEmpty { self?.message += "\n" + result.warnings.joined(separator: "\n") }
             } catch {
                 self?.message = "未能确认本次操作：\(error.localizedDescription)\n请返回重新读取。旧宿主不会自动恢复；磁盘可能仍是旧状态，也可能已经变更。"
             }

@@ -328,7 +328,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
     CGFloat innerW = menuW - pad * 2;
     CGFloat headerH = 22.0;
     BOOL hasApproval = (approval != nil);
-    BOOL isQuestion = (hasApproval && approval.questionText.length > 0 && approval.questionOptions.count > 0);
+    BOOL isQuestion = (hasApproval && !approval.reviewOnly && approval.questionText.length > 0 && approval.questionOptions.count > 0);
     UIFont *bodyFont = LPPixelFont(10.5, NO);
     UIFont *optDetailFont = LPPixelFont(9.0, NO);
     NSString *approvalBodyText = isQuestion
@@ -507,7 +507,21 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
         NSString *sid = approval.sessionID.copy;
         NSString *aid = approval.approvalID.copy;
 
-        if (isQuestion) {
+        if (approval.reviewOnly) {
+            CGRect reviewRect = CGRectMake(bx, by, bodyMaxW, actionRowH);
+            [self makePixelButtonInFrame:reviewRect title:@"前往原会话处理"
+                               textColor:UIColor.whiteColor
+                                 bgColor:[UIColor colorWithRed:0.20 green:0.36 blue:0.65 alpha:1.0]
+                             borderColor:[UIColor colorWithRed:0.46 green:0.68 blue:1.0 alpha:1.0]
+                                   scale:scale fontSize:10.5];
+            [self addTargetRect:reviewRect action:^{
+                LPContextMenu *s = weakSelf;
+                if (!s) return;
+                [s hide];
+                // 原配对交给控制层重新校验，绝不把点击解释为批准或回答。
+                if (s.onReviewApproval) s.onReviewApproval(sid, aid);
+            }];
+        } else if (isQuestion) {
             for (NSUInteger i = 0; i < optCount; i++) {
                 LPHUDQuestionOption *opt = options[i];
                 CGFloat oh = optHeights[i].doubleValue;
@@ -905,19 +919,23 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 if (s.onPinSession) s.onPinSession(sid);
             }];
 
+            NSString *stopActionID = item.stopActionID ?: @"";
+            BOOL canStop = stopActionID.length > 0 && self.onDispatchAction != nil;
             CGRect stopRect = CGRectMake(pad + innerW - stopBtnW - 3.0, cursorY + 4, stopBtnW, 24);
             [self makePixelButtonInFrame:stopRect
-                                   title:[self tr:@"Stop"]
+                                   title:canStop ? [self tr:@"Stop Task"] : [self tr:@"Open Apelin"]
                                textColor:[UIColor colorWithRed:1.0 green:0.82 blue:0.84 alpha:1.0]
                                  bgColor:[UIColor colorWithRed:0.48 green:0.16 blue:0.20 alpha:1.0]
                              borderColor:[UIColor colorWithRed:0.90 green:0.36 blue:0.42 alpha:1.0]
                                    scale:scale
                                 fontSize:9.5];
+            _targetLabels[NSStringFromCGRect(stopRect)] = canStop ? @"停止此agent任务" : @"打开会话";
             [self addTargetRect:stopRect action:^{
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onStopSession) s.onStopSession(sid);
+                if (canStop && s.onDispatchAction) s.onDispatchAction(stopActionID);
+                else if (s.onOpenSession) s.onOpenSession(sid);
             }];
 
             cursorY += sessionRowH + 4.0;
@@ -959,7 +977,8 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onRunPluginAction) s.onRunPluginAction(pid, aid);
+                if (s.onDispatchAction) s.onDispatchAction(aid);
+                else if (s.onRunPluginAction) s.onRunPluginAction(pid, aid);
             }];
         }
         cursorY += pluginRows * (pluginBtnH + 4.0) + 6.0;
@@ -1001,22 +1020,21 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
 
     cursorY += gridBtnH + 6.0;
 
-    CGRect passRect = CGRectMake(pad, cursorY, colW, gridBtnH);
-    [self makePixelButtonInFrame:passRect
-                           title:[self tr:@"Pass-Through"]
-                       textColor:UIColor.whiteColor
-                         bgColor:ctrlBg
-                     borderColor:ctrlBorder
-                           scale:scale
-                        fontSize:10.5];
-    [self addTargetRect:passRect action:^{
-        LPContextMenu *s = weakSelf;
-        if (!s) return;
-        [s hide];
-        if (s.onSwitchPassThrough) s.onSwitchPassThrough();
-    }];
+    BOOL canSwitchPassThrough = self.onSwitchPassThrough != nil;
+    if (canSwitchPassThrough) {
+        CGRect passRect = CGRectMake(pad, cursorY, colW, gridBtnH);
+        [self makePixelButtonInFrame:passRect title:[self tr:@"Pass-Through"]
+                           textColor:UIColor.whiteColor bgColor:ctrlBg borderColor:ctrlBorder scale:scale fontSize:10.5];
+        [self addTargetRect:passRect action:^{
+            LPContextMenu *s = weakSelf;
+            if (!s) return;
+            [s hide];
+            if (s.onSwitchPassThrough) s.onSwitchPassThrough();
+        }];
+    }
 
-    CGRect settingsRect = CGRectMake(pad + colW + colGap, cursorY, innerW - colW - colGap, gridBtnH);
+    CGRect settingsRect = canSwitchPassThrough ? CGRectMake(pad + colW + colGap, cursorY, innerW - colW - colGap, gridBtnH)
+                                              : CGRectMake(pad, cursorY, innerW, gridBtnH);
     [self makePixelButtonInFrame:settingsRect
                            title:[self tr:@"Pet Settings"]
                        textColor:UIColor.whiteColor

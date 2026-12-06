@@ -6,6 +6,19 @@
 #include <stdatomic.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <notify.h>
+#import "LPSettings.h"
+
+static BOOL ActionPrivacyAllows(void) {
+    int lock = -1, blank = -1;
+    uint64_t locked = 1, blanked = 1;
+    BOOL ok = notify_register_check("com.apple.springboard.lockstate", &lock) == NOTIFY_STATUS_OK &&
+        notify_register_check("com.apple.springboard.hasBlankedScreen", &blank) == NOTIFY_STATUS_OK &&
+        notify_get_state(lock, &locked) == NOTIFY_STATUS_OK && notify_get_state(blank, &blanked) == NOTIFY_STATUS_OK;
+    if (lock >= 0) notify_cancel(lock);
+    if (blank >= 0) notify_cancel(blank);
+    return ok && !locked && !blanked && LPLoadEnabled() && LPLoadInteractive();
+}
 
 NSString *LPPetControlDirectory(void) {
     // 系统临时路径，不是 bootstrap 路径。短名字避免 roothide 完整数据路径超出 AF_UNIX 上限。
@@ -92,7 +105,21 @@ int LPPetControlConnect(void) {
         if (received) {
             BOOL ready = atomic_load(&owner->_ready) && !atomic_load(&owner->_stopRequested);
             BOOL current = daemonMode ? APDaemonPeerMatches(fd, daemon) : owner->_authorize(fd);
-            if (operation == AP_PET_HEARTBEAT) {
+            BOOL actionReply = NO;
+            if (operation == AP_PET_ACTION_PULL && daemonMode && current) {
+                APPetHUDClick click = {0};
+                BOOL allowed = ready && ActionPrivacyAllows();
+                if (!allowed) [owner->_mirror invalidateQueuedAction];
+                BOOL hasClick = allowed && [owner->_mirror takeAction:&click daemonSnapshot:daemon];
+                APPetDaemonActionReply(fd, daemon, hasClick ? &click : NULL);
+                actionReply = YES;
+            } else if (operation == AP_PET_ACTION_ACK) {
+                APPetHUDClick click = {0}; uint32_t outcome = 0;
+                ready = daemonMode && current && ready && ActionPrivacyAllows() &&
+                    APPetActionDecodeAck(body, length, &click, &outcome) &&
+                    [owner->_mirror acceptActionAck:&click outcome:outcome daemonSnapshot:daemon];
+                if (!ready) [owner->_mirror invalidateQueuedAction];
+            } else if (operation == AP_PET_HEARTBEAT) {
                 ready = current && !atomic_load(&owner->_stopRequested) && (daemonMode
                     ? [owner->_mirror renewLeaseForDaemonSnapshot:daemon]
                     : [owner->_mirror renewLeaseForPeerSnapshot:peer]);
@@ -105,7 +132,7 @@ int LPPetControlConnect(void) {
                 atomic_store(&owner->_stopRequested, true);
                 atomic_store(&owner->_ready, false);
             }
-            if (current) {
+            if (current && !actionReply) {
                 if (daemonMode) APPetDaemonReply(fd, daemon, operation, ready);
                 else APPetControlReply(fd, peer, operation, ready);
             }

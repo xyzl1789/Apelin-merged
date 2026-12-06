@@ -89,6 +89,7 @@ sources=(
     "$root/Tests/ChatTranscript/GitUntrackedGroupCheck.swift"
     "$root/Tests/ChatTranscript/ReplayEndCheck.swift"
     "$root/Tests/ChatTranscript/AbandonedApprovalCheck.swift"
+    "$root/Tests/ChatTranscript/DuplicateApprovalCheck.swift"
     "$root/Tests/ChatTranscript/DroppedMessagesCheck.swift"
     "$root/Tests/ChatTranscript/DeletedProjectsCheck.swift"
     "$root/Tests/ChatTranscript/ContainerDataFolderCheck.swift"
@@ -174,6 +175,9 @@ python3 -I -B "$root/Tests/CodeProtection/test_contract.py"
 python3 -I -B "$root/Tests/CodeProtection/verify_ir_templates.py"
 python3 -I -B "$root/Tests/CodeProtection/verify_string_templates.py"
 python3 -I -B "$root/Tests/PetHUDLifecycle/test_contract.py"
+python3 -I -B "$root/Tests/PetHUDLifecycle/test_task_semantics_contract.py"
+python3 -I -B "$root/Tests/PetStore/test_settings_contract.py"
+python3 -I -B "$root/Tests/PluginManagementStore/test_protected_pages.py"
 xcrun --sdk macosx swiftc -swift-version 5 \
     "$root/Shared/Protocol/AppProcessRole.swift" \
     "$root/Shared/Protocol/PetHUDLifecycle.swift" \
@@ -188,6 +192,7 @@ xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple
     "$root/Shared/Protocol/PetHUDTaskProjection.swift" \
     "$root/Tests/PetHUDLifecycle/TaskProjectionCheck.swift" -o "$work/pet-hud-task-projection"
 "$work/pet-hud-task-projection"
+bash "$root/Scripts/test-pet-task-projection.sh" "$modules"
 # 原生探针只控制项目临时测试子进程；Swift 桥直接链接相同的生产 C 对象。
 bash "$root/Scripts/test-pet-process-identity.sh"
 bash "$root/Scripts/test-pet-control.sh"
@@ -200,12 +205,21 @@ bash "$root/Scripts/test-pet-daemon-control.sh"
 bash "$root/Scripts/test-pet-settings.sh"
 bash "$root/Scripts/test-pet-pack-core.sh"
 bash "$root/Scripts/test-pet-pack-store.sh"
+bash "$root/Scripts/test-pet-store.sh"
+bash "$root/Scripts/test-pet-official-pack.sh"
+bash "$root/Scripts/test-pet-task-semantics.sh"
 # 仅封闭计算核心；不启动真实插件宿主或连接生产工具／审批。
 python3 -I -B "$root/Tests/PluginRuntime/test_contract.py"
 python3 -I -B "$root/Tests/PluginRuntime/test_agent_bridge_contract.py"
 bash "$root/Scripts/test-plugin-runtime-core.sh"
 bash "$root/Scripts/test-plugin-ui.sh"
+bash "$root/Scripts/test-plugin-native-values.sh"
+bash "$root/Scripts/test-plugin-native-session.sh"
+bash "$root/Scripts/test-plugin-native-permissions.sh"
+bash "$root/Scripts/test-plugin-management-support.sh"
+bash "$root/Scripts/test-plugin-catalog-policy.sh"
 python3 -I -B "$root/Tests/PluginRuntime/test_ui_contract.py"
+python3 -I -B "$root/Tests/PluginRuntime/test_native_coordinator.py" --parse-swift
 # 只检查固定字节及授权事务，不执行插件或建立生产端点。
 bash "$root/Scripts/test-plugin-store.sh"
 bash "$root/Scripts/test-plugin-host.sh"

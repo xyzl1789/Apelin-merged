@@ -16,6 +16,32 @@ actor PetHUDSessionSupervisor {
     }
     private struct Launch: Sendable { let ticket: UUID; let pid: Int32; let began: TimeInterval; let revision: UUID }
     private struct Reaped: Sendable { let pid: Int32; let status: Int32 }
+    private enum ActionOperation: Equatable, Sendable {
+        case stop(sessionID: String, taskID: TaskID)
+        case plugin(AgentPluginPetAction)
+        case passThrough
+    }
+    private struct ActionDraft: Equatable, Sendable {
+        let kind: String
+        let title: String
+        let sessionID: String?
+        let operation: ActionOperation
+    }
+    private struct ActionTicket: Sendable {
+        let id: UUID
+        let generation: String
+        var sequence: UInt64
+        let expiresAt: TimeInterval
+        let operation: ActionOperation
+    }
+    private struct ActionClick: Sendable { let id: UUID; let sequence: UInt64 }
+    private struct ActionPoll: Sendable { let connected: Bool; let click: ActionClick? }
+    private struct PassThroughTransition: Sendable {
+        let revision: UUID
+        let source: AppProcessIdentity
+    }
+    typealias StopActionHandler = @Sendable (String, TaskID) async throws -> Void
+    typealias PluginActionHandler = @Sendable (AgentPluginPetAction, UUID) async throws -> Void
     private enum Probe: Sendable {
         case absent
         case found(AppProcessKernelSnapshot, ready: Bool)
@@ -48,6 +74,15 @@ actor PetHUDSessionSupervisor {
     private var sequence: UInt64 = 0
     private var lastDocument: PetHUDMirrorDocument?
     private var lastPeer: AppProcessKernelSnapshot?
+    private var stopActionHandler: StopActionHandler?
+    private var pluginActionHandler: PluginActionHandler?
+    private var actionDrafts: [ActionDraft] = []
+    private var actionTickets: [String: ActionTicket] = [:]
+    private var actionGeneration: String?
+    private var actionPeer: AppProcessKernelSnapshot?
+    private var actionDirectoryExpiresAt: TimeInterval = 0
+    private var lastActionClickSequence: UInt64 = 0
+    private var passThroughTransition: PassThroughTransition?
 
     init(installRoot: String, ownPath: String, home: String, state: URL, registry: TaskRegistry) {
         let prefix = installRoot == "/" ? "" : installRoot
@@ -76,6 +111,12 @@ actor PetHUDSessionSupervisor {
         PetHUDStatus(epoch: epoch, summary: summary, manualActivation: manualActivation, windowReady: windowReady)
     }
 
+    func configureActionHandlers(stop: @escaping StopActionHandler, plugin: @escaping PluginActionHandler) {
+        guard stopActionHandler == nil, pluginActionHandler == nil, !stopping else { return }
+        stopActionHandler = stop
+        pluginActionHandler = plugin
+    }
+
     func configure(_ request: PetHUDConfigureRequest, source: ChannelApplicationPeer) async throws -> PetHUDStatus {
         guard !stopping, request.expectedEpoch == epoch, request.intentSequence > 0,
               request.applicationPID == source.pid, let mode = PetHUDLifecycleMode(rawValue: request.lifecycle)
@@ -98,6 +139,7 @@ actor PetHUDSessionSupervisor {
             throw ApelinError(.denied, "桌宠设置已经被较新的选择取代，或旧主应用尚未确认退出。")
         }
         let value = Configuration(enabled: request.enabled, interactive: request.interactive, lifecycle: mode.rawValue)
+        passThroughTransition = nil
         if value != configuration {
             guard canSave else { throw ApelinError(.unavailable, "原桌宠配置尚未安全保留，未覆盖该记录。") }
             try JSONCoding.encode(value).write(to: file, options: .atomic)
@@ -184,29 +226,82 @@ actor PetHUDSessionSupervisor {
         guard isCurrent(revision) else { return }
         guard sequence < 9_007_199_254_740_991 else { summary = "桌宠状态序号已用尽，未降低重放保护"; return }
         sequence += 1
-        let document = await registry.petHUDMirror(epoch: epoch, sequence: sequence)
+        var document = await registry.petHUDMirror(epoch: epoch, sequence: sequence)
         guard isCurrent(revision) else { return }
         let path = executable
         let probe = await perform { Self.probe(executable: path) }
         guard isCurrent(revision) else { return }
-        if configuration.enabled, case let .found(peer, _) = probe {
+        if configuration.enabled, case let .found(peer, ready) = probe {
+            let sources = await registry.petHUDActionTargets(for: document)
+            guard isCurrent(revision) else { return }
+            var drafts: [ActionDraft] = []
+            if configuration.interactive, ready {
+                drafts = sources.stops.map {
+                    ActionDraft(kind: "stop", title: "停止任务", sessionID: $0.sessionID,
+                                operation: .stop(sessionID: $0.sessionID, taskID: $0.taskID))
+                }
+                if stopActionHandler != nil, pluginActionHandler != nil {
+                    for action in sources.plugins.prefix(4) where (try? action.validate()) != nil {
+                        drafts.append(ActionDraft(kind: "plugin", title: action.title, sessionID: nil, operation: .plugin(action)))
+                    }
+                }
+                if canSave {
+                    drafts.append(ActionDraft(kind: "passThrough", title: "切换为触摸穿透", sessionID: nil, operation: .passThrough))
+                }
+            }
+            let generation = intentRevision.uuidString
+            document.configurationGeneration = generation
+            document.actions = actionDirectory(drafts, generation: generation, peer: peer,
+                                               now: ProcessInfo.processInfo.systemUptime)
             let unchanged = lastPeer?.isSameProcess(as: peer) == true && lastDocument.map {
                 $0.epoch == document.epoch && $0.connected == document.connected &&
-                    $0.activeWorkCount == document.activeWorkCount && $0.sessions == document.sessions
+                    $0.activeWorkCount == document.activeWorkCount && $0.sessions == document.sessions &&
+                    $0.pluginBubble == document.pluginBubble &&
+                    $0.configurationGeneration == document.configurationGeneration && $0.actions == document.actions
             } == true
             let sent = await perform {
                 Self.send(document, heartbeat: unchanged, expected: peer, executable: path)
             }
             guard isCurrent(revision) else { return }
-            if sent { lastPeer = peer; lastDocument = document }
-            else { lastPeer = nil; lastDocument = nil }
-        } else { lastPeer = nil; lastDocument = nil }
+            if sent {
+                lastPeer = peer
+                if !unchanged {
+                    lastDocument = document
+                    for id in actionTickets.keys {
+                        guard var ticket = actionTickets[id] else { continue }
+                        ticket.sequence = document.sequence
+                        actionTickets[id] = ticket
+                    }
+                }
+                if configuration.interactive, ready, passThroughTransition == nil,
+                   let accepted = lastDocument {
+                    await pollAction(peer: peer, document: accepted, revision: revision)
+                }
+            } else {
+                lastPeer = nil; lastDocument = nil; invalidateActionDirectory()
+            }
+        } else {
+            lastPeer = nil; lastDocument = nil; invalidateActionDirectory()
+        }
         guard isCurrent(revision) else { return }
         let mode = PetHUDLifecycleMode(rawValue: configuration.lifecycle) ?? .independent
         if !configuration.enabled || mode != .manualOnly { manualActivation = false }
-        let target = PetHUDIntent(enabled: configuration.enabled, interactive: configuration.interactive, lifecycle: mode)
+        var target = PetHUDIntent(enabled: configuration.enabled, interactive: configuration.interactive, lifecycle: mode)
             .target(activeWorkCount: document.activeWorkCount, mainApp: applicationAlive ? application?.identity : nil,
                     manualActivation: manualActivation)
+        // 任务模式的最后一项刚结束时，仅让已经核验就绪的原实例展示短终态。
+        // 不把终态伪算为工作，不创建/恢复新实例；关闭、在途停止及未知探测均不延后。
+        if target == nil, configuration.enabled, mode == .activeTasksOnly, document.connected,
+           model.pending == nil, let running = model.running, held?.identity == running,
+           case let .found(peer, ready) = probe, ready, peer.identity == running,
+           let existing = model.desired, existing.interactive == configuration.interactive,
+           document.sessions.contains(where: {
+               guard !$0.working, let changed = $0.updatedAt else { return false }
+               let age = document.observedAt - changed
+               return age >= 0 && age < 4
+           }) {
+            target = existing
+        }
         if model.pending == nil, model.running == nil, launch == nil {
             switch probe {
             case let .found(peer, ready):
@@ -239,7 +334,15 @@ actor PetHUDSessionSupervisor {
                         _ = model.didStart(ticket: ticket, process: peer.identity)
                         self.launch = nil
                         windowReady = model.pending == nil
-                        summary = windowReady ? "桌宠窗口已就绪" : "正在应用最新桌宠设置"
+                        if let transition = passThroughTransition,
+                           transition.revision == revision,
+                           transition.source != peer.identity,
+                           peer.identity.role == .petHUD(interactive: false, instance: ticket) {
+                            passThroughTransition = nil
+                            summary = windowReady ? "已切换为触摸穿透" : "正在应用最新桌宠设置"
+                        } else {
+                            summary = windowReady ? "桌宠窗口已就绪" : "正在应用最新桌宠设置"
+                        }
                         return
                     }
                     if model.desired == nil || ProcessInfo.processInfo.systemUptime - launch.began >= 10 { _ = await requestStop(peer) }
@@ -275,8 +378,14 @@ actor PetHUDSessionSupervisor {
                 summary = answered ? "已请求原桌宠退出，等待内核确认" : "停止应答未确认，仍保留原实例身份"
             }
         case nil:
-            if model.running == nil { summary = model.failure ?? "桌宠已关闭" }
-            else if case let .found(peer, ready) = probe, peer.identity == model.running, ready {
+            if model.running == nil {
+                if let transition = passThroughTransition, transition.revision == revision, held == nil {
+                    passThroughTransition = nil
+                    summary = "已保存触摸穿透偏好；当前生命周期未启动桌宠"
+                } else {
+                    summary = model.failure ?? "桌宠已关闭"
+                }
+            } else if case let .found(peer, ready) = probe, peer.identity == model.running, ready {
                 windowReady = true; summary = "桌宠窗口已就绪"
             } else { summary = "仍持有原桌宠身份，窗口状态尚未确认" }
         }
@@ -287,15 +396,168 @@ actor PetHUDSessionSupervisor {
         else { _ = model.didExit(process) }
         if held?.identity == process { held = nil }
         windowReady = false; lastPeer = nil; lastDocument = nil
+        invalidateActionDirectory()
     }
     private func requestStop(_ peer: AppProcessKernelSnapshot) async -> Bool {
         let path = executable
         return await perform { Self.exchange(operation: UInt32(AP_PET_STOP), expected: peer, executable: path) }
     }
 
+    private func requestPassThrough(from peer: AppProcessKernelSnapshot) -> Bool {
+        guard !stopping, configuration.enabled, configuration.interactive, windowReady,
+              passThroughTransition == nil, held?.isSameProcess(as: peer) == true,
+              model.running == peer.identity, lastPeer?.isSameProcess(as: peer) == true,
+              canSave else { return false }
+        var next = configuration
+        next.interactive = false
+        do { try JSONCoding.encode(next).write(to: file, options: .atomic) }
+        catch { summary = "桌宠触摸穿透切换未写入后台偏好"; return false }
+        configuration = next
+        let revision = UUID()
+        intentRevision = revision
+        passThroughTransition = PassThroughTransition(revision: revision, source: peer.identity)
+        windowReady = false
+        invalidateActionDirectory()
+        summary = "正在切换为触摸穿透"
+        reconcileAgain = true
+        return true
+    }
+
+    private func actionDirectory(_ drafts: [ActionDraft], generation: String,
+                                peer: AppProcessKernelSnapshot, now: TimeInterval) -> [PetHUDMirrorAction] {
+        let samePeer = actionPeer?.isSameProcess(as: peer) == true
+        let renew = !samePeer || generation != actionGeneration || drafts != actionDrafts ||
+            now + 0.5 >= actionDirectoryExpiresAt || actionTickets.count != drafts.count
+        if renew {
+            if !samePeer { lastActionClickSequence = 0 }
+            actionTickets.removeAll(keepingCapacity: true)
+            actionDrafts = drafts
+            actionGeneration = generation
+            actionPeer = peer
+            actionDirectoryExpiresAt = now + 3.5
+            for draft in drafts {
+                let id = UUID()
+                actionTickets[id.uuidString] = ActionTicket(id: id, generation: generation, sequence: 0,
+                    expiresAt: actionDirectoryExpiresAt, operation: draft.operation)
+            }
+        }
+        return actionTickets.values.sorted { $0.id.uuidString < $1.id.uuidString }.map { ticket in
+            let draft = drafts.first { $0.operation == ticket.operation }
+            return PetHUDMirrorAction(id: ticket.id.uuidString, kind: draft?.kind ?? "plugin",
+                title: draft?.title ?? "桌宠动作", sessionID: draft?.sessionID, expiresAt: ticket.expiresAt)
+        }
+    }
+
+    private func invalidateActionDirectory() {
+        actionDrafts.removeAll(keepingCapacity: true)
+        actionTickets.removeAll(keepingCapacity: true)
+        actionGeneration = nil
+        actionPeer = nil
+        actionDirectoryExpiresAt = 0
+        lastActionClickSequence = 0
+    }
+
+    private func pollAction(peer: AppProcessKernelSnapshot, document: PetHUDMirrorDocument, revision: UUID) async {
+        let path = executable
+        let poll = await perform { Self.pullAction(expected: peer, executable: path) }
+        guard let click = poll.click else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let key = click.id.uuidString
+        guard click.sequence > lastActionClickSequence, click.sequence <= 9_007_199_254_740_991 else {
+            _ = await perform { Self.acknowledgeAction(click, outcome: UInt32(AP_PET_ACTION_REJECTED), expected: peer, executable: path) }
+            return
+        }
+        lastActionClickSequence = click.sequence
+        guard poll.connected, isCurrent(revision), lastPeer?.isSameProcess(as: peer) == true,
+              lastDocument?.sequence == document.sequence,
+              let ticket = actionTickets[key], ticket.id == click.id,
+              ticket.generation == revision.uuidString, ticket.generation == document.configurationGeneration,
+              ticket.sequence == document.sequence, ticket.expiresAt > now,
+              document.actions?.contains(where: { $0.id == key && $0.expiresAt > now }) == true,
+              actionPeer?.isSameProcess(as: peer) == true else {
+            _ = await perform { Self.acknowledgeAction(click, outcome: UInt32(AP_PET_ACTION_REJECTED), expected: peer, executable: path) }
+            return
+        }
+        // Consume before the first await. No failure, disconnect or lost acknowledgement can replay this ticket.
+        actionTickets.removeValue(forKey: key)
+        let requested = UInt32(AP_PET_ACTION_REQUESTED)
+        if case .passThrough = ticket.operation {
+            guard requestPassThrough(from: peer) else {
+                _ = await perform { Self.acknowledgeAction(click, outcome: UInt32(AP_PET_ACTION_REJECTED), expected: peer, executable: path) }
+                return
+            }
+            // REQUESTED 只确认票据已被唯一监督器领取；旧实例退出和新被动实例就绪由生命周期状态机完成。
+            _ = await perform { Self.acknowledgeAction(click, outcome: requested, expected: peer, executable: path) }
+            return
+        }
+        if case .plugin = ticket.operation {
+            _ = await perform { Self.acknowledgeAction(click, outcome: requested, expected: peer, executable: path) }
+        }
+        var outcome = UInt32(AP_PET_ACTION_UNCONFIRMED)
+        do {
+            switch ticket.operation {
+            case let .stop(sessionID, taskID):
+                guard let stopActionHandler else { throw ApelinError(.unavailable, "桌宠停止服务尚未就绪。") }
+                try await stopActionHandler(sessionID, taskID)
+                outcome = requested
+            case let .plugin(action):
+                guard let pluginActionHandler else { throw ApelinError(.unavailable, "桌宠插件动作服务尚未就绪。") }
+                try await pluginActionHandler(action, ticket.id)
+                outcome = isCurrent(revision) ? UInt32(AP_PET_ACTION_CONFIRMED) : UInt32(AP_PET_ACTION_UNCONFIRMED)
+            case .passThrough:
+                outcome = UInt32(AP_PET_ACTION_REJECTED)
+            }
+        } catch {
+            outcome = UInt32(AP_PET_ACTION_UNCONFIRMED)
+        }
+        _ = await perform { Self.acknowledgeAction(click, outcome: outcome, expected: peer, executable: path) }
+    }
+
+    private nonisolated static func pullAction(expected: AppProcessKernelSnapshot, executable: String) -> ActionPoll {
+        let fd = connect()
+        guard fd >= 0 else { return ActionPoll(connected: false, click: nil) }
+        defer { close(fd) }
+        guard let peer = hud(on: fd, executable: executable), peer.isSameProcess(as: expected) else {
+            return ActionPoll(connected: false, click: nil)
+        }
+        var nativeClick = APPetHUDClick()
+        var hasClick = false
+        let received = peer.withNativeSnapshot {
+            APPetActionPullRequest(fd, $0, &nativeClick, &hasClick)
+        }
+        guard received else { return ActionPoll(connected: false, click: nil) }
+        guard hasClick else { return ActionPoll(connected: true, click: nil) }
+        let bytes = withUnsafeBytes(of: nativeClick.identifier) { Array($0.prefix(16)) }
+        guard bytes.count == 16 else { return ActionPoll(connected: false, click: nil) }
+        let id = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                              bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+        return ActionPoll(connected: true, click: ActionClick(id: id, sequence: nativeClick.sequence))
+    }
+
+    private nonisolated static func acknowledgeAction(_ click: ActionClick, outcome: UInt32,
+                                                       expected: AppProcessKernelSnapshot, executable: String) -> Bool {
+        let fd = connect()
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        guard let peer = hud(on: fd, executable: executable), peer.isSameProcess(as: expected) else { return false }
+        var nativeClick = APPetHUDClick()
+        let identifier = withUnsafeBytes(of: click.id.uuid) { Array($0.prefix(16)) }
+        guard identifier.count == 16 else { return false }
+        withUnsafeMutableBytes(of: &nativeClick.identifier) { destination in
+            for index in 0 ..< min(destination.count, identifier.count) { destination[index] = identifier[index] }
+        }
+        nativeClick.sequence = click.sequence
+        return peer.withNativeSnapshot {
+            APPetActionAckRequest(fd, $0, &nativeClick, outcome)
+        }
+    }
+
     func shutdown() async {
         stopping = true; manualActivation = false
         lastPeer = nil; lastDocument = nil
+        passThroughTransition = nil
+        invalidateActionDirectory()
+        stopActionHandler = nil; pluginActionHandler = nil
         // 串行 I/O 屏障也等正在执行的 spawn 结束；此后只探测/停止，不发送镜像或心跳。
         let path = executable
         let probe = await perform { Self.probe(executable: path) }

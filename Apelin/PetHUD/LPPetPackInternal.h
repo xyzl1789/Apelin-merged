@@ -14,6 +14,8 @@ enum {
 };
 // 仅原生存储使用已锚定的目录 FD；不经路径重新打开资源。
 LPPreparedPetPack * _Nullable LPPackPrepareDirectoryFD(int fd, NSDictionary<NSString *, NSValue *> * _Nullable * _Nullable snapshots, NSError **error);
+// 只供官方存储回读；共享同一文件／图像／清单边界，不开放普通目录导入。
+LPPreparedPetPack * _Nullable LPPackPrepareOfficialDirectoryFD(int fd, NSDictionary<NSString *, NSValue *> * _Nullable * _Nullable snapshots, NSError **error);
 BOOL LPPackReject(NSError **error, LPPetPackError code);
 BOOL LPPackSafeComponent(NSString *value);
 NSDictionary<NSString *, NSData *> * _Nullable LPPackReadZIP(NSData *bytes, NSError **error);

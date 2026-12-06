@@ -13,6 +13,7 @@ int APPluginHostMain(void);
 
 __attribute__((objc_subclassing_restricted))
 @interface APPluginHostClient : NSObject
+@property (atomic, readonly, getter=isRevoked) BOOL revoked;
 @property (nonatomic, readonly, copy) NSArray<NSDictionary<NSString *, id> *> *toolDescriptors;
 @property (nonatomic, readonly, copy) NSArray<NSString *> *hookEvents;
 @property (nonatomic, readonly, copy) NSString *toolDescriptorsJSON;
@@ -20,6 +21,14 @@ __attribute__((objc_subclassing_restricted))
 - (instancetype)initWithStore:(APPluginStore *)store record:(APPluginRecord *)record;
 - (BOOL)start:(NSError **)error NS_SWIFT_NAME(start());
 - (void)setQuotaRefreshHandler:(nullable APPluginQuotaRefreshHandler)handler;
+- (void)setNativeRequestHandler:(nullable APPluginNativeRequestHandler)handler;
+- (void)setConfigurationRequestHandler:(nullable APPluginConfigurationRequestHandler)handler;
+- (void)setLogHandler:(nullable APPluginLogHandler)handler;
+- (void)setPetRequestHandler:(nullable APPluginPetRequestHandler)handler;
+- (nullable NSString *)invokePetAction:(NSString *)identifier error:(NSError **)error NS_SWIFT_NAME(invokePetAction(_:));
+- (nullable NSString *)configurationChangedJSON:(NSString *)configuration error:(NSError **)error NS_SWIFT_NAME(configurationChanged(_:));
+// 心跳只在认证子角色执行；返回 events/timers/pending 统计，不在父进程执行 JS。
+- (nullable NSString *)tick:(NSError **)error NS_SWIFT_NAME(tick());
 - (BOOL)validateRunning:(NSError **)error NS_SWIFT_NAME(validateRunning());
 // 每次请求前后均复核 revision 与固定字节，变化时丢弃结果并停止实例。
 - (nullable NSString *)callTool:(NSString *)name argumentsJSON:(NSString *)arguments error:(NSError **)error NS_SWIFT_NAME(callTool(_:argumentsJSON:));

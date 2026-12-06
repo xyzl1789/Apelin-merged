@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #import "LPPetPackInternal.h"
+#import "LPOfficialPetPackStore.h"
 #import <ImageIO/ImageIO.h>
 #import <dirent.h>
 #import <errno.h>
@@ -43,16 +44,24 @@ BOOL LPPackSafeComponent(NSString *value) {
     return YES;
 }
 
+BOOL LPIsOfficialPetIdentifier(NSString *identifier) {
+    // 原生有限映射与 Luros v1.0.8 的四个内置选择一致；不接大小写别名或新自述 ID。
+    return [identifier isKindOfClass:NSString.class] &&
+        [@[@"builtin.cat", @"builtin.girl", @"builtin.pony", @"builtin.whale"] containsObject:identifier];
+}
+
 @implementation LPPreparedPetPack {
     NSDictionary<NSString *, NSData *> *_files;
     NSDictionary<NSString *, id> *_manifest;
     NSUInteger _totalBytes;
+    BOOL _officialOverride;
 }
-- (instancetype)initWithManifest:(NSDictionary *)manifest files:(NSDictionary<NSString *, NSData *> *)files {
+- (instancetype)initWithManifest:(NSDictionary *)manifest files:(NSDictionary<NSString *, NSData *> *)files officialOverride:(BOOL)official {
     if ((self = [super init])) {
         // 清单由不启用可变容器的 JSON 解析器产生；文件都已从 FD 或解压缓冲复制。
         _manifest = manifest.copy;
         _files = files.copy;
+        _officialOverride = official;
         for (NSData *bytes in files.allValues) _totalBytes += bytes.length;
     }
     return self;
@@ -61,6 +70,7 @@ BOOL LPPackSafeComponent(NSString *value) {
 - (NSDictionary *)manifest { return _manifest; }
 - (NSDictionary<NSString *, NSData *> *)files { return _files; }
 - (NSUInteger)totalBytes { return _totalBytes; }
+- (BOOL)officialOverride { return _officialOverride; }
 @end
 
 static BOOL SameFile(const struct stat *a, const struct stat *b) {
@@ -235,7 +245,7 @@ static BOOL LocalizedText(id value, NSUInteger maximum) {
     }
     return YES;
 }
-static NSDictionary *Manifest(NSData *bytes) {
+static NSDictionary *Manifest(NSData *bytes, BOOL official) {
     if (!bytes.length || bytes.length > LPPackManifestLimit) return nil;
     JSONCursor cursor = {.bytes = bytes.bytes, .length = bytes.length};
     if (!ScanJSONValue(&cursor, 0)) return nil;
@@ -246,7 +256,7 @@ static NSDictionary *Manifest(NSData *bytes) {
                          @"localizedDescriptions", @"frameWidth", @"frameHeight", @"fps", @"filter", @"states"])) return nil;
     NSDictionary *m = json;
     if (!LPPackSafeComponent(m[@"id"]) || [m[@"id"] hasPrefix:@"_"] || [m[@"id"] hasPrefix:@"-"] ||
-        [[m[@"id"] lowercaseString] hasPrefix:@"builtin."] || !Text(m[@"name"], 256, NO) ||
+        (official ? !LPIsOfficialPetIdentifier(m[@"id"]) : [[m[@"id"] lowercaseString] hasPrefix:@"builtin."]) || !Text(m[@"name"], 256, NO) ||
         !Text(m[@"version"], 64, NO) || (m[@"author"] && !Text(m[@"author"], 256, YES)) ||
         (m[@"description"] && !Text(m[@"description"], 4096, YES)) ||
         !LocalizedText(m[@"localizedNames"], 256) || !LocalizedText(m[@"localizedDescriptions"], 4096) ||
@@ -288,8 +298,8 @@ static NSDictionary *ImageSize(NSData *bytes, NSString *name) {
     return consistent ? @{@"width": width, @"height": height} : nil;
 }
 
-static LPPreparedPetPack *PrepareFiles(NSDictionary<NSString *, NSData *> *files, NSError **error) {
-    NSDictionary *m = Manifest(files[@"manifest.json"]);
+static LPPreparedPetPack *PrepareFiles(NSDictionary<NSString *, NSData *> *files, BOOL official, NSError **error) {
+    NSDictionary *m = Manifest(files[@"manifest.json"], official);
     if (!m) { LPPackReject(error, LPPetPackInvalidManifest); return nil; }
     NSMutableSet *required = [NSMutableSet setWithObject:@"manifest.json"];
     for (NSDictionary *state in [m[@"states"] allValues]) [required addObject:state[@"sheet"]];
@@ -324,17 +334,24 @@ static LPPreparedPetPack *PrepareFiles(NSDictionary<NSString *, NSData *> *files
         if (count > LPPackTotalPixelLimit - framePixels) { LPPackReject(error, LPPetPackLimitExceeded); return nil; }
         framePixels += count;
     }
-    return [[LPPreparedPetPack alloc] initWithManifest:m files:files];
+    return [[LPPreparedPetPack alloc] initWithManifest:m files:files officialOverride:official];
 }
 
 LPPreparedPetPack *LPPackPrepareDirectoryFD(int fd, NSDictionary<NSString *, NSValue *> **snapshots, NSError **error) {
     if (error) *error = nil;
     if (snapshots) *snapshots = nil;
     NSDictionary *files = ReadDirectory(fd, snapshots, error);
-    return files ? PrepareFiles(files, error) : nil;
+    return files ? PrepareFiles(files, NO, error) : nil;
 }
 
-LPPreparedPetPack *LPPreparePetPackZIPData(NSData *data, NSError **error) {
+LPPreparedPetPack *LPPackPrepareOfficialDirectoryFD(int fd, NSDictionary<NSString *, NSValue *> **snapshots, NSError **error) {
+    if (error) *error = nil;
+    if (snapshots) *snapshots = nil;
+    NSDictionary *files = ReadDirectory(fd, snapshots, error);
+    return files ? PrepareFiles(files, YES, error) : nil;
+}
+
+static LPPreparedPetPack *PrepareZIPData(NSData *data, BOOL official, NSError **error) {
     if (error) *error = nil;
     if (![data isKindOfClass:NSData.class] || data.length > LPPackZIPLimit) {
         LPPackReject(error, LPPetPackLimitExceeded); return nil;
@@ -342,7 +359,14 @@ LPPreparedPetPack *LPPreparePetPackZIPData(NSData *data, NSError **error) {
     // 即使调用者传入 NSMutableData／映射数据，也只解析本次复制的字节。
     NSData *frozen = [NSData dataWithBytes:data.bytes length:data.length];
     NSDictionary *files = LPPackReadZIP(frozen, error);
-    return files ? PrepareFiles(files, error) : nil;
+    return files ? PrepareFiles(files, official, error) : nil;
+}
+
+LPPreparedPetPack *LPPreparePetPackZIPData(NSData *data, NSError **error) {
+    return PrepareZIPData(data, NO, error);
+}
+LPPreparedPetPack *LPPrepareOfficialPetPackZIPData(NSData *data, NSError **error) {
+    return PrepareZIPData(data, YES, error);
 }
 
 LPPreparedPetPack *LPPreparePetPackAtURL(NSURL *url, NSError **error) {
@@ -374,7 +398,7 @@ LPPreparedPetPack *LPPreparePetPackAtURL(NSURL *url, NSError **error) {
     close(fd);
     if (!stable) { LPPackReject(error, LPPetPackChangedSource); return nil; }
     if (!directory && zip) files = LPPackReadZIP(zip, error);
-    return files ? PrepareFiles(files, error) : nil;
+    return files ? PrepareFiles(files, NO, error) : nil;
 }
 
 NSData *LPCopyPetPackZIP(LPPreparedPetPack *pack, NSError **error) {

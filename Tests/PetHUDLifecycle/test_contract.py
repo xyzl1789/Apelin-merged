@@ -67,7 +67,7 @@ class PetBoundary(unittest.TestCase):
         for path in ("Shared/Protocol/AppProcessRole.swift", "Shared/Protocol/PetHUDLifecycle.swift", "Tests/PetHUDLifecycle/main.swift"):
             self.assertIn(path, harness)
         for marker in ("checkRoleIsolation()", "checkMasterSwitchAndOwner()", "checkDisableWhileStarting()",
-                       "checkWrongIdentityAndRapidSwitches()", "checkFailuresAndCrashBudgetBoundary()"):
+                       "checkWrongIdentityAndRapidSwitches()", "checkPassThroughHandoff()", "checkFailuresAndCrashBudgetBoundary()"):
             self.assertIn(marker, self.tests)
 
     def test_background_bridge_and_live_activity_do_not_become_pet_dependencies(self):
@@ -351,8 +351,16 @@ class PetBoundary(unittest.TestCase):
         character = read("Apelin/PetHUD/LPCharacter.m")
         for marker in ("64 * 1024", "CGImageSourceCopyPropertiesAtIndex", "CGImageSourceGetCount(source) == 1",
                        "4 * 1024 * 1024", "declaredFrames > 120", "fwValue > 512", "CFBooleanGetTypeID()",
-                       "if (isBuiltin) return LPBuiltinCharacterFrames", "16 * 1024 * 1024"):
+                       "if (isBuiltin && !LPOfficialAvatarRevision(petsRootPath, resolvedID)) return LPBuiltinCharacterFrames",
+                       "LPReadOfficialAvatarAsset(petsRoot, avatarID, name, maximumBytes)",
+                       "return LPBuiltinCharacterFrames(isBuiltin ? builtin : LPBuiltinCat, mood, edge)", "16 * 1024 * 1024"):
             self.assertIn(marker, character)
+        # 普通目录不能遮蔽内置；只有专用已审核官方修订能进入读取，损坏时回退bundle。
+        selection = character[character.index("NSArray *LPCharacterFramesForAvatar("):character.index("static NSArray *LPDisplayFrames(")]
+        self.assertLess(selection.index("!LPOfficialAvatarRevision"), selection.index("LPLoadExternalFrames("))
+        official = read("Apelin/PetHUD/LPOfficialPetPackAssets.m")
+        self.assertIn("OfficialPets", official)
+        self.assertIn("LPIsOfficialPetIdentifier", official)
         for forbidden in ("dataWithContentsOfFile:", "imageWithContentsOfFile:"):
             self.assertNotIn(forbidden, character)
         self.assertIn("Scripts/test-pet-render-assets.sh", read("Scripts/test-chat-transcript.sh"))
@@ -654,10 +662,15 @@ class PetBoundary(unittest.TestCase):
         for marker in ('event.payload?["historical"]?.boolValue == true', "event.seq.rawValue > entry.sequence",
                        "RunCodeApproval.rootCommandDetail", "detail.decode(AgentQuestion.self)", "entry.pending.count < 8",
                        "entry.tools.count < 32", ".prefix(24)", "activeWorkCount: working.count", "sessionID: entry.sessionID",
-                       "if terminal { entries.removeValue(forKey: task); return }"):
+                       "entry.taskEnded = true", "working = false; pending = []; tools = []",
+                       "age >= 0 && age <", 'entry.phase == "failed" || entry.phase == "interrupted" ? 30 : 4',
+                       "entry.working ? entry.pending.last : nil"):
             self.assertIn(marker, projection)
+        self.assertIn("document(after: 5).sessions.isEmpty", read("Tests/PetHUDLifecycle/TaskProjectionCheck.swift"))
+        self.assertIn("document(after: 31).sessions.isEmpty", read("Tests/PetHUDLifecycle/TaskProjectionCheck.swift"))
         self.assertIn("petHUDProjection.apply(event, task: id, terminal: record.state.isTerminal)", registry)
-        self.assertIn("observedAt: ProcessInfo.processInfo.systemUptime", registry)
+        self.assertIn("observedAt: now", registry)
+        self.assertIn("leaseExpiresAt: current.leaseExpiresUptime", registry)
         for marker in ("APPetMirrorRequest(fd, pointer", "APPetHeartbeatRequest(fd, $0)", "heartbeat: unchanged",
                        "lastDocument = nil", "APPetEndpointOpenMobile", "isCurrent(revision)"):
             self.assertIn(marker, supervisor)
@@ -686,13 +699,15 @@ class PetBoundary(unittest.TestCase):
     def test_settings_writes_only_selected_fields_and_reads_back(self):
         settings = read("Apelin/Interface/Settings/PetHUDSettingsController.swift")
         for marker in ("var updated = LPLoadSettings()", "LPSaveFields(updated, mask)", "mask = [.horizontal, .edge]",
-                       "text.utf8.allSatisfy", "number.isFinite", "number >= lower, number <= upper",
-                       "readPreferences()", 'presentNotice(title: "未确认设置写入"', "choice.selected != indexPath.row"):
+                       "text.utf8.allSatisfy", "value.isFinite", "(0 ... 100).contains(value)",
+                       "readPreferences()", 'presentNotice(title: "未确认设置写入"', "choice.selected != row.id",
+                       "dataSource.value(at: indexPath)", "let saved = choice.save(row.id)",
+                       "let mask: LPFieldMask = size ? .size : .rate", "LPSaveFields(updated, [.position, .edge])"):
             self.assertIn(marker, settings)
         self.assertNotIn("LPSaveSettings(", settings)
         self.assertNotIn("LPSaveEnabled(true)", settings)
-        self.assertIn("cell.accessibilityTraits = selected ? [.button, .selected] : .button", settings)
-        self.assertIn("control.accessibilityLabel = label", settings)
+        self.assertIn("cell.accessibilityTraits = row.selected ? [.button, .selected] : .button", settings)
+        self.assertIn("control.accessibilityLabel = row.title", settings)
         self.assertNotIn("UIAccessibility.post", settings)
 
     def test_master_read_sync_failure_is_closed_and_numbers_exclude_booleans(self):
@@ -822,9 +837,13 @@ class PetBoundary(unittest.TestCase):
     def test_store_anchors_roots_and_refuses_links_or_foreign_writes(self):
         store = read("Apelin/PetHUD/LPPetPackStore.m")
         for marker in ("realpath(", "O_NOFOLLOW", "AT_SYMLINK_NOFOLLOW", "st_uid == getuid()",
-                       "value.st_mode & 0022", "BaseStillNamed", "NamedIdentity(_baseFD, @\"Pets\"",
+                       "value.st_mode & 0022", "BaseStillNamed", "NamedIdentity(_baseFD, _namespaceName, opened)",
+                       '_namespaceName = official ? @"OfficialPets" : @"Pets"', "officialOverrides:NO error:error",
+                       "_officialOverrides ? LPIsOfficialPetIdentifier(identifier) : SafeID(identifier)",
                        "LOCK_EX | LOCK_NB", "@synchronized (self)"):
             self.assertIn(marker, store)
+        self.assertNotIn("officialOverrides:", read("Apelin/PetHUD/LPPetPackStore.h"))
+        self.assertIn("officialOverrides:YES error:error", read("Apelin/PetHUD/LPOfficialPetPackStore.m"))
         for forbidden in ("URLSession", "LPSave", "notify_post", "system(", "popen(", "removeItem", "fts_open"):
             self.assertNotIn(forbidden, store)
 

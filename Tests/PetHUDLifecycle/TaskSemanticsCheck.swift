@@ -1,0 +1,66 @@
+import ApelinCore
+import ApelinProtocol
+import Foundation
+
+/// 直接调用生产后台投影；需具备项目 Swift 工具链的环境执行，不把解析当作行为通过。
+@main
+enum PetHUDTaskSemanticsCheck {
+    static func main() throws {
+        var projection = PetHUDTaskProjection()
+        let session = UUID().uuidString, task = TaskID.make(), epoch = UUID().uuidString
+        var seq: UInt64 = 0
+        func event(_ kind: String, _ values: [String: JSONValue] = [:]) -> TaskEvent {
+            seq += 1
+            return TaskEvent(seq: EventSeq(seq), kind: kind, time: Date(), payload: .object(values))
+        }
+        func document(offset: Double = 0) -> PetHUDMirrorDocument {
+            projection.document(epoch: epoch, sequence: seq + 1, observedAt: ProcessInfo.processInfo.systemUptime + offset)
+        }
+        projection.created(task, kind: .agent, session: session)
+        projection.apply(event("prompt", ["historical": .bool(true)]), task: task, terminal: false)
+        projection.apply(event("finished", ["reason": .string("failed"), "historical": .bool(true)]), task: task, terminal: false)
+        precondition(document().sessions.isEmpty, "冷历史不能制造终态高亮")
+        projection.apply(event("prompt", ["text": .string("不得外传正文")]), task: task, terminal: false)
+        projection.apply(event("text", ["text": .string("不得外传回复")]), task: task, terminal: false)
+        let streaming = document().sessions
+        projection.apply(event("text", ["text": .string("后续流文本")]), task: task, terminal: false)
+        precondition(document().sessions == streaming, "同阶段流更新不产生相同展示的重复镜像")
+        projection.apply(event("toolCall", ["id": .string("一"), "arguments": .string("不得外传参数")]), task: task, terminal: false)
+        projection.apply(event("toolCall", ["id": .string("二")]), task: task, terminal: false)
+        precondition(document().sessions.first?.runningTools == 2 && document().sessions.first?.summary == "正在执行 2 个工具")
+        projection.apply(event("toolResult", ["id": .string("未存在")]), task: task, terminal: false)
+        precondition(document().sessions.first?.runningTools == 2, "未知工具结果不能移除别的工具")
+        projection.apply(event("approvalRequested", ["approvalID": .string("确认"), "detail": .object([RunCodeApproval.rootCommandDetail: .string("不得外传命令")])]), task: task, terminal: false)
+        projection.apply(event("approvalResolved", ["approvalID": .string("确认")]), task: task, terminal: false)
+        projection.apply(event("approvalRequested", ["approvalID": .string("确认")]), task: task, terminal: false)
+        precondition(document().sessions.first?.approval == nil, "同一审批已解决后的新seq重放也不能复活")
+        projection.apply(event("waitingForNetwork"), task: task, terminal: false)
+        precondition(document().sessions.first?.summary == "正在等待网络")
+        projection.apply(event("error", ["message": .string("不得外传供应商错误")]), task: task, terminal: false)
+        precondition(document().sessions.first?.status == "retrying" && document().activeWorkCount == 1, "可恢复错误不是失败终态")
+        projection.apply(event("finished", ["reason": .string("failed")]), task: task, terminal: false)
+        var value = document()
+        precondition(value.activeWorkCount == 0 && value.sessions.first?.status == "failed" && value.sessions.first?.approval == nil)
+        precondition(value.sessions.first?.completedAt == nil, "失败不能播放成功庆祝")
+        projection.apply(event("approvalRequested", ["approvalID": .string("迟到")]), task: task, terminal: false)
+        precondition(document().sessions == value.sessions, "非活动轮次的残包不能改变失败快照或到期时间")
+        precondition(document(offset: 31).sessions.isEmpty, "失败只保留30秒")
+        projection.apply(event("prompt"), task: task, terminal: false)
+        projection.apply(event("finished"), task: task, terminal: false)
+        value = document()
+        precondition(value.activeWorkCount == 0 && value.sessions.first?.completedAt != nil)
+        precondition(document(offset: 5).sessions.isEmpty, "完成只保留4秒")
+        projection.apply(event(TaskEvent.stateKind, ["state": .string("succeeded")]), task: task, terminal: true)
+        let ended = document().sessions
+        projection.apply(event("prompt"), task: task, terminal: false)
+        precondition(document().sessions == ended && document().activeWorkCount == 0, "已结束taskID的prompt不能复活任务")
+        let next = TaskID.make()
+        projection.created(next, kind: .agent, session: session)
+        projection.apply(event("prompt"), task: next, terminal: false)
+        projection.apply(event(TaskEvent.stateKind, ["state": .string("interrupted")]), task: next, terminal: true)
+        precondition(document().sessions.first?.summary == "任务已中断，请回会话检查")
+        let encoded = String(decoding: try JSONEncoder().encode(document()), as: UTF8.self)
+        precondition(!encoded.contains("不得外传") && !encoded.contains("arguments") && !encoded.contains("ownerVerified"))
+        print("桌宠后台任务安全摘要、终态、重放与镜像去重回归通过。")
+    }
+}

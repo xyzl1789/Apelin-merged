@@ -53,6 +53,9 @@ __attribute__((objc_subclassing_restricted))
 - (BOOL)disableRecord:(APPluginRecord *)record error:(NSError **)error NS_SWIFT_NAME(disable(_:));
 - (BOOL)removeRecord:(APPluginRecord *)record error:(NSError **)error NS_SWIFT_NAME(remove(_:));
 - (BOOL)validateRecord:(APPluginRecord *)record error:(NSError **)error NS_SWIFT_NAME(validate(_:));
+// 管理导出读取：校验同一原生记录、目录身份和固定字节，但不要求插件已启用。
+// 返回准备对象不授予执行权；禁止用它替代 authorizedPluginForRecord 的运行门禁。
+- (nullable APPreparedPlugin *)preparedPluginForRecord:(APPluginRecord *)record error:(NSError **)error NS_SWIFT_NAME(preparedPlugin(for:));
 // 重新验证目录、三份文件、摘要及授权后才返回冻结对象；不是可携带的执行授权或运行实例。
 // 后续监督器每次派发仍须复核当前 revision；撤销、换包或删除不会自动停止既有实例。
 - (nullable APPreparedPlugin *)authorizedPluginForRecord:(APPluginRecord *)record error:(NSError **)error NS_SWIFT_NAME(authorizedPlugin(for:));

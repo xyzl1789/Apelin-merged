@@ -32,6 +32,9 @@ static BOOL Reject(NSError **error, APPluginManagementError code) {
         _reviewDigest = (prepared ? prepared.reviewDigest : record.reviewDigest).copy;
         _requestedCapabilities = (prepared ? prepared.requestedCapabilities : record.requestedCapabilities).copy;
         _version = (prepared ? prepared.ap_manifest[@"version"] : record.manifest[@"version"]) ?: @"";
+        _reviewedManifestJSON = prepared.ap_manifestJSON ?: @"";
+        _reviewedEntrySource = prepared.ap_entrySource ?: @"";
+        _reviewedResourcePaths = [prepared.ap_panelFiles.allKeys sortedArrayUsingSelector:@selector(compare:)] ?: @[];
     }
     return self;
 }
@@ -69,8 +72,9 @@ static BOOL Reject(NSError **error, APPluginManagementError code) {
         if (record.class != APPluginRecord.class || action < APPluginManagementActionAuthorize || action > APPluginManagementActionRemove) {
             Reject(error, APPluginManagementInvalidReview); return nil;
         }
-        if (![_store validateRecord:record error:error]) return nil;
-        return [[APPluginManagementReview alloc] initWithOwner:self action:action prepared:nil record:record];
+        APPreparedPlugin *prepared = [_store preparedPluginForRecord:record error:error];
+        if (!prepared) return nil;
+        return [[APPluginManagementReview alloc] initWithOwner:self action:action prepared:prepared record:record];
     }
 }
 - (APPluginManagementOutcome *)commitReview:(APPluginManagementReview *)review error:(NSError **)error {

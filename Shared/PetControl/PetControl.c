@@ -192,13 +192,15 @@ static bool ReadVerifiedFrame(int fd, const APProcessSnapshot *peer, const APDae
     for (size_t index = 0; index < 4; ++index) words[index] = ntohl(words[index]);
     if (words[0] != 0x41504844 || words[1] != 1 ||
         (words[2] != AP_PET_QUERY && words[2] != AP_PET_STOP &&
-         words[2] != AP_PET_MIRROR && words[2] != AP_PET_HEARTBEAT)) return Refuse(EPROTO);
+         words[2] != AP_PET_MIRROR && words[2] != AP_PET_HEARTBEAT &&
+         words[2] != AP_PET_ACTION_PULL && words[2] != AP_PET_ACTION_ACK)) return Refuse(EPROTO);
     return true;
 }
 static bool WriteVerifiedFrame(int fd, const APProcessSnapshot *peer, const APDaemonPeerSnapshot *daemon,
                                uint32_t operation, uint32_t value, int64_t deadline) {
     if (operation != AP_PET_QUERY && operation != AP_PET_STOP &&
-        operation != AP_PET_MIRROR && operation != AP_PET_HEARTBEAT) return Refuse(EINVAL);
+        operation != AP_PET_MIRROR && operation != AP_PET_HEARTBEAT &&
+        operation != AP_PET_ACTION_PULL && operation != AP_PET_ACTION_ACK) return Refuse(EINVAL);
     if (!MatchPeer(fd, peer, daemon)) return Refuse(EACCES);
     uint32_t words[] = {htonl(0x41504844), htonl(1), htonl(operation), htonl(value)};
     return Prepare(fd) && Transfer(fd, words, sizeof(words), true, deadline);
@@ -214,7 +216,7 @@ bool APPetControlReceive(int fd, const APProcessSnapshot *peer, uint32_t *operat
     *operation = 0;
     uint32_t words[4] = {0};
     if (!ReadFrame(fd, peer, words, Milliseconds() + AP_PET_DEADLINE_MS)) return false;
-    if (words[3] || words[2] == AP_PET_MIRROR) return Refuse(EPROTO);
+    if (words[3] || (words[2] != AP_PET_QUERY && words[2] != AP_PET_STOP && words[2] != AP_PET_HEARTBEAT)) return Refuse(EPROTO);
     *operation = words[2]; return true;
 }
 // 应答后保持服务端端点，直到客户端完成最终内核身份复核并半关闭写端。
@@ -251,13 +253,14 @@ static bool ReceiveMessage(int fd, const APProcessSnapshot *peer, const APDaemon
     int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
     uint32_t words[4] = {0};
     if (!ReadVerifiedFrame(fd, peer, daemon, words, deadline)) return false;
-    if (words[2] == AP_PET_MIRROR) {
+    if (words[2] == AP_PET_MIRROR || words[2] == AP_PET_ACTION_ACK) {
         size_t count = words[3];
+        if (words[2] == AP_PET_ACTION_ACK && (!daemon || count != AP_PET_ACTION_ACK_BYTES)) return Refuse(EPROTO);
         if (!body || count == 0 || count > AP_PET_MIRROR_MAX_BYTES || count > capacity) return Refuse(EMSGSIZE);
         if (!MatchPeer(fd, peer, daemon) || !Transfer(fd, body, count, false, deadline)) return false;
         if (!MatchPeer(fd, peer, daemon)) return Refuse(ESTALE);
         *length = count;
-    } else if (words[3]) return Refuse(EPROTO);
+    } else if (words[3] || (words[2] == AP_PET_ACTION_PULL && !daemon)) return Refuse(EPROTO);
     *operation = words[2];
     return true;
 }
@@ -291,4 +294,69 @@ bool APPetMirrorRequest(int fd, const APProcessSnapshot *peer, const void *body,
     if (!ReadFrame(fd, peer, words, deadline) || words[2] != AP_PET_MIRROR || words[3] > 1) return Refuse(EPROTO);
     if (shutdown(fd, SHUT_WR)) return false;
     return words[3] ? true : Refuse(EPROTO);
+}
+
+static bool ValidClick(const APPetHUDClick *click) {
+    if (!click || !click->sequence || click->sequence > 9007199254740991ULL) return false;
+    uint8_t combined = 0;
+    for (size_t i = 0; i < 16; ++i) combined |= click->identifier[i];
+    return combined != 0;
+}
+static void EncodeClick(const APPetHUDClick *click, uint8_t bytes[24]) {
+    memcpy(bytes, click->identifier, 16);
+    for (size_t i = 0; i < 8; ++i) bytes[16 + i] = (uint8_t)(click->sequence >> (56 - i * 8));
+}
+static bool DecodeClick(const uint8_t bytes[24], APPetHUDClick *click) {
+    APPetHUDClick value = {0};
+    memcpy(value.identifier, bytes, 16);
+    for (size_t i = 0; i < 8; ++i) value.sequence = (value.sequence << 8) | bytes[16 + i];
+    if (!ValidClick(&value)) return Refuse(EPROTO);
+    *click = value; return true;
+}
+bool APPetActionDecodeAck(const void *body, size_t length, APPetHUDClick *click, uint32_t *outcome) {
+    if (!body || length != AP_PET_ACTION_ACK_BYTES || !click || !outcome) return Refuse(EINVAL);
+    memset(click, 0, sizeof(*click)); *outcome = 0;
+    const uint8_t *bytes = body;
+    uint32_t value = 0, reserved = 0;
+    memcpy(&value, bytes + 24, 4); memcpy(&reserved, bytes + 28, 4); value = ntohl(value);
+    if (reserved || value < AP_PET_ACTION_REQUESTED || value > AP_PET_ACTION_REJECTED || !DecodeClick(bytes, click)) return Refuse(EPROTO);
+    *outcome = value; return true;
+}
+bool APPetActionPullRequest(int fd, const APProcessSnapshot *peer, APPetHUDClick *click, bool *hasClick) {
+    if (!click || !hasClick) return Refuse(EINVAL);
+    memset(click, 0, sizeof(*click)); *hasClick = false;
+    int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
+    uint32_t words[4] = {0}; uint8_t bytes[AP_PET_ACTION_CLICK_BYTES] = {0};
+    if (!WriteFrame(fd, peer, AP_PET_ACTION_PULL, 0, deadline) || !ReadFrame(fd, peer, words, deadline)) return false;
+    if (words[2] != AP_PET_ACTION_PULL || (words[3] != 0 && words[3] != sizeof(bytes))) return Refuse(EPROTO);
+    if (words[3] && (!APProcessPeerMatches(fd, peer) || !Transfer(fd, bytes, sizeof(bytes), false, deadline))) return false;
+    // 正文读完后最后一次内核复核，不能将header核验当作正文的执行许可。
+    if (!APProcessPeerMatches(fd, peer)) return Refuse(ESTALE);
+    APPetHUDClick value = {0};
+    if (words[3] && !DecodeClick(bytes, &value)) return false;
+    if (shutdown(fd, SHUT_WR)) return false;
+    *click = value; *hasClick = words[3] != 0; return true;
+}
+bool APPetDaemonActionReply(int fd, const APDaemonPeerSnapshot *peer, const APPetHUDClick *click) {
+    if (click && !ValidClick(click)) return Refuse(EINVAL);
+    int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
+    uint8_t bytes[AP_PET_ACTION_CLICK_BYTES] = {0};
+    if (click) EncodeClick(click, bytes);
+    if (!WriteVerifiedFrame(fd, NULL, peer, AP_PET_ACTION_PULL, click ? sizeof(bytes) : 0, deadline)) return false;
+    if (click && (!APDaemonPeerMatches(fd, peer) || !Transfer(fd, bytes, sizeof(bytes), true, deadline))) return false;
+    if (!APDaemonPeerMatches(fd, peer)) return Refuse(ESTALE);
+    return WaitForPeerRelease(fd, deadline);
+}
+bool APPetActionAckRequest(int fd, const APProcessSnapshot *peer, const APPetHUDClick *click, uint32_t outcome) {
+    if (!ValidClick(click) || outcome < AP_PET_ACTION_REQUESTED || outcome > AP_PET_ACTION_REJECTED) return Refuse(EINVAL);
+    int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
+    uint8_t bytes[AP_PET_ACTION_ACK_BYTES] = {0}; EncodeClick(click, bytes);
+    uint32_t value = htonl(outcome); memcpy(bytes + 24, &value, 4);
+    uint32_t words[4] = {0};
+    if (!WriteFrame(fd, peer, AP_PET_ACTION_ACK, sizeof(bytes), deadline) ||
+        !APProcessPeerMatches(fd, peer) || !Transfer(fd, bytes, sizeof(bytes), true, deadline) ||
+        !ReadFrame(fd, peer, words, deadline)) return false;
+    if (words[2] != AP_PET_ACTION_ACK || words[3] != 1) return Refuse(EPROTO);
+    if (!APProcessPeerMatches(fd, peer)) return Refuse(ESTALE);
+    return shutdown(fd, SHUT_WR) == 0;
 }

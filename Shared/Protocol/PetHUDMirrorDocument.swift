@@ -9,7 +9,34 @@ struct PetHUDMirrorDocument: Encodable, Sendable {
     var connected: Bool
     var activeWorkCount: Int
     var sessions: [PetHUDMirrorSession]
+    // 只由认证发布源在校验插件实例、摘要及当前授权后填写；此对象不是授权凭证。
+    var pluginBubble: PetHUDMirrorPluginBubble? = nil
+    // 一次性展示目录；ID的执行含义只保留在后台，不由HUD回传。
+    var configurationGeneration: String? = nil
+    var actions: [PetHUDMirrorAction]? = nil
 }
+
+struct PetHUDMirrorAction: Encodable, Equatable, Sendable {
+    var id: String
+    var kind: String
+    var title: String
+    var sessionID: String? = nil
+    var expiresAt: TimeInterval
+}
+
+/// 插件的纯展示输入；停用、撤权或实例退出后发布 nil。时间均为本机单调时钟。
+struct PetHUDMirrorPluginBubble: Encodable, Equatable, Sendable {
+    var id: String
+    var pluginID: String
+    var instanceID: String
+    var reviewDigest: String
+    var text: String
+    var duration: TimeInterval
+    var expiresAt: TimeInterval
+    // 可续的认证来源短租约与固定事件到期分离，来源失联后至多三秒撤下。
+    var leaseExpiresAt: TimeInterval? = nil
+}
+
 struct PetHUDMirrorSession: Encodable, Equatable, Sendable {
     struct Approval: Encodable, Equatable, Sendable {
         var id: String
@@ -22,4 +49,30 @@ struct PetHUDMirrorSession: Encodable, Equatable, Sendable {
     var working: Bool
     var project: String?
     var approval: Approval?
+    // 可选字段保留 v1 旧生产者兼容；仅使用闭合阶段摘要，不搬运消息、思考或工具参数。
+    var summary: String? = nil
+    var runningTools: Int? = nil
+    var updatedAt: TimeInterval? = nil
+    var completedAt: TimeInterval? = nil
+}
+
+/// 两个投影器共用的闭合文案，任何不可信正文都不能拼进气泡。
+enum PetHUDSafeSummary {
+    static func text(phase: String, tools: Int = 0) -> String {
+        switch phase {
+        case "typing": return "正在整理回复"
+        case "tool": return tools > 1 ? "正在执行 \(min(tools, 32)) 个工具" : "正在执行工具"
+        case "retrying": return "正在恢复连接"
+        case "network": return "正在等待网络"
+        case "compacting": return "正在压缩上下文"
+        case "approval": return "请回原会话查看并处理确认"
+        case "question": return "请回原会话查看并回答问题"
+        case "completed": return "本轮任务已完成，请回会话查看结果"
+        case "failed": return "本轮任务失败，请回会话查看原因"
+        case "interrupted": return "任务已中断，请回会话检查"
+        case "cancelled": return "任务已停止"
+        case "idle": return "暂无运行中的会话"
+        default: return "正在思考"
+        }
+    }
 }

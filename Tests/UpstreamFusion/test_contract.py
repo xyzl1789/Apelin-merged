@@ -129,6 +129,20 @@ class FusionContract(unittest.TestCase):
         self.assertIn("ChatToolCallRow(step: step, measuring: true)", trace)
         self.assertIn("(view is ChatThoughtRow) != isThought", trace)
 
+    def test_approval_replay_is_deduplicated_before_building_a_card(self):
+        source = read("Apelin/Interface/Chats/ChatTranscript.swift")
+        request = source.split('case "approvalRequested":', 1)[1].split('case "approvalResolved":', 1)[0]
+        self.assertEqual(request.count("guard firstRows[rowID] == nil else { break }"), 1)
+        self.assertLess(request.index("guard firstRows[rowID] == nil"), request.index("ApprovalCardText.title"))
+        self.assertLess(request.index("guard firstRows[rowID] == nil"), request.index("add(request)"))
+        regression = read("Tests/ChatTranscript/DuplicateApprovalCheck.swift")
+        for marker in ("for end in 0 ... log.count", "for split in 0 ... prefix.count",
+                       "folded.append(prefix.dropFirst(split))", "重放不能把拒绝恢复成等待",
+                       "重放不能把同意恢复成等待", "expectedPending", "approvals.count == expectedCount"):
+            self.assertIn(marker, regression)
+        self.assertIn('"$root/Tests/ChatTranscript/DuplicateApprovalCheck.swift"', read("Scripts/test-chat-transcript.sh"))
+        self.assertEqual(read("Tests/ChatTranscript/main.swift").count("checkDuplicateApprovals()"), 1)
+
     def plugin_command_notice_keys(self):
         source = read("Apelin/Interface/Chats/ChatController.swift")
         refusal = source.split("if !accepted {", 1)[1].split("completion()", 1)[0]

@@ -8,6 +8,7 @@ final class PetPackController: TableController {
     private static let builtinNames = ["像素猫", "像素少女", "小马", "鲸鱼"]
     private let didUpdate: () -> Void
     private var records: [InstalledPetPack] = []
+    private var builtinOverrides: [PetStoreInstalled] = []
     @objc private dynamic var warnings: [String] = []
     @objc private dynamic var hint = "正在读取角色包"
     @objc private dynamic var busy = false
@@ -46,10 +47,12 @@ final class PetPackController: TableController {
         operation = Task { [weak self] in
             do {
                 let listing = try await PetPackService.listing()
+                let official = try await PetStoreService.officialListing()
                 try Task.checkCancellation()
                 guard let self else { return }
                 records = listing.records
-                warnings = listing.warnings
+                builtinOverrides = official.records
+                warnings = listing.warnings + official.warnings
                 hint = records.isEmpty ? "尚未导入角色包" : "已校验 \(records.count) 个外部角色"
             } catch is CancellationError {
                 self?.hint = "读取已取消，请重新读取"
@@ -65,7 +68,7 @@ final class PetPackController: TableController {
     override func numberOfSections(in _: UITableView) -> Int { warnings.isEmpty ? 3 : 4 }
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
-        case 0: return 2
+        case 0: return 3
         case 1: return Self.builtinIDs.count
         case 2: return records.count
         default: return warnings.count
@@ -82,8 +85,8 @@ final class PetPackController: TableController {
     override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 0: return "选择只含 manifest.json 和 PNG/JPEG 的单层目录或 ZIP。单包最多 17 个文件、32 MiB，单图最多 8 MiB。先校验固定字节，再确认导入；不联网、不执行包内代码。"
-        case 1: return "只保存角色选择，不会开启桌宠或修改主应用后台、通知与实时活动。"
-        case 2: return "点开角色可选择、分享 ZIP 或移除。替换和移除都须确认；确认后目标发生变化会拒绝操作。内置角色不可替换、移除或导出。HUD 的快捷切换仍只循环内置角色，外部角色在此选择。"
+        case 1: return "选择或点开内置角色；本地官方覆盖可人工确认恢复应用内原版。只保存角色选择，不会开启桌宠或修改主应用后台、通知与实时活动。"
+        case 2: return "点开角色可选择、分享 ZIP 或移除。替换和移除都须确认；确认后目标发生变化会拒绝操作。普通文件导入不能覆盖内置角色；内置更新只从官方商店进入，原版始终保留。"
         default: return "无效、未知或上次中断的暂存条目保留原处，不会因列表读取失败被清空。"
         }
     }
@@ -96,10 +99,12 @@ final class PetPackController: TableController {
         var selected = false
         switch indexPath.section {
         case 0:
-            content.text = indexPath.row == 0 ? "从文件导入角色包…" : hint
-            if indexPath.row == 0 { content.textProperties.color = .tintColor; cell.selectionStyle = .default }
+            content.text = indexPath.row == 0 ? "从文件导入角色包…" : indexPath.row == 1 ? "官方商店 · LurosPets" : hint
+            if indexPath.row < 2 { content.textProperties.color = .tintColor; cell.selectionStyle = .default }
         case 1:
-            content.text = Self.builtinNames[indexPath.row]
+            let override = builtinOverrides.first { $0.identifier == Self.builtinIDs[indexPath.row] }
+            content.text = override?.name ?? Self.builtinNames[indexPath.row]
+            content.secondaryText = override.map { "官方本地覆盖 · \($0.version) · 可恢复原版" } ?? "应用内原版"
             selected = LPLoadAvatarID() == Self.builtinIDs[indexPath.row]
             cell.accessoryType = selected ? .checkmark : .none
             cell.selectionStyle = .default
@@ -126,13 +131,13 @@ final class PetPackController: TableController {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)
         guard !busy else { return }
         switch indexPath.section {
-        case 0: if indexPath.row == 0 { pickPack() }
+        case 0:
+            if indexPath.row == 0 { pickPack() }
+            else if indexPath.row == 1 { navigationController?.pushViewController(PetStoreController(didUpdate: didUpdate), animated: !UIAccessibility.isReduceMotionEnabled) }
         case 1:
             let identifier = Self.builtinIDs[indexPath.row]
-            let saved = LPSaveAvatarID(identifier)
-            tableView.reloadData()
-            didUpdate()
-            if !saved || LPLoadAvatarID() != identifier { showFailure("未确认角色选择", message: "未确认偏好同步成功，已重新读取。桌宠总开关未改变。") }
+            let page = PetBuiltinController(identifier: identifier, name: Self.builtinNames[indexPath.row], didUpdate: didUpdate)
+            navigationController?.pushViewController(page, animated: !UIAccessibility.isReduceMotionEnabled)
         case 2:
             let page = PetPackDetailController(record: records[indexPath.row], didUpdate: didUpdate)
             navigationController?.pushViewController(page, animated: !UIAccessibility.isReduceMotionEnabled)

@@ -1,47 +1,74 @@
 import ApelinProtocol
 import Foundation
 
-/// 不构造 transcript、附件或消息行；只对生产记录中已接纳的增量事件作轻量归约。
+/// 只归约内存中已接纳的新增事件；不构造 transcript、不加载历史或附件。
 struct PetHUDMirrorProjection {
     private struct Entry {
+        var sessionID: String
         var count = 0
         var last: TaskEvent?
         var phase = "thinking"
         var pending: [PetHUDMirrorSession.Approval] = []
+        var resolved: Set<String> = []
         var tools: Set<String> = []
         var newestEventAt = Date.distantPast
+        var changedAt: TimeInterval = 0
+        var completedAt: TimeInterval?
+        var endedAt: TimeInterval?
+        var wasWorking = false
+        var turnClosed = false
 
-        mutating func apply(_ event: TaskEvent) {
+        mutating func apply(_ event: TaskEvent, now: TimeInterval) {
             newestEventAt = max(newestEventAt, event.time)
+            guard event.payload?["historical"]?.boolValue != true else { return }
+            if turnClosed && !["prompt", "compactionStarted", "historyRewound"].contains(event.kind) { return }
+            let previousPhase = phase, previousTools = tools, previousPending = pending
             switch event.kind {
-            case "prompt": phase = "thinking"; pending = []; tools = []
-            case "steer", "messageStarted", "thinking", "toolCallPreparing": phase = "thinking"
-            case "text", "message": phase = "typing"
-            case "reconnecting": phase = "retrying"
+            case "prompt":
+                phase = "thinking"; pending = []; resolved = []; tools = []
+                completedAt = nil; endedAt = nil; turnClosed = false; changedAt = now
+            case "steer", "messageStarted", "thinking", "compactionFinished": phase = tools.isEmpty ? "thinking" : "tool"
+            case "toolCallPreparing": phase = "tool"
+            case "text", "message": phase = tools.isEmpty ? "typing" : "tool"
+            case "reconnecting", "error": phase = "retrying"
+            case "waitingForNetwork": phase = "network"
             case "toolCall":
                 phase = "tool"
                 if let id = event.payload?["id"]?.stringValue, id.utf8.count <= 128, tools.count < 32 { tools.insert(id) }
             case "toolResult":
                 if let id = event.payload?["id"]?.stringValue { tools.remove(id) }
                 phase = tools.isEmpty ? "thinking" : "tool"
-            case "compactionStarted": phase = "compacting"
-            case "compactionFinished": phase = "thinking"
+            case "compactionStarted":
+                phase = "compacting"; completedAt = nil; endedAt = nil; turnClosed = false
             case "approvalRequested":
                 guard let id = event.payload?["approvalID"]?.stringValue, !id.isEmpty, id.utf8.count <= 128,
-                      !id.unicodeScalars.contains(where: { $0.value < 32 }), pending.count < 8,
-                      !pending.contains(where: { $0.id == id }) else { return }
+                      !id.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }), pending.count < 8,
+                      !resolved.contains(id), resolved.count < 128, !pending.contains(where: { $0.id == id }) else { return }
                 pending.append(.init(id: id, root: ApprovalCardText.isRoot(event.payload),
                                      question: ApprovalCardText.question(event.payload) != nil))
             case "approvalResolved":
-                if let id = event.payload?["approvalID"]?.stringValue { pending.removeAll { $0.id == id } }
-                phase = "thinking"
-            case "finished": phase = "idle"; pending = []; tools = []
-            case "error": phase = "failed"
+                if let id = event.payload?["approvalID"]?.stringValue, !id.isEmpty, id.utf8.count <= 128,
+                   !id.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) {
+                    pending.removeAll { $0.id == id }
+                    if resolved.count < 128 { resolved.insert(id) }
+                }
+                phase = tools.isEmpty ? "thinking" : "tool"
+            case "finished":
+                let reason = event.payload?["reason"]?.stringValue
+                finish(reason == "failed" ? "failed" : (reason == "cancelled" || reason == "aborted" ? "cancelled" : "completed"), now: now)
             case TaskEvent.stateKind where ChatTranscript.endsTask(event):
-                phase = event.payload?["state"]?.stringValue == "failed" ? "failed" : "idle"
-                pending = []; tools = []
+                let state = event.payload?["state"]?.stringValue
+                finish(state == "failed" ? "failed" : (state == "interrupted" ? "interrupted" : (state == "cancelled" ? "cancelled" : "completed")), now: now)
+            case "historyRewound":
+                phase = "idle"; pending = []; resolved = []; tools = []; completedAt = nil; endedAt = nil; turnClosed = true
             default: break
             }
+            if phase != previousPhase || tools != previousTools || pending != previousPending { changedAt = now }
+        }
+
+        mutating func finish(_ phase: String, now: TimeInterval) {
+            self.phase = phase; pending = []; tools = []; turnClosed = true; endedAt = now
+            completedAt = phase == "completed" ? now : nil; changedAt = now
         }
     }
     private var entries: [UUID: Entry] = [:]
@@ -50,39 +77,44 @@ struct PetHUDMirrorProjection {
         let present = Set(records.map { $0.summary.id })
         entries = entries.filter { present.contains($0.key) }
         guard connected else { return (0, []) }
+        let now = ProcessInfo.processInfo.systemUptime
         var output: [(priority: Int, updated: Date, value: PetHUDMirrorSession)] = []
         var workCount = 0
         for record in records {
             guard let sessionID = record.sessionID, UUID(uuidString: sessionID) != nil else { continue }
-            let working = record.summary.isWorking && record.run != .ended
+            let active = record.summary.isWorking && record.run != .ended
             let id = record.summary.id
-            if !working {
-                // 非活动会话不进入菜单，也不必重新归约其完整历史。把游标
-                // 前移到已接纳记录末尾并清除瞬态审批/工具；任务恢复时从新事件
-                // 继续，旧审批不会因投影重新出现而复活。
-                var entry = Entry(count: record.events.count, last: record.events.last)
-                entry.newestEventAt = record.events.last?.time ?? .distantPast
-                entries[id] = entry
-                continue
+            var entry = entries[id] ?? Entry(sessionID: sessionID)
+            if entry.sessionID != sessionID || entry.count > record.events.count ||
+                (entry.count > 0 && record.events[entry.count - 1] != entry.last) {
+                entry = Entry(sessionID: sessionID)
             }
-            workCount += 1
-            var entry = entries[id] ?? Entry()
-            // 历史缩短或原来末项被替换时重归约；不按会重编号的 seq 推断所有旧事件都已读。
-            if entry.count > record.events.count || (entry.count > 0 && record.events[entry.count - 1] != entry.last) { entry = Entry() }
-            for event in record.events.dropFirst(entry.count) { entry.apply(event) }
-            entry.count = record.events.count
-            entry.last = record.events.last
+            if !active && !entry.wasWorking {
+                // 冷读的非活动历史不产生审批、失败或庆祝；仅前移游标。
+                entry.count = record.events.count; entry.last = record.events.last
+            } else {
+                for event in record.events.dropFirst(entry.count) { entry.apply(event, now: now) }
+                entry.count = record.events.count; entry.last = record.events.last
+            }
+            if !active { entry.pending = []; entry.tools = [] }
+            let working = active && !entry.turnClosed
+            entry.wasWorking = working
             entries[id] = entry
-            let approval = working ? entry.pending.first : nil
-            let status = approval.map { $0.question ? "question" : "approval" }
-                ?? (working ? (entry.phase == "idle" || entry.phase == "failed" ? "thinking" : entry.phase) : (entry.phase == "failed" ? "failed" : "idle"))
-            // 完成会话不长期列在活动菜单中；已有错误只保留到主应用下一次事件更新。
-            guard working || approval != nil else { continue }
+            if working { workCount += 1 }
+            let age = entry.endedAt.map { now - $0 }
+            let recentTerminal = age.map { $0 >= 0 && $0 < (entry.phase == "failed" || entry.phase == "interrupted" ? 30 : 4) } == true
+            guard working || recentTerminal else { continue }
+            let approval = working ? entry.pending.last : nil
+            let phase = approval.map { $0.question ? "question" : "approval" } ?? entry.phase
+            let status = phase == "completed" || phase == "cancelled" ? "idle" : (phase == "interrupted" ? "failed" : (phase == "network" ? "retrying" : phase))
             let item = PetHUDMirrorSession(sessionID: sessionID,
                 title: Self.clean(titles[id] ?? record.summary.displayTitle, limit: 80), status: status, working: working,
-                project: record.summary.projectName.map { Self.clean($0, limit: 60) }, approval: approval)
+                project: record.summary.projectName.map { Self.clean($0, limit: 60) }, approval: approval,
+                summary: PetHUDSafeSummary.text(phase: phase, tools: entry.tools.count), runningTools: entry.tools.count,
+                updatedAt: entry.changedAt, completedAt: entry.completedAt)
             let updated = max(record.summary.lastInteraction, entry.newestEventAt)
-            output.append((approval != nil ? 0 : 1, updated, item))
+            let priority = approval != nil ? 0 : (!working && (phase == "failed" || phase == "interrupted") ? 1 : (working ? 2 : 3))
+            output.append((priority, updated, item))
         }
         output.sort {
             if $0.priority != $1.priority { return $0.priority < $1.priority }

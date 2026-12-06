@@ -427,6 +427,9 @@ struct ChatTranscript {
                 if let approvalID = payload?["approvalID"]?.stringValue {
                     let rowID = Self.rowID(approvalID)
                     approvalIDs[rowID] = approvalID
+                    // 重连或重叠读取会再次带来同一请求；不能追加第二张等待卡片，
+                    // 已经解决的请求也不能被迟到的重放重新变成待审批。
+                    guard firstRows[rowID] == nil else { break }
                     let title = ApprovalCardText.title(payload) ?? Self.toolTitle(
                         payload?["tool"]?.stringValue ?? "",
                         arguments: payload?["arguments"]?.stringValue,

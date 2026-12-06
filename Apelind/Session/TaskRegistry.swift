@@ -113,6 +113,8 @@ actor TaskRegistry {
     private var waiters: [TaskID: [UUID: CheckedContinuation<Void, Never>]] = [:]
     // 与记录接纳、结束和 ownerExited 同一 actor 顺序；桌宠不另读事件日志或完整会话。
     private var petHUDProjection = PetHUDTaskProjection()
+    // 仅认证主应用sync处理器绑定一次生产邮箱；JSON不能替换其引用。
+    private var petHUDPluginRelay: AgentPluginRelay?
 
     init(directory: URL) {
         self.directory = directory
@@ -289,8 +291,53 @@ actor TaskRegistry {
         petHUDProjection.metadata(id, title: title, project: project)
     }
 
-    func petHUDMirror(epoch: String, sequence: UInt64) -> PetHUDMirrorDocument {
-        petHUDProjection.document(epoch: epoch, sequence: sequence, observedAt: ProcessInfo.processInfo.systemUptime)
+    func bindPetHUDPluginRelay(_ relay: AgentPluginRelay) {
+        guard petHUDPluginRelay == nil else { return }
+        petHUDPluginRelay = relay
+    }
+
+    func petHUDMirror(epoch: String, sequence: UInt64) async -> PetHUDMirrorDocument {
+        let current = await petHUDPluginRelay?.petBubble()
+        let now = ProcessInfo.processInfo.systemUptime
+        var document = petHUDProjection.document(epoch: epoch, sequence: sequence, observedAt: now)
+        if let current, current.event.expiresUptime > now, current.leaseExpiresUptime > now {
+            let event = current.event
+            document.pluginBubble = PetHUDMirrorPluginBubble(id: event.id.uuidString, pluginID: event.binding.pluginID,
+                instanceID: event.binding.instanceID.uuidString, reviewDigest: event.binding.reviewDigest,
+                text: event.text, duration: event.duration, expiresAt: event.expiresUptime,
+                leaseExpiresAt: current.leaseExpiresUptime)
+        }
+        return document
+    }
+
+    struct PetHUDStopTarget: Sendable, Equatable {
+        let sessionID: String
+        let taskID: TaskID
+    }
+
+    /// A bounded, current-only directory of real agent tasks and reviewed pet actions.
+    /// A later dispatch still revalidates the AgentSessionTable and task record.
+    func petHUDActionTargets(for document: PetHUDMirrorDocument) async -> (stops: [PetHUDStopTarget], plugins: [AgentPluginPetAction]) {
+        let working = Set(document.sessions.filter(\.working).map(\.sessionID))
+        var bySession: [String: [Record]] = [:]
+        for record in records.values where record.kind == .agent && record.owner == .agent &&
+            !record.state.isTerminal, let sessionID = record.ownerKey, working.contains(sessionID) {
+            bySession[sessionID, default: []].append(record)
+        }
+        // Ambiguous concurrent tasks for one conversation are not exposed as a stop action.
+        let stops = bySession.compactMap { sessionID, candidates -> PetHUDStopTarget? in
+            guard candidates.count == 1, let record = candidates.first,
+                  UUID(uuidString: sessionID) != nil else { return nil }
+            return PetHUDStopTarget(sessionID: sessionID, taskID: record.id)
+        }.sorted { $0.sessionID < $1.sessionID }.prefix(24)
+        let plugins = await petHUDPluginRelay?.petActionCatalog() ?? []
+        return (Array(stops), Array(plugins.prefix(4)))
+    }
+
+    /// Only routes through the live in-memory relay; it never starts a plugin or restores an old grant.
+    func dispatchPetHUDAction(_ action: AgentPluginPetAction, actionID: UUID) async throws {
+        guard let relay = petHUDPluginRelay else { throw AgentPluginWire.invalid }
+        try await relay.dispatchPetAction(action, actionID: actionID)
     }
 
     func record(_ id: TaskID) -> Record? {

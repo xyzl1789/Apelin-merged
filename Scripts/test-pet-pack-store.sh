@@ -21,6 +21,7 @@ for arch in arm64 arm64e; do
     "${compiler[@]}" "${flags[@]}" -include Tests/PetHUDLifecycle/store_dependencies.h \
         -c Apelin/PetHUD/LPPetPackStore.m -o "${work:?}/$arch/store.o"
     "${compiler[@]}" "${flags[@]}" Apelin/PetHUD/LPPetPack.m Apelin/PetHUD/LPPetPackZIP.m Apelin/PetHUD/LPAssets.m \
+        Apelin/PetHUD/LPOfficialPetPackAssets.m \
         Tests/PetHUDLifecycle/pack_store.m "${work:?}/$arch/store.o" \
         -framework Foundation -framework ImageIO -framework CoreGraphics -lz -o "${work:?}/$arch/store-probe"
     if [[ "${1:-}" == --device ]]; then

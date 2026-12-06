@@ -14,6 +14,8 @@ id _Nullable APPluginParseJSON(NSString *json, NSError **error);
 BOOL APPluginIdentifier(NSString *value);
 BOOL APPluginText(id value, NSUInteger limit, BOOL empty);
 BOOL APPluginOnlyKeys(NSDictionary *value, NSArray<NSString *> *keys);
+BOOL APPluginConfiguration(NSDictionary *manifest, NSDictionary *configuration);
+BOOL APPluginNativeOperation(NSString *operation);
 BOOL APPluginSchema(NSDictionary *schema, NSUInteger depth);
 BOOL APPluginMatchesSchema(id value, NSDictionary *schema, NSUInteger depth);
 BOOL APPluginUISpec(NSDictionary *value, NSString *surface);

@@ -1438,6 +1438,7 @@ print("ok: a reopened session's replay is read past, and the conversation keeps 
 checkReplayEnd()
 
 checkAbandonedApproval()
+checkDuplicateApprovals()
 
 /// A Compact… that compacted leaves a row where it happened, carrying the
 /// summary the conversation goes on from; one that did not leaves none.

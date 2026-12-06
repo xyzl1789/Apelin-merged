@@ -3,170 +3,202 @@ import UIKit
 /// 设置只改变桌宠偏好；启停始终交给唯一监督器，开关值不等同于窗口状态。
 @MainActor
 final class PetHUDSettingsController: TableController {
-    private enum Row: Int {
+    private enum Row: Hashable {
         case enabled, status, lifecycle, interactive, manual
-        case avatar, bubble, edge, size, fps, horizontal, vertical
+        case avatar, store, bubble, edge, size, fps, horizontal, vertical, resetPosition
     }
-
+    private struct Content: Equatable {
+        let id: Row
+        let title: String
+        var value: String? = nil
+        var switchOn: Bool? = nil
+        var number: Double? = nil
+        var available = true
+    }
+    private lazy var dataSource = TableDataSource<Int, Row, Content>(tableView: tableView, identifier: { $0.id }) { [weak self] _, _, row in
+        self?.cell(for: row)
+    }
+    private let preview = PetHUDPreviewView(frame: .zero)
     @objc(apelin_petSettings) private dynamic var settings = LPLoadSettings()
     @objc private dynamic var enabled = false
     @objc private dynamic var interactive = true
     @objc private dynamic var lifecycle = 0
     @objc private dynamic var avatarID = "builtin.cat"
+    @objc private dynamic var avatarName = "像素猫"
     @objc private dynamic var statusText = "正在核对桌宠状态"
     @objc private dynamic var manualActivation = false
     private var poller: Task<Void, Never>?
+    private var nameLoad: Task<Void, Never>?
 
     init() { super.init(style: .insetGrouped) }
-
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("请使用 init()") }
+    deinit { poller?.cancel(); nameLoad?.cancel() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = String(localized: "桌宠", table: "PetHUD")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "重新读取", primaryAction: UIAction { [weak self] _ in
-            self?.readPreferences()
-            self?.tableView.reloadData()
+            self?.reloadPreferences()
         })
-        readPreferences()
+        dataSource.headerTitle = { section in
+            switch section { case 1: return String(localized: "运行方式", table: "PetHUD"); case 2: return String(localized: "外观与位置", table: "PetHUD"); default: return nil }
+        }
+        dataSource.footerTitle = { section in
+            switch section {
+            case 0: return "默认关闭。预览只在本页播放，不代表桌宠窗口已经就绪，也不自动开启桌宠或主应用保活。"
+            case 1: return "独立运行不为主应用保活；随主应用退出指进程退出，不是退到后台。任务状态未知时不新建实例。本轮手动显示不持久化。关闭交互后触摸穿透，仍可在此关闭桌宠。"
+            default: return "滑条调整时先预览，松手后保存并回读，只写本字段；水平位置会取消贴边。重置仅恢复默认位置及自由放置，不改变大小、帧率、角色或总开关。锁屏、熄屏时隐藏；审批、问题和停止任务回到原会话处理。"
+            }
+        }
+        preview.frame = CGRect(x: 0, y: 0, width: 320, height: 260)
+        tableView.tableHeaderView = preview
+        reloadPreferences()
     }
-
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        readPreferences()
-        tableView.reloadData()
+        preview.resumePreview()
+        reloadPreferences()
         poller?.cancel()
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshStatus()
-                do { try await Task.sleep(nanoseconds: 2_000_000_000) }
-                catch { break }
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { break }
             }
         }
     }
-
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        poller?.cancel()
-        poller = nil
+        poller?.cancel(); poller = nil
+        nameLoad?.cancel(); nameLoad = nil
+        preview.pausePreview()
+    }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); fitPreview() }
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        fitPreview()
     }
 
-    deinit { poller?.cancel() }
-
+    @objc private dynamic func fitPreview() {
+        let width = tableView.bounds.width
+        guard width > 0 else { return }
+        let fitted = preview.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let height = ceil(fitted.height)
+        guard preview.frame.width != width || abs(preview.frame.height - height) > 0.5 else { return }
+        preview.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        tableView.tableHeaderView = preview
+    }
+    @objc private dynamic var sliderTracking: Bool {
+        tableView.visibleCells.contains { ($0 as? PetHUDSliderCell)?.isTrackingValue == true }
+    }
     @objc private dynamic func readPreferences() {
-        // 不注册默认开启；与独立 HUD 使用同一套严格读取接口。
         enabled = LPLoadEnabled()
         interactive = LPLoadInteractive()
         lifecycle = LPLoadLifecycle()
         avatarID = LPLoadAvatarID()
         settings = LPLoadSettings()
     }
-
+    @objc private dynamic func reloadPreferences() {
+        readPreferences()
+        updateRows()
+        preview.invalidateAppearance()
+        loadAvatarName()
+    }
+    @objc private dynamic func loadAvatarName() {
+        let identifier = avatarID
+        let builtins = ["builtin.cat": String(localized: "像素猫", table: "PetHUD"), "builtin.girl": String(localized: "像素少女", table: "PetHUD"),
+                        "builtin.pony": String(localized: "小马", table: "PetHUD"), "builtin.whale": String(localized: "鲸鱼", table: "PetHUD")]
+        avatarName = builtins[identifier] ?? identifier
+        updatePreview(size: settings.size, fps: settings.fps)
+        nameLoad?.cancel()
+        nameLoad = Task { [weak self] in
+            do {
+                let listing = try await PetStoreService.listing()
+                try Task.checkCancellation()
+                guard let self, avatarID == identifier else { return }
+                if let record = listing.records.first(where: { $0.identifier == identifier }) { avatarName = record.name }
+                updateRows()
+            } catch { /* 名称读取失败不改选择，不将目录解释为空。 */ }
+        }
+    }
     private func refreshStatus() async {
         await PetHUDSupervisor.shared.refresh()
         let status = await PetHUDSupervisor.shared.settingsStatus()
         guard !Task.isCancelled else { return }
-        let oldEnabled = enabled, oldInteractive = interactive, oldLifecycle = lifecycle
-        let oldAvatar = avatarID, oldSettings = settings, oldManual = manualActivation
-        readPreferences()
-        manualActivation = status.manualActivation
-        let changed = statusText != status.summary
         statusText = status.summary
-        if enabled != oldEnabled || interactive != oldInteractive || lifecycle != oldLifecycle || avatarID != oldAvatar ||
-            LPChangedFields(oldSettings, settings).rawValue != 0 || manualActivation != oldManual {
-            tableView.reloadData()
-        } else if changed {
-            tableView.reloadRows(at: [IndexPath(row: 1, section: 0)], with: .none)
-        }
+        manualActivation = status.manualActivation
+        guard !sliderTracking else { return }
+        let previousAvatar = avatarID
+        readPreferences()
+        updateRows()
+        if previousAvatar != avatarID { loadAvatarName() }
     }
-
-    private func rows(in section: Int) -> [Row] {
-        switch section {
-        case 0: return [.enabled, .status]
-        case 1: return lifecycle == PetHUDLifecycleMode.manualOnly.rawValue ? [.lifecycle, .interactive, .manual] : [.lifecycle, .interactive]
-        default: return [.avatar, .bubble, .edge, .size, .fps, .horizontal, .vertical]
-        }
+    @objc private dynamic func updatePreview(size: Double, fps: Double) {
+        preview.configure(avatarID: avatarID, name: avatarName, status: statusText, size: size, fps: fps)
+        fitPreview()
     }
-
-    override func numberOfSections(in _: UITableView) -> Int { 3 }
-    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { rows(in: section).count }
-
-    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch section {
-        case 1: return String(localized: "运行方式", table: "PetHUD")
-        case 2: return String(localized: "外观与位置", table: "PetHUD")
-        default: return nil
+    @objc private dynamic func updateRows() {
+        guard !sliderTracking else { return }
+        var running = [Content(id: .lifecycle, title: String(localized: "生命周期", table: "PetHUD"), value: PetHUDChoice.lifecycle.selectedTitle),
+                       Content(id: .interactive, title: String(localized: "允许桌宠交互", table: "PetHUD"), switchOn: interactive)]
+        if lifecycle == PetHUDLifecycleMode.manualOnly.rawValue {
+            running.append(Content(id: .manual, title: String(localized: "本轮显示桌宠", table: "PetHUD"), switchOn: manualActivation, available: enabled))
         }
+        dataSource.update([
+            (0, [Content(id: .enabled, title: String(localized: "启用桌宠", table: "PetHUD"), switchOn: enabled), Content(id: .status, title: String(localized: "实际运行状态", table: "PetHUD"), value: statusText)]),
+            (1, running),
+            (2, [Content(id: .avatar, title: String(localized: "角色", table: "PetHUD"), value: avatarName),
+                 Content(id: .store, title: "官方商店 · LurosPets", value: "1103945342/LurosPets"),
+                 Content(id: .bubble, title: String(localized: "气泡显示", table: "PetHUD"), value: PetHUDChoice.bubble.selectedTitle),
+                 Content(id: .size, title: String(localized: "角色大小", table: "PetHUD"), number: settings.size),
+                 Content(id: .fps, title: String(localized: "动画帧率", table: "PetHUD"), number: settings.fps),
+                 Content(id: .edge, title: String(localized: "贴边方式", table: "PetHUD"), value: PetHUDChoice.edge.selectedTitle),
+                 Content(id: .horizontal, title: String(localized: "水平位置", table: "PetHUD"), value: "\(Int((settings.x * 100).rounded()))%"),
+                 Content(id: .vertical, title: String(localized: "垂直位置", table: "PetHUD"), value: "\(Int((settings.y * 100).rounded()))%"),
+                 Content(id: .resetPosition, title: "重置位置")])
+        ], reconfigure: true)
+        updatePreview(size: settings.size, fps: settings.fps)
     }
-
-    override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
-        switch section {
-        case 0: return "默认关闭。这里只管理桌宠，不自动开启主应用后台保活，不修改通知或实时活动。窗口状态以下方核验结果为准。"
-        case 1: return "独立运行不会为了桌宠保活主应用；随主应用退出指进程退出，不是退到后台。任务状态断联时不新建实例，也不把未知当成任务结束。仅手动显示须本轮明确点击，重开主应用不会恢复这次点击。关闭交互后触摸穿透，仍可在此关闭桌宠。"
-        default: return "仅改变桌宠；外观在 HUD 回读后生效。水平位置写入会取消贴边。审批、问题和停止任务只能回到原会话处理；锁屏或熄屏时桌宠隐藏。此处可选择内置和外部角色，也可校验导入、替换、分享或移除角色包；选择和导入不会开启桌宠。"
+    private func cell(for row: Content) -> UITableViewCell {
+        if let number = row.number {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "pet-slider") as? PetHUDSliderCell
+                ?? PetHUDSliderCell(style: .default, reuseIdentifier: "pet-slider")
+            let size = row.id == .size
+            cell.configure(title: row.title, value: Float(number), lower: size ? 32 : 4, upper: size ? 144 : 16,
+                           step: size ? 2 : 1, unit: size ? "点" : "帧/秒", onChange: { [weak self] value in
+                guard let self else { return }
+                updatePreview(size: size ? Double(value) : settings.size, fps: size ? settings.fps : Double(value))
+            }, onCommit: { [weak self] value in self?.saveSlider(value, size: size) })
+            return cell
         }
-    }
-
-    override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let row = rows(in: indexPath.section)[indexPath.row]
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         var content = UIListContentConfiguration.valueCell()
-        content.text = title(for: row)
+        content.text = row.title
+        content.secondaryText = row.value
         content.textProperties.numberOfLines = 0
         content.secondaryTextProperties.numberOfLines = 0
-        cell.selectionStyle = .none
-        switch row {
-        case .enabled: cell.accessoryView = toggle(content.text!, value: enabled, action: #selector(changeEnabled(_:)))
-        case .interactive: cell.accessoryView = toggle(content.text!, value: interactive, action: #selector(changeInteractive(_:)))
-        case .manual:
-            let control = toggle(content.text!, value: manualActivation, action: #selector(changeManual(_:)))
-            control.isEnabled = enabled
+        if let value = row.switchOn {
+            let action = row.id == .enabled ? #selector(changeEnabled(_:)) : row.id == .interactive ? #selector(changeInteractive(_:)) : #selector(changeManual(_:))
+            let control = UISwitch()
+            control.isOn = value
+            control.isEnabled = row.available
+            control.accessibilityLabel = row.title
+            control.addTarget(self, action: action, for: .valueChanged)
             cell.accessoryView = control
-        case .status: content.secondaryText = statusText
-        case .lifecycle: content.secondaryText = PetHUDChoice.lifecycle.selectedTitle
-        case .avatar: content.secondaryText = PetHUDChoice.avatar.selectedTitle
-        case .bubble: content.secondaryText = PetHUDChoice.bubble.selectedTitle
-        case .edge: content.secondaryText = PetHUDChoice.edge.selectedTitle
-        case .size: content.secondaryText = "\(Int(settings.size)) 点"
-        case .fps: content.secondaryText = "\(Int(settings.fps)) 帧/秒"
-        case .horizontal: content.secondaryText = "\(Int((settings.x * 100).rounded()))%"
-        case .vertical: content.secondaryText = "\(Int((settings.y * 100).rounded()))%"
-        }
-        if ![Row.enabled, .interactive, .manual, .status].contains(row) {
-            cell.accessoryType = .disclosureIndicator
-            cell.selectionStyle = .default
-        }
+            cell.selectionStyle = .none
+        } else if row.id == .status { cell.selectionStyle = .none }
+        else { cell.accessoryType = row.id == .resetPosition ? .none : .disclosureIndicator }
         cell.contentConfiguration = content
         return cell
     }
-
-    private func title(for row: Row) -> String {
-        switch row {
-        case .enabled: return String(localized: "启用桌宠", table: "PetHUD")
-        case .status: return String(localized: "实际运行状态", table: "PetHUD")
-        case .lifecycle: return String(localized: "生命周期", table: "PetHUD")
-        case .interactive: return String(localized: "允许桌宠交互", table: "PetHUD")
-        case .manual: return String(localized: "本轮显示桌宠", table: "PetHUD")
-        case .avatar: return String(localized: "角色", table: "PetHUD")
-        case .bubble: return String(localized: "气泡显示", table: "PetHUD")
-        case .edge: return String(localized: "贴边方式", table: "PetHUD")
-        case .size: return String(localized: "角色大小", table: "PetHUD")
-        case .fps: return String(localized: "动画帧率", table: "PetHUD")
-        case .horizontal: return String(localized: "水平位置", table: "PetHUD")
-        case .vertical: return String(localized: "垂直位置", table: "PetHUD")
-        }
+    @objc private dynamic func saveSlider(_ value: Float, size: Bool) {
+        guard value.isFinite else { return }
+        var updated = LPLoadSettings()
+        if size { updated.size = Double(value) } else { updated.fps = Double(value) }
+        let mask: LPFieldMask = size ? .size : .rate
+        didWrite(LPSaveFields(updated, mask))
     }
-
-    @objc private dynamic func toggle(_ label: String, value: Bool, action: Selector) -> UISwitch {
-        let control = UISwitch()
-        control.isOn = value
-        control.accessibilityLabel = label
-        control.addTarget(self, action: action, for: .valueChanged)
-        return control
-    }
-
     @objc private dynamic func changeEnabled(_ control: UISwitch) { didWrite(LPSaveEnabled(control.isOn), resetManualActivation: true) }
     @objc private dynamic func changeInteractive(_ control: UISwitch) { didWrite(LPSaveInteractive(control.isOn)) }
     @objc private dynamic func changeManual(_ control: UISwitch) {
@@ -176,123 +208,91 @@ final class PetHUDSettingsController: TableController {
             await self?.refreshStatus()
         }
     }
-
     @objc private dynamic func didWrite(_ saved: Bool, resetManualActivation: Bool = false) {
         readPreferences()
-        tableView.reloadData()
+        updateRows()
         Task { [weak self] in
             await PetHUDSupervisor.shared.preferencesChanged(resetManualActivation: resetManualActivation)
             await self?.refreshStatus()
         }
         if !saved { presentNotice(title: "未确认设置写入", message: "未确认偏好同步成功，已重新读取当前设置。实际窗口状态仍以监督器核验为准。") }
     }
-
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)
-        let row = rows(in: indexPath.section)[indexPath.row]
-        if row == .avatar {
-            let page = PetPackController { [weak self] in self?.didWrite(true) }
-            navigationController?.pushViewController(page, animated: !UIAccessibility.isReduceMotionEnabled)
-            return
-        }
-        let choice: PetHUDChoice?
-        switch row {
-        case .lifecycle: choice = .lifecycle
-        case .avatar: choice = .avatar
-        case .bubble: choice = .bubble
-        case .edge: choice = .edge
-        default: choice = nil
-        }
-        if let choice {
+        guard let row = dataSource.value(at: indexPath) else { return }
+        switch row.id {
+        case .avatar:
+            navigationController?.pushViewController(PetPackController { [weak self] in self?.appearanceChanged() }, animated: !UIAccessibility.isReduceMotionEnabled)
+        case .store:
+            navigationController?.pushViewController(PetStoreController { [weak self] in self?.appearanceChanged() }, animated: !UIAccessibility.isReduceMotionEnabled)
+        case .resetPosition:
+            let defaults = LPDefaultSettings()
+            var updated = LPLoadSettings()
+            updated.x = defaults.x; updated.y = defaults.y; updated.edge = defaults.edge
+            didWrite(LPSaveFields(updated, [.position, .edge]))
+        case .lifecycle, .bubble, .edge:
+            let choice: PetHUDChoice = row.id == .lifecycle ? .lifecycle : row.id == .bubble ? .bubble : .edge
             let page = PetHUDChoiceController(choice: choice) { [weak self] in
                 self?.didWrite(true, resetManualActivation: choice == .lifecycle)
             }
             navigationController?.pushViewController(page, animated: !UIAccessibility.isReduceMotionEnabled)
-        } else if [.size, .fps, .horizontal, .vertical].contains(row) {
-            editNumber(row)
+        case .horizontal, .vertical: editPosition(horizontal: row.id == .horizontal)
+        default: break
         }
     }
-
-    private func editNumber(_ row: Row) {
-        let lower: Double = row == .size ? 32 : row == .fps ? 4 : 0
-        let upper: Double = row == .size ? 144 : row == .fps ? 16 : 100
-        let value = row == .size ? settings.size : row == .fps ? settings.fps : (row == .horizontal ? settings.x : settings.y) * 100
-        let alert = UIAlertController(title: title(for: row), message: "请输入 \(Int(lower)) 至 \(Int(upper)) 的整数。", preferredStyle: .alert)
+    @objc private dynamic func appearanceChanged() {
+        preview.invalidateAppearance()
+        didWrite(true)
+        loadAvatarName()
+    }
+    @objc private dynamic func editPosition(horizontal: Bool) {
+        let current = LPLoadSettings()
+        let alert = UIAlertController(title: horizontal ? "水平位置" : "垂直位置", message: "请输入 0 至 100 的整数。", preferredStyle: .alert)
         alert.addTextField { field in
             field.keyboardType = .numberPad
-            field.text = String(Int(value.rounded()))
-            field.accessibilityLabel = self.title(for: row)
+            field.text = String(Int(((horizontal ? current.x : current.y) * 100).rounded()))
+            field.accessibilityLabel = horizontal ? "水平位置百分比" : "垂直位置百分比"
         }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
             guard let self else { return }
             let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !text.isEmpty, text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
-                  let number = Double(text), number.isFinite, number >= lower, number <= upper else {
-                presentNotice(title: "数值无效", message: "设置未写入。请输入指定范围内的整数。")
+            guard !text.isEmpty, text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let value = Double(text), value.isFinite, (0 ... 100).contains(value) else {
+                presentNotice(title: "数值无效", message: "设置未写入。请输入 0 至 100 的整数。")
                 return
             }
-            // 写入前重新读取；只提交选中字段，不覆盖 HUD 刚保存的拖动位置。
             var updated = LPLoadSettings()
             let mask: LPFieldMask
-            switch row {
-            case .size: updated.size = number; mask = .size
-            case .fps: updated.fps = number; mask = .rate
-            case .horizontal: updated.x = number / 100; updated.edge = 0; mask = [.horizontal, .edge]
-            default: updated.y = number / 100; mask = .vertical
-            }
+            if horizontal { updated.x = value / 100; updated.edge = 0; mask = [.horizontal, .edge] }
+            else { updated.y = value / 100; mask = .vertical }
             didWrite(LPSaveFields(updated, mask))
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }
 
-/// 选择页只写本项；每次根据原生回读显示选中态，不借选项页开启总开关。
 private enum PetHUDChoice {
-    case lifecycle, avatar, bubble, edge
-
+    case lifecycle, bubble, edge
     var title: String {
-        switch self {
-        case .lifecycle: return String(localized: "生命周期", table: "PetHUD")
-        case .avatar: return String(localized: "角色", table: "PetHUD")
-        case .bubble: return String(localized: "气泡显示", table: "PetHUD")
-        case .edge: return String(localized: "贴边方式", table: "PetHUD")
-        }
+        switch self { case .lifecycle: return String(localized: "生命周期", table: "PetHUD"); case .bubble: return String(localized: "气泡显示", table: "PetHUD"); case .edge: return String(localized: "贴边方式", table: "PetHUD") }
     }
-
     var options: [String] {
         switch self {
         case .lifecycle: return [String(localized: "独立运行", table: "PetHUD"), String(localized: "随主应用退出", table: "PetHUD"), String(localized: "仅活动任务时显示", table: "PetHUD"), String(localized: "仅手动显示", table: "PetHUD")]
-        case .avatar: return [String(localized: "像素猫", table: "PetHUD"), String(localized: "像素少女", table: "PetHUD"), String(localized: "小马", table: "PetHUD"), String(localized: "鲸鱼", table: "PetHUD")]
         case .bubble: return [String(localized: "智能点按", table: "PetHUD"), String(localized: "仅手动展开", table: "PetHUD"), String(localized: "点按后自动收起", table: "PetHUD"), String(localized: "工作时保持展开", table: "PetHUD")]
         case .edge: return [String(localized: "自由放置", table: "PetHUD"), String(localized: "贴靠左侧", table: "PetHUD"), String(localized: "贴靠右侧", table: "PetHUD")]
         }
     }
-
-    private static let avatars = ["builtin.cat", "builtin.girl", "builtin.pony", "builtin.whale"]
-    var selected: Int? {
-        switch self {
-        case .lifecycle: return LPLoadLifecycle()
-        case .avatar: return Self.avatars.firstIndex(of: LPLoadAvatarID())
-        case .bubble: return Int(LPLoadSettings().bubbleMode)
-        case .edge: return Int(LPLoadSettings().edge)
-        }
+    var selected: Int {
+        switch self { case .lifecycle: return LPLoadLifecycle(); case .bubble: return Int(LPLoadSettings().bubbleMode); case .edge: return Int(LPLoadSettings().edge) }
     }
-    var selectedTitle: String {
-        guard let selected, options.indices.contains(selected) else { return "外部角色" }
-        return options[selected]
-    }
+    var selectedTitle: String { options.indices.contains(selected) ? options[selected] : "未知设置" }
     func save(_ index: Int) -> Bool {
         guard options.indices.contains(index) else { return false }
         switch self {
         case .lifecycle: return LPSaveLifecycle(index)
-        case .avatar: return LPSaveAvatarID(Self.avatars[index])
-        case .bubble:
-            var settings = LPLoadSettings(); settings.bubbleMode = Double(index)
-            return LPSaveFields(settings, .bubbleMode)
-        case .edge:
-            var settings = LPLoadSettings(); settings.edge = Double(index)
-            return LPSaveFields(settings, .edge)
+        case .bubble: var value = LPLoadSettings(); value.bubbleMode = Double(index); return LPSaveFields(value, .bubbleMode)
+        case .edge: var value = LPLoadSettings(); value.edge = Double(index); return LPSaveFields(value, .edge)
         }
     }
 }
@@ -301,36 +301,35 @@ private enum PetHUDChoice {
 private final class PetHUDChoiceController: TableController {
     private let choice: PetHUDChoice
     private let didUpdate: () -> Void
-
+    private struct Row: Equatable { let id: Int; let title: String; let selected: Bool }
+    private lazy var dataSource = TableDataSource<Int, Int, Row>(tableView: tableView, identifier: { $0.id }) { _, _, row in
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        var content = UIListContentConfiguration.cell()
+        content.text = row.title
+        content.textProperties.numberOfLines = 0
+        cell.contentConfiguration = content
+        cell.accessoryType = row.selected ? .checkmark : .none
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = row.title
+        cell.accessibilityTraits = row.selected ? [.button, .selected] : .button
+        return cell
+    }
     init(choice: PetHUDChoice, didUpdate: @escaping () -> Void) {
-        self.choice = choice
-        self.didUpdate = didUpdate
+        self.choice = choice; self.didUpdate = didUpdate
         super.init(style: .insetGrouped)
     }
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("请指定桌宠选项") }
-    override func viewDidLoad() { super.viewDidLoad(); title = choice.title }
-    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { choice.options.count }
-    override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        let selected = choice.selected == indexPath.row
-        var content = UIListContentConfiguration.cell()
-        content.text = choice.options[indexPath.row]
-        content.textProperties.numberOfLines = 0
-        cell.contentConfiguration = content
-        cell.accessoryType = selected ? .checkmark : .none
-        cell.isAccessibilityElement = true
-        cell.accessibilityLabel = content.text
-        cell.accessibilityTraits = selected ? [.button, .selected] : .button
-        return cell
+    override func viewDidLoad() { super.viewDidLoad(); title = choice.title; reloadChoices() }
+    @objc private dynamic func reloadChoices() {
+        dataSource.update([(0, choice.options.enumerated().map { Row(id: $0.offset, title: $0.element, selected: choice.selected == $0.offset) })], reconfigure: true)
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)
-        let saved = choice.save(indexPath.row)
-        tableView.reloadData()
+        guard let row = dataSource.value(at: indexPath) else { return }
+        let saved = choice.save(row.id)
+        reloadChoices()
         didUpdate()
-        if !saved || choice.selected != indexPath.row {
-            presentNotice(title: "未确认设置写入", message: "未确认偏好同步成功，已重新读取当前设置。")
-        }
+        if !saved || choice.selected != row.id { presentNotice(title: "未确认设置写入", message: "未确认偏好同步成功，已重新读取当前设置。") }
     }
 }

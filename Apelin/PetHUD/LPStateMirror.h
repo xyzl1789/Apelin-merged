@@ -2,6 +2,7 @@
 #pragma once
 #import "LPPetHUD.h"
 #include "../../Shared/ProcessIdentity/ProcessIdentity.h"
+#include "../../Shared/PetControl/PetControl.h"
 NS_ASSUME_NONNULL_BEGIN
 // 纯内存、只读展示。peer 来自已认证 socket，不从 JSON 中读取任何权限或进程证据。
 @interface LPStateMirror : NSObject
@@ -15,5 +16,10 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(snapshot(pinned:focus:));
 - (BOOL)containsSession:(NSString *)session;
 - (BOOL)containsApproval:(NSString *)approval session:(NSString *)session;
+- (BOOL)queueAction:(NSString *)actionID;
+// 仅后台认证路径调用。领取立即消费，不因应答丢失再次投递。
+- (BOOL)takeAction:(APPetHUDClick *)click daemonSnapshot:(const APDaemonPeerSnapshot *)peer;
+- (BOOL)acceptActionAck:(const APPetHUDClick *)click outcome:(uint32_t)outcome daemonSnapshot:(const APDaemonPeerSnapshot *)peer;
+- (void)invalidateQueuedAction;
 @end
 NS_ASSUME_NONNULL_END

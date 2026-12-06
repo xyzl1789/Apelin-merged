@@ -12,6 +12,12 @@ typedef NS_ERROR_ENUM(APPluginErrorDomain, APPluginError) {
 };
 
 typedef NSDictionary * _Nullable (^APPluginQuotaRefreshHandler)(NSDictionary *options);
+// 闭包只接操作与有界 JSON；真实插件、摘要和实例身份由父进程捕获，nil 失败关闭。
+typedef id _Nullable (^APPluginNativeRequestHandler)(NSString *operation, NSDictionary *payload);
+// 配置与日志分离于 native 授权；配置仅有 all/set 两种父侧操作。
+typedef id _Nullable (^APPluginConfigurationRequestHandler)(NSString *operation, NSDictionary *payload);
+typedef BOOL (^APPluginLogHandler)(NSString *level, NSString *message);
+typedef id _Nullable (^APPluginPetRequestHandler)(NSString *operation, NSDictionary *payload);
 
 // 快照只含原生封装的来源、修订和自有插槽；不读取屏幕、文件或会话。
 FOUNDATION_EXPORT BOOL APPluginValidateUISnapshot(NSString *json, NSString *identifier, NSString *reviewDigest);
@@ -42,6 +48,14 @@ __attribute__((objc_subclassing_restricted))
 - (BOOL)activateEnabled:(BOOL)enabled approvedDigest:(NSString *)digest capabilities:(NSArray<NSString *> *)capabilities error:(NSError **)error;
 // 仅向主应用请求脱敏额度结果；空回调时 quota.refresh 会失败，不回退到本进程执行。
 - (void)setQuotaRefreshHandler:(nullable APPluginQuotaRefreshHandler)handler;
+- (void)setNativeRequestHandler:(nullable APPluginNativeRequestHandler)handler;
+- (void)setConfigurationRequestHandler:(nullable APPluginConfigurationRequestHandler)handler;
+- (void)setLogHandler:(nullable APPluginLogHandler)handler;
+- (void)setPetRequestHandler:(nullable APPluginPetRequestHandler)handler;
+- (nullable NSDictionary<NSString *, id> *)invokePetAction:(NSString *)identifier error:(NSError **)error;
+- (nullable NSDictionary<NSString *, id> *)configurationChangedJSON:(NSString *)configuration error:(NSError **)error;
+// events/{} 的返回固定为 {events:[{id,payload}]}；计时、Promise 与事件共用一次硬预算。
+- (nullable NSDictionary<NSString *, id> *)tick:(NSError **)error;
 // 参数和结果仅为有界 JSON；工具名称由宿主按插件 ID 派生，不能冒充内置工具。
 - (nullable NSDictionary<NSString *, id> *)callTool:(NSString *)toolName argumentsJSON:(NSString *)arguments error:(NSError **)error;
 // PreToolUse 本批只可阻断，不能修改参数；其他钩子只产生注明来源的提示数据。

@@ -88,7 +88,8 @@ final class Proxy {
         }
 
         var applicationPeer: ChannelApplicationPeer?
-        if request.operation == .petHUDConfigure || request.operation == .petHUDStatus {
+        if request.operation == .petHUDConfigure || request.operation == .petHUDStatus ||
+            request.operation == .agentPluginSync || request.operation == .agentPluginReply {
             // payload 未参与取证；只把当前 XPC 的真实内核实例交给 root 宿主复核。
             var token = audit_token_t()
             daemonConnectionAuditToken(peer, &token)

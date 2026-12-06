@@ -177,6 +177,16 @@ final class SessionHost: @unchecked Sendable {
         proxy.start()
 
         Task {
+            await petHUD.configureActionHandlers(
+                stop: { [weak self] sessionID, taskID in
+                    guard let self else { throw ApelinError(.unavailable, "后台会话宿主已退出。") }
+                    try await self.cancelAgentTask(sessionID: sessionID, taskID: taskID)
+                },
+                plugin: { [weak self] action, actionID in
+                    guard let self else { throw ApelinError(.unavailable, "后台会话宿主已退出。") }
+                    try await self.registry.dispatchPetHUDAction(action, actionID: actionID)
+                }
+            )
             let started = Date()
             // Reports of the conversations an agent opened go back to the
             // conversation that opened them: the relay reads the children's
@@ -504,17 +514,41 @@ final class SessionHost: @unchecked Sendable {
         }
     }
 
+    /// Cancels exactly the currently registered agent task named by the HUD ticket.
+    /// The session table and task owner are checked again before the worker receives its original cancel frame.
+    func cancelAgentTask(sessionID: String, taskID: TaskID) async throws {
+        guard UUID(uuidString: sessionID) != nil,
+              let entry = await AgentSessionTable.shared.entry(sessionID), entry.task.taskID == taskID,
+              let current = await registry.record(taskID), current.kind == .agent, current.owner == .agent,
+              current.ownerKey == sessionID, !current.state.isTerminal else {
+            throw ApelinError(.denied, "桌宠停止票据已过期或不再对应当前agent任务。")
+        }
+        let marked = try await registry.requestCancel(taskID)
+        guard marked.kind == .agent, marked.owner == .agent, marked.ownerKey == sessionID else {
+            throw ApelinError(.denied, "桌宠停止票据已过期或不再对应当前agent任务。")
+        }
+        // Do not cancel plugin requests belonging to a replacement task in the same conversation.
+        if await AgentSessionTable.shared.entry(sessionID)?.task.taskID == taskID {
+            await pluginRelay.cancel(sessionID: sessionID)
+        }
+        try await routeCancellation(marked, taskID: taskID)
+    }
+
+    private func routeCancellation(_ record: TaskRegistry.Record, taskID: TaskID) async throws {
+        guard !record.state.isTerminal else { return }
+        if let role = record.owner, let worker = await workers.existing(role, instance: record.ownerKey) {
+            try worker.channel.sendControl(WorkerControl.cancel, taskID: taskID)
+        } else {
+            await registry.finish(taskID, .cancelled)
+        }
+    }
+
     /// Serves any cancel request: marks it, tells the owning worker, and
     /// ends a task no worker is serving.
     func cancel<R: TaskCancelRequest>(_ request: HostRequest, _: R.Type) async -> HostReply {
         await request.serve(R.self) { cancel in
             let record = try await registry.requestCancel(cancel.taskID)
-            guard !record.state.isTerminal else { return Acknowledged() }
-            if let role = record.owner, let worker = await workers.existing(role, instance: record.ownerKey) {
-                try worker.channel.sendControl(WorkerControl.cancel, taskID: cancel.taskID)
-            } else {
-                await registry.finish(cancel.taskID, .cancelled)
-            }
+            try await routeCancellation(record, taskID: cancel.taskID)
             return Acknowledged()
         }
     }

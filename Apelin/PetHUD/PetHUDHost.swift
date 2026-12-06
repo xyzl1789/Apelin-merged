@@ -30,6 +30,10 @@ enum PetHUDHost {
             startupLog.error("HUD startup rejected: process role does not match requested HUD")
             return EX_NOPERM
         }
+        if LPLoadInteractive() != interactive && !LPSaveInteractive(interactive) {
+            startupLog.error("HUD startup failed: interaction preference could not be synchronized")
+            return EX_TEMPFAIL
+        }
         // 必须是用户显式打开的桌宠总开关；任意参数或任务数不能隐式开启。
         guard LPLoadEnabled() else {
             startupLog.info("HUD startup blocked: desktop pet switch is off")
@@ -68,15 +72,27 @@ enum PetHUDHost {
             { sessionID in
                 if mirror.containsSession(sessionID) { openSession(sessionID) }
             },
-            { ["builtin.cat", "builtin.girl", "builtin.pony", "builtin.whale"] },
+            { availableAvatarIDs() },
             { key in localized(key) }
         )
-        // HUD 不返回审批决策或选项，只校验原 ID 仍在当前镜像后回到原会话。
-        // 根命令的设备所有者验证仍只在原会话执行；HUD 点击不构成批准、拒绝或作答。
-        LPPetHUDRegisterApprovalCallback { sessionID, approvalID, _, _, _ in
+        LPPetHUDRegisterOpenSessionCallback { sessionID in
+            if mirror.containsSession(sessionID) { openSession(sessionID) }
+        }
+        // 不返回决定或选项；点击时再次校验原 ID 仍属于未过期、认证的当前镜像。
+        // 根命令的设备所有者验证仅在原会话执行，不存在 HUD 的 ownerVerified 快捷路径。
+        LPPetHUDRegisterReviewApprovalCallback { sessionID, approvalID in
             if mirror.containsApproval(approvalID, session: sessionID) { openSession(sessionID) }
         }
+        // HUD只排入当前已认证镜像中的不透明actionID；不会回传task命令或审批决定。
+        LPPetHUDRegisterActionCallback { actionID in
+            _ = mirror.queueAction(actionID)
+        }
         return LPPetHUDRun(interactive)
+    }
+
+    nonisolated private static func availableAvatarIDs() -> [String] {
+        // 仅在用户点快捷切换时读取并复核，不在心跳中反复扫描图像目录。
+        LPPetHUDAvailableAvatarIDs(DataFolder.app.root.path)
     }
 
     nonisolated private static func openSession(_ id: String) {
@@ -88,7 +104,7 @@ enum PetHUDHost {
         [
             "Open Apelin": "打开 Apelin", "Pinned": "已固定", "Focus": "关注",
             "Stop": "在会话中停止", "Pop Out": "移出边缘", "Dock to Edge": "贴靠边缘",
-            "Switch Pet": "切换角色", "Pass-Through": "在主应用切换穿透模式",
+            "Switch Pet": "切换角色", "Pass-Through": "切换为触摸穿透",
             "Pet Settings": "打开主应用", "Close Pet HUD": "关闭桌宠",
             "Allow": "在会话中确认", "Always": "在会话中设置", "Deny": "在会话中拒绝",
             "Verify in Apelin": "前往 Apelin 验证", "Submit": "前往会话提交",

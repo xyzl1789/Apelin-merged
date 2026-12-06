@@ -118,6 +118,25 @@ private func checkWrongIdentityAndRapidSwitches() {
     require(!model.didFail(ticket: ticket, message: "旧错误"), "旧失败回调不能覆盖新启动")
 }
 
+private func checkPassThroughHandoff() {
+    var model = PetHUDLifecycle()
+    let (interactiveTicket, interactiveTarget) = start(model.request(target(interactive: true)))
+    require(interactiveTarget.interactive, "穿透切换从真实交互 HUD 开始")
+    let interactive = identity(role: .petHUD(interactive: true, instance: interactiveTicket))
+    require(model.didStart(ticket: interactiveTicket, process: interactive).accepted, "确认原交互 HUD 已就绪")
+
+    let (stopTicket, stopped) = stop(model.request(target(interactive: false)))
+    require(stopped == interactive && model.running == interactive, "被动替换前必须绑定并停止原交互实例")
+    require(model.request(target(interactive: false)) == nil, "旧实例未退出时不得并行创建被动实例")
+
+    let stoppedResult = model.didStop(ticket: stopTicket, process: interactive)
+    let (passiveTicket, passiveTarget) = start(stoppedResult.next)
+    require(!passiveTarget.interactive && passiveTicket != interactiveTicket, "只在旧实例退出确认后启动新被动角色")
+    let passive = identity(role: .petHUD(interactive: false, instance: passiveTicket))
+    require(model.didStart(ticket: passiveTicket, process: passive).accepted && model.running == passive,
+            "以新实例票据确认被动 HUD 就绪才完成切换")
+}
+
 private func checkFailuresAndCrashBudgetBoundary() {
     var model = PetHUDLifecycle()
     let (ticket, _) = start(model.request(target()))
@@ -191,6 +210,7 @@ checkIntentOrder()
 checkMasterSwitchAndOwner()
 checkDisableWhileStarting()
 checkWrongIdentityAndRapidSwitches()
+checkPassThroughHandoff()
 checkFailuresAndCrashBudgetBoundary()
 checkRecoveredInstanceAndBudget()
 print("桌宠角色与生命周期纯模型回归通过：\(assertions) 项断言；未启动真实桌宠或主应用。")

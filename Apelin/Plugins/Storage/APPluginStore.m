@@ -515,6 +515,16 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
         @finally { [self ap_end]; }
     }
 }
+- (APPreparedPlugin *)preparedPluginForRecord:(APPluginRecord *)record error:(NSError **)error {
+    @synchronized (self) {
+        if (![self ap_begin:error]) return nil;
+        @try {
+            APPreparedPlugin *plugin = nil;
+            APPluginRecord *current = [self ap_match:record prepared:&plugin error:error];
+            return current && [self ap_checkRoot:error] ? plugin : nil;
+        } @finally { [self ap_end]; }
+    }
+}
 - (APPreparedPlugin *)authorizedPluginForRecord:(APPluginRecord *)record error:(NSError **)error {
     @synchronized (self) {
         if (![self ap_begin:error]) return nil;

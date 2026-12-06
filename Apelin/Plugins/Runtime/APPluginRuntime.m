@@ -5,6 +5,11 @@
 #import <dlfcn.h>
 #import <stdatomic.h>
 #import <time.h>
+#import <unistd.h>
+static uint64_t MonotonicNS(void) {
+    struct timespec now;
+    return clock_gettime(CLOCK_MONOTONIC, &now) ? 0 : (uint64_t)now.tv_sec * NSEC_PER_SEC + (uint64_t)now.tv_nsec;
+}
 
 static uint64_t ThreadCPU(void) {
     struct timespec value;
@@ -76,6 +81,9 @@ static void JSReject(JSContextRef ctx, JSValueRef *exception) {
 - (BOOL)ap_mutateUI:(NSString *)operation surface:(NSString *)surface spec:(NSString *)spec tap:(JSObjectRef)tap toggle:(JSObjectRef)toggle;
 - (NSDictionary *)ap_uiSnapshot;
 - (NSDictionary *)ap_quotaRefresh:(NSDictionary *)options;
+- (id)ap_nativeRequest:(NSString *)operation payload:(NSDictionary *)payload;
+- (BOOL)ap_log:(NSString *)level message:(NSString *)message;
+- (id)ap_waitTicket:(JSValueRef)raw exception:(JSValueRef)exception error:(NSError **)error;
 - (void)ap_registrationFailed;
 - (void)ap_destroy;
 @end
@@ -152,6 +160,36 @@ static JSValueRef QuotaRefresh(JSContextRef ctx, JSObjectRef function, JSObjectR
     return value;
 }
 
+static JSValueRef NativeRequest(JSContextRef ctx, JSObjectRef function, JSObjectRef thisObject,
+                               size_t count, const JSValueRef values[], JSValueRef *exception) {
+    (void)function; (void)thisObject;
+    APPluginRuntime *runtime = (__bridge APPluginRuntime *)JSObjectGetPrivate(JSContextGetGlobalObject(ctx));
+    NSString *operation = count == 2 ? StringFromJS(ctx, values[0], 32) : nil;
+    NSString *text = count == 2 ? StringFromJS(ctx, values[1], APPluginJSONLimit) : nil;
+    NSDictionary *payload = text ? APPluginParseJSON(text, nil) : nil;
+    id result = operation && [payload isKindOfClass:NSDictionary.class] ? [runtime ap_nativeRequest:operation payload:payload] : nil;
+    NSData *bytes = result ? [NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingFragmentsAllowed error:nil] : nil;
+    NSString *json = bytes && bytes.length <= APPluginJSONLimit ? [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] : nil;
+    JSStringRef string = json && APPluginParseJSON(json, nil) ? JSString(json) : NULL;
+    JSValueRef value = string ? JSValueMakeFromJSONString(ctx, string) : NULL;
+    if (string) JSStringRelease(string);
+    if (!value) { [runtime ap_registrationFailed]; JSReject(ctx, exception); return JSValueMakeUndefined(ctx); }
+    return value;
+}
+static JSValueRef ClockNow(JSContextRef ctx, JSObjectRef function, JSObjectRef thisObject,
+                           size_t count, const JSValueRef values[], JSValueRef *exception) {
+    (void)function; (void)thisObject; (void)count; (void)values; (void)exception;
+    return JSValueMakeNumber(ctx, (double)MonotonicNS() / NSEC_PER_MSEC);
+}
+static JSValueRef WriteLog(JSContextRef ctx, JSObjectRef function, JSObjectRef thisObject,
+                           size_t count, const JSValueRef values[], JSValueRef *exception) {
+    (void)function; (void)thisObject;
+    APPluginRuntime *runtime = (__bridge APPluginRuntime *)JSObjectGetPrivate(JSContextGetGlobalObject(ctx));
+    NSString *level = count == 2 ? StringFromJS(ctx, values[0], 8) : nil;
+    NSString *message = count == 2 ? StringFromJS(ctx, values[1], 4096) : nil;
+    if (!level || !message || ![runtime ap_log:level message:message]) { [runtime ap_registrationFailed]; JSReject(ctx, exception); }
+    return JSValueMakeUndefined(ctx);
+}
 static JSValueRef RegistrationDenied(JSContextRef ctx, JSObjectRef function, JSObjectRef thisObject,
                                       size_t count, const JSValueRef values[], JSValueRef *exception) {
     (void)function; (void)thisObject; (void)count; (void)values; (void)exception;
@@ -166,6 +204,12 @@ static JSValueRef RegistrationDenied(JSContextRef ctx, JSObjectRef function, JSO
     NSMutableDictionary<NSString *, NSDictionary *> *_uiSlots;
     JSObjectRef _uiMessageHandler;
     APPluginQuotaRefreshHandler _quotaRefreshHandler;
+    APPluginNativeRequestHandler _nativeRequestHandler;
+    APPluginConfigurationRequestHandler _configurationRequestHandler;
+    APPluginLogHandler _logHandler;
+    APPluginPetRequestHandler _petRequestHandler;
+    NSUInteger _serviceCalls;
+    uint64_t _wallDeadline;
     uint64_t _uiRevision;
     BOOL _uiExecuting, _uiCallback;
     JSGlobalContextRef _context;
@@ -194,13 +238,49 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
 - (void)setQuotaRefreshHandler:(APPluginQuotaRefreshHandler)handler {
     @synchronized (self) { _quotaRefreshHandler = [handler copy]; }
 }
+- (void)setNativeRequestHandler:(APPluginNativeRequestHandler)handler { @synchronized (self) { _nativeRequestHandler = [handler copy]; } }
+- (void)setConfigurationRequestHandler:(APPluginConfigurationRequestHandler)handler { @synchronized (self) { _configurationRequestHandler = [handler copy]; } }
+- (void)setLogHandler:(APPluginLogHandler)handler { @synchronized (self) { _logHandler = [handler copy]; } }
+- (void)setPetRequestHandler:(APPluginPetRequestHandler)handler { @synchronized (self) { _petRequestHandler = [handler copy]; } }
+- (id)ap_nativeRequest:(NSString *)operation payload:(NSDictionary *)payload {
+    if ([operation hasPrefix:@"pet."]) {
+        if ((!_registering && !_uiExecuting) || atomic_load(&_revoked) || !_petRequestHandler ||
+            ![_prepared.requestedCapabilities containsObject:@"pet.actions"] ||
+            ![@[@"pet.registerAction", @"pet.showBubble"] containsObject:operation] ||
+            ![payload isKindOfClass:NSDictionary.class] || ++_serviceCalls > 64 || MonotonicNS() >= _wallDeadline) return nil;
+        uint64_t paused = [self ap_pauseServiceBudget];
+        if (!paused) return nil;
+        id result = _petRequestHandler([operation substringFromIndex:4], payload);
+        return [self ap_resumeServiceBudget:paused] ? result : nil;
+    }
+    if ((!_registering && !_uiExecuting) || atomic_load(&_revoked) || !_nativeRequestHandler ||
+        ![_prepared.requestedCapabilities containsObject:@"native"] || !APPluginNativeOperation(operation) ||
+        ![payload isKindOfClass:NSDictionary.class] || payload[@"pluginID"] || payload[@"reviewDigest"] || payload[@"instanceID"] ||
+        ++_serviceCalls > 64 || MonotonicNS() >= _wallDeadline) return nil;
+    uint64_t paused = [self ap_pauseServiceBudget];
+    if (!paused) return nil;
+    id result = _nativeRequestHandler(operation, payload.copy);
+    return [self ap_resumeServiceBudget:paused] ? result : nil;
+}
+- (BOOL)ap_log:(NSString *)level message:(NSString *)message {
+    if ((!_registering && !_uiExecuting) || atomic_load(&_revoked) || !_logHandler ||
+        ![@[@"info", @"warn", @"error"] containsObject:level] || ![message isKindOfClass:NSString.class] ||
+        [message lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096 || ++_serviceCalls > 64 || MonotonicNS() >= _wallDeadline) return NO;
+    uint64_t paused = [self ap_pauseServiceBudget];
+    if (!paused) return NO;
+    BOOL result = _logHandler(level, message);
+    return [self ap_resumeServiceBudget:paused] && result;
+}
 - (NSDictionary *)ap_quotaRefresh:(NSDictionary *)options {
     APPluginQuotaRefreshHandler handler;
     @synchronized (self) { handler = _quotaRefreshHandler; }
-    if (!_uiExecuting || !_running || atomic_load(&_revoked) || !handler ||
-        ![_prepared.requestedCapabilities containsObject:@"quota.refresh"] || ![options isKindOfClass:NSDictionary.class]) return nil;
+    if ((!_uiExecuting && !_registering) || atomic_load(&_revoked) || !handler ||
+        ![_prepared.requestedCapabilities containsObject:@"quota.refresh"] || ![options isKindOfClass:NSDictionary.class] ||
+        ++_serviceCalls > 64 || MonotonicNS() >= _wallDeadline) return nil;
+    uint64_t paused = [self ap_pauseServiceBudget];
+    if (!paused) return nil;
     NSDictionary *result = handler(options.copy);
-    return [result isKindOfClass:NSDictionary.class] ? result : nil;
+    return [self ap_resumeServiceBudget:paused] && [result isKindOfClass:NSDictionary.class] ? result : nil;
 }
 - (NSArray *)toolDescriptors {
     @synchronized (self) {
@@ -306,9 +386,26 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
     if (!failure) return YES;
     [self ap_destroy]; return APPluginReject(error, failure);
 }
+- (uint64_t)ap_pauseServiceBudget {
+    ClearLimit(JSContextGetGroup(_context));
+    uint64_t cpu = ThreadCPU();
+    if (!cpu || cpu >= _cpuDeadline || atomic_load(&_budgetTripped) || atomic_load(&_revoked) || MonotonicNS() >= _wallDeadline) {
+        atomic_store(&_budgetTripped, true); return 0;
+    }
+    return cpu;
+}
+- (BOOL)ap_resumeServiceBudget:(uint64_t)paused {
+    uint64_t cpu = ThreadCPU();
+    // 只扣除受信父服务及认证传输的线程CPU；保留此前消耗的JS余量，绝不延长整轮墙钟。
+    if (!paused || cpu < paused || UINT64_MAX - _cpuDeadline < cpu - paused || atomic_load(&_budgetTripped)) {
+        atomic_store(&_budgetTripped, true); return NO;
+    }
+    _cpuDeadline += cpu - paused;
+    return [self ap_armRemainingBudget];
+}
 - (BOOL)ap_armRemainingBudget {
     uint64_t cpu = ThreadCPU();
-    if (!cpu || cpu >= _cpuDeadline || atomic_load(&_revoked)) {
+    if (!cpu || cpu >= _cpuDeadline || MonotonicNS() >= _wallDeadline || atomic_load(&_revoked)) {
         atomic_store(&_budgetTripped, true); return NO;
     }
     SetLimit(JSContextGetGroup(_context), (double)(_cpuDeadline - cpu) / NSEC_PER_SEC, Terminate, (__bridge void *)self);
@@ -320,6 +417,8 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
     // 每次实际 JS 调用前按同一线程 CPU 截止时间重设剩余预算，返回后再复核。
     // 50 ms 是执行预算，不是堆内存隔离；后者仍须由独立宿主进程解决。
     _cpuDeadline = ThreadCPU() + 50 * NSEC_PER_MSEC;
+    _wallDeadline = MonotonicNS() + ([_prepared.requestedCapabilities containsObject:@"quota.refresh"] ? 14ull : 3ull) * NSEC_PER_SEC;
+    _serviceCalls = 0;
     (void)[self ap_armRemainingBudget];
 }
 - (BOOL)activateEnabled:(BOOL)enabled approvedDigest:(NSString *)digest capabilities:(NSArray<NSString *> *)capabilities error:(NSError **)error {
@@ -345,6 +444,24 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
         JSValueRef factoryValue = JSEvaluateScript(_context, bootstrap, NULL, NULL, 1, &exception); JSStringRelease(bootstrap);
         JSObjectRef factory = factoryValue && !exception ? JSValueToObject(_context, factoryValue, &exception) : NULL;
         if (factory) JSValueProtect(_context, factory);
+        NSMutableDictionary *configuration = [NSMutableDictionary new];
+        for (NSDictionary *setting in _prepared.ap_manifest[@"settings"] ?: @[]) if (setting[@"default"]) configuration[setting[@"key"]] = setting[@"default"];
+        if (_configurationRequestHandler) {
+            uint64_t paused = [self ap_pauseServiceBudget];
+            id supplied = paused ? _configurationRequestHandler(@"all", @{}) : nil;
+            if (!paused || ![self ap_resumeServiceBudget:paused]) {
+                if (factory) JSValueUnprotect(_context, factory);
+                [self ap_finish:NULL error:error]; return NO;
+            }
+            if (!APPluginConfiguration(_prepared.ap_manifest, supplied)) {
+                if (factory) JSValueUnprotect(_context, factory);
+                [self ap_destroy]; return APPluginReject(error, APPluginInvalidJSON);
+            }
+            [configuration addEntriesFromDictionary:supplied];
+        }
+        NSData *configBytes = [NSJSONSerialization dataWithJSONObject:configuration options:0 error:nil];
+        JSStringRef configString = JSString([[NSString alloc] initWithData:configBytes encoding:NSUTF8StringEncoding]);
+        JSValueRef configValue = JSValueMakeFromJSONString(_context, configString); JSStringRelease(configString);
         JSValueRef args[] = {JSObjectMakeFunctionWithCallback(_context, NULL, RegisterTool),
                             JSObjectMakeFunctionWithCallback(_context, NULL, RegisterHook),
                             JSObjectMakeFunctionWithCallback(_context, NULL, RegistrationDenied), MakeString(_context, _prepared.identifier),
@@ -352,8 +469,14 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
                             JSObjectMakeFunctionWithCallback(_context, NULL, RegisterPanelMessage),
                             JSValueMakeBoolean(_context, [_prepared.requestedCapabilities containsObject:@"ui.register"]),
                             JSObjectMakeFunctionWithCallback(_context, NULL, QuotaRefresh),
-                            JSValueMakeBoolean(_context, [_prepared.requestedCapabilities containsObject:@"quota.refresh"])};
-        JSValueRef runnerValue = factory && !exception ? JSObjectCallAsFunction(_context, factory, NULL, 9, args, &exception) : NULL;
+                            JSValueMakeBoolean(_context, [_prepared.requestedCapabilities containsObject:@"quota.refresh"]),
+                            JSObjectMakeFunctionWithCallback(_context, NULL, NativeRequest),
+                            JSValueMakeBoolean(_context, [_prepared.requestedCapabilities containsObject:@"native"]),
+                            JSValueMakeBoolean(_context, [_prepared.requestedCapabilities containsObject:@"background.service"]),
+                            JSObjectMakeFunctionWithCallback(_context, NULL, ClockNow), configValue,
+                            JSObjectMakeFunctionWithCallback(_context, NULL, WriteLog),
+                            JSValueMakeBoolean(_context, [_prepared.requestedCapabilities containsObject:@"pet.actions"])};
+        JSValueRef runnerValue = factory && !exception && [self ap_armRemainingBudget] ? JSObjectCallAsFunction(_context, factory, NULL, 16, args, &exception) : NULL;
         _runner = runnerValue && !exception ? JSValueToObject(_context, runnerValue, &exception) : NULL;
         if (_runner) JSValueProtect(_context, _runner);
         if (factory) JSValueUnprotect(_context, factory);
@@ -364,13 +487,15 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
         if (body) JSStringRelease(body);
         for (unsigned i = 0; i < 3; i++) JSStringRelease(params[i]);
         JSObjectRef start = _runner && !exception ? Function(_context, _runner, "start", &exception) : NULL;
+        JSValueRef ticket = NULL;
         if (start && program && !exception && [self ap_armRemainingBudget]) {
             JSValueRef argument = program;
-            JSObjectCallAsFunction(_context, start, _runner, 1, &argument, &exception);
+            ticket = JSObjectCallAsFunction(_context, start, _runner, 1, &argument, &exception);
         }
         if (program) JSValueUnprotect(_context, program);
+        id activated = [self ap_waitTicket:ticket exception:exception error:error];
         _registering = NO;
-        if (![self ap_finish:exception error:error]) return NO;
+        if (!activated) return NO;
         if (!start || !program) { [self ap_destroy]; return APPluginReject(error, APPluginScriptFailed); }
         _running = YES; return YES;
     }
@@ -381,21 +506,7 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
     return _running || APPluginReject(error, APPluginNotRunning);
 }
 - (id)ap_invoke:(JSObjectRef)handler payload:(NSString *)payload error:(NSError **)error {
-    if (![self ap_armRemainingBudget]) { [self ap_finish:NULL error:error]; return nil; }
-    JSValueRef exception = NULL;
-    JSObjectRef invoke = Function(_context, _runner, _uiCallback ? "invokeUI" : "invoke", &exception);
-    JSStringRef input = JSString(payload);
-    JSValueRef value = input ? JSValueMakeFromJSONString(_context, input) : NULL;
-    if (input) JSStringRelease(input);
-    JSValueRef args[] = {handler, value ?: JSValueMakeNull(_context)};
-    _uiExecuting = YES;
-    JSValueRef output = invoke && value && !exception && [self ap_armRemainingBudget] ? JSObjectCallAsFunction(_context, invoke, _runner, 2, args, &exception) : NULL;
-    _uiExecuting = NO;
-    NSString *json = !exception ? StringFromJS(_context, output, APPluginJSONLimit) : nil;
-    if ((exception || _registrationFailed || atomic_load(&_revoked) || atomic_load(&_budgetTripped)) && ![self ap_finish:exception error:error]) return nil;
-    id result = json ? APPluginParseJSON(json, error) : nil;
-    if (!result) { [self ap_destroy]; if (!error || !*error) APPluginReject(error, APPluginInvalidJSON); }
-    return result;
+    return [self ap_invokeAsync:handler payload:payload error:error];
 }
 - (id)ap_invokePanelMessage:(JSObjectRef)handler method:(NSString *)method payload:(NSString *)payload error:(NSError **)error {
     if (![self ap_armRemainingBudget]) { [self ap_finish:NULL error:error]; return nil; }
@@ -407,17 +518,14 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
     JSValueRef arguments[] = {handler, MakeString(_context, method), value ?: JSValueMakeNull(_context)};
     _uiExecuting = YES; _uiCallback = YES;
     JSValueRef output = invoke && value && !exception && [self ap_armRemainingBudget] ? JSObjectCallAsFunction(_context, invoke, _runner, 3, arguments, &exception) : NULL;
+    id result = [self ap_waitTicket:output exception:exception error:error];
     _uiCallback = NO; _uiExecuting = NO;
-    NSString *json = !exception ? StringFromJS(_context, output, APPluginJSONLimit) : nil;
-    if ((exception || _registrationFailed || atomic_load(&_revoked) || atomic_load(&_budgetTripped)) && ![self ap_finish:exception error:error]) return nil;
-    id result = json ? APPluginParseJSON(json, error) : nil;
-    if (!result) { [self ap_destroy]; if (!error || !*error) APPluginReject(error, APPluginInvalidJSON); }
     return result;
 }
 - (id)ap_invokeAsync:(JSObjectRef)handler payload:(NSString *)payload error:(NSError **)error {
     if (![self ap_armRemainingBudget]) { [self ap_finish:NULL error:error]; return nil; }
     JSValueRef exception = NULL;
-    JSObjectRef invoke = Function(_context, _runner, "invokeAsync", &exception);
+    JSObjectRef invoke = Function(_context, _runner, _uiCallback ? "invokeUI" : "invokeAsync", &exception);
     JSStringRef input = JSString(payload);
     JSValueRef value = input ? JSValueMakeFromJSONString(_context, input) : NULL;
     if (input) JSStringRelease(input);
@@ -425,29 +533,31 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
     _uiExecuting = YES;
     JSValueRef rawTicket = invoke && value && !exception && [self ap_armRemainingBudget]
         ? JSObjectCallAsFunction(_context, invoke, _runner, 2, arguments, &exception) : NULL;
-    JSObjectRef ticket = rawTicket && !exception && JSValueIsObject(_context, rawTicket)
-        ? JSValueToObject(_context, rawTicket, &exception) : NULL;
+    id result = [self ap_waitTicket:rawTicket exception:exception error:error];
+    _uiExecuting = NO;
+    return result;
+}
+- (id)ap_waitTicket:(JSValueRef)raw exception:(JSValueRef)exception error:(NSError **)error {
+    JSObjectRef ticket = raw && !exception && JSValueIsObject(_context, raw)
+        ? JSValueToObject(_context, raw, &exception) : NULL;
     if (ticket) JSValueProtect(_context, ticket);
     JSObjectRef poll = ticket && !exception ? Function(_context, _runner, "pollAsync", &exception) : NULL;
     id result = nil;
-    while (poll && !exception && !atomic_load(&_revoked) && [self ap_armRemainingBudget]) {
+    BOOL executing = _uiExecuting; _uiExecuting = YES;
+    while (poll && !exception && !_registrationFailed && !atomic_load(&_revoked) && [self ap_armRemainingBudget]) {
         JSValueRef pollArgument = ticket;
         JSValueRef state = JSObjectCallAsFunction(_context, poll, _runner, 1, &pollArgument, &exception);
         if (exception || !state) break;
-        // null 表示本轮已交付一项配额答复；返回 C 后由 JSC 运行对应的微任务。
-        if (JSValueIsNull(_context, state)) continue;
+        // 微任务在每次返回 C 时排空；等待到期计时不重置累计 CPU 与整轮墙钟。
+        if (JSValueIsNull(_context, state)) { ClearLimit(JSContextGetGroup(_context)); usleep(1000); continue; }
         NSString *encoded = StringFromJS(_context, state, APPluginJSONLimit);
-        if (!encoded || [encoded isEqualToString:@"!"]) break;
-        result = APPluginParseJSON(encoded, error);
-        break;
+        if (!encoded) break;
+        result = APPluginParseJSON(encoded, error); break;
     }
     if (ticket) JSValueUnprotect(_context, ticket);
-    _uiExecuting = NO;
+    _uiExecuting = executing;
     if (![self ap_finish:exception error:error]) return nil;
-    if (!result) {
-        [self ap_destroy];
-        if (!error || !*error) APPluginReject(error, APPluginInvalidJSON);
-    }
+    if (!result) { [self ap_destroy]; if (!error || !*error) APPluginReject(error, APPluginInvalidJSON); }
     return result;
 }
 
@@ -583,6 +693,61 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
         NSData *encoded = [NSJSONSerialization dataWithJSONObject:answer options:0 error:nil];
         if (!encoded || encoded.length > APPluginJSONLimit) { [self ap_destroy]; APPluginReject(error, APPluginLimitExceeded); return nil; }
         return [self ap_finish:NULL error:error] ? answer : nil;
+    }
+}
+- (NSDictionary *)invokePetAction:(NSString *)identifier error:(NSError **)error {
+    @synchronized (self) {
+        if (![self ap_requireRunning:error]) return nil;
+        if (![_prepared.requestedCapabilities containsObject:@"pet.actions"] || !APPluginText(identifier, 64, NO)) { APPluginReject(error, APPluginUnknownHandler); return nil; }
+        [self ap_beginBudget]; _uiExecuting = YES;
+        JSValueRef exception = NULL; JSObjectRef function = Function(_context, _runner, "petAction", &exception);
+        JSValueRef argument = MakeString(_context, identifier);
+        JSValueRef ticket = function && !exception && [self ap_armRemainingBudget] ? JSObjectCallAsFunction(_context, function, _runner, 1, &argument, &exception) : NULL;
+        id result = [self ap_waitTicket:ticket exception:exception error:error]; _uiExecuting = NO;
+        if (!result) return nil;
+        id text = [result isKindOfClass:NSString.class] ? result : [result isKindOfClass:NSDictionary.class] ? (result[@"bubble"] ?: result[@"text"] ?: NSNull.null) : NSNull.null;
+        if (text != NSNull.null && !APPluginText(text, 4096, YES)) { [self ap_destroy]; APPluginReject(error, APPluginInvalidJSON); return nil; }
+        return @{@"text": text};
+    }
+}
+- (NSDictionary *)tick:(NSError **)error {
+    @synchronized (self) {
+        if (![self ap_requireRunning:error]) return nil;
+        [self ap_beginBudget]; _uiExecuting = YES;
+        NSDictionary *envelope = @{@"events": @[]};
+        if (_nativeRequestHandler && [_prepared.requestedCapabilities containsObject:@"native"]) envelope = [self ap_nativeRequest:@"events" payload:@{}];
+        NSArray *events = [envelope isKindOfClass:NSDictionary.class] ? envelope[@"events"] : nil;
+        BOOL valid = APPluginOnlyKeys(envelope, @[@"events"]) && [events isKindOfClass:NSArray.class] && events.count <= 32;
+        if (valid) for (NSDictionary *event in events) if (!APPluginOnlyKeys(event, @[@"id", @"payload"]) || event.count != 2 || !APPluginText(event[@"id"], 96, NO)) { valid = NO; break; }
+        NSData *bytes = valid ? [NSJSONSerialization dataWithJSONObject:events options:0 error:nil] : nil;
+        NSString *json = bytes && bytes.length <= APPluginJSONLimit ? [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] : nil;
+        if (!json || !APPluginParseJSON(json, nil)) { _uiExecuting = NO; [self ap_destroy]; APPluginReject(error, APPluginInvalidJSON); return nil; }
+        JSValueRef exception = NULL;
+        JSObjectRef function = Function(_context, _runner, "tick", &exception);
+        JSStringRef text = JSString(json); JSValueRef input = JSValueMakeFromJSONString(_context, text); JSStringRelease(text);
+        JSValueRef output = function && !exception && [self ap_armRemainingBudget] ? JSObjectCallAsFunction(_context, function, _runner, 1, &input, &exception) : NULL;
+        NSString *encoded = !exception ? StringFromJS(_context, output, APPluginJSONLimit) : nil;
+        _uiExecuting = NO;
+        if (![self ap_finish:exception error:error]) return nil;
+        NSDictionary *result = encoded ? APPluginParseJSON(encoded, error) : nil;
+        if (!APPluginOnlyKeys(result, @[@"events", @"timers", @"pending"]) || result.count != 3) { [self ap_destroy]; APPluginReject(error, APPluginInvalidJSON); return nil; }
+        return result;
+    }
+}
+- (NSDictionary *)configurationChangedJSON:(NSString *)configuration error:(NSError **)error {
+    @synchronized (self) {
+        if (![self ap_requireRunning:error]) return nil;
+        NSDictionary *value = APPluginParseJSON(configuration, error);
+        if (!APPluginConfiguration(_prepared.ap_manifest, value)) { APPluginReject(error, APPluginInvalidJSON); return nil; }
+        [self ap_beginBudget]; _uiExecuting = YES;
+        JSValueRef exception = NULL;
+        JSObjectRef function = Function(_context, _runner, "configChanged", &exception);
+        JSStringRef text = JSString(configuration); JSValueRef input = JSValueMakeFromJSONString(_context, text); JSStringRelease(text);
+        JSValueRef output = function && !exception && [self ap_armRemainingBudget] ? JSObjectCallAsFunction(_context, function, _runner, 1, &input, &exception) : NULL;
+        NSString *encoded = !exception ? StringFromJS(_context, output, APPluginJSONLimit) : nil;
+        _uiExecuting = NO;
+        if (![self ap_finish:exception error:error]) return nil;
+        return encoded ? APPluginParseJSON(encoded, error) : nil;
     }
 }
 - (void)revoke { atomic_store(&_revoked, true); }

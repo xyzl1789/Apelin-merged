@@ -142,6 +142,58 @@ public struct AgentPluginDispatchResponse: Codable, Sendable, Equatable {
     public let resultJSON: String
     public init(resultJSON: String) { self.resultJSON = resultJSON }
 }
+/// 主应用原生宿主捕获当前实例绑定后产生的纯展示事件，不接受插件声明来源身份。
+/// expiresUptime 在首次发布时固定，重复同步只续目录租约，不延长该事件。
+public struct AgentPluginPetBubble: Codable, Sendable, Equatable {
+    public let binding: AgentPluginBinding
+    public let id: UUID
+    public let text: String
+    public let duration: TimeInterval
+    public let expiresUptime: TimeInterval
+    public init(binding: AgentPluginBinding, id: UUID = UUID(), text: String, duration: TimeInterval, expiresUptime: TimeInterval) {
+        self.binding = binding; self.id = id; self.text = text
+        self.duration = duration; self.expiresUptime = expiresUptime
+    }
+    public func validate() throws {
+        try binding.validate()
+        guard !text.isEmpty, text.utf16.count <= 160,
+              !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }),
+              duration.isFinite, (0.5 ... 8).contains(duration), expiresUptime.isFinite, expiresUptime >= 0 else {
+            throw AgentPluginWire.invalid
+        }
+    }
+}
+
+/// 桌宠菜单仅来自父侧已人工审核的pet.actions目录，binding不能由JS提供。
+public struct AgentPluginPetAction: Codable, Sendable, Equatable {
+    public let binding: AgentPluginBinding
+    public let identifier: String
+    public let title: String
+    public init(binding: AgentPluginBinding, identifier: String, title: String) {
+        self.binding = binding; self.identifier = identifier; self.title = title
+    }
+    public func validate() throws {
+        try binding.validate()
+        guard (1 ... 64).contains(identifier.utf8.count), identifier.utf8.allSatisfy({
+            (65 ... 90).contains($0) || (97 ... 122).contains($0) || (48 ... 57).contains($0) || [45, 46, 95].contains($0)
+        }), !title.isEmpty, title.utf16.count <= 80,
+        !title.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else { throw AgentPluginWire.invalid }
+    }
+}
+public struct AgentPluginPetClaim: Codable, Sendable, Equatable {
+    public let claimID: UUID
+    public let action: AgentPluginPetAction
+    public let expiresUptime: TimeInterval
+    public init(claimID: UUID, action: AgentPluginPetAction, expiresUptime: TimeInterval) {
+        self.claimID = claimID; self.action = action; self.expiresUptime = expiresUptime
+    }
+}
+public struct AgentPluginPetReceipt: Codable, Sendable, Equatable {
+    public let claim: AgentPluginPetClaim
+    public let confirmed: Bool
+    public init(claim: AgentPluginPetClaim, confirmed: Bool) { self.claim = claim; self.confirmed = confirmed }
+}
+
 /// 只由已经认证的主应用发布内存快照并领取尚未领取的请求，不回放历史事件。
 public struct AgentPluginSyncRequest: OperationRequest {
     public typealias Response = AgentPluginSyncResponse
@@ -149,8 +201,13 @@ public struct AgentPluginSyncRequest: OperationRequest {
     public let epoch: UUID
     public let sequence: UInt64
     public let instances: [AgentPluginInstance]
-    public init(epoch: UUID, sequence: UInt64, instances: [AgentPluginInstance]) {
-        self.epoch = epoch; self.sequence = sequence; self.instances = instances
+    public let petBubble: AgentPluginPetBubble?
+    public let petActions: [AgentPluginPetAction]?
+    public let petReceipts: [AgentPluginPetReceipt]?
+    public init(epoch: UUID, sequence: UInt64, instances: [AgentPluginInstance], petBubble: AgentPluginPetBubble? = nil,
+                petActions: [AgentPluginPetAction]? = nil, petReceipts: [AgentPluginPetReceipt]? = nil) {
+        self.epoch = epoch; self.sequence = sequence; self.instances = instances; self.petBubble = petBubble
+        self.petActions = petActions; self.petReceipts = petReceipts
     }
 }
 public struct AgentPluginClaim: Codable, Sendable, Equatable {
@@ -163,7 +220,10 @@ public struct AgentPluginClaim: Codable, Sendable, Equatable {
 }
 public struct AgentPluginSyncResponse: Codable, Sendable, Equatable {
     public let claims: [AgentPluginClaim]
-    public init(claims: [AgentPluginClaim]) { self.claims = claims }
+    public let petClaims: [AgentPluginPetClaim]?
+    public init(claims: [AgentPluginClaim], petClaims: [AgentPluginPetClaim]? = nil) {
+        self.claims = claims; self.petClaims = petClaims
+    }
 }
 public struct AgentPluginReplyRequest: OperationRequest {
     public typealias Response = Acknowledged

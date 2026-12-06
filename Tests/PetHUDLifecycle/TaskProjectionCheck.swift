@@ -14,7 +14,10 @@ enum PetHUDTaskProjectionCheck {
             return TaskEvent(seq: EventSeq(seq), kind: kind,
                              time: Date(timeIntervalSince1970: Double(seq)), payload: .object(values))
         }
-        func document() -> PetHUDMirrorDocument { projection.document(epoch: epoch, sequence: seq + 1, observedAt: 1) }
+        func document(after delay: TimeInterval = 0) -> PetHUDMirrorDocument {
+            projection.document(epoch: epoch, sequence: seq + 1,
+                                observedAt: ProcessInfo.processInfo.systemUptime + delay)
+        }
         projection.created(task, kind: .agent, session: session)
         projection.metadata(task, title: "后台测试", project: "测试项目")
         projection.apply(event("prompt", ["historical": .bool(true)]), task: task, terminal: false)
@@ -43,15 +46,22 @@ enum PetHUDTaskProjectionCheck {
         let encoded = String(decoding: try JSONEncoder().encode(document()), as: UTF8.self)
         precondition(!encoded.contains("不得发布") && !encoded.contains("arguments") && !encoded.contains("ownerVerified"), "只保留短状态与原 ID")
         projection.apply(event("finished"), task: task, terminal: false)
-        precondition(document().activeWorkCount == 0 && document().sessions.isEmpty, "轮次结束立即清除待处理状态")
+        precondition(document().activeWorkCount == 0 && document().sessions.first?.working == false &&
+                     document().sessions.first?.approval == nil && document().sessions.first?.completedAt != nil,
+                     "轮次结束立即清除工作和审批，只保留短期完成展示")
+        precondition(document(after: 5).sessions.isEmpty, "完成展示不续租，四秒后必须消失")
         projection.apply(event("approvalRequested", ["approvalID": .string("轮次后的旧请求")]), task: task, terminal: false)
-        precondition(document().sessions.isEmpty, "非活动轮次不能被审批残包唤醒")
+        precondition(document().activeWorkCount == 0 && document().sessions.first?.approval == nil &&
+                     document().sessions.first?.status == "idle", "迟到审批不能唤醒已完成轮次或替换完成展示")
         projection.apply(event("compactionStarted"), task: task, terminal: false)
         precondition(document().sessions.first?.status == "compacting", "独立压缩也按真实工作计数")
         projection.apply(event(TaskEvent.stateKind, ["state": .string("failed")]), task: task, terminal: true)
-        precondition(document().sessions.isEmpty, "任务退出或失败清空镜像")
+        precondition(document().activeWorkCount == 0 && document().sessions.first?.status == "failed" &&
+                     document().sessions.first?.approval == nil, "任务失败保留短状态，但不保留工作或审批")
+        precondition(document(after: 31).sessions.isEmpty, "失败状态不续租，三十秒后必须消失")
         projection.apply(event("prompt"), task: task, terminal: false)
-        precondition(document().sessions.isEmpty, "终止任务不能被迟到事件重新创建")
+        precondition(document().activeWorkCount == 0 && document().sessions.first?.status == "failed" &&
+                     document().sessions.first?.approval == nil, "终止任务不能被迟到事件重新激活")
         let replacement = TaskID.make()
         projection.created(replacement, kind: .agent, session: session)
         projection.apply(event("prompt"), task: replacement, terminal: false)

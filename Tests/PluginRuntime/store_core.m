@@ -115,6 +115,10 @@ static void Basic(NSString *work, APPreparedPlugin *plugin) {
     Require([[NSData dataWithContentsOfFile:Child(directory, @"manifest.json")] isEqual:Bytes([plugin ap_manifestJSON])], @"清单保留尾空白等全部原字节");
     Require([[NSData dataWithContentsOfFile:Child(directory, @"backend.js")] isEqual:Bytes([plugin ap_entrySource])], @"入口原字节保持不变");
     Require([store authorizedPluginForRecord:first error:&error] == nil && error.code == APPluginAuthorizationRequired, @"未授权不返回执行输入");
+    APPreparedPlugin *exported = [store preparedPluginForRecord:first error:&error];
+    Require(exported && !error && [exported.reviewDigest isEqual:plugin.reviewDigest], @"停用插件可取得管理导出的冻结包，不授予执行权");
+    Require([[exported ap_manifestJSON] isEqual:[plugin ap_manifestJSON]] && [[exported ap_entrySource] isEqual:[plugin ap_entrySource]], @"导出保留清单尾空白及入口完整原字节");
+    Require(!Record(store, plugin.identifier).isEnabled && [store authorizedPluginForRecord:first error:&error] == nil, @"管理导出不启用或授权插件");
     BOOL result = [store authorizeRecord:first reviewedDigest:@"old" capabilities:first.requestedCapabilities error:&error]; Failure(result, error, @"错误审核摘要拒绝");
     for (NSArray *caps in @[@[], @[@"exec"], @[@"hooks.PreToolUse", @"tools.register", @"tools.register"], @[@"tools.register", @"hooks.PreToolUse"]]) {
         result = [store authorizeRecord:first reviewedDigest:first.reviewDigest capabilities:caps error:&error]; Failure(result, error, @"缺失、多余、重复或非规范能力集拒绝");
@@ -126,6 +130,7 @@ static void Basic(NSString *work, APPreparedPlugin *plugin) {
     APPreparedPlugin *frozen = [store authorizedPluginForRecord:enabled error:&error];
     Require(frozen && !error && [frozen.reviewDigest isEqual:plugin.reviewDigest], @"仅回读当前授权匹配的冻结字节");
     Require([store authorizedPluginForRecord:first error:&error] == nil, @"授权前旧快照不能携带或升级权限");
+    Require([store preparedPluginForRecord:first error:&error] == nil && error.code == APPluginStoreChanged, @"旧修订即使只用于导出也不能替代当前审核快照");
     result = [store disableRecord:first error:&error]; Failure(result, error, @"旧快照不能停用新修订");
     Require([store disableRecord:enabled error:&error] && !error, @"当前快照明确停用");
     APPluginRecord *disabled = Record(store, plugin.identifier);
@@ -144,6 +149,7 @@ static void Basic(NSString *work, APPreparedPlugin *plugin) {
     result = [store removeRecord:disabled error:&error]; Failure(result, error, @"旧快照不能移除新版本");
     NSString *source = Child(directory, @"backend.js"); Save(source, Bytes([next ap_entrySource]));
     Require(![store validateRecord:current error:&error], @"同字节重写也使 inode/时间快照失效");
+    Require([store preparedPluginForRecord:current error:&error] == nil && error, @"导出拒绝审核后被重写的文件，即使内容字节相同");
     current = Record(store, plugin.identifier);
     Require([store removeRecord:current error:&error] && !error && Names(Child(root, @"Plugins")).count == 0, @"当前快照移除只清理已知文件及空目录");
     Require([store authorizedPluginForRecord:current error:&error] == nil, @"移除后旧记录不能返回脚本");

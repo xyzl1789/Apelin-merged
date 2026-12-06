@@ -75,6 +75,7 @@ typedef struct {
 @property (nonatomic) BOOL waitingApproval;
 @property (nonatomic) BOOL isWorking;
 @property (nonatomic) BOOL isFailed;
+@property (nonatomic, copy, nullable) NSString *stopActionID;
 @end
 @interface LPHUDQuestionOption : NSObject
 @property (nonatomic, copy) NSString *label;
@@ -89,6 +90,8 @@ typedef struct {
 @property (nonatomic, copy) NSString *detail;
 @property (nonatomic) BOOL allowsSessionScope;
 @property (nonatomic) BOOL requiresRoot;
+// 认证镜像只提供回跳，不生成批准、拒绝或选项提交按钮。
+@property (nonatomic) BOOL reviewOnly;
 @property (nonatomic, copy, nullable) NSString *questionText;
 @property (nonatomic, copy) NSArray<LPHUDQuestionOption *> *questionOptions;
 @property (nonatomic) BOOL questionMultiple;
@@ -110,13 +113,18 @@ typedef struct {
 @property (nonatomic, copy) NSArray<LPHUDMenuSessionItem *> *activeSessions;
 @property (nonatomic, strong, nullable) LPHUDPendingApproval *pendingApproval;
 @property (nonatomic, copy) NSArray<LPHUDPluginAction *> *pluginActions;
+@property (nonatomic, copy, nullable) NSString *passThroughActionID;
 @property (nonatomic, copy, nullable) NSString *pluginBubbleID;
 @property (nonatomic, copy, nullable) NSString *pluginBubbleText;
+@property (nonatomic) double pluginBubbleExpiresAt;
+@property (nonatomic) double pluginBubbleLeaseExpiresAt;
 @property (nonatomic) double pluginBubbleDuration;
+@property (nonatomic, copy, nullable) NSString *actionFeedback;
 @end
 typedef NSString * _Nonnull (^LPResolveDataRootBlock)(void);
 typedef LPHUDResolvedSnapshot * _Nonnull (^LPResolveSnapshotBlock)(NSString * _Nullable pinnedSessionID,
                                                                    NSString * _Nullable currentFocusID);
+typedef void (^LPOpenSessionBlock)(NSString *sessionID);
 typedef void (^LPStopSessionBlock)(NSString *sessionID);
 typedef NSArray<NSString *> * _Nonnull (^LPListAvatarIDsBlock)(void);
 typedef NSString * _Nonnull (^LPResolveLocalizedBlock)(NSString *key);
@@ -125,6 +133,7 @@ typedef void (^LPSubmitApprovalBlock)(NSString *sessionID,
                                       BOOL approved,
                                       BOOL sessionScope,
                                       NSArray<NSString *> *selectedOptions);
+typedef void (^LPReviewApprovalBlock)(NSString *sessionID, NSString *approvalID);
 typedef void (^LPRunPluginActionBlock)(NSString *pluginID, NSString *actionID);
 
 FOUNDATION_EXPORT void LPPetHUDRegisterCallbacks(
@@ -134,8 +143,13 @@ FOUNDATION_EXPORT void LPPetHUDRegisterCallbacks(
     LPListAvatarIDsBlock listAvatarsBlock,
     LPResolveLocalizedBlock localizedBlock
 );
+FOUNDATION_EXPORT void LPPetHUDRegisterOpenSessionCallback(LPOpenSessionBlock openSessionBlock);
+FOUNDATION_EXPORT void LPPetHUDRegisterReviewApprovalCallback(LPReviewApprovalBlock reviewApprovalBlock);
+// 旧接口保留给兼容调用者；生产镜像菜单只调用 reviewApprovalBlock。
 FOUNDATION_EXPORT void LPPetHUDRegisterApprovalCallback(LPSubmitApprovalBlock submitApprovalBlock);
 FOUNDATION_EXPORT void LPPetHUDRegisterPluginActionCallback(LPRunPluginActionBlock runPluginActionBlock);
+typedef void (^LPDispatchHUDActionBlock)(NSString *actionID);
+FOUNDATION_EXPORT void LPPetHUDRegisterActionCallback(LPDispatchHUDActionBlock actionBlock);
 typedef BOOL (^LPShouldKeepHUDRunningBlock)(void);
 typedef void (^LPHUDWindowReadyBlock)(BOOL ready);
 FOUNDATION_EXPORT void LPPetHUDRegisterLifecycleCallbacks(LPHUDWindowReadyBlock windowReady,
@@ -156,6 +170,8 @@ FOUNDATION_EXPORT void LPAnimateLayerWithAvatar(CALayer *layer,
                                                 LPEdge edge,
                                                 NSString * _Nullable petsRootPath);
 FOUNDATION_EXPORT void LPClearExternalAvatarCache(void);
+// 只读普通角色目录，不创建目录或写偏好；快捷切换每次读取并复核实际可用包。
+FOUNDATION_EXPORT NSArray<NSString *> *LPPetHUDAvailableAvatarIDs(NSString *dataRoot);
 
 typedef NS_OPTIONS(uint32_t, LPFieldMask) {
     LPFieldSize       = 1 << 0,

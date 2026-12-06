@@ -7,12 +7,16 @@ enum AgentPluginHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {
         switch request.operation {
         case .agentPluginSync:
-            guard request.caller == .app, request.descriptors.isEmpty else { return request.fail(denied) }
-            return await request.serve(AgentPluginSyncRequest.self) { try await host.pluginRelay.sync($0) }
+            guard request.caller == .app, let source = request.applicationPeer, request.descriptors.isEmpty else { return request.fail(denied) }
+            return await request.serve(AgentPluginSyncRequest.self) {
+                let response = try await host.pluginRelay.sync($0, source: source)
+                await host.registry.bindPetHUDPluginRelay(host.pluginRelay)
+                return response
+            }
         case .agentPluginReply:
-            guard request.caller == .app, request.descriptors.isEmpty else { return request.fail(denied) }
+            guard request.caller == .app, let source = request.applicationPeer, request.descriptors.isEmpty else { return request.fail(denied) }
             return await request.serve(AgentPluginReplyRequest.self) {
-                try await host.pluginRelay.reply($0); return Acknowledged()
+                try await host.pluginRelay.reply($0, source: source); return Acknowledged()
             }
         case .agentPluginCatalog:
             return await request.serve(AgentPluginCatalogRequest.self) { catalog in

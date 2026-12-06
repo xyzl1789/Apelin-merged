@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""源码契约只验证安全边界仍接在生产链上，不冒充Swift行为或UI验收。"""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+def read(name):
+    return (ROOT / name).read_text()
+
+class PetTaskSemanticsContract(unittest.TestCase):
+    def test_plugin_identity_and_lifetime_are_native_envelope_data(self):
+        source = read("Packages/ApelinKit/Sources/ApelinProtocol/Operations/AgentPlugins.swift")
+        block = source.split("public struct AgentPluginPetBubble:", 1)[1].split("public struct AgentPluginSyncRequest:", 1)[0]
+        for field in ("binding", "id", "text", "duration", "expiresUptime"):
+            self.assertIn("public let " + field + ":", block)
+        for budget in ("text.utf16.count <= 160", "duration.isFinite", "(0.5 ... 8).contains(duration)", "expiresUptime.isFinite"):
+            self.assertIn(budget, block)
+        self.assertNotIn("approvalID:", block)
+        self.assertNotIn("sessionID:", block)
+        self.assertIn("petBubble: AgentPluginPetBubble? = nil", source)
+
+    def test_relay_checks_binding_fixed_event_and_epoch_before_accepting(self):
+        source = read("Apelind/Session/Agent/AgentPluginRelay.swift")
+        for marker in ("request.instances.contains(where: { $0.binding == incoming.binding })", "incoming == bubble",
+                       "!seenBubbles.contains(incoming.id)", "seenBubbles.count < 4096", "request.sequence > sequence",
+                       "!retired.contains(request.epoch)", "incoming.expiresUptime <= instant + incoming.duration",
+                       "min(bubble.expiresUptime, heartbeat + 3)"):
+            self.assertIn(marker, source)
+        self.assertLess(source.index("try incoming.validate()"), source.index("bubble = request.petBubble"))
+        self.assertIn("bubble = request.petBubble", source)
+
+    def test_only_proxy_authenticated_application_can_feed_bubble(self):
+        source = read("Apelind/Dispatch/AgentPluginHandler.swift")
+        self.assertEqual(source.count("let source = request.applicationPeer"), 2)
+        self.assertIn("host.pluginRelay.sync($0, source: source)", source)
+        self.assertIn("host.pluginRelay.reply($0, source: source)", source)
+        self.assertIn("bindPetHUDPluginRelay(host.pluginRelay)", source)
+        proxy = read("Apelind/Proxy/Proxy.swift")
+        for marker in (".agentPluginSync", ".agentPluginReply", "AppProcessKernelSnapshot.read(auditToken: token)"):
+            self.assertIn(marker, proxy)
+
+    def test_registry_does_not_cache_stale_plugin_payload(self):
+        source = read("Apelind/Session/TaskRegistry.swift")
+        block = source.split("func petHUDMirror(", 1)[1].split("func record(", 1)[0]
+        self.assertIn("await petHUDPluginRelay?.petBubble()", block)
+        self.assertIn("leaseExpiresAt: current.leaseExpiresUptime", block)
+        self.assertIn("event.binding.instanceID", block)
+        self.assertIn("event.binding.reviewDigest", block)
+        self.assertNotIn("Data(contentsOf:", block)
+
+    def test_native_publisher_checks_running_binding_and_retires_failed_event(self):
+        source = read("Apelin/Service/PluginAgentBridge.swift")
+        for marker in ("func publishPetBubble(binding: AgentPluginBinding", "func revokePetBubble(binding: AgentPluginBinding)",
+                       "runningInstances()", "$0.binding == binding", "expiresUptime: now + duration", "try event.validate()",
+                       "if petBubble == event", "petBubble = nil", "pendingPetBinding == binding"):
+            self.assertIn(marker, source)
+        self.assertNotIn("ownerVerified", source)
+
+    def test_backend_terminal_is_display_only_and_frozen(self):
+        source = read("Shared/Protocol/PetHUDTaskProjection.swift")
+        for marker in ("!entry.taskEnded", "event.seq.rawValue > entry.sequence", 'event.payload?["historical"]',
+                       "entry.taskEnded = true", "working = false; pending = []; tools = []", "? 30 : 4",
+                       "activeWorkCount: working.count", "PetHUDSafeSummary.text"):
+            self.assertIn(marker, source)
+        for key in ('["text"]?.stringValue', '["message"]?.stringValue', '["arguments"]?.stringValue'):
+            # 标题只读text；其他正文/错误/参数不能进入摘要。
+            if "text" not in key:
+                self.assertNotIn(key, source)
+        summary = read("Shared/Protocol/PetHUDMirrorDocument.swift").split("enum PetHUDSafeSummary", 1)[1]
+        self.assertNotIn("payload", summary)
+
+    def test_mirror_hard_lease_and_source_identity_remain_enforced(self):
+        source = read("Apelin/PetHUD/LPStateMirror.m")
+        for marker in ("age >= 8", "APProcessSnapshotEqual", "APDaemonPeerEqual", "APDaemonPeerHasExited",
+                       'root[@"sequence"] doubleValue] <= _sequence', 'observedAt + 3',
+                       'pending.reviewOnly = YES', 'result.pluginBubbleLeaseExpiresAt'):
+            self.assertIn(marker, source)
+        self.assertNotRegex(source, r"ownerVerified\s*=\s*(YES|true|@YES)")
+
+    def test_review_menu_has_no_fake_decision(self):
+        source = read("Apelin/PetHUD/LPContextMenu.m")
+        block = source.split("if (approval.reviewOnly) {", 1)[1].split("} else if (isQuestion)", 1)[0]
+        self.assertIn('title:@"前往原会话处理"', block)
+        self.assertIn("s.onReviewApproval(sid, aid)", block)
+        self.assertNotIn("onSubmitApproval", block)
+        host = read("Apelin/PetHUD/PetHUDHost.swift")
+        self.assertIn("mirror.containsApproval(approvalID, session: sessionID)", host)
+        self.assertIn("LPPetHUDRegisterOpenSessionCallback", host)
+        self.assertNotIn("LPPetHUDRegisterApprovalCallback {", host)
+
+    def test_pass_through_uses_current_one_time_ticket_and_supervised_handoff(self):
+        mirror = read("Apelin/PetHUD/LPStateMirror.m")
+        self.assertIn('if ([kind isEqual:@"passThrough"]) return [value[@"title"] isEqual:@"切换为触摸穿透"]', mirror)
+        self.assertIn("passThroughActions > 1", mirror)
+        self.assertIn("result.passThroughActionID = passThroughActionID", mirror)
+        self.assertIn("LPSaveInteractive(NO)", mirror)
+        overlay = read("Apelin/PetHUD/LPOverlay.m")
+        self.assertIn("_snapshot.passThroughActionID.copy", overlay)
+        self.assertIn("owner->_snapshot.passThroughActionID isEqualToString:passThroughActionID", overlay)
+        self.assertIn("gDispatchHUDActionBlock(passThroughActionID)", overlay)
+        menu = read("Apelin/PetHUD/LPContextMenu.m")
+        self.assertIn("BOOL canSwitchPassThrough = self.onSwitchPassThrough != nil", menu)
+        self.assertIn("s.onSwitchPassThrough()", menu)
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        for marker in (".passThrough", "private func requestPassThrough(from peer:",
+                       "held?.isSameProcess(as: peer) == true", "model.running == peer.identity",
+                       "lastPeer?.isSameProcess(as: peer) == true", "invalidateActionDirectory()",
+                       "AP_PET_ACTION_REQUESTED",
+                       "peer.identity.role == .petHUD(interactive: false, instance: ticket)",
+                       "已切换为触摸穿透"):
+            self.assertIn(marker, supervisor)
+        self.assertNotIn("LPSpawnHUDProcess", overlay + supervisor)
+
+    def test_plugin_bubble_does_not_override_privacy_or_urgent_task(self):
+        source = read("Apelin/PetHUD/LPOverlay.m")
+        for marker in ("_snapshot.pluginBubbleLeaseExpiresAt", "!_snapshot.pendingApproval", "_snapshot.mood != LPMoodSad",
+                       "_pluginBubbleDeadline = fmin(_pluginBubbleDeadline, resolved.pluginBubbleExpiresAt)"):
+            self.assertIn(marker, source)
+        block = source.split("- (void)hideForPrivacy {", 1)[1].split("- (void)scheduleDisplayRebind", 1)[0]
+        self.assertIn("_activePluginBubbleText = nil", block)
+        self.assertIn("[_contextMenu hide]", block)
+
+    def test_terminal_display_can_only_retain_verified_existing_hud(self):
+        source = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        block = source.split("if target == nil, configuration.enabled", 1)[1].split("if model.pending == nil, model.running == nil", 1)[0]
+        for guard in ("mode == .activeTasksOnly", "document.connected", "model.pending == nil", "let running = model.running",
+                      "held?.identity == running", "ready, peer.identity == running", "let existing = model.desired", "age < 4", "target = existing"):
+            self.assertIn(guard, block)
+        self.assertNotIn("activeWorkCount:", block)
+        self.assertNotIn("Self.start", block)
+
+    def test_shortcuts_and_official_assets_use_separate_validated_stores(self):
+        source = read("Apelin/PetHUD/LPAssets.m")
+        for marker in ("LPPetHUDAvailableAvatarIDs", "createIfMissing:NO", "[store validateRecord:record error:nil]",
+                       "LPOfficialPetOverrideRevision", "LPReadOfficialPetOverrideAsset"):
+            self.assertIn(marker, source)
+        ordinary = source.split("NSData *LPReadPackAsset", 1)[1]
+        self.assertIn('[avatarID.lowercaseString hasPrefix:@"builtin."]', ordinary)
+        character = read("Apelin/PetHUD/LPCharacter.m")
+        self.assertIn("LPReadOfficialAvatarAsset", character)
+        self.assertIn("LPBuiltinCharacterFrames(isBuiltin ? builtin : LPBuiltinCat", character)
+        self.assertIn('revision, (long)mood, (long)edge', character)
+
+if __name__ == "__main__":
+    unittest.main()

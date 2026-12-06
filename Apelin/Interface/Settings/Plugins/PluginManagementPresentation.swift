@@ -39,6 +39,6 @@ enum PluginManagementPresentation {
         return cell
     }
 
-    static let boundary = "支持 manifest.json 与 backend.js，以及可选的 ui/ 静态资源目录；可从普通目录或 ZIP32 包导入。资源仅接受白名单静态类型，最多 64 个文件、总计 8 MiB、单个资源 2 MiB、HTML 入口 1 MiB；拒绝链接、越界路径、未知文件、损坏 CRC 与超限解压。不下载、不解压到磁盘。清单最多 64 KiB，脚本最多 256 KiB。导入与更新不会授权或启动，保存授权也不会启动。"
+    static let boundary = "支持 manifest.json 与 backend.js，以及可选的 ui/ 静态资源目录；可从普通目录或 ZIP32 包导入。资源仅接受白名单静态类型，最多 64 个文件、总计 8 MiB、单个资源 2 MiB、HTML 入口 1 MiB；拒绝链接、越界路径、未知文件、损坏 CRC 与超限解压。不解压到磁盘。清单最多 64 KiB，脚本最多 256 KiB。在线商店从已配置源读取索引，下载冻结字节后另行审核；本机导入不联网。导入与更新不会授权或启动，保存授权也不会启动。"
     static let runtimeBoundary = "独立宿主须通过真实身份与隔离门禁，失败不回退主应用执行。当前每轮最多存活三十秒、空闲十秒，不自动重启；生产工具和钩子始终逐次走原会话审批，原生界面只响应明确点击。没有文件、命令、网络、会话审批、后台保活或实时活动权限。"
 }

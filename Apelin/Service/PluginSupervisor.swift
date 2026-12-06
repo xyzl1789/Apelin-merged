@@ -39,6 +39,13 @@ struct PluginHTMLPanelSnapshot: Sendable {
     let files: [String: Data]
 }
 
+struct PluginPetActionSnapshot: Sendable {
+    let binding: AgentPluginBinding
+    let identifier: String
+    let title: String
+    let icon: String?
+}
+
 struct PluginHostStatus: Sendable {
     let identifier: String
     let phase: String
@@ -49,6 +56,8 @@ private struct NativePluginHost: @unchecked Sendable {
     // 原生实现串行加锁；唯一的并行入口 revoke 只写原子位。
     let client: APPluginHostClient
     let store: APPluginStore
+    let gate: PluginNativeInstanceGate
+    let root: URL
 }
 
 private final class PluginQuotaReplyBox: @unchecked Sendable {
@@ -64,9 +73,9 @@ private struct PluginStoredModelSelection: Decodable {
     let model: String?
 }
 
-/// 独立宿主只返回纯数据，不接管后台、通知、桌宠或实时活动，也不完成审批。
+/// 独立宿主只返回有界数据；原生操作由主应用显式授权协调器执行，不完成审批，不碰实时活动。
 /// 失败不按旧启用记录重启；无法回收的实例保留句柄，不能另建一个代替。
-/// 三十秒存活和十秒空闲租约保持不变；界面查询不运行 JS、不延长总租约。
+/// 每个已认证轮次保持硬预算；空闲不执行 JS，实例寿命不再由固定秒数决定。
 actor PluginSupervisor {
     static let shared = PluginSupervisor()
     private enum Phase: Equatable, Sendable { case starting, running, stopping, failed }
@@ -79,11 +88,15 @@ actor PluginSupervisor {
         var ui: PluginUIInstance?
         var panel: PluginHTMLPanelSnapshot?
         var uiBusy = false
+        var requestBusy = false
+        var configurationRevision: UInt64 = 0
+        var appliedConfigurationRevision: UInt64 = 0
     }
     private let io = DispatchQueue(label: "com.xyzl.apelin.plugins", qos: .utility)
     private var entries: [String: Entry] = [:]
     private var attempts: [String: [TimeInterval]] = [:]
     private var monitor: Task<Void, Never>?
+    private var configurationObserver: NSObjectProtocol?
     private var maintenance = PluginMaintenanceLedger()
     private var uiGeneration: UInt64 = 0
 
@@ -99,9 +112,87 @@ actor PluginSupervisor {
         }
     }
 
+    nonisolated private static func waitReply(host: NativePluginHost, seconds: Double = 1.5, work: @escaping @Sendable () async -> Data?) -> Data? {
+        guard host.gate.isLive, !host.client.isRevoked, (try? host.store.validate(host.gate.record.native)) != nil else { return nil }
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = PluginQuotaReplyBox()
+        let task = Task.detached(priority: .userInitiated) {
+            guard host.gate.isLive, !host.client.isRevoked else { semaphore.signal(); return }
+            box.store(await work())
+            semaphore.signal()
+        }
+        guard semaphore.wait(timeout: .now() + seconds) == .success else {
+            host.gate.revoke(); host.client.revoke(); task.cancel(); return nil
+        }
+        guard host.gate.isLive, !host.client.isRevoked, (try? host.store.validate(host.gate.record.native)) != nil else { return nil }
+        return box.load()
+    }
+
+    nonisolated private static func installHandlers(_ host: NativePluginHost) {
+        let record = host.gate.record
+        host.client.setNativeRequestHandler { operation, payload in
+            guard host.gate.isLive, !host.client.isRevoked,
+                  let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), data.count <= 64 * 1024 else { return nil }
+            let result = waitReply(host: host) {
+                guard host.gate.isLive, !host.client.isRevoked, !Task.isCancelled else { return nil }
+                return await PluginNativeCoordinator.shared.request(host.gate, operation: operation, payloadJSON: data)
+            }
+            guard let result, host.gate.isLive,
+                  let value = try? JSONSerialization.jsonObject(with: result, options: [.fragmentsAllowed]) else { return nil }
+            return value
+        }
+        host.client.setConfigurationRequestHandler { operation, payload in
+            guard operation == "all", payload.isEmpty, host.gate.isLive, !host.client.isRevoked else { return nil }
+            do {
+                try host.store.validate(record.native)
+                let snapshot = try PluginStoreService.configuration(record, root: host.root)
+                let data = try JSONEncoder().encode(snapshot.values)
+                guard data.count <= 64 * 1024, host.gate.isLive, !host.client.isRevoked else { return nil }
+                try host.store.validate(record.native)
+                return try JSONSerialization.jsonObject(with: data) as? [AnyHashable: Any]
+            } catch { return nil }
+        }
+        host.client.setLogHandler { level, message in
+            guard ["info", "warn", "error"].contains(level), message.utf8.count <= 4096 else { return false }
+            let result = waitReply(host: host) {
+                guard host.gate.isLive, !host.client.isRevoked, !Task.isCancelled else { return nil }
+                await PluginRuntimeLogStore.shared.append(pluginID: record.identifier, level: level, message: message)
+                return Data("true".utf8)
+            }
+            return result != nil
+        }
+        host.client.setPetRequestHandler { operation, payload in
+            guard record.capabilities.contains("pet.actions"), host.gate.isLive, !host.client.isRevoked else { return nil }
+            do {
+                try host.store.validate(record.native)
+                if operation == "registerAction", let id = payload["id"] as? String,
+                   let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+                   data.count <= 4096, host.gate.registerPetAction(data, identifier: id) {
+                    try host.store.validate(record.native)
+                    return ["ok": true]
+                }
+                if operation == "showBubble", let text = payload["text"] as? String,
+                   let duration = payload["duration"] as? NSNumber, text.utf16.count <= 160,
+                   CFGetTypeID(duration) != CFBooleanGetTypeID(),
+                   duration.doubleValue.isFinite, (1.5 ... 8).contains(duration.doubleValue),
+                   host.gate.enqueuePetBubble(text: text, duration: duration.doubleValue) {
+                    try host.store.validate(record.native)
+                    return ["ok": true]
+                }
+            } catch { return nil }
+            return nil
+        }
+    }
+
     /// 启动监测本身不会列举／运行插件，也不改变任何授权或目录。
     func startMonitoring() {
         guard monitor == nil else { return }
+        if configurationObserver == nil {
+            configurationObserver = NotificationCenter.default.addObserver(forName: .apelinPluginConfigurationChanged, object: nil, queue: nil) { [weak self] note in
+                guard let identifier = note.object as? String else { return }
+                Task { await self?.configurationDidChange(identifier) }
+            }
+        }
         monitor = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
@@ -125,7 +216,11 @@ actor PluginSupervisor {
         }
         attempts[identifier] = recent + [now]
         let store = try APPluginStore(dataRoot: root, create: false)
-        let host = NativePluginHost(client: APPluginHostClient(store: store, record: record.native), store: store)
+        let ticket = UUID()
+        let client = APPluginHostClient(store: store, record: record.native)
+        let gate = PluginNativeInstanceGate(record: record, client: client, ticket: ticket)
+        let host = NativePluginHost(client: client, store: store, gate: gate, root: root)
+        Self.installHandlers(host)
         if record.capabilities.contains("quota.refresh") {
             host.client.setQuotaRefreshHandler { options in
                 guard let requestData = try? JSONSerialization.data(withJSONObject: options, options: [.sortedKeys]) else { return nil }
@@ -144,7 +239,6 @@ actor PluginSupervisor {
                 return value
             }
         }
-        let ticket = UUID()
         let hasUI = record.capabilities.contains("ui.register")
         let panelDefinition = record.native.manifest["ui"] as? [String: Any]
         let panelEntry = panelDefinition?["entry"] as? String
@@ -152,6 +246,7 @@ actor PluginSupervisor {
         let panelTitle = localizedTitles?["zh-Hans"] ?? localizedTitles?["zh-CN"] ?? localizedTitles?["zh"] ??
             (panelDefinition?["title"] as? String) ?? record.name
         entries[identifier] = Entry(ticket: ticket, host: host, phase: .starting)
+        await PluginNativeCoordinator.shared.attach(gate)
         do {
             let snapshot = try await withTaskCancellationHandler {
                 try await perform {
@@ -171,7 +266,7 @@ actor PluginSupervisor {
                                               uiJSON: hasUI ? try host.client.readUISnapshot() : nil,
                                               panel: panel)
                 }
-            } onCancel: { host.client.revoke() }
+            } onCancel: { host.gate.revoke(); host.client.revoke() }
             guard !Task.isCancelled, !maintenance.contains(identifier), entries[identifier]?.ticket == ticket, entries[identifier]?.phase == .starting else {
                 throw failure("启动期间插件已被撤销，旧启动结果不会恢复实例。")
             }
@@ -191,11 +286,58 @@ actor PluginSupervisor {
             guard entries[identifier]?.ticket == ticket, entries[identifier]?.phase == .running, !maintenance.contains(identifier) else {
                 throw failure("界面发布前实例已停止，旧启动结果已丢弃。")
             }
+            if let current = entries[identifier], current.ticket == ticket { await publishPetBubbles(identifier: identifier, entry: current) }
             return snapshot
         } catch {
             host.client.revoke()
             await retire(identifier: identifier, ticket: ticket, host: host, message: error.localizedDescription)
             throw error
+        }
+    }
+
+    private func configurationDidChange(_ identifier: String) {
+        guard let entry = entries[identifier], entry.phase == .running,
+              entry.configurationRevision < UInt64.max, !maintenance.contains(identifier) else { return }
+        entries[identifier]?.configurationRevision += 1
+    }
+
+    func petActions() -> [PluginPetActionSnapshot] {
+        entries.sorted { $0.key < $1.key }.flatMap { identifier, entry in
+            guard !maintenance.contains(identifier), entry.phase == .running, entry.host.gate.isLive,
+                  let binding = entry.snapshot?.binding else { return [] }
+            return entry.host.gate.petActionDescriptors().compactMap { data in
+                guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let id = value["id"] as? String, let title = value["title"] as? String else { return nil }
+                return PluginPetActionSnapshot(binding: binding, identifier: id, title: title, icon: value["icon"] as? String)
+            }
+        }
+    }
+
+    func invokePetAction(_ binding: AgentPluginBinding, identifier: String) async throws -> String? {
+        guard let entry = entries[binding.pluginID], entry.phase == .running, entry.snapshot?.binding == binding,
+              entry.ticket == binding.instanceID else { throw failure("桌宠动作不属于当前运行实例。") }
+        let json = try await request(identifier: binding.pluginID) { try $0.invokePetAction(identifier) }
+        guard entries[binding.pluginID]?.ticket == binding.instanceID,
+              let value = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { throw AgentPluginWire.invalid }
+        return value["text"] as? String
+    }
+
+    private func publishPetBubbles(identifier: String, entry: Entry) async {
+        guard let binding = entry.snapshot?.binding else { return }
+        for bubble in entry.host.gate.takePetBubbles() {
+            guard entry.host.gate.isLive, entries[identifier]?.ticket == entry.ticket, entries[identifier]?.phase == .running,
+                  !maintenance.contains(identifier) else { return }
+            do {
+                try await perform { try entry.host.store.validate(entry.host.gate.record.native) }
+                guard entry.host.gate.isLive, entries[identifier]?.ticket == entry.ticket else { return }
+                try await PluginAgentBridge.shared.publishPetBubble(binding: binding, text: bubble.text, duration: bubble.duration)
+                guard entry.host.gate.isLive, entries[identifier]?.ticket == entry.ticket else {
+                    await PluginAgentBridge.shared.revokePetBubble(binding: binding); return
+                }
+            } catch {
+                await PluginRuntimeLogStore.shared.append(pluginID: identifier, level: "warn", message: "桌宠气泡已入队未送达：认证发布失败；本次气泡未显示。")
+                return
+            }
         }
     }
 
@@ -322,7 +464,9 @@ actor PluginSupervisor {
     }
 
     private func request(identifier: String, refreshUI: Bool = true, body: @escaping @Sendable (APPluginHostClient) throws -> String) async throws -> String {
-        guard !maintenance.contains(identifier), let entry = entries[identifier], entry.phase == .running else { throw failure("插件没有处于可派发状态，或正在维护。") }
+        guard !maintenance.contains(identifier), let entry = entries[identifier], entry.phase == .running, !entry.requestBusy, entry.host.gate.isLive else { throw failure("插件没有处于可派发状态、请求仍在处理，或正在维护。") }
+        entries[identifier]?.requestBusy = true
+        defer { if entries[identifier]?.ticket == entry.ticket { entries[identifier]?.requestBusy = false } }
         do {
             let result = try await withTaskCancellationHandler {
                 try await perform {
@@ -330,7 +474,7 @@ actor PluginSupervisor {
                     let ui = entry.ui != nil ? try entry.host.client.readUISnapshot() : nil
                     return (text, ui)
                 }
-            } onCancel: { entry.host.client.revoke() }
+            } onCancel: { entry.host.gate.revoke(); entry.host.client.revoke() }
             guard !Task.isCancelled, !maintenance.contains(identifier), entries[identifier]?.ticket == entry.ticket, entries[identifier]?.phase == .running else {
                 throw failure("请求结束前实例已撤销，结果已丢弃。")
             }
@@ -342,6 +486,7 @@ actor PluginSupervisor {
             guard !Task.isCancelled, !maintenance.contains(identifier), entries[identifier]?.ticket == entry.ticket, entries[identifier]?.phase == .running else {
                 throw failure("发布期间实例已退役，旧结果已丢弃。")
             }
+            if let current = entries[identifier], current.ticket == entry.ticket { await publishPetBubbles(identifier: identifier, entry: current) }
             return result.0
         } catch {
             entry.host.client.revoke()
@@ -364,6 +509,7 @@ actor PluginSupervisor {
     /// 停止成功只说明宿主已回收；授权是否撤销由独立存储事务回读确认。
     func stop(_ identifier: String) async throws {
         guard let entry = entries[identifier] else { return }
+        entry.host.gate.revoke()
         entry.host.client.revoke()
         entries[identifier]?.phase = .stopping
         entries[identifier]?.ui = nil
@@ -383,6 +529,12 @@ actor PluginSupervisor {
     }
 
     private func stopNative(_ host: NativePluginHost) async throws {
+        host.gate.revoke()
+        host.client.revoke()
+        await PluginNativeCoordinator.shared.retire(host.gate)
+        let binding = AgentPluginBinding(pluginID: host.gate.record.identifier, version: host.gate.record.version,
+                                         reviewDigest: host.gate.record.reviewDigest, instanceID: host.gate.ticket)
+        await PluginAgentBridge.shared.revokePetBubble(binding: binding)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             io.async {
                 do { try autoreleasepool { try host.client.stop() }; continuation.resume() }
@@ -391,6 +543,8 @@ actor PluginSupervisor {
         }
     }
     private func retire(identifier: String, ticket: UUID, host: NativePluginHost, message: String) async {
+        host.gate.revoke()
+        host.client.revoke()
         if entries[identifier]?.ticket == ticket {
             entries[identifier]?.phase = .stopping
             entries[identifier]?.ui = nil
@@ -415,14 +569,30 @@ actor PluginSupervisor {
     }
 
     private func sweep() async {
-        for (identifier, entry) in entries where entry.phase == .running {
+        // 只心跳已经人工启动的实例；不扫描清单、不重启失败宿主，也不另建主应用保活。
+        let active = entries.filter { $0.value.phase == .running }
+        for (identifier, entry) in active {
+            guard entries[identifier]?.ticket == entry.ticket, !maintenance.contains(identifier),
+                  entries[identifier]?.requestBusy == false else { continue }
+            entries[identifier]?.requestBusy = true
+            defer { if entries[identifier]?.ticket == entry.ticket { entries[identifier]?.requestBusy = false } }
             do {
                 let json = try await perform {
                     try entry.host.client.validateRunning()
+                    if entry.configurationRevision != entry.appliedConfigurationRevision {
+                        try entry.host.store.validate(entry.host.gate.record.native)
+                        let config = try PluginStoreService.configuration(entry.host.gate.record, root: entry.host.root)
+                        let data = try JSONEncoder().encode(config.values)
+                        guard data.count <= 64 * 1024, entry.host.gate.isLive else { throw PluginUIInstance.invalid }
+                        _ = try entry.host.client.configurationChanged(String(decoding: data, as: UTF8.self))
+                        try entry.host.store.validate(entry.host.gate.record.native)
+                    }
+                    _ = try entry.host.client.tick()
                     return entry.ui != nil ? try entry.host.client.readUISnapshot() : nil
                 }
                 guard entries[identifier]?.ticket == entry.ticket, entries[identifier]?.phase == .running,
-                      !maintenance.contains(identifier) else { continue }
+                      !maintenance.contains(identifier), entry.host.gate.isLive else { continue }
+                entries[identifier]?.appliedConfigurationRevision = entry.configurationRevision
                 if let json, let binding = entry.ui?.binding {
                     let next = try PluginUIInstance(binding: binding, snapshotJSON: json)
                     if next.revision >= (entries[identifier]?.ui?.revision ?? 0), next != entries[identifier]?.ui {
@@ -430,7 +600,11 @@ actor PluginSupervisor {
                         await publishUI()
                     }
                 }
+                if let current = entries[identifier], current.ticket == entry.ticket {
+                    await publishPetBubbles(identifier: identifier, entry: current)
+                }
             } catch {
+                entry.host.gate.revoke()
                 entry.host.client.revoke()
                 await retire(identifier: identifier, ticket: entry.ticket, host: entry.host, message: error.localizedDescription)
             }

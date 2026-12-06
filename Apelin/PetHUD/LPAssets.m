@@ -1,8 +1,24 @@
 // SPDX-License-Identifier: MIT
 #import "LPAssets.h"
+#import "LPOfficialPetPackStore.h"
 #import <fcntl.h>
 #import <sys/stat.h>
 #import <unistd.h>
+
+NSArray<NSString *> *LPPetHUDAvailableAvatarIDs(NSString *dataRoot) {
+    NSMutableArray<NSString *> *result = [@[@"builtin.cat", @"builtin.girl", @"builtin.pony", @"builtin.whale"] mutableCopy];
+    if (![dataRoot isKindOfClass:NSString.class] || !dataRoot.isAbsolutePath) return result.copy;
+    LPPetPackStore *store = [[LPPetPackStore alloc] initWithDataRootURL:[NSURL fileURLWithPath:dataRoot] createIfMissing:NO error:nil];
+    LPPetPackListing *listing = [store readListing:nil];
+    NSArray *records = [listing.records sortedArrayUsingComparator:^NSComparisonResult(LPPetPackRecord *a, LPPetPackRecord *b) {
+        return [a.identifier compare:b.identifier];
+    }];
+    for (LPPetPackRecord *record in records) {
+        if ([record.identifier.lowercaseString hasPrefix:@"builtin."] || [result containsObject:record.identifier]) continue;
+        if ([store validateRecord:record error:nil]) [result addObject:record.identifier];
+    }
+    return result.copy;
+}
 
 BOOL LPIsSafeAssetComponent(NSString *value) {
     if (![value isKindOfClass:NSString.class] || !value.length || value.length > 128 ||
@@ -30,7 +46,19 @@ static BOOL LPSameAsset(const struct stat *left, const struct stat *right) {
         left->st_ctimespec.tv_nsec == right->st_ctimespec.tv_nsec;
 }
 
+NSString *LPOfficialAvatarRevision(NSString *petsRoot, NSString *avatarID) {
+    if (![petsRoot.lastPathComponent isEqualToString:@"Pets"] || !LPIsOfficialPetIdentifier(avatarID)) return nil;
+    return LPOfficialPetOverrideRevision(petsRoot.stringByDeletingLastPathComponent, avatarID);
+}
+
+NSData *LPReadOfficialAvatarAsset(NSString *petsRoot, NSString *avatarID, NSString *name, NSUInteger maximumBytes) {
+    if (![petsRoot.lastPathComponent isEqualToString:@"Pets"] || !LPIsOfficialPetIdentifier(avatarID)) return nil;
+    return LPReadOfficialPetOverrideAsset(petsRoot.stringByDeletingLastPathComponent, avatarID, name, maximumBytes);
+}
+
 NSString *LPExternalAvatarRevision(NSString *petsRoot, NSString *avatarID) {
+    // 内置覆盖只能走 OfficialPets；普通 Pets 即使存在 builtin.* 也不读取。
+    if (LPIsOfficialPetIdentifier(avatarID)) return LPOfficialAvatarRevision(petsRoot, avatarID);
     if (!LPIsSafeAssetComponent(avatarID) || [avatarID.lowercaseString hasPrefix:@"builtin."]) return nil;
     NSString *root = LPCanonicalAssetPath(petsRoot);
     struct stat originalRoot, originalPack, openedRoot, openedPack, named;
@@ -55,7 +83,7 @@ NSString *LPExternalAvatarRevision(NSString *petsRoot, NSString *avatarID) {
 }
 
 NSData *LPReadPackAsset(NSString *petsRoot, NSString *avatarID, NSString *name, NSUInteger maximumBytes) {
-    if (!LPIsSafeAssetComponent(avatarID) || !LPIsSafeAssetComponent(name) ||
+    if (!LPIsSafeAssetComponent(avatarID) || [avatarID.lowercaseString hasPrefix:@"builtin."] || !LPIsSafeAssetComponent(name) ||
         !maximumBytes || maximumBytes > 8 * 1024 * 1024) return nil;
     NSString *root = LPCanonicalAssetPath(petsRoot);
     if (!root) return nil;

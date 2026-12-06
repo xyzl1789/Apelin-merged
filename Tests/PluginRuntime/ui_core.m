@@ -59,9 +59,10 @@ int main(void) {
         Check([panel runUIPanelMessage:@"echo" payloadJSON:@"{" error:&error] == nil && error && panel.isRunning, @"无效 JSON 在执行 handler 前拒绝");
         [panel stop];
         BadScript(@"ctx.ui.onMessage(function(){return null;});try{ctx.ui.onMessage(function(){return null;});}catch(e){}");
-        panel = Active(@"ctx.ui.onMessage(function(){return Promise.resolve({unexpected:true});});");
-        Check([panel runUIPanelMessage:@"echo" payloadJSON:@"null" error:&error] == nil && error && !panel.isRunning,
-              @"面板方法只接受同步 JSON，异步结果失败关闭");
+        panel = Active(@"ctx.ui.onMessage(async function(method,payload){await Promise.resolve();return {method:method,payload:payload};});");
+        NSDictionary *asyncPanel = [panel runUIPanelMessage:@"echo" payloadJSON:@"{\"value\":\"中文\"}" error:&error];
+        Check([asyncPanel[@"result"][@"method"] isEqual:@"echo"] && [asyncPanel[@"result"][@"payload"][@"value"] isEqual:@"中文"] && !error && panel.isRunning,
+              @"面板handler支持限时异步纯JSON结果");
         [panel stop];
 
         APPluginRuntime *command = Active(@"ctx.ui.commands.register({name:'echo-args',description:'合成回显',handler:function(x){return {message:x.args};}});");
@@ -127,10 +128,15 @@ int main(void) {
             @"for(let i=0;i<33;i++)ctx.ui.sidebar.setItem({id:'x'+i,title:'过量'});",
             @"for(let i=0;i<32;i++)ctx.ui.composer.setItem({id:'x'+i,title:'过大',text:'文'.repeat(680)});"
         ]) BadScript(body);
-        for (NSString *response in @[@"{sendPrompt:'越权'}", @"{ownerVerified:true}", @"{openPanel:1}", @"Promise.resolve({})", @"{get message(){return 'getter';}}"] ) {
+        for (NSString *response in @[@"{sendPrompt:'越权'}", @"{ownerVerified:true}", @"{openPanel:1}", @"Promise.resolve({sendPrompt:'越权'})", @"{get message(){return 'getter';}}"] ) {
             r = Active([NSString stringWithFormat:@"ctx.ui.composer.setItem({id:'x',title:'恶意返回',onTap:function(){return %@;}});", response]);
-            Check(Action(r, @"composer", @"x", Snapshot(r)[@"revision"], @{}, &error) == nil && !r.isRunning, @"恶意或异步结果不能成为应用指令"); [r stop];
+            Check(Action(r, @"composer", @"x", Snapshot(r)[@"revision"], @{}, &error) == nil && !r.isRunning, @"恶意同步或异步结果不能成为应用指令"); [r stop];
         }
+        r = Active(@"ctx.ui.composer.setItem({id:'async',title:'异步',onTap:async function(){await Promise.resolve();return {message:'异步安全结果'};}});");
+        NSDictionary *asyncSnapshot = Snapshot(r);
+        NSDictionary *asyncAction = Action(r, @"composer", @"async", asyncSnapshot[@"revision"], @{}, &error);
+        Check(asyncAction && !error && [asyncAction[@"response"][@"message"] isEqual:@"异步安全结果"] && r.isRunning, @"UI点击支持限时异步纯数据结果");
+        [r stop];
         r = Active(@"ctx.ui.composer.setItem({id:'x',title:'超时',onTap:function(){while(true){}}});");
         Check(Action(r, @"composer", @"x", Snapshot(r)[@"revision"], @{}, &error) == nil && error.code == APPluginTimedOut && !r.isRunning, @"UI 回调忙循环沿用真实 CPU 中断预算");
         [r stop];

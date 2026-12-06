@@ -435,15 +435,22 @@ static BOOL LPIsSafeRelativeComponent(NSString *name) {
     return LPIsSafeAssetComponent(name);
 }
 
+static NSData *LPReadCharacterAsset(NSString *petsRoot, NSString *avatarID, NSString *name, NSUInteger maximumBytes) {
+    LPBuiltinAvatar builtin;
+    if (LPParseBuiltinAvatar(avatarID, &builtin)) return LPReadOfficialAvatarAsset(petsRoot, avatarID, name, maximumBytes);
+    return LPReadPackAsset(petsRoot, avatarID, name, maximumBytes);
+}
+
 static NSDictionary *LPLoadExternalManifest(NSString *avatarID, NSString *petsRootPath) {
     if (!LPIsSafeRelativeComponent(avatarID) || !petsRootPath.length) return nil;
     LPEnsureCaches();
-    NSString *cacheKey = [NSString stringWithFormat:@"%lu:%@:%@",
-                          (unsigned long)gExternalCacheGeneration, petsRootPath, avatarID];
+    NSString *revision = LPExternalAvatarRevision(petsRootPath, avatarID) ?: @"";
+    NSString *cacheKey = [NSString stringWithFormat:@"%lu:%@:%@:%@",
+                          (unsigned long)gExternalCacheGeneration, petsRootPath, avatarID, revision];
     NSDictionary *cached = [gManifestCache objectForKey:cacheKey];
     if (cached) return [cached isKindOfClass:NSDictionary.class] ? cached : nil;
 
-    NSData *data = LPReadPackAsset(petsRootPath, avatarID, @"manifest.json", 64 * 1024);
+    NSData *data = LPReadCharacterAsset(petsRootPath, avatarID, @"manifest.json", 64 * 1024);
     if (!data) return nil;
     id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![json isKindOfClass:NSDictionary.class]) return nil;
@@ -465,7 +472,7 @@ static NSArray *LPSliceSpriteSheet(NSString *packDir,
 
     NSString *sheetName = entry[@"sheet"];
     if (!LPIsSafeRelativeComponent(sheetName)) return nil;
-    NSData *bytes = LPReadPackAsset(packDir.stringByDeletingLastPathComponent,
+    NSData *bytes = LPReadCharacterAsset(packDir.stringByDeletingLastPathComponent,
                                     packDir.lastPathComponent, sheetName, 8 * 1024 * 1024);
     if (!bytes) return nil;
     CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)bytes,
@@ -534,6 +541,7 @@ static NSArray *LPLoadExternalFrames(NSString *avatarID,
                                      NSString *petsRootPath,
                                      BOOL *outLinear,
                                      double *outFPS) {
+    NSString *revision = LPExternalAvatarRevision(petsRootPath, avatarID) ?: @"";
     NSDictionary *manifest = LPLoadExternalManifest(avatarID, petsRootPath);
     if (!manifest) return nil;
 
@@ -551,8 +559,8 @@ static NSArray *LPLoadExternalFrames(NSString *avatarID,
         if (k) stateKey = [NSString stringWithUTF8String:k];
     }
 
-    NSString *cacheKey = [NSString stringWithFormat:@"%lu:%@:%@:%ld:%ld",
-                          (unsigned long)gExternalCacheGeneration, petsRootPath, avatarID, (long)mood, (long)edge];
+    NSString *cacheKey = [NSString stringWithFormat:@"%lu:%@:%@:%@:%ld:%ld",
+                          (unsigned long)gExternalCacheGeneration, petsRootPath, avatarID, revision, (long)mood, (long)edge];
     NSArray *cached = [gExternalFramesCache objectForKey:cacheKey];
     if (cached) {
         NSDictionary *entry = manifest[@"states"][stateKey];
@@ -571,6 +579,7 @@ static NSArray *LPLoadExternalFrames(NSString *avatarID,
     if (!frames.count) {
         frames = LPSliceSpriteSheet(packDir, manifest, @"idle", NO, &resolvedFPS);
     }
+    if (![revision isEqualToString:LPExternalAvatarRevision(petsRootPath, avatarID) ?: @""]) return nil;
     if (frames.count) {
         [gExternalFramesCache setObject:frames forKey:cacheKey cost:16 * 1024 * 1024];
         if (outFPS && resolvedFPS > 0) *outFPS = resolvedFPS;
@@ -591,7 +600,7 @@ NSArray *LPCharacterFramesForAvatar(NSString *avatarID,
     BOOL isBuiltin = LPParseBuiltinAvatar(avatarID, &builtin);
     NSString *resolvedID = avatarID.length ? avatarID : @"builtin.cat";
 
-    if (isBuiltin) return LPBuiltinCharacterFrames(builtin, mood, edge);
+    if (isBuiltin && !LPOfficialAvatarRevision(petsRootPath, resolvedID)) return LPBuiltinCharacterFrames(builtin, mood, edge);
     NSArray *ext = LPLoadExternalFrames(resolvedID, mood, edge, petsRootPath, outLinearFilter, outPreferredFPS);
     if (ext.count) return ext;
 
@@ -622,9 +631,9 @@ static NSArray *LPDisplayFrames(NSString *avatarID,
     }
 
     LPEnsureCaches();
-    NSString *key = [NSString stringWithFormat:@"%lu:%@:%@:%ld:%ld:%zu:%d",
+    NSString *key = [NSString stringWithFormat:@"%lu:%@:%@:%@:%ld:%ld:%zu:%d",
                      (unsigned long)gExternalCacheGeneration, petsRootPath ?: @"",
-                     avatarID.length ? avatarID : @"builtin.cat",
+                     avatarID.length ? avatarID : @"builtin.cat", LPExternalAvatarRevision(petsRootPath, avatarID ?: @"builtin.cat") ?: @"",
                      (long)mood, (long)edge, side, still];
     NSArray *cached = [gScaledFramesCache objectForKey:key];
     if (cached) return cached;

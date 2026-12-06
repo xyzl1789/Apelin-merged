@@ -65,7 +65,8 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
             self.assertNotIn(text, self.runner + self.relay + self.handler + self.bridge)
 
     def test_relay_is_bounded_and_cannot_restart_or_persist(self):
-        for text in ("pending.count < 16", "seen.count < 4096", "instances.count <= 4", "256 * 1024", "now() + 8", "age <= 3"):
+        for text in ("pending.count < 16", "seen.count < 4096", "instances.count <= 4", "256 * 1024", "now() + 8",
+                    "age >= 0 && age < 3", "heartbeat + 3"):
             self.assertIn(text, self.relay)
         for text in ("Data(contentsOf:", "FileManager", "write(to:", "posix_spawn", "JSEvaluate", "APPluginHostClient"):
             self.assertNotIn(text, self.relay)

@@ -21,6 +21,10 @@ __attribute__((objc_subclassing_restricted))
 @property (nonatomic, readonly, copy) NSString *version;
 @property (nonatomic, readonly, copy) NSString *reviewDigest;
 @property (nonatomic, readonly, copy) NSArray<NSString *> *requestedCapabilities;
+// 只读本次审核实际绑定的冻结原文，不按来源 URL 重新读取，也不执行。
+@property (nonatomic, readonly, copy) NSString *reviewedManifestJSON;
+@property (nonatomic, readonly, copy) NSString *reviewedEntrySource;
+@property (nonatomic, readonly, copy) NSArray<NSString *> *reviewedResourcePaths;
 @property (nonatomic, readonly, nullable) APPluginRecord *previousRecord;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
@@ -48,3 +52,4 @@ __attribute__((objc_subclassing_restricted))
 + (instancetype)new NS_UNAVAILABLE;
 @end
 NS_ASSUME_NONNULL_END
+#import "APPluginManagementSupport.h"

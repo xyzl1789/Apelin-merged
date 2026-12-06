@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #import "LPPetPackStore.h"
 #import "LPPetPackInternal.h"
+#import "LPOfficialPetPackInternal.h"
+#import "LPOfficialPetPackStore.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <dirent.h>
 #import <errno.h>
@@ -95,6 +97,7 @@ static NSData *Fingerprint(LPPreparedPetPack *pack) {
 @property (nonatomic, readwrite, copy) NSString *identifier;
 @property (nonatomic, readwrite, copy) NSDictionary *manifest;
 @property (nonatomic, readwrite) NSUInteger totalBytes;
+@property (nonatomic, readwrite) BOOL officialOverride;
 @property (nonatomic) struct stat directoryStat;
 @property (nonatomic) struct stat rootStat;
 @property (nonatomic, copy) NSDictionary<NSString *, NSValue *> *fileStats;
@@ -105,6 +108,7 @@ static NSData *Fingerprint(LPPreparedPetPack *pack) {
 - (instancetype)initWithPack:(LPPreparedPetPack *)pack directory:(struct stat)directory root:(struct stat)root files:(NSDictionary *)files {
     if ((self = [super init])) {
         _identifier = pack.identifier; _manifest = pack.manifest; _totalBytes = pack.totalBytes;
+        _officialOverride = pack.officialOverride;
         _directoryStat = directory; _rootStat = root; _fileStats = files.copy; _fingerprint = Fingerprint(pack);
     }
     return self;
@@ -131,7 +135,8 @@ static LPPetPackRecord *ReadRecord(int parent, NSString *name, NSString *identif
     struct stat before, after;
     NSDictionary<NSString *, NSValue *> *snapshots = nil;
     BOOL valid = fstat(fd, &before) == 0 && OwnedDirectory(before) && NamedIdentity(parent, name, before);
-    LPPreparedPetPack *pack = valid ? LPPackPrepareDirectoryFD(fd, &snapshots, error) : nil;
+    LPPreparedPetPack *pack = valid ? (LPIsOfficialPetIdentifier(identifier) ?
+        LPPackPrepareOfficialDirectoryFD(fd, &snapshots, error) : LPPackPrepareDirectoryFD(fd, &snapshots, error)) : nil;
     valid = pack && fstat(fd, &after) == 0 && SameSnapshot(before, after) && NamedIdentity(parent, name, after) &&
         [pack.identifier isEqualToString:identifier];
     if (valid) {
@@ -148,7 +153,7 @@ static LPPetPackRecord *ReadRecord(int parent, NSString *name, NSString *identif
 }
 static BOOL EqualRecord(LPPetPackRecord *a, LPPetPackRecord *b, BOOL renamed) {
     if (!a || !b || a.class != LPPetPackRecord.class || b.class != LPPetPackRecord.class ||
-        ![a.identifier isEqualToString:b.identifier] || !SameIdentity(a.rootStat, b.rootStat) ||
+        a.officialOverride != b.officialOverride || ![a.identifier isEqualToString:b.identifier] || !SameIdentity(a.rootStat, b.rootStat) ||
         !(renamed ? SameIdentity(a.directoryStat, b.directoryStat) : SameSnapshot(a.directoryStat, b.directoryStat)) ||
         ![a.fingerprint isEqualToData:b.fingerprint] || a.fileStats.count != b.fileStats.count) return NO;
     for (NSString *name in a.fileStats) {
@@ -252,26 +257,41 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
 
 @implementation LPPetPackStore {
     NSURL *_originalRoot;
-    NSString *_canonicalRoot;
+    NSString *_canonicalRoot, *_namespaceName;
+    BOOL _officialOverrides;
     int _baseFD, _petsFD;
     struct stat _baseStat, _petsStat;
 }
 - (instancetype)initWithDataRootURL:(NSURL *)dataRoot createIfMissing:(BOOL)create error:(NSError **)error {
+    return [self initWithDataRootURL:dataRoot createIfMissing:create officialOverrides:NO error:error];
+}
+- (instancetype)initWithDataRootURL:(NSURL *)dataRoot createIfMissing:(BOOL)create officialOverrides:(BOOL)official error:(NSError **)error {
     if (error) *error = nil;
     if (!(self = [super init])) return nil;
     _baseFD = _petsFD = -1;
+    _officialOverrides = official;
+    _namespaceName = official ? @"OfficialPets" : @"Pets";
     _originalRoot = dataRoot.copy;
     NSString *canonical = nil;
     _baseFD = OpenBase(dataRoot, &canonical, &_baseStat);
     _canonicalRoot = canonical;
     if (_baseFD < 0) { LPPackReject(error, LPPetPackInvalidStore); return nil; }
-    if (create && mkdirat(_baseFD, "Pets", 0700) && errno != EEXIST) { LPPackReject(error, LPPetPackInvalidStore); return nil; }
-    _petsFD = openat(_baseFD, "Pets", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (_petsFD < 0 && !create && errno == ENOENT) return self;
+    BOOL created = create && mkdirat(_baseFD, _namespaceName.fileSystemRepresentation, 0700) == 0;
+    if (create && !created && errno != EEXIST) { LPPackReject(error, LPPetPackInvalidStore); return nil; }
+    // 新官方目录发布前同步父目录；失败保留空目录，不删除其他实例可能已经使用的条目。
+    if (created && official && fsync(_baseFD)) { LPPackReject(error, LPPetPackStorageFailure); return nil; }
+    _petsFD = openat(_baseFD, _namespaceName.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (_petsFD < 0 && !create && errno == ENOENT) {
+        if (![self checkRoot:error]) return nil;
+        return self;
+    }
     if (_petsFD < 0 || fstat(_petsFD, &_petsStat) || !OwnedDirectory(_petsStat) || ![self checkRoot:error]) {
         LPPackReject(error, LPPetPackInvalidStore); return nil;
     }
     return self;
+}
+- (BOOL)acceptsIdentifier:(NSString *)identifier {
+    return _officialOverrides ? LPIsOfficialPetIdentifier(identifier) : SafeID(identifier);
 }
 - (void)dealloc { if (_petsFD >= 0) close(_petsFD); if (_baseFD >= 0) close(_baseFD); }
 - (BOOL)checkRoot:(NSError **)error {
@@ -279,10 +299,10 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
     if (_petsFD >= 0) {
         struct stat opened;
         valid = valid && fstat(_petsFD, &opened) == 0 && SameIdentity(opened, _petsStat) && OwnedDirectory(opened) &&
-            NamedIdentity(_baseFD, @"Pets", opened);
+            NamedIdentity(_baseFD, _namespaceName, opened);
     } else {
         struct stat named;
-        valid = valid && fstatat(_baseFD, "Pets", &named, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT;
+        valid = valid && fstatat(_baseFD, _namespaceName.fileSystemRepresentation, &named, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT;
     }
     return valid || LPPackReject(error, LPPetPackChangedTarget);
 }
@@ -294,7 +314,7 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
 }
 - (void)end { if (_petsFD >= 0) flock(_petsFD, LOCK_UN); }
 - (LPPetPackRecord *)lookup:(NSString *)identifier error:(NSError **)error {
-    if (!SafeID(identifier)) { LPPackReject(error, LPPetPackInvalidManifest); return nil; }
+    if (![self acceptsIdentifier:identifier]) { LPPackReject(error, LPPetPackInvalidManifest); return nil; }
     if (_petsFD < 0) return nil;
     NSArray *names = Names(_petsFD, LPStoreEntryLimit);
     if (!names) { LPPackReject(error, LPPetPackLimitExceeded); return nil; }
@@ -325,7 +345,7 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
             for (NSString *name in names) {
                 @autoreleasepool {
                     NSError *failure = nil;
-                    LPPetPackRecord *record = SafeID(name) && [folded countForObject:name.lowercaseString] == 1 && records.count < LPStorePackLimit ?
+                    LPPetPackRecord *record = [self acceptsIdentifier:name] && [folded countForObject:name.lowercaseString] == 1 && records.count < LPStorePackLimit ?
                         ReadRecord(_petsFD, name, name, _petsStat, NULL, &failure) : nil;
                     if (record) [records addObject:record];
                     else [warnings addObject:[NSString stringWithFormat:@"已保留未载入的条目：%@", name]];
@@ -346,7 +366,8 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
     }
 }
 - (BOOL)matches:(LPPetPackRecord *)record error:(NSError **)error {
-    if (record.class != LPPetPackRecord.class || !SameIdentity(record.rootStat, _petsStat)) return LPPackReject(error, LPPetPackChangedTarget);
+    if (record.class != LPPetPackRecord.class || record.officialOverride != _officialOverrides ||
+        ![self acceptsIdentifier:record.identifier] || !SameIdentity(record.rootStat, _petsStat)) return LPPackReject(error, LPPetPackChangedTarget);
     LPPetPackRecord *current = [self lookup:record.identifier error:error];
     return EqualRecord(record, current, NO) || LPPackReject(error, LPPetPackChangedTarget);
 }
@@ -364,7 +385,8 @@ static BOOL WriteFile(int parent, NSString *name, NSData *bytes, NSMutableDictio
         NSMutableDictionary *written = [NSMutableDictionary new];
         BOOL cleanNew = NO;
         @try {
-            if (_petsFD < 0 || pack.class != LPPreparedPetPack.class || !SafeID(pack.identifier)) return LPPackReject(error, LPPetPackInvalidStore);
+            if (_petsFD < 0 || pack.class != LPPreparedPetPack.class || pack.officialOverride != _officialOverrides ||
+                ![self acceptsIdentifier:pack.identifier]) return LPPackReject(error, LPPetPackInvalidStore);
             if (record && (![record.identifier isEqualToString:pack.identifier] || ![self matches:record error:error])) return LPPackReject(error, LPPetPackChangedTarget);
             if (!record) {
                 LPPetPackRecord *existing = [self lookup:pack.identifier error:error];

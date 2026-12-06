@@ -4,9 +4,15 @@
 #include "../ProcessIdentity/ProcessIdentity.h"
 
 // 只提供传输和单例资源，不授予角色权限。调用方须先验证完整内核角色与可信可执行文件。
-// 协议仅查询、退出或推送只读展示镜像；没有审批、脚本或任意命令操作码。
+// 反向通道只领取后台签发的一次性动作ID及点击序号；不传命令、PID、参数或审批决定。
 enum { AP_PET_QUERY = 1, AP_PET_STOP = 2, AP_PET_MIRROR = 3, AP_PET_HEARTBEAT = 4,
-       AP_PET_DEADLINE_MS = 800, AP_PET_MIRROR_MAX_BYTES = 65536 };
+       AP_PET_ACTION_PULL = 5, AP_PET_ACTION_ACK = 6,
+       AP_PET_DEADLINE_MS = 800, AP_PET_MIRROR_MAX_BYTES = 65536,
+       AP_PET_ACTION_CLICK_BYTES = 24, AP_PET_ACTION_ACK_BYTES = 32 };
+enum { AP_PET_ACTION_REQUESTED = 1, AP_PET_ACTION_CONFIRMED = 2,
+       AP_PET_ACTION_UNCONFIRMED = 3, AP_PET_ACTION_REJECTED = 4 };
+// 此本地结构从不直接上网；线上逐字节编码UUID与网络字节序序号。
+typedef struct { uint8_t identifier[16]; uint64_t sequence; } APPetHUDClick;
 typedef struct {
     int directoryFD, lockFD, socketFD;
     uint64_t directoryDevice, directoryInode;
@@ -46,6 +52,12 @@ bool APPetMirrorRequest(int fd, const APProcessSnapshot *peer, const void *body,
 bool APPetDaemonReceiveMessage(int fd, const APDaemonPeerSnapshot *peer, uint32_t *operation,
                               void *body, size_t capacity, size_t *length);
 bool APPetDaemonReply(int fd, const APDaemonPeerSnapshot *peer, uint32_t operation, bool ready);
+// 每次新建既有端点连接；整次收发共用800ms且完整正文后再次核验内核对端。
+bool APPetActionPullRequest(int fd, const APProcessSnapshot *peer, APPetHUDClick *click, bool *hasClick);
+bool APPetActionAckRequest(int fd, const APProcessSnapshot *peer, const APPetHUDClick *click, uint32_t outcome);
+// 仅认证后台源可领取；NULL表示本次没有点击。只有成功应答后调用方才消费队列。
+bool APPetDaemonActionReply(int fd, const APDaemonPeerSnapshot *peer, const APPetHUDClick *click);
+bool APPetActionDecodeAck(const void *body, size_t length, APPetHUDClick *click, uint32_t *outcome);
 #ifdef __cplusplus
 }
 #endif

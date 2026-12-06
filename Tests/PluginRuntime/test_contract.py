@@ -27,7 +27,11 @@ class PluginBoundary(unittest.TestCase):
         for marker in ("APPluginOnlyKeys", '"schemaVersion"', '"permissions"', '"tools.register"', '"hooks."',
                        'isEqualToSet:[NSSet setWithArray:permissions]', "CFBooleanGetTypeID()"):
             self.assertIn(marker, self.validation)
-        for forbidden in ('@"enabled"', 'backgroundService', 'defaultCatalogURL'):
+        top_level = self.validation[self.validation.index("if (!APPluginOnlyKeys(m"):self.validation.index("NSDictionary *contributes")]
+        self.assertNotIn('"backgroundService"', top_level)
+        self.assertIn('contributes[@"backgroundService"]', self.validation)
+        self.assertIn('@"background.service"', self.validation)
+        for forbidden in ('@"enabled"', 'defaultCatalogURL'):
             self.assertNotIn(forbidden, self.validation)
         activation = self.core[self.core.index("- (BOOL)activateEnabled:"):]
         self.assertLess(activation.index("if (!enabled"), activation.index("JSGlobalContextCreate"))
@@ -210,7 +214,7 @@ class PluginBoundary(unittest.TestCase):
         self.assertLess(client.index("validateRecord:_record"), client.index("APPluginLoad, 2"))
         request = client[client.index("- (NSString *)ap_request:"):client.index("- (NSString *)callTool:")]
         self.assertLess(request.index("validateRecord:_record"), request.index("APPluginSend"))
-        self.assertGreater(request.rindex("validateRecord:_record"), request.index("APPluginReceive"))
+        self.assertGreater(request.rindex("validateRecord:_record"), request.index("[self ap_receive:"))
         self.assertLess(request.index("APPluginText(payload"), request.index("APPluginEncodeJSON"))
         for marker in ("peer.pid == _pid", "APPluginChildRole(&peer)", "APPluginSameExecutable(&own, &peer)", "record.authorizationRevision"):
             self.assertIn(marker, client)
@@ -229,9 +233,12 @@ class PluginBoundary(unittest.TestCase):
 
     def test_parent_samples_resource_evidence_and_never_guesses_success(self):
         client = read("Apelin/Plugins/Host/APPluginHostClient.m")
-        for marker in ("proc_pid_rusage", "RUSAGE_INFO_V2", "ri_phys_footprint", "256ull * 1024 * 1024", "30000000000ull",
-                       "APPluginHostResourceLimit", "atomic_store(&_revoked, true)"):
+        for marker in ("proc_pid_rusage", "RUSAGE_INFO_V2", "ri_phys_footprint", "256ull * 1024 * 1024",
+                       "APPluginHostResourceLimit", "atomic_store(&_revoked, true)",
+                       "_started + 4000000000ull", "allowance = 12000000000ull", "MIN(deadline, APPluginMonotonicNS() + allowance)",
+                       "NSEC_PER_SEC && cpu - _usageCPU > NSEC_PER_SEC"):
             self.assertIn(marker, client)
+        self.assertNotIn("30000000000ull", client)
         self.assertIn("采样监督不是 JS 堆硬上限", client)
         self.assertIn("没有在主应用中执行", client)
 
@@ -271,7 +278,7 @@ class PluginHTMLPanelBoundary(unittest.TestCase):
         for marker in ("_uiMessageHandler", "ap_registerPanelMessage", "_registering", "runUIPanelMessage",
                        "invokePanelMessage", "APPluginParseJSON(payload, error)", "APPluginJSONLimit"):
             self.assertIn(marker, runtime)
-        for marker in ("onMessage:function", "registerPanelMessage(handler)", "invokePanelMessage: function"):
+        for marker in ("onMessage:function", "registerPanelMessage(handler)", "invokePanelMessage:function"):
             self.assertIn(marker, bootstrap)
         self.assertIn('"uiMessage"', host)
         self.assertIn('APPluginOnlyKeys(value, @[@"pluginID", @"reviewDigest", @"result"])', client)
@@ -390,7 +397,9 @@ class PluginManagementBoundary(unittest.TestCase):
             self.assertIn(marker, presentation)
         self.assertIn("confirmStart()", self.detail)
         self.assertIn("UIAlertController(title: \"启动本轮独立宿主？\"", self.detail)
-        self.assertNotIn("PluginSupervisor.shared.start", self.service + self.listing + self.review)
+        commit = self.service[self.service.index("static func commit("):self.service.index("struct PluginExportArtifact")]
+        self.assertNotIn("PluginSupervisor.shared.start", commit + self.review)
+        self.assertIn("PluginSupervisor.shared.start(record)", self.listing)
         for forbidden in ("agentApprove", "ownerVerified", "agentAnswer", "agentStop", "BKSProcessAssertion", "ChatWidgetPublisher", "LPSaveEnabled"):
             self.assertNotIn(forbidden, self.service + self.listing + self.detail + self.review)
 
@@ -406,7 +415,7 @@ class PluginManagementBoundary(unittest.TestCase):
         self.assertIn("current = false", self.listing)
         self.assertIn("!busy && current", self.listing)
         self.assertIn("current = false", self.detail)
-        self.assertIn("indexPath.row == 2 || current", self.detail)
+        self.assertIn("indexPath.row == 2 || indexPath.row == 6 || current", self.detail)
 
     def test_management_runner_and_races_are_in_concentrated_harness(self):
         runner = read("Scripts/test-plugin-management.sh")

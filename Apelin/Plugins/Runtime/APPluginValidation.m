@@ -5,6 +5,10 @@
 #import <math.h>
 
 NSErrorDomain const APPluginErrorDomain = @"com.xyzl.apelin.plugin-core";
+BOOL APPluginNativeOperation(NSString *operation) {
+    return [@[@"requestGrant", @"query", @"tree", @"layerTree", @"create", @"set", @"add", @"remove", @"constrain", @"animate",
+              @"subscribe", @"unsubscribe", @"invoke", @"hook", @"unhook", @"release", @"restore", @"events"] containsObject:operation];
+}
 BOOL APPluginReject(NSError **error, APPluginError code) {
     if (error) {
         NSString *message;
@@ -284,6 +288,46 @@ static BOOL ValidatePanel(NSDictionary *manifest, NSDictionary<NSString *, NSDat
     return panelFiles[entry] != nil;
 }
 
+static BOOL SettingValue(NSDictionary *setting, id value) {
+    NSString *type = setting[@"type"];
+    if ([type isEqual:@"boolean"]) return Bool(value);
+    if ([type isEqual:@"number"]) return Number(value);
+    if (![value isKindOfClass:NSString.class] || [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096) return NO;
+    if ([type isEqual:@"string"]) return YES;
+    if (![type isEqual:@"select"]) return NO;
+    for (NSDictionary *option in setting[@"options"]) if ([option[@"value"] isEqual:value]) return YES;
+    return NO;
+}
+BOOL APPluginConfiguration(NSDictionary *manifest, NSDictionary *configuration) {
+    if (![configuration isKindOfClass:NSDictionary.class] || configuration.count > 64) return NO;
+    NSMutableDictionary *settings = [NSMutableDictionary new];
+    for (NSDictionary *setting in manifest[@"settings"] ?: @[]) settings[setting[@"key"]] = setting;
+    for (NSString *key in configuration) if (!settings[key] || !SettingValue(settings[key], configuration[key])) return NO;
+    return YES;
+}
+static BOOL Settings(id raw) {
+    if (!raw) return YES;
+    if (![raw isKindOfClass:NSArray.class] || [raw count] > 64) return NO;
+    NSMutableSet *keys = [NSMutableSet new];
+    for (NSDictionary *s in raw) {
+        if (!APPluginOnlyKeys(s, @[@"key", @"type", @"title", @"localizedTitles", @"description", @"localizedDescriptions", @"default", @"options"]) ||
+            !PropertyName(s[@"key"]) || [keys containsObject:s[@"key"]] || !APPluginText(s[@"title"], 256, NO) ||
+            !Localized(s[@"localizedTitles"]) || !Localized(s[@"localizedDescriptions"]) ||
+            (s[@"description"] && !APPluginText(s[@"description"], 4096, YES)) ||
+            ![@[@"string", @"number", @"boolean", @"select"] containsObject:s[@"type"]]) return NO;
+        [keys addObject:s[@"key"]];
+        NSArray *options = s[@"options"] ?: @[];
+        if (![options isKindOfClass:NSArray.class] || options.count > 64 || ([s[@"type"] isEqual:@"select"] && !options.count)) return NO;
+        NSMutableSet *values = [NSMutableSet new];
+        for (NSDictionary *option in options) {
+            if (!APPluginOnlyKeys(option, @[@"value", @"label", @"localizedLabels"]) || !APPluginText(option[@"value"], 4096, YES) ||
+                !APPluginText(option[@"label"], 256, NO) || !Localized(option[@"localizedLabels"]) || [values containsObject:option[@"value"]]) return NO;
+            [values addObject:option[@"value"]];
+        }
+        if (s[@"default"] && !SettingValue(s, s[@"default"])) return NO;
+    }
+    return YES;
+}
 APPreparedPlugin *APPreparePluginWithPanelFiles(NSString *manifestJSON, NSString *entrySource,
                                                 NSDictionary<NSString *, NSData *> *panelFiles, NSError **error) {
     if (error) *error = nil;
@@ -296,30 +340,41 @@ APPreparedPlugin *APPreparePluginWithPanelFiles(NSString *manifestJSON, NSString
     if (!sourceBytes || !bytes) { APPluginReject(error, APPluginInvalidSource); return nil; }
     if (sourceBytes.length > APPluginSourceLimit || bytes.length > APPluginManifestLimit) { APPluginReject(error, APPluginLimitExceeded); return nil; }
     NSDictionary *m = APPluginParseJSON(manifestText, error);
-    if (!APPluginOnlyKeys(m, @[@"schemaVersion", @"id", @"name", @"localizedNames", @"version", @"author", @"description", @"localizedDescriptions", @"main", @"ui", @"contributes", @"permissions"]) ||
+    if (!APPluginOnlyKeys(m, @[@"schemaVersion", @"id", @"name", @"localizedNames", @"version", @"author", @"description", @"localizedDescriptions", @"icon", @"main", @"ui", @"settings", @"capabilities", @"contributes", @"permissions"]) ||
         !Number(m[@"schemaVersion"]) || [m[@"schemaVersion"] doubleValue] != 1 || !APPluginIdentifier(m[@"id"]) ||
         !APPluginText(m[@"name"], 256, NO) || !APPluginText(m[@"version"], 64, NO) ||
         (m[@"author"] && !APPluginText(m[@"author"], 256, YES)) || (m[@"description"] && !APPluginText(m[@"description"], 4096, YES)) ||
-        !Localized(m[@"localizedNames"]) || !Localized(m[@"localizedDescriptions"]) ||
+        !Localized(m[@"localizedNames"]) || !Localized(m[@"localizedDescriptions"]) || !Settings(m[@"settings"]) ||
+        (m[@"icon"] && !APPluginText(m[@"icon"], 512, YES)) ||
         (m[@"main"] && ![m[@"main"] isEqual:@"backend.js"])) { APPluginReject(error, APPluginInvalidManifest); return nil; }
     NSDictionary *contributes = m[@"contributes"] ?: @{};
-    if (!APPluginOnlyKeys(contributes, @[@"tools", @"hooks", @"ui", @"quota"]) ||
+    if (!APPluginOnlyKeys(contributes, @[@"tools", @"hooks", @"ui", @"quota", @"petActions", @"backgroundService"]) ||
         (contributes[@"tools"] && !Bool(contributes[@"tools"])) ||
+        (contributes[@"petActions"] && !Bool(contributes[@"petActions"])) ||
+        (contributes[@"backgroundService"] && !Bool(contributes[@"backgroundService"])) ||
         (contributes[@"ui"] && !Bool(contributes[@"ui"])) ||
         (contributes[@"quota"] && !Bool(contributes[@"quota"]))) { APPluginReject(error, APPluginInvalidManifest); return nil; }
-    NSArray *hooks = contributes[@"hooks"] ?: @[], *permissions = m[@"permissions"] ?: @[];
-    if (![hooks isKindOfClass:NSArray.class] || hooks.count > 4 || ![permissions isKindOfClass:NSArray.class] || permissions.count > 7 ||
+    NSArray *hooks = contributes[@"hooks"] ?: @[], *permissions = m[@"permissions"] ?: @[], *capabilities = m[@"capabilities"] ?: @[];
+    if (![hooks isKindOfClass:NSArray.class] || hooks.count > 4 || ![permissions isKindOfClass:NSArray.class] || permissions.count > 12 ||
+        ![capabilities isKindOfClass:NSArray.class] || capabilities.count > 2 || [NSSet setWithArray:capabilities].count != capabilities.count ||
         [NSSet setWithArray:hooks].count != hooks.count || [NSSet setWithArray:permissions].count != permissions.count) { APPluginReject(error, APPluginInvalidManifest); return nil; }
     NSMutableArray *required = [NSMutableArray new];
+    // 新增能力进入固定字节审核摘要及完整请求集合，旧 permissions 绝不隐式升级。
+    for (NSString *capability in capabilities) {
+        if (![@[@"native", @"background"] containsObject:capability]) { APPluginReject(error, APPluginInvalidManifest); return nil; }
+        [required addObject:[capability isEqual:@"background"] ? @"background.service" : @"native"];
+    }
+    if ([contributes[@"backgroundService"] boolValue] && ![required containsObject:@"background.service"]) [required addObject:@"background.service"];
     if ([contributes[@"tools"] boolValue]) [required addObject:@"tools.register"];
-    if ([contributes[@"ui"] boolValue]) [required addObject:@"ui.register"];
-    if ([contributes[@"quota"] boolValue]) [required addObject:@"quota.refresh"];
+    if ([contributes[@"petActions"] boolValue]) [required addObject:@"pet.actions"];
+    if ([contributes[@"ui"] boolValue] || !m[@"permissions"]) [required addObject:@"ui.register"];
+    if ([contributes[@"quota"] boolValue] || !m[@"permissions"]) [required addObject:@"quota.refresh"];
     for (id event in hooks) {
         if (![@[@"PreToolUse", @"PostToolUse", @"BeforePrompt", @"AfterTurn"] containsObject:event]) { APPluginReject(error, APPluginInvalidManifest); return nil; }
         [required addObject:[@"hooks." stringByAppendingString:event]];
     }
-    if (![[NSSet setWithArray:required] isEqualToSet:[NSSet setWithArray:permissions]] ||
-        !ValidatePanel(m, panelFiles ?: @{}) || (m[@"ui"] && !Bool(contributes[@"ui"]))) { APPluginReject(error, APPluginInvalidManifest); return nil; }
+    if ((m[@"permissions"] && ![[NSSet setWithArray:required] isEqualToSet:[NSSet setWithArray:permissions]]) ||
+        !ValidatePanel(m, panelFiles ?: @{}) || (m[@"permissions"] && m[@"ui"] && ![contributes[@"ui"] boolValue])) { APPluginReject(error, APPluginInvalidManifest); return nil; }
     NSMutableDictionary<NSString *, NSData *> *package = [@{@"manifest.json": bytes, @"backend.js": sourceBytes} mutableCopy];
     [package addEntriesFromDictionary:panelFiles ?: @{}];
     NSData *panelArchive = nil;

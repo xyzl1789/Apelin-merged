@@ -135,6 +135,12 @@ static NSData *LoadBytes(APPreparedPlugin *prepared, APPluginRecord *record) {
     APPluginHostError _fault;
     NSArray *_tools, *_events;
     APPluginQuotaRefreshHandler _quotaRefreshHandler;
+    APPluginNativeRequestHandler _nativeRequestHandler;
+    APPluginConfigurationRequestHandler _configurationRequestHandler;
+    APPluginLogHandler _logHandler;
+    APPluginPetRequestHandler _petRequestHandler;
+    APPreparedPlugin *_prepared;
+    uint64_t _usageCPU, _usageAt;
     uint64_t _serviceSequence;
 }
 - (BOOL)ap_guard;
@@ -153,6 +159,10 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
     _quotaRefreshHandler = [handler copy];
     [_lock unlock];
 }
+- (void)setNativeRequestHandler:(APPluginNativeRequestHandler)handler { [_lock lock]; _nativeRequestHandler = [handler copy]; [_lock unlock]; }
+- (void)setConfigurationRequestHandler:(APPluginConfigurationRequestHandler)handler { [_lock lock]; _configurationRequestHandler = [handler copy]; [_lock unlock]; }
+- (void)setLogHandler:(APPluginLogHandler)handler { [_lock lock]; _logHandler = [handler copy]; [_lock unlock]; }
+- (void)setPetRequestHandler:(APPluginPetRequestHandler)handler { [_lock lock]; _petRequestHandler = [handler copy]; [_lock unlock]; }
 - (NSArray *)toolDescriptors { [_lock lock]; NSArray *value = _tools.copy; [_lock unlock]; return value; }
 - (NSArray *)hookEvents { [_lock lock]; NSArray *value = _events.copy; [_lock unlock]; return value; }
 - (NSString *)toolDescriptorsJSON {
@@ -175,12 +185,18 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
     // 采样监督不是 JS 堆硬上限；I/O 等待以 20 ms 轮询，空闲由主应用约一秒复核，不是硬实时。
     // 瞬时分配仍可能超过阈值或先被 OS 杀掉。
     if (!usage || usage(_pid, RUSAGE_INFO_V2, (rusage_info_t *)&info) || info.ri_phys_footprint > 256ull * 1024 * 1024 ||
-        info.ri_user_time > 8000000000ull || info.ri_system_time > 8000000000ull - MIN(info.ri_user_time, 8000000000ull) ||
-        !now || now < _started || now - _started > 30000000000ull) { _fault = APPluginHostResourceLimit; return NO; }
+        !now || now < _started || UINT64_MAX - info.ri_user_time < info.ri_system_time) { _fault = APPluginHostResourceLimit; return NO; }
+    // 长寿命不等于无预算：滚动一秒检查 CPU 增量，每轮 JS 另有累计 50ms 与整轮墙钟上限。
+    uint64_t cpu = info.ri_user_time + info.ri_system_time;
+    if (_usageAt && (cpu < _usageCPU || now < _usageAt || (now - _usageAt >= NSEC_PER_SEC && cpu - _usageCPU > NSEC_PER_SEC))) {
+        _fault = APPluginHostResourceLimit; return NO;
+    }
+    if (!_usageAt || now - _usageAt >= NSEC_PER_SEC) { _usageAt = now; _usageCPU = cpu; }
     return YES;
 }
 - (BOOL)ap_stop {
     atomic_store(&_revoked, true); _tools = @[]; _events = @[];
+    _nativeRequestHandler = nil; _configurationRequestHandler = nil; _logHandler = nil; _petRequestHandler = nil; _quotaRefreshHandler = nil;
     if (_fd >= 0) { close(_fd); _fd = -1; }
     if (!_owned || _pid <= 1) return YES;
     if (_owner != getpid()) return NO;
@@ -199,6 +215,85 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
     } while (APPluginMonotonicNS() < deadline);
     return NO;
 }
+- (BOOL)ap_service:(NSDictionary *)service deadline:(uint64_t)deadline error:(NSError **)error {
+    if (!service || ![_store validateRecord:_record error:error] || ![self ap_guard] || !APProcessPeerMatches(_fd, &_child)) return NO;
+    NSString *kind = service[@"kind"];
+    id (^work)(void) = nil;
+    uint64_t allowance = 2000000000ull;
+    if ([kind isEqual:@"native"] && service.count == 3 && APPluginOnlyKeys(service, @[@"kind", @"operation", @"payload"]) &&
+        APPluginNativeOperation(service[@"operation"]) && [_record.requestedCapabilities containsObject:@"native"] &&
+        [service[@"payload"] isKindOfClass:NSDictionary.class] && !service[@"payload"][@"pluginID"] &&
+        !service[@"payload"][@"reviewDigest"] && !service[@"payload"][@"instanceID"]) {
+        APPluginNativeRequestHandler handler = _nativeRequestHandler;
+        if (handler) work = ^id { return handler(service[@"operation"], service[@"payload"]); };
+    } else if ([kind isEqual:@"pet"] && service.count == 3 && APPluginOnlyKeys(service, @[@"kind", @"operation", @"payload"]) &&
+               [_record.requestedCapabilities containsObject:@"pet.actions"] && [service[@"payload"] isKindOfClass:NSDictionary.class]) {
+        NSDictionary *payload = service[@"payload"]; NSString *operation = service[@"operation"];
+        BOOL registration = [operation isEqual:@"registerAction"] && APPluginOnlyKeys(payload, @[@"id", @"title", @"icon"]) &&
+            APPluginText(payload[@"id"], 64, NO) && APPluginText(payload[@"title"], 256, NO) && (!payload[@"icon"] || APPluginText(payload[@"icon"], 128, YES));
+        BOOL bubble = [operation isEqual:@"showBubble"] && APPluginOnlyKeys(payload, @[@"text", @"duration"]) && payload.count == 2 &&
+            APPluginText(payload[@"text"], 4096, YES) && [payload[@"duration"] isKindOfClass:NSNumber.class] &&
+            CFGetTypeID((__bridge CFTypeRef)payload[@"duration"]) != CFBooleanGetTypeID() &&
+            [payload[@"duration"] doubleValue] >= 1.5 && [payload[@"duration"] doubleValue] <= 15;
+        APPluginPetRequestHandler handler = _petRequestHandler;
+        if ((registration || bubble) && handler) work = ^id { return handler(operation, payload); };
+    } else if ([kind isEqual:@"configuration"] && service.count == 3 && APPluginOnlyKeys(service, @[@"kind", @"operation", @"payload"]) &&
+               [service[@"operation"] isEqual:@"all"] && [service[@"payload"] isEqual:@{}]) {
+        APPluginConfigurationRequestHandler handler = _configurationRequestHandler;
+        APPreparedPlugin *prepared = _prepared;
+        work = ^id { id value = handler ? handler(@"all", @{}) : @{}; return APPluginConfiguration(prepared.ap_manifest, value) ? value : nil; };
+    } else if ([kind isEqual:@"log"] && service.count == 3 && APPluginOnlyKeys(service, @[@"kind", @"level", @"message"]) &&
+               [@[@"info", @"warn", @"error"] containsObject:service[@"level"]] &&
+               [service[@"message"] isKindOfClass:NSString.class] && [service[@"message"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 4096) {
+        APPluginLogHandler handler = _logHandler;
+        if (handler) work = ^id { return handler(service[@"level"], service[@"message"]) ? @YES : nil; };
+    } else if ([kind isEqual:@"quota.refresh"] && service.count == 2 && APPluginOnlyKeys(service, @[@"kind", @"options"]) &&
+               [_record.requestedCapabilities containsObject:@"quota.refresh"] && [service[@"options"] isKindOfClass:NSDictionary.class] &&
+               APPluginOnlyKeys(service[@"options"], @[@"provider", @"accountID", @"storeID", @"chatID"])) {
+        NSDictionary *options = service[@"options"];
+        BOOL valid = (!options[@"provider"] || APPluginText(options[@"provider"], 64, NO)) &&
+            (!options[@"accountID"] || APPluginText(options[@"accountID"], 256, NO)) &&
+            (!options[@"storeID"] || APPluginText(options[@"storeID"], 256, NO)) && (!options[@"chatID"] || APPluginText(options[@"chatID"], 36, NO));
+        APPluginQuotaRefreshHandler handler = _quotaRefreshHandler;
+        if (valid && handler) work = ^id { return handler(options); };
+        allowance = 12000000000ull;
+    } else return NO;
+    uint64_t serviceDeadline = MIN(deadline, APPluginMonotonicNS() + allowance);
+    __block id result = nil;
+    NSObject *gate = [NSObject new]; __block BOOL expired = NO;
+    dispatch_semaphore_t completed = dispatch_semaphore_create(0);
+    if (work) dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            id value = nil;
+            @synchronized (gate) { if (expired) { dispatch_semaphore_signal(completed); return; } }
+            if (!atomic_load(&self->_revoked) && APPluginMonotonicNS() < serviceDeadline &&
+                [self->_store validateRecord:self->_record error:nil] && APProcessPeerMatches(self->_fd, &self->_child)) value = work();
+            @synchronized (gate) { if (!expired && !atomic_load(&self->_revoked) && APPluginMonotonicNS() < serviceDeadline) result = value; }
+            dispatch_semaphore_signal(completed);
+        }
+    }); else dispatch_semaphore_signal(completed);
+    while (dispatch_semaphore_wait(completed, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC))) {
+        if (APPluginMonotonicNS() >= serviceDeadline || ![self ap_guard] || ![_store validateRecord:_record error:error] || !APProcessPeerMatches(_fd, &_child)) {
+            @synchronized (gate) { expired = YES; } [self revoke]; return NO;
+        }
+    }
+    if (![_store validateRecord:_record error:error] || ![self ap_guard] || !APProcessPeerMatches(_fd, &_child) || APPluginMonotonicNS() >= serviceDeadline) return NO;
+    NSData *bytes = APPluginEncodeJSON(result ? @{@"value": result} : @{@"denied": @YES});
+    return bytes && APPluginSend(_fd, &_child, APPluginServiceResult, _serviceSequence, bytes, APPluginJSONLimit, deadline, Guard, (__bridge void *)self);
+}
+- (NSData *)ap_receive:(APPluginOperation)expected sequence:(uint64_t)sequence deadline:(uint64_t)deadline error:(NSError **)error {
+    NSUInteger services = 0;
+    while (_serviceSequence < UINT64_MAX && APPluginMonotonicNS() < deadline) {
+        APPluginOperation operation = 0; uint64_t receivedSequence = 0;
+        NSData *frame = APPluginReceiveAny(_fd, &_child, APPluginJSONLimit, deadline, Guard, (__bridge void *)self, &operation, &receivedSequence);
+        if (!frame) return nil;
+        if (operation == expected && receivedSequence == sequence) return frame;
+        if (operation != APPluginServiceRequest || receivedSequence != _serviceSequence || ++services > 64 ||
+            ![self ap_service:APPluginDecodeJSON(frame) deadline:deadline error:error]) return nil;
+        _serviceSequence++;
+    }
+    return nil;
+}
 - (BOOL)start:(NSError **)error {
     if (error) *error = nil;
     [_lock lock];
@@ -207,6 +302,7 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
         _attempted = YES;
         APPreparedPlugin *prepared = [_store authorizedPluginForRecord:_record error:error];
         if (!prepared) return NO;
+        _prepared = prepared;
         APProcessSnapshot own;
         char canonical[AP_PROCESS_PATH_BYTES]; NSString *bundle = NSBundle.mainBundle.executablePath;
         if (!APProcessSnapshotRead(getpid(), &own) || !APProcessSnapshotIsMobile(&own) ||
@@ -243,7 +339,7 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
         if (!APPluginSend(_fd, &_child, APPluginLoad, 2, bytes, APPluginLoadLimit, deadline, Guard, (__bridge void *)self)) {
             [self ap_stop]; return Reject(error, _fault);
         }
-        NSDictionary *loaded = APPluginDecodeJSON(APPluginReceive(_fd, &_child, APPluginLoaded, 2, APPluginJSONLimit, deadline, Guard, (__bridge void *)self));
+        NSDictionary *loaded = APPluginDecodeJSON([self ap_receive:APPluginLoaded sequence:2 deadline:deadline error:error]);
         BOOL valid = loaded.count == 2 && APPluginOnlyKeys(loaded, @[@"tools", @"hooks"]) && [loaded[@"tools"] isKindOfClass:NSArray.class] &&
             [loaded[@"hooks"] isKindOfClass:NSArray.class] && [loaded[@"tools"] count] <= APPluginToolLimit && [loaded[@"hooks"] count] <= 4;
         NSMutableSet *names = [NSMutableSet new];
@@ -274,38 +370,12 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
         }
         NSData *body = APPluginEncodeJSON(@{@"kind": kind, @"name": name, @"payload": payload});
         if (!body) { APPluginReject(error, APPluginLimitExceeded); return nil; }
-        BOOL offersQuota = [kind isEqual:@"tool"] && [_record.requestedCapabilities containsObject:@"quota.refresh"];
+        BOOL offersQuota = [_record.requestedCapabilities containsObject:@"quota.refresh"];
         uint64_t deadline = APPluginMonotonicNS() + (offersQuota ? 15000000000ull : 4000000000ull);
-        NSUInteger serviceCount = 0;
         if (!APPluginSend(_fd, &_child, APPluginRequest, _sequence, body, APPluginJSONLimit, deadline, Guard, (__bridge void *)self)) {
             [self ap_stop]; Reject(error, _fault); return nil;
         }
-        NSData *reply = nil;
-        while (!reply && _serviceSequence < UINT64_MAX) {
-            APPluginOperation operation = 0;
-            uint64_t serviceSequence = 0;
-            NSData *frame = APPluginReceiveAny(_fd, &_child, APPluginJSONLimit, deadline, Guard,
-                                               (__bridge void *)self, &operation, &serviceSequence);
-            if (!frame) break;
-            if (operation == APPluginResult && serviceSequence == _sequence) { reply = frame; break; }
-            if (operation != APPluginServiceRequest || serviceSequence != _serviceSequence ||
-                !offersQuota || !_quotaRefreshHandler || ++serviceCount > 8 ||
-                ![_store validateRecord:_record error:error]) break;
-            NSDictionary *service = APPluginDecodeJSON(frame);
-            if (service.count != 2 || !APPluginOnlyKeys(service, @[@"kind", @"options"]) ||
-                ![service[@"kind"] isEqual:@"quota.refresh"] || ![service[@"options"] isKindOfClass:NSDictionary.class] ||
-                !APPluginOnlyKeys(service[@"options"], @[@"provider", @"accountID", @"storeID", @"chatID"])) break;
-            NSDictionary *options = service[@"options"];
-            if ((options[@"provider"] && !APPluginText(options[@"provider"], 64, NO)) ||
-                (options[@"accountID"] && !APPluginText(options[@"accountID"], 256, NO)) ||
-                (options[@"storeID"] && !APPluginText(options[@"storeID"], 256, NO)) ||
-                (options[@"chatID"] && !APPluginText(options[@"chatID"], 36, NO))) break;
-            NSDictionary *serviceResult = _quotaRefreshHandler(options);
-            NSData *serviceBytes = serviceResult ? APPluginEncodeJSON(serviceResult) : nil;
-            if (!serviceBytes || ![_store validateRecord:_record error:error] || !APPluginSend(_fd, &_child, APPluginServiceResult, _serviceSequence, serviceBytes,
-                                               APPluginJSONLimit, deadline, Guard, (__bridge void *)self)) break;
-            _serviceSequence++;
-        }
+        NSData *reply = [self ap_receive:APPluginResult sequence:_sequence deadline:deadline error:error];
         NSDictionary *value = APPluginDecodeJSON(reply);
         BOOL uiValid = YES;
         if ([kind isEqual:@"uiSnapshot"]) uiValid = APPluginUISnapshotObject(value, _record.identifier, _record.reviewDigest);
@@ -356,6 +426,13 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
     }
     return [self ap_request:@"uiMessage" name:method payload:payload error:error];
 }
+- (NSString *)invokePetAction:(NSString *)identifier error:(NSError **)error { return [self ap_request:@"petAction" name:identifier payload:@"{}" error:error]; }
+- (NSString *)tick:(NSError **)error { return [self ap_request:@"tick" name:@"tick" payload:@"{}" error:error]; }
+- (NSString *)configurationChangedJSON:(NSString *)configuration error:(NSError **)error {
+    NSDictionary *value = APPluginParseJSON(configuration, error);
+    if (!APPluginConfiguration(_prepared.ap_manifest, value)) { APPluginReject(error, APPluginInvalidJSON); return nil; }
+    return [self ap_request:@"configuration" name:@"changed" payload:configuration error:error];
+}
 - (BOOL)validateRunning:(NSError **)error {
     if (error) *error = nil;
     [_lock lock];
@@ -365,6 +442,7 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
         return YES;
     } @finally { [_lock unlock]; }
 }
+- (BOOL)isRevoked { return atomic_load(&_revoked); }
 - (void)revoke { atomic_store(&_revoked, true); }
 - (BOOL)stop:(NSError **)error {
     if (error) *error = nil;

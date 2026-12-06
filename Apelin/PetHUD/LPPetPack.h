@@ -25,6 +25,8 @@ __attribute__((objc_subclassing_restricted))
 @property (nonatomic, readonly, copy) NSString *identifier;
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, id> *manifest;
 @property (nonatomic, readonly) NSUInteger totalBytes;
+// 只由原生官方准备入口赋值，不接受清单自述；普通入口始终为 NO。
+@property (nonatomic, readonly) BOOL officialOverride;
 // 原生存储层与测试专用；Swift 接点须使用不含 Data 的封装，避免动态字节桥。
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSData *> *files
     NS_SWIFT_UNAVAILABLE("请通过角色包原生存储封装访问固定字节");

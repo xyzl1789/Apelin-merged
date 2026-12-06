@@ -10,6 +10,8 @@ __attribute__((objc_subclassing_restricted))
 @property (nonatomic, readonly, copy) NSString *displayName;
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, id> *manifest;
 @property (nonatomic, readonly) NSUInteger totalBytes;
+// 与原生存储命名空间绑定；不从清单中的声明推断官方身份。
+@property (nonatomic, readonly) BOOL officialOverride;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 @end

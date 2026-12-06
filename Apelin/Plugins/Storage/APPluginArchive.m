@@ -256,10 +256,16 @@ NSData *APPluginWritePackageArchive(NSDictionary<NSString *, NSData *> *files, N
         P16(central, (uint16_t)raw.length); P16(central, 0); P16(central, 0); P16(central, 0); P16(central, 0);
         P32(central, (uint32_t)(S_IFREG | 0644) << 16); P32(central, offset); [central appendData:raw];
     }
-    NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:files[@"manifest.json"] options:0 error:nil];
-    NSString *entry = [manifest[@"ui"] isKindOfClass:NSDictionary.class] ? manifest[@"ui"][@"entry"] : nil;
-    if (![entry isKindOfClass:NSString.class] || !SafePackagePath(entry, NO) ||
-        ![@[@"html", @"htm"] containsObject:entry.pathExtension.lowercaseString] || !files[entry]) { Fail(error); return nil; }
+    id manifestValue = [NSJSONSerialization JSONObjectWithData:files[@"manifest.json"] options:0 error:nil];
+    if (![manifestValue isKindOfClass:NSDictionary.class]) { Fail(error); return nil; }
+    NSDictionary *manifest = manifestValue;
+    id ui = manifest[@"ui"];
+    if (ui || resources) {
+        NSString *entry = [ui isKindOfClass:NSDictionary.class] ? ui[@"entry"] : nil;
+        if (![entry isKindOfClass:NSString.class] || !SafePackagePath(entry, NO) ||
+            ![entry hasPrefix:@"ui/"] || ![@[@"html", @"htm"] containsObject:entry.pathExtension.lowercaseString] ||
+            !files[entry]) { Fail(error); return nil; }
+    }
     uint32_t offset = (uint32_t)local.length;
     [local appendData:central]; P32(local, 0x06054b50); P16(local, 0); P16(local, 0);
     P16(local, (uint16_t)files.count); P16(local, (uint16_t)files.count); P32(local, (uint32_t)central.length); P32(local, offset); P16(local, 0);

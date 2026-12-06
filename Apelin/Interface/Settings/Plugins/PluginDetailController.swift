@@ -17,6 +17,7 @@ final class PluginDetailController: TableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        APPluginNativeSetProtectedRoot(view, true)
         title = "插件详情"
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "重新读取", primaryAction: UIAction { [weak self] _ in self?.reloadRecord() })
         NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginInterfaceEntry), name: .apelinPluginUIChanged, object: nil)
@@ -85,7 +86,7 @@ final class PluginDetailController: TableController {
         case 2: return max(1, record.capabilities.count)
         case 3: return 2
         case 5: return record.native.manifest["ui"] == nil ? 1 : 2
-        default: return 5
+        default: return 10
         }
     }
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -134,9 +135,9 @@ final class PluginDetailController: TableController {
             }
             return PluginManagementPresentation.cell("打开固定 HTML 面板", detail: "只读审核过的面板资源；WebView 不读取来源目录或访问外站。", action: true, enabled: available && !busy && PluginUISlotManager.shared.canInteract)
         default:
-            let titles = ["审核并保存本摘要授权…", "本轮启动宿主…", "停止本轮宿主", "撤销授权并停用…", "移除插件…"]
-            let enabled = !busy && (indexPath.row == 2 || current) && (indexPath.row != 1 || record.enabled)
-            return PluginManagementPresentation.cell(titles[indexPath.row], action: true, enabled: enabled, destructive: indexPath.row >= 3)
+            let titles = ["审核并保存本摘要授权…", "本轮启动宿主…", "停止本轮宿主", "撤销授权并停用…", "移除插件…", "插件配置…", "查看插件日志", "导出插件 ZIP…", "检查在线更新…", "热重载本摘要宿主…"]
+            let enabled = !busy && (indexPath.row == 2 || indexPath.row == 6 || current) && (!(indexPath.row == 1 || indexPath.row == 9) || record.enabled)
+            return PluginManagementPresentation.cell(titles[indexPath.row], action: true, enabled: enabled, destructive: indexPath.row == 3 || indexPath.row == 4)
         }
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -154,7 +155,13 @@ final class PluginDetailController: TableController {
         case 1: if current && record.enabled { confirmStart() }
         case 2: stopHost()
         case 3: if current { prepareReview(.disable) }
-        default: if current { prepareReview(.remove) }
+        case 4: if current { prepareReview(.remove) }
+        case 5: if current { navigationController?.pushViewController(PluginConfigurationController(record: record), animated: !UIAccessibility.isReduceMotionEnabled) }
+        case 6: navigationController?.pushViewController(PluginLogsController(pluginID: record.identifier, pluginTitle: record.name), animated: !UIAccessibility.isReduceMotionEnabled)
+        case 7: if current { exportPlugin() }
+        case 8: if current { openUpdates() }
+        case 9: if current && record.enabled { confirmReload() }
+        default: break
         }
     }
 
@@ -179,6 +186,8 @@ final class PluginDetailController: TableController {
         let alert = UIAlertController(title: "启动本轮独立宿主？", message: "插件：\(snapshot.identifier)\n只运行当前已保存授权的固定摘要。隔离失败会拒绝执行；最多三十秒，不自动重启。生产工具和钩子始终逐次走原会话审批；界面交互只传本控件数据。", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "启动本轮", style: .default) { [weak self] _ in self?.startHost(snapshot) })
+        alert.loadViewIfNeeded()
+        APPluginNativeSetProtectedRoot(alert.view, true)
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
     private func startHost(_ snapshot: InstalledPlugin) {
@@ -209,5 +218,65 @@ final class PluginDetailController: TableController {
             }
             await self?.readHostStatus()
         }
+    }
+    @objc private dynamic func exportPlugin() {
+        let snapshot = record
+        setBusy(true)
+        operation = Task { [weak self] in
+            defer { self?.setBusy(false); self?.operation = nil }
+            do {
+                let artifact = try await PluginManagementService.export(snapshot)
+                guard let self, !Task.isCancelled, navigationController?.topViewController === self else {
+                    try await artifact.finish(); return
+                }
+                let sheet = UIActivityViewController(activityItems: [artifact.url], applicationActivities: nil)
+                let anchor = tableView.cellForRow(at: IndexPath(row: 7, section: 4)) ?? view
+                sheet.popoverPresentationController?.sourceView = anchor
+                sheet.popoverPresentationController?.sourceRect = anchor.bounds
+                sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in
+                    Task { @MainActor in
+                        do { try await artifact.finish() }
+                        catch { self?.hint = "分享已结束，但本次导出回收未确认：\(error.localizedDescription)"; self?.tableView.reloadData() }
+                    }
+                }
+                present(sheet, animated: !UIAccessibility.isReduceMotionEnabled)
+                hint = "已导出本次校验的清单、脚本与面板原字节；不含授权、配置、私有数据或日志。"
+            } catch { self?.hint = "未能导出：\(error.localizedDescription)" }
+        }
+    }
+    @objc private dynamic func openUpdates() {
+        let snapshot = record
+        setBusy(true)
+        operation = Task { [weak self] in
+            defer { self?.setBusy(false); self?.operation = nil }
+            do {
+                let sourceURL = try await PluginStoreService.sourceURL(for: snapshot)
+                try Task.checkCancellation()
+                guard let self, navigationController?.topViewController === self else { return }
+                navigationController?.pushViewController(PluginStoreController(pluginID: snapshot.identifier, sourceURL: sourceURL), animated: !UIAccessibility.isReduceMotionEnabled)
+            } catch { self?.hint = "无法核对原安装源：\(error.localizedDescription)" }
+        }
+    }
+    @objc private dynamic func confirmReload() {
+        let snapshot = record
+        let alert = UIAlertController(title: "热重载本摘要宿主？", message: "只针对当前已授权摘要 \(snapshot.reviewDigest)。先等待旧实例确认回收，再人工启动同一原生快照；清单或授权发生变化时拒绝，不自动重试。配置按本摘要重新读取。", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "停止并重载本摘要", style: .default) { [weak self] _ in
+            guard let self, !busy else { return }
+            setBusy(true)
+            operation = Task { [weak self] in
+                defer { self?.setBusy(false); self?.operation = nil }
+                do {
+                    try await PluginSupervisor.shared.stop(snapshot.identifier)
+                    try Task.checkCancellation()
+                    _ = try await PluginSupervisor.shared.start(snapshot)
+                    self?.hint = "本摘要新宿主已报告就绪；运行结果仍须查看真实日志，不改变磁盘授权。"
+                } catch { self?.hint = "重载未就绪：\(error.localizedDescription)；不恢复或重试旧实例。" }
+                await self?.readHostStatus()
+            }
+        })
+        alert.loadViewIfNeeded()
+        APPluginNativeSetProtectedRoot(alert.view, true)
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }

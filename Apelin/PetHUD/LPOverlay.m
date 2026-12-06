@@ -56,7 +56,10 @@ static LPStopSessionBlock gStopSessionBlock = nil;
 static LPListAvatarIDsBlock gListAvatarsBlock = nil;
 static LPResolveLocalizedBlock gLocalizedBlock = nil;
 static LPSubmitApprovalBlock gSubmitApprovalBlock = nil;
+static LPReviewApprovalBlock gReviewApprovalBlock = nil;
+static LPOpenSessionBlock gOpenSessionBlock = nil;
 static LPRunPluginActionBlock gRunPluginActionBlock = nil;
+static LPDispatchHUDActionBlock gDispatchHUDActionBlock = nil;
 static LPHUDWindowReadyBlock gWindowReadyBlock = nil;
 static LPShouldKeepHUDRunningBlock gShouldKeepRunningBlock = nil;
 
@@ -79,12 +82,24 @@ void LPPetHUDRegisterCallbacks(
     gLocalizedBlock = [localizedBlock copy];
 }
 
+void LPPetHUDRegisterOpenSessionCallback(LPOpenSessionBlock openSessionBlock) {
+    gOpenSessionBlock = [openSessionBlock copy];
+}
+
+void LPPetHUDRegisterReviewApprovalCallback(LPReviewApprovalBlock reviewApprovalBlock) {
+    gReviewApprovalBlock = [reviewApprovalBlock copy];
+}
+
 void LPPetHUDRegisterApprovalCallback(LPSubmitApprovalBlock submitApprovalBlock) {
     gSubmitApprovalBlock = [submitApprovalBlock copy];
 }
 
 void LPPetHUDRegisterPluginActionCallback(LPRunPluginActionBlock runPluginActionBlock) {
     gRunPluginActionBlock = [runPluginActionBlock copy];
+}
+
+void LPPetHUDRegisterActionCallback(LPDispatchHUDActionBlock actionBlock) {
+    gDispatchHUDActionBlock = [actionBlock copy];
 }
 
 @implementation LPHUDPluginAction
@@ -153,7 +168,6 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 
 @interface LPOverlay : NSObject
 @property (readonly) unsigned contextID;
-@property (nonatomic, copy) void (^onRequestPassThroughSwitch)(void);
 - (BOOL)openInteractive:(BOOL)interactive;
 - (void)handleHIDEvent:(void *)event;
 - (BOOL)handle:(LPOperation)op settings:(LPSettings)settings fields:(LPFieldMask)fields report:(LPReport *)report;
@@ -407,12 +421,20 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     _contextMenu.onOpenApp = ^{
         LPOpenDeepLink(@"apelin://");
     };
+    _contextMenu.onDispatchAction = ^(NSString *actionID) {
+        LPOverlay *s = weakSelf;
+        if (!s || s->_isLocked || s->_isBlanked || !actionID.length) return;
+        if (gDispatchHUDActionBlock) gDispatchHUDActionBlock(actionID);
+    };
     _contextMenu.onRunPluginAction = ^(NSString *pluginID, NSString *actionID) {
+        LPOverlay *s = weakSelf;
+        if (!s || s->_isLocked || s->_isBlanked) return;
         if (gRunPluginActionBlock) gRunPluginActionBlock(pluginID, actionID);
     };
     _contextMenu.onOpenSession = ^(NSString *sessionID) {
-        NSString *escaped = [sessionID stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet] ?: sessionID;
-        LPOpenDeepLink([NSString stringWithFormat:@"apelin://conversation/%@", escaped]);
+        LPOverlay *s = weakSelf;
+        if (!s || s->_isLocked || s->_isBlanked) return;
+        if (gOpenSessionBlock) gOpenSessionBlock(sessionID);
     };
     _contextMenu.onPinSession = ^(NSString *sessionID) {
         LPOverlay *s = weakSelf;
@@ -440,22 +462,17 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     };
     _contextMenu.onNextAvatar = ^{
         LPOverlay *s = weakSelf;
-        if (!s) return;
+        if (!s || s->_isLocked || s->_isBlanked) return;
         NSArray<NSString *> *list = gListAvatarsBlock ? gListAvatarsBlock() : @[@"builtin.cat", @"builtin.girl", @"builtin.pony", @"builtin.whale"];
         if (!list.count) return;
         NSUInteger idx = [list indexOfObject:s->_avatarID ?: @"builtin.cat"];
         NSString *next = (idx == NSNotFound) ? list.firstObject : list[(idx + 1) % list.count];
-        s->_avatarID = next.copy;
-        LPSaveAvatarID(next);
+        // 偏好同步失败不能在内存假装已经切换。
+        if (!LPSaveAvatarID(next)) return;
         [s reloadAppearance];
     };
-    _contextMenu.onSwitchPassThrough = ^{
-        LPOverlay *s = weakSelf;
-        if (!s) return;
-        // 唯一监督器接入后才实际切换模式；此批次不改动期望状态。
-        // 不允许旧 HUD 释放锁后另起一只，避免快速切换导致重复窗口。
-        if (s.onRequestPassThroughSwitch) s.onRequestPassThroughSwitch();
-    };
+    // 模式切换仍必须回主应用的认证监督器，不提供一个只打开应用的假“穿透”动作。
+    _contextMenu.onSwitchPassThrough = nil;
     _contextMenu.onOpenSettings = ^{
         // 设置路由接入前回到主应用，不发送一个不存在的深链。
         LPOpenDeepLink(@"apelin://");
@@ -465,6 +482,13 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         LPSaveEnabled(NO);
         [s persistDesiredEnabled:NO interactive:(s ? (s->_petWindow != nil) : YES)];
         CFRunLoopStop(CFRunLoopGetMain());
+    };
+    _contextMenu.onReviewApproval = ^(NSString *sessionID, NSString *approvalID) {
+        LPOverlay *s = weakSelf;
+        if (!s || s->_isLocked || s->_isBlanked) return;
+        // 回交由宿主再查一次当前原始配对，不使用菜单建立时的旧快照执行决定。
+        if (gReviewApprovalBlock) gReviewApprovalBlock(sessionID, approvalID);
+        [s refreshState];
     };
     _contextMenu.onSubmitApproval = ^(NSString *sessionID,
                                       NSString *approvalID,
@@ -533,6 +557,16 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     (void)[self layoutPet];
 }
 
+- (BOOL)menuSessions:(NSArray<LPHUDMenuSessionItem *> *)first equal:(NSArray<LPHUDMenuSessionItem *> *)second {
+    if (first.count != second.count) return NO;
+    for (NSUInteger index = 0; index < first.count; ++index) {
+        LPHUDMenuSessionItem *a = first[index], *b = second[index];
+        if (![a.sessionID isEqualToString:b.sessionID] || ![a.title isEqualToString:b.title] ||
+            ![a.statusLabel isEqualToString:b.statusLabel] || a.waitingApproval != b.waitingApproval || a.isWorking != b.isWorking) return NO;
+    }
+    return YES;
+}
+
 - (void)fetchArbitratedState {
     if (!gSnapshotBlock) return;
     LPHUDResolvedSnapshot *previous = _snapshot;
@@ -542,7 +576,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     NSString *newApproval = resolved.pendingApproval.approvalID ?: @"";
     if (_contextMenu.visible && (![oldApproval isEqualToString:newApproval] ||
         ![(previous.pendingApproval.sessionID ?: @"") isEqualToString:(resolved.pendingApproval.sessionID ?: @"")] ||
-        previous.activeSessions.count != resolved.activeSessions.count)) {
+        ![self menuSessions:previous.activeSessions equal:resolved.activeSessions])) {
         [_contextMenu hide]; // 审批已解决、会话消失或租约过期后不留下仍能点击的旧菜单。
     }
     _currentFocusID = resolved.focusSessionID.copy;
@@ -579,13 +613,17 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _lastSmartFlashSession = resolved.focusSessionID.copy;
     }
 
-    if (resolved.pluginBubbleID.length && resolved.pluginBubbleText.length &&
-        ![resolved.pluginBubbleID isEqualToString:_lastPluginBubbleID ?: @""]) {
+    double uptime = NSProcessInfo.processInfo.systemUptime;
+    if (_isLocked || _isBlanked || !resolved.pluginBubbleID.length || !resolved.pluginBubbleText.length || resolved.pluginBubbleExpiresAt <= uptime) {
+        _activePluginBubbleText = nil;
+        _pluginBubbleDeadline = 0;
+    } else if (![resolved.pluginBubbleID isEqualToString:_lastPluginBubbleID ?: @""]) {
         _lastPluginBubbleID = resolved.pluginBubbleID.copy;
         _activePluginBubbleText = resolved.pluginBubbleText.copy;
-        double dur = resolved.pluginBubbleDuration > 0.5 ? resolved.pluginBubbleDuration : 4.0;
-        _pluginBubbleDeadline = now + dur;
-        _smartFlashDeadline = fmax(_smartFlashDeadline, _pluginBubbleDeadline);
+        _pluginBubbleDeadline = fmin(resolved.pluginBubbleExpiresAt, uptime + fmin(8, resolved.pluginBubbleDuration));
+    } else if (_activePluginBubbleText.length) {
+        // 同事件的新镜像只能缩短，不能延长本次气泡寿命。
+        _pluginBubbleDeadline = fmin(_pluginBubbleDeadline, resolved.pluginBubbleExpiresAt);
     }
 }
 
@@ -614,6 +652,8 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 }
 
 - (void)hideForPrivacy {
+    _activePluginBubbleText = nil;
+    _pluginBubbleDeadline = 0;
     [_contextMenu hide];
     [_bubble hide];
     [_petWindow setPrivacyHidden:YES];
@@ -872,6 +912,15 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     [_bubble hide];
     [self fetchArbitratedState];
     [self layoutPet];
+    // 只有当前认证镜像给出未过期的一次性票据时才显示穿透按钮；点击仍走统一动作队列。
+    NSString *passThroughActionID = _snapshot.passThroughActionID.copy;
+    __weak LPOverlay *weakOwner = self;
+    _contextMenu.onSwitchPassThrough = passThroughActionID.length ? ^{
+        LPOverlay *owner = weakOwner;
+        if (!owner || owner->_isLocked || owner->_isBlanked ||
+            ![owner->_snapshot.passThroughActionID isEqualToString:passThroughActionID]) return;
+        if (gDispatchHUDActionBlock) gDispatchHUDActionBlock(passThroughActionID);
+    } : nil;
     [_contextMenu showWithSessions:_snapshot.activeSessions ?: @[]
                    pendingApproval:[self effectivePendingApproval]
                      pluginActions:_snapshot.pluginActions ?: @[]
@@ -984,9 +1033,12 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     NSTimeInterval now = CFAbsoluteTimeGetCurrent();
-    BOOL showPluginBubble = (_activePluginBubbleText.length > 0 && now < _pluginBubbleDeadline);
+    BOOL showPluginBubble = (_activePluginBubbleText.length > 0 && NSProcessInfo.processInfo.systemUptime < _pluginBubbleDeadline &&
+        NSProcessInfo.processInfo.systemUptime < _snapshot.pluginBubbleLeaseExpiresAt &&
+        !_snapshot.pendingApproval && _snapshot.mood != LPMoodSad && !_snapshot.badgeUrgent &&
+        !_contextMenu.visible && !_dragging && _settings.edge == 0);
     if (showPluginBubble || [self shouldShowBubbleAtTime:now]) {
-        [_bubble showWithHeadline:showPluginBubble ? @"Plugin" : (_snapshot.headline ?: @"Apelin")
+        [_bubble showWithHeadline:showPluginBubble ? @"插件提示" : (_snapshot.headline ?: @"Apelin")
                           marquee:showPluginBubble ? _activePluginBubbleText : (_snapshot.marqueeText ?: @"")
                              mood:mood
                       anchorFrame:g.pet
@@ -1181,8 +1233,7 @@ int LPPetHUDRun(BOOL interactive) {
         return 69;
     }
     LPOverlay *overlay = [LPOverlay new];
-    // 模式切换只交还主应用，禁止旧实例自行并发拉起新 HUD。
-    overlay.onRequestPassThroughSwitch = ^{ LPOpenDeepLink(@"apelin://"); };
+    // 模式切换由主应用认证监督器处理；HUD没有可绕过监督器的自行重启入口。
 
     @try {
         if (![overlay openInteractive:interactive]) {

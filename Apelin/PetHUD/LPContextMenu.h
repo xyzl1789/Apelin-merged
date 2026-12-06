@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef void (^LPMenuVoidBlock)(void);
 typedef void (^LPMenuSessionBlock)(NSString *sessionID);
+typedef void (^LPMenuActionBlock)(NSString *actionID);
 
 @interface LPContextMenu : NSObject
 @property (nonatomic, copy, nullable) LPMenuVoidBlock onAccessibilityChanged;
@@ -26,8 +27,10 @@ typedef void (^LPMenuSessionBlock)(NSString *sessionID);
 @property (nonatomic, copy, nullable) LPMenuVoidBlock onOpenSettings;
 @property (nonatomic, copy, nullable) LPMenuVoidBlock onQuitHUD;
 @property (nonatomic, copy, nullable) LPMenuVoidBlock onDismiss;
+@property (nonatomic, copy, nullable) LPReviewApprovalBlock onReviewApproval;
 @property (nonatomic, copy, nullable) LPSubmitApprovalBlock onSubmitApproval;
 @property (nonatomic, copy, nullable) LPRunPluginActionBlock onRunPluginAction;
+@property (nonatomic, copy, nullable) LPMenuActionBlock onDispatchAction;
 
 - (instancetype)initWithHost:(nullable id)host
                    localizer:(nullable LPResolveLocalizedBlock)localizer;
