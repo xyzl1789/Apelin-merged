@@ -163,7 +163,31 @@ private func checkRecoveredInstanceAndBudget() {
     require(!budget.take(at: 60), "释放后也不能同刻重复尝试")
 }
 
+private func checkIntentOrder() {
+    require(PetHUDChildExit.preferencesDisabled(waitStatus: 69 << 8), "只识别正常退出的偏好关闭状态")
+    for status: Int32 in [0, 9, 69, -1, 70 << 8, (69 << 8) | 0x80] {
+        require(!PetHUDChildExit.preferencesDisabled(waitStatus: status), "普通退出、信号、其他失败和异常状态不能冒充关闭偏好")
+    }
+    var order = PetHUDIntentOrder()
+    let app = identity(role: .application)
+    let replacement = identity(seconds: 1235, role: .application)
+    require(!order.accept(sequence: 0, source: app, replacing: nil, previousHasExited: true), "零序号不是新意图")
+    require(!order.accept(sequence: 1, source: identity(role: .pluginHost), replacing: nil, previousHasExited: true), "插件不能提交桌宠设置")
+    require(!order.accept(sequence: 1, source: identity(role: .petHUD(interactive: true, instance: UUID())), replacing: nil, previousHasExited: true), "HUD 不能提交设置")
+    require(order.accept(sequence: 2, source: app, replacing: nil, previousHasExited: true), "接纳认证后的首个来源")
+    require(!order.accept(sequence: 1, source: app, replacing: app, previousHasExited: false), "迟到旧选择不能覆盖新选择")
+    require(!order.accept(sequence: 2, source: app, replacing: app, previousHasExited: false), "重复请求不重放手动点击")
+    require(order.accept(sequence: 3, source: app, replacing: nil, previousHasExited: false), "同一实例并发取证的旧 nil 快照不丢弃较新选择")
+    require(!order.accept(sequence: 99, source: replacement, replacing: app, previousHasExited: false), "没有原实例退出证据不能交接来源")
+    require(order.accept(sequence: 1, source: replacement, replacing: app, previousHasExited: true), "新应用完整身份可在退出确认后独立编号")
+    require(!order.accept(sequence: 100, source: app, replacing: app, previousHasExited: true), "await 前读取的旧来源不能越过已完成交接")
+    require(order.application == replacement && order.sequence == 1, "被拒请求不修改接纳状态")
+    require(order.accept(sequence: UInt64.max, source: replacement, replacing: replacement, previousHasExited: false), "最大序号本身仍有效")
+    require(!order.accept(sequence: 1, source: replacement, replacing: replacement, previousHasExited: false), "序号耗尽后不得回绕")
+}
+
 checkRoleIsolation()
+checkIntentOrder()
 checkMasterSwitchAndOwner()
 checkDisableWhileStarting()
 checkWrongIdentityAndRapidSwitches()

@@ -591,6 +591,12 @@ do {
             check(!CallerPolicy.allows(.worker(role, instance: nil), operation), "\(role.rawValue) calls nothing (\(operation.rawValue))")
         }
     }
+    // 桌宠设置不在任何 worker 的权限表；来源只能由代理的真实主应用连接提供。
+    for operation: AppOperation in [.petHUDConfigure, .petHUDStatus] {
+        for role: WorkerRole in [.agent, .environment, .diagnostics, .build, .logReader] {
+            check(!CallerPolicy.allows(.worker(role, instance: "s"), operation), "子角色不能提交桌宠设置或获取设置状态")
+        }
+    }
     // Only an agent worker reaches agentRunCode.
     check(CallerPolicy.allows(.worker(.agent, instance: "s"), .agentRunCode), "the agent runs code through the host")
     check(!CallerPolicy.allows(environment, .agentRunCode), "the environment worker does not")

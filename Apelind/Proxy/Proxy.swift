@@ -87,9 +87,24 @@ final class Proxy {
             return
         }
 
+        var applicationPeer: ChannelApplicationPeer?
+        if request.operation == .petHUDConfigure || request.operation == .petHUDStatus {
+            // payload 未参与取证；只把当前 XPC 的真实内核实例交给 root 宿主复核。
+            var token = audit_token_t()
+            daemonConnectionAuditToken(peer, &token)
+            guard authenticator.authenticate(peer), let application = AppProcessKernelSnapshot.read(auditToken: token),
+                  application.identity.role == .application, application.isMobile else {
+                XPCEnvelope.fill(reply, with: .failure(request.requestID, ApelinError(.denied, "主应用内核身份复核未通过。")), descriptors: [])
+                xpc_connection_send_message(peer, reply)
+                return
+            }
+            applicationPeer = ChannelApplicationPeer(pid: application.identity.pid,
+                startedAtSeconds: application.identity.startedAtSeconds,
+                startedAtMicroseconds: application.identity.startedAtMicroseconds)
+        }
         ledger.requestBegan()
-        Task { [queue, ledger, session] in
-            let (answer, returned) = await session.forward(request, descriptors: descriptors)
+        Task { [queue, ledger, session, applicationPeer] in
+            let (answer, returned) = await session.forward(request, descriptors: descriptors, applicationPeer: applicationPeer)
             queue.async {
                 XPCEnvelope.fill(reply, with: answer, descriptors: returned)
                 xpc_connection_send_message(peer, reply)

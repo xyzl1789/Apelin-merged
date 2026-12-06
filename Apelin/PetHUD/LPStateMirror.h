@@ -8,6 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)acceptData:(NSData *)data peerSnapshot:(const APProcessSnapshot *)peer;
 // 只续当前同一应用进程的未过期租约；不能恢复过期或已替换的快照。
 - (BOOL)renewLeaseForPeerSnapshot:(const APProcessSnapshot *)peer;
+// 后台展示源单独持有审计身份；不能借此把 root 解释为主应用角色。
+- (BOOL)acceptData:(NSData *)data daemonSnapshot:(const APDaemonPeerSnapshot *)peer;
+- (BOOL)renewLeaseForDaemonSnapshot:(const APDaemonPeerSnapshot *)peer;
 - (LPHUDResolvedSnapshot *)snapshotWithPinned:(nullable NSString *)pinned focus:(nullable NSString *)focus
     NS_SWIFT_NAME(snapshot(pinned:focus:));
 - (BOOL)containsSession:(NSString *)session;

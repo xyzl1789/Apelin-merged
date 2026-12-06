@@ -50,6 +50,7 @@ sources=(
     "$root/Apelin/Interface/Chats/ChatTranscriptCache.swift"
     "$root/Apelin/Interface/Chats/ModelSwitchFit.swift"
     "$root/Apelin/Interface/Chats/ChatStore.swift"
+    "$root/Shared/Protocol/PetHUDMirrorDocument.swift"
     "$root/Apelin/Service/PetHUDMirrorProjection.swift"
     "$root/Tests/ChatTranscript/PetHUDMirrorCheck.swift"
     "$root/Apelin/Interface/Chats/Messages/ToolSymbol.swift"
@@ -171,8 +172,16 @@ xcrun --sdk macosx swiftc -swift-version 5 \
     "$root/Shared/Protocol/AppProcessRole.swift" \
     "$root/Shared/Protocol/PetHUDLifecycle.swift" \
     "$root/Shared/Protocol/PetHUDRetryBudget.swift" \
+    "$root/Shared/Protocol/PetHUDIntentOrder.swift" \
     "$root/Tests/PetHUDLifecycle/main.swift" -o "$work/pet-hud-lifecycle"
 "$work/pet-hud-lifecycle"
+# 后台投影只输入合成新事件；直接编译生产模型，不借 UI 或历史加载器。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
+    "$root/Shared/Protocol/PetHUDMirrorDocument.swift" \
+    "$root/Shared/Protocol/PetHUDTaskProjection.swift" \
+    "$root/Tests/PetHUDLifecycle/TaskProjectionCheck.swift" -o "$work/pet-hud-task-projection"
+"$work/pet-hud-task-projection"
 # 原生探针只控制项目临时测试子进程；Swift 桥直接链接相同的生产 C 对象。
 bash "$root/Scripts/test-pet-process-identity.sh"
 bash "$root/Scripts/test-pet-control.sh"
@@ -180,6 +189,8 @@ bash "$root/Scripts/test-pet-control.sh"
 bash "$root/Scripts/test-pet-render-assets.sh"
 bash "$root/Scripts/test-pet-state-mirror.sh"
 bash "$root/Scripts/test-pet-control-server.sh"
+# root/mobile 交叉测试先只编译；设备上显式批准 root 后才能运行夹具。
+bash "$root/Scripts/test-pet-daemon-control.sh"
 bash "$root/Scripts/test-pet-settings.sh"
 bash "$root/Scripts/test-pet-pack-core.sh"
 bash "$root/Scripts/test-pet-pack-store.sh"

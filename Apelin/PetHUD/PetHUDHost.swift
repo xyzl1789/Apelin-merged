@@ -33,29 +33,20 @@ enum PetHUDHost {
         // 必须是用户显式打开的桌宠总开关；任意参数或任务数不能隐式开启。
         guard LPLoadEnabled() else {
             startupLog.info("HUD startup blocked: desktop pet switch is off")
-            return EX_UNAVAILABLE
+            return PetHUDChildExit.preferencesDisabledCode
         }
+        // HUD 从自身已认证的规范化安装路径取得后台根位置，不向通用服务索要权限。
+        // 随主应用退出的绑定由唯一后台监督器持有；root 父进程不能冒充主应用。
         let mode = LPLoadLifecycle()
-        let owner: AppProcessKernelSnapshot?
-        if mode == PetHUDLifecycleMode.exitWithApp.rawValue {
-            guard let parent = AppProcessKernelSnapshot.read(pid: getppid()),
-                  parent.isMobile, parent.identity.role == .application,
-                  parent.isTrustedApplicationExecutable(executable)
-            else {
-                startupLog.error("HUD startup rejected: parent application identity unavailable")
-                return EX_NOPERM
-            }
-            owner = parent
-        } else {
-            owner = nil
+        let suffix = "/Applications/Apelin.app/Apelin"
+        guard own.executable.hasSuffix(suffix) else {
+            startupLog.error("桌宠启动被拒绝：无法确定本端可信安装位置")
+            return EX_NOPERM
         }
+        let prefix = String(own.executable.dropLast(suffix.count))
+        let installRoot = prefix.isEmpty ? "/" : prefix
         let mirror = LPStateMirror()
-        guard let control = LPPetControlServer(authorization: { fd in
-            guard let application = AppProcessKernelSnapshot.peer(on: fd),
-                  let binding = PetHUDPeerBinding(hud: own, application: application, expectedExecutable: executable)
-            else { return false }
-            return binding.authenticateApplication(on: fd)
-        }, mirror: mirror) else {
+        guard let control = LPPetControlServer(daemonInstallRoot: installRoot, mirror: mirror) else {
             startupLog.error("HUD startup failed: control server initialization returned nil")
             return EX_TEMPFAIL
         }
@@ -69,11 +60,6 @@ enum PetHUDHost {
         }, {
             guard control.shouldKeepRunning(), LPLoadEnabled(),
                   LPLoadInteractive() == interactive, LPLoadLifecycle() == mode else { return false }
-            if let owner {
-                guard let current = AppProcessKernelSnapshot.read(pid: owner.identity.pid),
-                      current.isSameProcess(as: owner)
-                else { return false }
-            }
             return true
         })
         LPPetHUDRegisterCallbacks(

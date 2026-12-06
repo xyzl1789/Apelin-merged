@@ -14,6 +14,8 @@ final class SessionHost: @unchecked Sendable {
     /// Root-only state: task records, approvals, installation records.
     let stateDirectory: URL
     let registry: TaskRegistry
+    /// 桌宠只保持自身监督与状态链，不申请主应用后台保活。
+    let petHUD: PetHUDSessionSupervisor
     let workers: WorkerSupervisor
     /// `~/Documents/wiki.qaq.apelin`, as mobile's home spells it.
     let dataFolder: DataFolder
@@ -70,6 +72,8 @@ final class SessionHost: @unchecked Sendable {
             isDirectory: true
         )
         registry = TaskRegistry(directory: stateDirectory.appendingPathComponent("tasks", isDirectory: true))
+        petHUD = PetHUDSessionSupervisor(installRoot: installRoot, ownPath: ownPath, home: home,
+                                         state: stateDirectory, registry: registry)
         workers = WorkerSupervisor(installRoot: installRoot, home: home)
         dataFolder = DataFolder(home: home)
         approvals = ApprovalLedger(directory: stateDirectory.appendingPathComponent("approvals", isDirectory: true))
@@ -160,7 +164,7 @@ final class SessionHost: @unchecked Sendable {
         proxy.onRequest { [self] request in
             await gate.wait()
             return await Dispatcher.handle(
-                HostRequest(request: request.request, descriptors: request.descriptors, caller: .app),
+                HostRequest(request: request.request, descriptors: request.descriptors, caller: .app, applicationPeer: request.applicationPeer),
                 host: self
             )
         }
@@ -325,13 +329,14 @@ final class SessionHost: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "wiki.qaq.apelind.session.report"))
         timer.schedule(deadline: .now(), repeating: .seconds(2))
         timer.setEventHandler { [self] in
-            Task { await reportWork() }
+            Task { await gate.wait(); await reportWork() }
         }
         timer.activate()
         dispatchMain()
     }
 
     private func reportWork() async {
+        await petHUD.reconcile()
         await workers.sweep()
         // Every kind of work: builds, environment tasks, terminals, agent
         // sessions and installs are tasks; workers and tool extensions are
@@ -339,8 +344,9 @@ final class SessionHost: @unchecked Sendable {
         // up too, so the phone is answered while the app is closed. The proxy
         // counts the connected app itself.
         let holding = await channels.isHolding
+        let petHolding = await petHUD.holdsHost()
         let report = await WorkReport(
-            activeTasks: registry.activeCount + (holding ? 1 : 0),
+            activeTasks: registry.activeCount + (holding ? 1 : 0) + (petHolding ? 1 : 0),
             workers: workers.count,
             toolHosts: toolHosts.count,
             tasksByKind: registry.activeByKind
@@ -354,6 +360,7 @@ final class SessionHost: @unchecked Sendable {
         // Every event is on disk as it comes, and every record change the
         // events do not tell (TaskRegistry); nothing is left to flush.
         Task {
+            await petHUD.shutdown()
             await terminals.stopAll()
             await toolHosts.stopAll()
             await workers.stopAll()

@@ -23,6 +23,16 @@ public struct ChannelFrame: Sendable {
     }
 }
 
+/// 仅 root 代理从 XPC 内核身份生成，宿主重新取证；外部请求和 worker 不能声明调用应用。
+public struct ChannelApplicationPeer: Codable, Sendable, Equatable {
+    public var pid: Int32
+    public var startedAtSeconds: UInt64
+    public var startedAtMicroseconds: UInt32
+    public init(pid: Int32, startedAtSeconds: UInt64, startedAtMicroseconds: UInt32) {
+        self.pid = pid; self.startedAtSeconds = startedAtSeconds; self.startedAtMicroseconds = startedAtMicroseconds
+    }
+}
+
 public struct FrameHeader: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
         case request
@@ -46,6 +56,7 @@ public struct FrameHeader: Codable, Sendable, Equatable {
     /// request: true when the session host starts a task again after it
     /// restarted, under the task's own ID; absent on a first start.
     public var resumed: Bool?
+    public var applicationPeer: ChannelApplicationPeer?
 
     public init(
         kind: Kind,
@@ -57,6 +68,7 @@ public struct FrameHeader: Codable, Sendable, Equatable {
         taskID: TaskID? = nil,
         descriptorCount: Int = 0,
         resumed: Bool? = nil,
+        applicationPeer: ChannelApplicationPeer? = nil,
     ) {
         self.kind = kind
         self.id = id
@@ -67,6 +79,7 @@ public struct FrameHeader: Codable, Sendable, Equatable {
         self.taskID = taskID
         self.descriptorCount = descriptorCount
         self.resumed = resumed
+        self.applicationPeer = applicationPeer
     }
 }
 
@@ -78,6 +91,7 @@ public struct ChannelRequest: Sendable {
     /// The host is starting this task again after a restart: the work it
     /// left behind is the worker's to clean up before starting over.
     public var resumed: Bool = false
+    public var applicationPeer: ChannelApplicationPeer? = nil
 }
 
 /// The length-prefixed JSON frame protocol over a Unix stream socket the
@@ -169,6 +183,7 @@ public final class WorkerChannel: @unchecked Sendable {
         taskID: TaskID? = nil,
         resumed: Bool = false,
         deadline: Duration? = nil,
+        applicationPeer: ChannelApplicationPeer? = nil,
     ) async throws -> (WireReply, [OwnedDescriptor]) {
         let id: UInt64 = stateLock.withLock {
             defer { nextID += 1 }
@@ -183,6 +198,7 @@ public final class WorkerChannel: @unchecked Sendable {
             taskID: taskID,
             descriptorCount: descriptors.count,
             resumed: resumed ? true : nil,
+            applicationPeer: applicationPeer,
         )
         let frame: ChannelFrame = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -387,6 +403,7 @@ public final class WorkerChannel: @unchecked Sendable {
                 descriptors: frame.descriptors,
                 taskID: frame.header.taskID,
                 resumed: frame.header.resumed == true,
+                applicationPeer: frame.header.applicationPeer,
             )
             guard let handler else {
                 reply(id: id, .failure(requestID, .unimplemented(operation)), [])

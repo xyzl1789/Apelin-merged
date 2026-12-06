@@ -7,6 +7,8 @@ struct HostRequest: Sendable {
     var request: WireRequest
     var descriptors: [OwnedDescriptor]
     var caller: Caller
+    // 仅 proxy 的受保护通道提供；worker 与内部 .app 调用默认没有此来源。
+    var applicationPeer: ChannelApplicationPeer? = nil
 
     var operation: AppOperation {
         request.operation
@@ -98,6 +100,7 @@ enum Dispatcher {
         case .git: await GitHandler.handle(request, host: host)
         case .distribution: await DistributionHandler.handle(request, host: host)
         case .channel: await ChannelHandler.handle(request, host: host)
+        case .petHUD: await PetHUDHandler.handle(request, host: host)
         case .storage: await StorageHandler.handle(request, host: host)
         }
     }

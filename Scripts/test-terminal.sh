@@ -48,6 +48,8 @@ mapfile -t sources < <(
     echo Apelind/Session/CallerPolicy.swift
     echo Apelind/Session/Files/FileScopes.swift
     echo Apelind/Session/Files/ProtectedEditPolicy.swift
+    echo Shared/Protocol/PetHUDMirrorDocument.swift
+    echo Shared/Protocol/PetHUDTaskProjection.swift
     echo Apelind/Session/TaskRegistry.swift
     echo Apelind/Session/Terminal/TerminalSession.swift
     echo Apelind/Session/Terminal/TerminalHost.swift

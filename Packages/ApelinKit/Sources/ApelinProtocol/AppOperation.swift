@@ -199,6 +199,10 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case transferInspect
     case transferImport
 
+    /// 桌宠设置专用操作；不是会话工具或控制台脚本接口。
+    case petHUDConfigure
+    case petHUDStatus
+
     /// Settings ▸ Storage: what each place Apelin keeps bytes costs, asked one
     /// area at a time so a slow folder holds nothing else up, and the
     /// emptying of the folders no model indexes.
@@ -250,6 +254,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
             .distribution
         case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut:
             .channel
+        case .petHUDConfigure, .petHUDStatus: .petHUD
         case .storageUsage, .storagePurge: .storage
         }
     }
@@ -413,6 +418,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .channelVerifyCode: ChannelVerifyCodeRequest.self
         case .channelConfigure: ChannelConfigureRequest.self
         case .channelSignOut: ChannelSignOutRequest.self
+        case .petHUDConfigure: PetHUDConfigureRequest.self
+        case .petHUDStatus: PetHUDStatusRequest.self
         case .storageUsage: StorageUsageRequest.self
         case .storagePurge: StoragePurgeRequest.self
         }
@@ -438,6 +445,7 @@ public enum OperationDomain: String, Codable, CaseIterable, Sendable {
     case transfer
     case distribution
     case channel
+    case petHUD
     case storage
 }
 

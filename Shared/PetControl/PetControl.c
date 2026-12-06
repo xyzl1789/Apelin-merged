@@ -45,7 +45,7 @@ static bool DirectoryMatches(const APPetEndpoint *e) {
     struct stat held, named;
     return e && e->directoryFD >= 0 && fstat(e->directoryFD, &held) == 0
         && lstat(e->directory, &named) == 0 && S_ISDIR(named.st_mode)
-        && named.st_uid == getuid() && (named.st_mode & 07777) == 0700
+        && named.st_uid == e->ownerUID && (named.st_mode & 07777) == 0700
         && named.st_dev == held.st_dev && named.st_ino == held.st_ino
         && (uint64_t)held.st_dev == e->directoryDevice && held.st_ino == e->directoryInode;
 }
@@ -62,9 +62,10 @@ void APPetEndpointClose(APPetEndpoint *e) {
     // 保留端点名字；只能由下一次持有单例锁的监听者回收。旧关闭回调不能删除新端点。
     APPetEndpointInitialize(e);
 }
-bool APPetEndpointOpen(APPetEndpoint *e, const char *directory, bool create) {
+static bool EndpointOpen(APPetEndpoint *e, const char *directory, bool create, uid_t owner) {
     if (!e || !directory || !*directory || strlen(directory) >= sizeof(e->directory)) return Refuse(EINVAL);
     APPetEndpointInitialize(e);
+    e->ownerUID = owner;
     // sockaddr_un 的路径保留输入拼写，允许项目内相对测试路径；所有权限判断先 realpath。
     int length = snprintf(e->socketPath, sizeof(e->socketPath), "%s/control.sock", directory);
     if (length < 0 || (size_t)length >= sizeof(e->socketPath)) return Refuse(ENAMETOOLONG);
@@ -84,7 +85,7 @@ bool APPetEndpointOpen(APPetEndpoint *e, const char *directory, bool create) {
         if (!realpath(directory, canonical)) return false;
     }
     struct stat named, held;
-    if (lstat(directory, &named) || !S_ISDIR(named.st_mode) || named.st_uid != getuid()
+    if (lstat(directory, &named) || !S_ISDIR(named.st_mode) || named.st_uid != owner
         || (named.st_mode & 07777) != 0700) return Refuse(EACCES);
     int fd = open(canonical, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return false;
@@ -96,6 +97,13 @@ bool APPetEndpointOpen(APPetEndpoint *e, const char *directory, bool create) {
     strlcpy(e->directory, directory, sizeof(e->directory));
     if (!DirectoryMatches(e)) { APPetEndpointClose(e); return Refuse(ESTALE); }
     return true;
+}
+bool APPetEndpointOpen(APPetEndpoint *e, const char *directory, bool create) {
+    return EndpointOpen(e, directory, create, getuid());
+}
+bool APPetEndpointOpenMobile(APPetEndpoint *e, const char *directory) {
+    if (getuid() != 0 || geteuid() != 0) return Refuse(EACCES);
+    return EndpointOpen(e, directory, false, 501);
 }
 static bool LockMatches(const APPetEndpoint *e) {
     struct stat held, named;
@@ -114,7 +122,7 @@ static bool Address(const APPetEndpoint *e, struct sockaddr_un *address) {
     return true;
 }
 bool APPetEndpointListen(APPetEndpoint *e) {
-    if (!e || e->lockFD >= 0 || e->socketFD >= 0 || !DirectoryMatches(e)) return Refuse(EINVAL);
+    if (!e || e->ownerUID != getuid() || e->lockFD >= 0 || e->socketFD >= 0 || !DirectoryMatches(e)) return Refuse(EINVAL);
     e->lockFD = openat(e->directoryFD, "singleton.lock", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (!LockMatches(e)) return Refuse(EACCES);
     if (flock(e->lockFD, LOCK_EX | LOCK_NB)) return false;
@@ -137,7 +145,7 @@ int APPetEndpointConnect(APPetEndpoint *e) {
     if (!e || !Address(e, &address)) return -1;
     struct stat named;
     if (fstatat(e->directoryFD, "control.sock", &named, AT_SYMLINK_NOFOLLOW)) return -1;
-    if (!S_ISSOCK(named.st_mode) || named.st_uid != getuid() || (named.st_mode & 07777) != 0600) { errno = EACCES; return -1; }
+    if (!S_ISSOCK(named.st_mode) || named.st_uid != e->ownerUID || (named.st_mode & 07777) != 0600) { errno = EACCES; return -1; }
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     if (!Prepare(fd)) { int error = errno; close(fd); errno = error; return -1; }
@@ -171,23 +179,35 @@ static bool Transfer(int fd, void *bytes, size_t length, bool writing, int64_t d
     }
     return true;
 }
-static bool ReadFrame(int fd, const APProcessSnapshot *peer, uint32_t words[4], int64_t deadline) {
-    if (!APProcessPeerMatches(fd, peer)) return Refuse(EACCES);
+static bool MatchPeer(int fd, const APProcessSnapshot *peer, const APDaemonPeerSnapshot *daemon) {
+    if (!!peer == !!daemon) return Refuse(EINVAL);
+    return daemon ? APDaemonPeerMatches(fd, daemon) : APProcessPeerMatches(fd, peer);
+}
+static bool ReadVerifiedFrame(int fd, const APProcessSnapshot *peer, const APDaemonPeerSnapshot *daemon,
+                              uint32_t words[4], int64_t deadline) {
+    if (!MatchPeer(fd, peer, daemon)) return Refuse(EACCES);
     if (!Prepare(fd) || !Transfer(fd, words, 16, false, deadline)) return false;
     // 在解释操作码之前再次取证，拒绝退出、exec、凭据或角色变化后的旧连接。
-    if (!APProcessPeerMatches(fd, peer)) return Refuse(ESTALE);
+    if (!MatchPeer(fd, peer, daemon)) return Refuse(ESTALE);
     for (size_t index = 0; index < 4; ++index) words[index] = ntohl(words[index]);
     if (words[0] != 0x41504844 || words[1] != 1 ||
         (words[2] != AP_PET_QUERY && words[2] != AP_PET_STOP &&
          words[2] != AP_PET_MIRROR && words[2] != AP_PET_HEARTBEAT)) return Refuse(EPROTO);
     return true;
 }
-static bool WriteFrame(int fd, const APProcessSnapshot *peer, uint32_t operation, uint32_t value, int64_t deadline) {
+static bool WriteVerifiedFrame(int fd, const APProcessSnapshot *peer, const APDaemonPeerSnapshot *daemon,
+                               uint32_t operation, uint32_t value, int64_t deadline) {
     if (operation != AP_PET_QUERY && operation != AP_PET_STOP &&
         operation != AP_PET_MIRROR && operation != AP_PET_HEARTBEAT) return Refuse(EINVAL);
-    if (!APProcessPeerMatches(fd, peer)) return Refuse(EACCES);
+    if (!MatchPeer(fd, peer, daemon)) return Refuse(EACCES);
     uint32_t words[] = {htonl(0x41504844), htonl(1), htonl(operation), htonl(value)};
     return Prepare(fd) && Transfer(fd, words, sizeof(words), true, deadline);
+}
+static bool ReadFrame(int fd, const APProcessSnapshot *peer, uint32_t words[4], int64_t deadline) {
+    return ReadVerifiedFrame(fd, peer, NULL, words, deadline);
+}
+static bool WriteFrame(int fd, const APProcessSnapshot *peer, uint32_t operation, uint32_t value, int64_t deadline) {
+    return WriteVerifiedFrame(fd, peer, NULL, operation, value, deadline);
 }
 bool APPetControlReceive(int fd, const APProcessSnapshot *peer, uint32_t *operation) {
     if (!operation) return Refuse(EINVAL);
@@ -224,22 +244,34 @@ bool APPetControlRequest(int fd, const APProcessSnapshot *peer, uint32_t operati
     if (shutdown(fd, SHUT_WR)) return false; // 最终 ReadFrame 身份复核完成后才释放对端。
     *ready = words[3] != 0; return true;
 }
-bool APPetControlReceiveMessage(int fd, const APProcessSnapshot *peer, uint32_t *operation,
-                               void *body, size_t capacity, size_t *length) {
+static bool ReceiveMessage(int fd, const APProcessSnapshot *peer, const APDaemonPeerSnapshot *daemon,
+                           uint32_t *operation, void *body, size_t capacity, size_t *length) {
     if (!operation || !length) return Refuse(EINVAL);
     *operation = 0; *length = 0;
     int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
     uint32_t words[4] = {0};
-    if (!ReadFrame(fd, peer, words, deadline)) return false;
+    if (!ReadVerifiedFrame(fd, peer, daemon, words, deadline)) return false;
     if (words[2] == AP_PET_MIRROR) {
         size_t count = words[3];
         if (!body || count == 0 || count > AP_PET_MIRROR_MAX_BYTES || count > capacity) return Refuse(EMSGSIZE);
-        if (!APProcessPeerMatches(fd, peer) || !Transfer(fd, body, count, false, deadline)) return false;
-        if (!APProcessPeerMatches(fd, peer)) return Refuse(ESTALE);
+        if (!MatchPeer(fd, peer, daemon) || !Transfer(fd, body, count, false, deadline)) return false;
+        if (!MatchPeer(fd, peer, daemon)) return Refuse(ESTALE);
         *length = count;
     } else if (words[3]) return Refuse(EPROTO);
     *operation = words[2];
     return true;
+}
+bool APPetControlReceiveMessage(int fd, const APProcessSnapshot *peer, uint32_t *operation,
+                               void *body, size_t capacity, size_t *length) {
+    return ReceiveMessage(fd, peer, NULL, operation, body, capacity, length);
+}
+bool APPetDaemonReceiveMessage(int fd, const APDaemonPeerSnapshot *peer, uint32_t *operation,
+                              void *body, size_t capacity, size_t *length) {
+    return ReceiveMessage(fd, NULL, peer, operation, body, capacity, length);
+}
+bool APPetDaemonReply(int fd, const APDaemonPeerSnapshot *peer, uint32_t operation, bool ready) {
+    int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
+    return WriteVerifiedFrame(fd, NULL, peer, operation, ready ? 1 : 0, deadline) && WaitForPeerRelease(fd, deadline);
 }
 bool APPetHeartbeatRequest(int fd, const APProcessSnapshot *peer) {
     int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;

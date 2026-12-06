@@ -461,6 +461,13 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: GitCheckpointRestoreResponse(backupBranch: nil, written: 0, removed: 0)) {
                 _ = try await $0.gitCheckpointRestore(projectID: "p", messageID: UUID())
             }
+        case .petHUDConfigure:
+            return Row(reply: PetHUDStatus(epoch: "测试宿主")) {
+                _ = try await $0.petHUDConfigure(.init(enabled: false, interactive: true, lifecycle: 0,
+                    applicationPID: 123, intentSequence: 1, expectedEpoch: "测试宿主"))
+            }
+        case .petHUDStatus:
+            return Row(reply: PetHUDStatus(epoch: "测试宿主")) { _ = try await $0.petHUDStatus() }
         case .storageUsage:
             return Row(reply: StorageUsageResponse(
                 usage: [StorageUsage(area: .builds)],

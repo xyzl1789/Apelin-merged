@@ -25,6 +25,7 @@ int LPPetControlConnect(void) {
 @implementation LPPetControlServer {
     APPetEndpoint _endpoint;
     LPPetAuthorizePeer _authorize;
+    NSString *_daemonInstallRoot;
     LPStateMirror *_mirror;
     dispatch_queue_t _queue;
     dispatch_source_t _listener;
@@ -41,6 +42,14 @@ int LPPetControlConnect(void) {
         _queue = dispatch_queue_create("com.xyzl.apelin.pet-control", DISPATCH_QUEUE_SERIAL);
         atomic_init(&_ready, false);
         atomic_init(&_stopRequested, false);
+    }
+    return self;
+}
+- (instancetype)initWithDaemonInstallRoot:(NSString *)installRoot mirror:(LPStateMirror *)mirror {
+    if (!installRoot.isAbsolutePath || [installRoot containsString:@"\0"]) return nil;
+    if ((self = [self initWithAuthorization:^BOOL(int fd) { (void)fd; return NO; } mirror:mirror])) {
+        _daemonInstallRoot = [installRoot copy];
+        _authorize = nil; // 后台核验失败不退回同 UID、主应用或自报身份。
     }
     return self;
 }
@@ -67,42 +76,45 @@ int LPPetControlConnect(void) {
         // 每次事件只处理一个有界连接，防止持续连接拖住退出。没有无限 accept 循环。
         int fd = APPetEndpointAccept(&owner->_endpoint);
         if (fd < 0) return;
-        APProcessSnapshot peer;
-        BOOL authorized = APProcessPeerRead(fd, &peer) && owner->_authorize(fd);
+        BOOL daemonMode = owner->_daemonInstallRoot != nil;
+        APProcessSnapshot *peer = daemonMode ? NULL : calloc(1, sizeof(*peer));
+        APDaemonPeerSnapshot *daemon = daemonMode ? calloc(1, sizeof(*daemon)) : NULL;
+        BOOL authorized = daemonMode
+            ? daemon && APDaemonPeerRead(fd, owner->_daemonInstallRoot.fileSystemRepresentation, daemon)
+            : peer && APProcessPeerRead(fd, peer) && owner->_authorize && owner->_authorize(fd);
         uint32_t operation = 0;
         size_t length = 0;
-        unsigned char body[AP_PET_MIRROR_MAX_BYTES];
-        // 核验必须先于接收或解释报文；原始参数、审计 token 都不从客户端报文取得。
-        if (authorized && APPetControlReceiveMessage(fd, &peer, &operation, body, sizeof(body), &length)) {
+        unsigned char *body = authorized ? calloc(1, AP_PET_MIRROR_MAX_BYTES) : NULL;
+        // 两条身份路径互斥；核验先于读取，后台绝不退回同 UID 或主应用权限。
+        BOOL received = body && (daemonMode
+            ? APPetDaemonReceiveMessage(fd, daemon, &operation, body, AP_PET_MIRROR_MAX_BYTES, &length)
+            : APPetControlReceiveMessage(fd, peer, &operation, body, AP_PET_MIRROR_MAX_BYTES, &length));
+        if (received) {
             BOOL ready = atomic_load(&owner->_ready) && !atomic_load(&owner->_stopRequested);
+            BOOL current = daemonMode ? APDaemonPeerMatches(fd, daemon) : owner->_authorize(fd);
             if (operation == AP_PET_HEARTBEAT) {
-                BOOL renewed = !atomic_load(&owner->_stopRequested) && owner->_authorize(fd) &&
-                    [owner->_mirror renewLeaseForPeerSnapshot:&peer];
-                APPetControlReply(fd, &peer, operation, renewed);
-                close(fd);
-                return;
-            }
-            if (operation == AP_PET_MIRROR) {
-                // 长度和内核证据已经核验；只解码展示字段，不执行审批或插件动作。
+                ready = current && !atomic_load(&owner->_stopRequested) && (daemonMode
+                    ? [owner->_mirror renewLeaseForDaemonSnapshot:daemon]
+                    : [owner->_mirror renewLeaseForPeerSnapshot:peer]);
+            } else if (operation == AP_PET_MIRROR) {
                 NSData *data = [NSData dataWithBytes:body length:length];
-                BOOL accepted = owner->_authorize(fd) && !atomic_load(&owner->_stopRequested) &&
-                    [owner->_mirror acceptData:data peerSnapshot:&peer];
-                APPetControlReply(fd, &peer, operation, accepted);
-                close(fd);
-                return;
-            }
-            if (operation == AP_PET_STOP) {
+                ready = current && !atomic_load(&owner->_stopRequested) && (daemonMode
+                    ? [owner->_mirror acceptData:data daemonSnapshot:daemon]
+                    : [owner->_mirror acceptData:data peerSnapshot:peer]);
+            } else if (operation == AP_PET_STOP && current) {
                 atomic_store(&owner->_stopRequested, true);
                 atomic_store(&owner->_ready, false);
             }
-            BOOL replied = APPetControlReply(fd, &peer, operation, ready);
-            if (operation == AP_PET_STOP) {
-                // 收到停止请求不等于已经退出；监督器还须等待内核退出证据。
-                // 即使应答传输失败，已认证的停止请求仍然生效。
+            if (current) {
+                if (daemonMode) APPetDaemonReply(fd, daemon, operation, ready);
+                else APPetControlReply(fd, peer, operation, ready);
+            }
+            if (operation == AP_PET_STOP && current) {
+                // 应答不是退出证据；停止位优先于迟到的窗口就绪回调。
                 dispatch_async(dispatch_get_main_queue(), ^{ CFRunLoopStop(CFRunLoopGetMain()); });
             }
-            (void)replied;
         }
+        free(body); free(peer); free(daemon);
         close(fd);
     });
     dispatch_resume(_listener);

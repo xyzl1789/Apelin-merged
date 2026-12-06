@@ -181,7 +181,7 @@ final class PetHUDSettingsController: TableController {
         readPreferences()
         tableView.reloadData()
         Task { [weak self] in
-            if resetManualActivation { await PetHUDSupervisor.shared.setManualActivation(false) }
+            await PetHUDSupervisor.shared.preferencesChanged(resetManualActivation: resetManualActivation)
             await self?.refreshStatus()
         }
         if !saved { presentNotice(title: "未确认设置写入", message: "未确认偏好同步成功，已重新读取当前设置。实际窗口状态仍以监督器核验为准。") }

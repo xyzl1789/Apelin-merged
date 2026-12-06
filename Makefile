@@ -452,6 +452,7 @@ check:
 # module maps; passing those too redefines every C module, so they are left
 # out.
 harness:
+	@python3 -I -B "$(ROOT_DIR)/Tests/PetHUDLifecycle/test_ci_host_gate.py"
 	@python3 -I -B "$(ROOT_DIR)/Tests/BackgroundKeepAlive/test_contract.py"
 	@bash "$(ROOT_DIR)/Scripts/test-team-brief.sh"
 	@bash "$(ROOT_DIR)/Scripts/test-team-ledger.sh"
@@ -566,7 +567,7 @@ harness:
 	"$(ROOT_DIR)/Scripts/test-chat-transcript.sh" "$$modules" && \
 	"$(ROOT_DIR)/Scripts/test-onboarding.sh" "$$modules" && \
 	"$(ROOT_DIR)/Scripts/test-github-skills.sh" "$$modules" && \
-	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" -I "$(IRISIN_SHIM_DIR)" $$kit_flags -I "$$toolhost_modules" \
+	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" -I "$(IRISIN_SHIM_DIR)" -I "$(ROOT_DIR)/Shared/ProcessIdentity" -I "$(ROOT_DIR)/Shared/PetControl" $$kit_flags -I "$$toolhost_modules" \
 		$$(find "$(ROOT_DIR)/Shared/Protocol" "$(ROOT_DIR)/Apelind" -name '*.swift' | sort) "$(ROOT_DIR)/Shared/RoothideRoot.swift" && \
 	echo "ok: apelind typechecks for macOS" && \
 	swift build --package-path "$(APELINKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --product apelin-environment-harness && \

@@ -8,6 +8,15 @@ enum PetHUDLifecycleMode: Int, Codable, CaseIterable, Sendable {
     case manualOnly = 3
 }
 
+/// 仅本次可信 HUD 启动可回报的默认关闭状态；不是 socket 命令或权限凭证。
+/// waitpid 必须先确认确实回收本次子进程，旧启动的回报还须由监督器按配置代次拒绝。
+enum PetHUDChildExit {
+    static let preferencesDisabledCode: Int32 = 69
+    static func preferencesDisabled(waitStatus: Int32) -> Bool {
+        waitStatus == (preferencesDisabledCode << 8)
+    }
+}
+
 /// 默认总开关关闭。任务数、生命周期模式和历史偏好都不能越过这一层。
 struct PetHUDIntent: Equatable, Sendable {
     var enabled = false

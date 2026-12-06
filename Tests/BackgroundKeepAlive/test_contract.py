@@ -342,7 +342,14 @@ print("通过：24组当前会话、其他会话、不可见、未知会话的�
 
     def test_settings_entry_and_independent_options(self):
         settings = source("Apelin/Interface/Settings/SettingsViewController.swift")
-        self.assertIn("case .background: [.foregroundBackground]", settings)
+        # 入口可以随设置分组整理移动；独立行、唯一出现及独立控制器才是行为约束。
+        rows = block(settings, "private func rows(in section: Section)")
+        groups = re.findall(r"case \.\w+: \[([^\]]*)\]", rows)
+        background = [members for members in groups if ".foregroundBackground" in members]
+        self.assertEqual(len(background), 1, "后台运行入口只能出现于一个设置分组")
+        self.assertEqual([member.strip() for member in background[0].split(",")].count(".foregroundBackground"), 1)
+        self.assertIn("case .foregroundBackground: page = ForegroundBackgroundController()", settings)
+        self.assertIn("case .petHUD: page = PetHUDSettingsController()", settings)
         self.assertNotIn("[.foregroundBackground, .weChat]", settings)
         page = source("Apelin/Interface/Settings/ForegroundBackgroundController.swift")
         self.assertNotIn("case .license", page)

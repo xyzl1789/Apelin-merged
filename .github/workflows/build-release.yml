@@ -68,6 +68,21 @@ jobs:
         shell: bash
         run: Packages/ApelinAgent/Scripts/sync-prompts.sh
 
+      - name: 发布前运行完整宿主回归
+        id: host_regressions
+        shell: bash
+        timeout-minutes: 60
+        run: bash Scripts/run-ci-host-checks.sh
+
+      - name: 保留宿主回归失败日志
+        if: failure() && steps.host_regressions.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-regressions-${{ github.sha }}
+          path: ${{ runner.temp }}/host-regressions.log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Resolve package dependencies
         shell: bash
         run: |
@@ -95,6 +110,7 @@ jobs:
           echo "::error::resolving package dependencies failed (exit $status) after 3 attempts"
           exit "$status"
 
+      # 完整宿主回归已在独立步骤通过；这里不重复跑，但失败时绝不进入本步骤。
       # One iOS build, packaged for both bootstraps (roothide and rootless)
       # and every extension. BUILD_NUMBER drives CURRENT_PROJECT_VERSION;
       # the run number keeps each CI build's version and tag unique.

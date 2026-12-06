@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""仅用项目内假 make 检查 CI 门禁，不编译、不打包、不访问生产服务。"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "Scripts/run-ci-host-checks.sh"
+
+
+class CIHostGateTests(unittest.TestCase):
+    def setUp(self):
+        base = ROOT / ".build"
+        base.mkdir(exist_ok=True)
+        self.fixture = tempfile.TemporaryDirectory(prefix="ci-host-gate-", dir=base)
+        self.addCleanup(self.fixture.cleanup)
+        self.directory = Path(self.fixture.name)
+        self.bin = self.directory / "bin"
+        self.bin.mkdir()
+        self.logs = self.directory / "runner"
+        self.logs.mkdir()
+        fake = self.bin / "make"
+        fake.write_text('#!/bin/bash\nset -eu\nprintf "%s\\n" "$@" > "${CI_ARGS_FILE:?}"\n'
+                        'printf "模拟回归输出 50%%\\r\\nerror: 合成失败诊断\\n"\n'
+                        'exit "${CI_MAKE_STATUS:?}"\n', encoding="utf-8")
+        fake.chmod(0o755)
+        self.env = os.environ.copy()
+        self.env.update(PATH=str(self.bin) + os.pathsep + self.env["PATH"],
+                        RUNNER_TEMP=str(self.logs), GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1",
+                        GITHUB_STEP_SUMMARY=str(self.directory / "summary.md"),
+                        CI_ARGS_FILE=str(self.directory / "arguments.txt"), CI_MAKE_STATUS="0")
+
+    def run_gate(self):
+        return subprocess.run(["bash", str(RUNNER)], env=self.env, cwd=ROOT,
+                              capture_output=True, text=True, timeout=15)
+
+    def test_success_runs_full_harness_once(self):
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.directory / "arguments.txt").read_text().splitlines(),
+                         ["harness", "SWIFTPM_SCRATCH=" + str(self.logs / "apelin-host-123-1")])
+        self.assertIn("完整宿主回归通过", result.stdout)
+        self.assertNotIn("::error", result.stdout)
+        self.assertFalse((self.directory / "summary.md").exists())
+
+    def test_failure_preserves_exit_status_and_diagnostics(self):
+        self.env["CI_MAKE_STATUS"] = "7"
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn("禁止后续打包与发布", result.stdout)
+        self.assertIn("::error title=宿主回归诊断::模拟回归输出 50%25%0D", result.stdout)
+        self.assertIn("合成失败诊断", (self.directory / "summary.md").read_text())
+        self.assertIn(b"50%\r\n", (self.logs / "host-regressions.log").read_bytes())
+        self.assertNotIn("::notice", result.stdout)
+
+    def test_missing_runner_variable_fails_before_make(self):
+        for name in ("RUNNER_TEMP", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+            with self.subTest(name=name):
+                old = self.env.pop(name)
+                result = self.run_gate()
+                self.env[name] = old
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.directory / "arguments.txt").exists())
+
+    def test_empty_runner_variable_fails_before_make(self):
+        self.env["RUNNER_TEMP"] = ""
+        result = self.run_gate()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.directory / "arguments.txt").exists())
+
+    def test_invalid_run_identity_fails_before_make(self):
+        for name in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+            with self.subTest(name=name):
+                old = self.env[name]
+                self.env[name] = "../错误轮次"
+                result = self.run_gate()
+                self.env[name] = old
+                self.assertEqual(result.returncode, 64)
+                self.assertFalse((self.directory / "arguments.txt").exists())
+
+    def test_failure_needs_no_step_summary(self):
+        self.env.pop("GITHUB_STEP_SUMMARY")
+        self.env["CI_MAKE_STATUS"] = "9"
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertIn("::error title=宿主回归失败", result.stdout)
+
+    def test_workflows_gate_packaging_and_publication(self):
+        for name in ("build-release.yml", "debug-build.yml"):
+            with self.subTest(name=name):
+                workflow = (ROOT / ".github/workflows" / name).read_text()
+                gate = workflow.index("id: host_regressions")
+                build = workflow.index("make deb")
+                self.assertLess(gate, build)
+                self.assertIn("run: bash Scripts/run-ci-host-checks.sh", workflow)
+                self.assertNotIn("continue-on-error", workflow)
+                self.assertNotIn("always()", workflow[workflow.index("- name: Build and package"):build])
+                self.assertIn("steps.host_regressions.outcome == 'failure'", workflow)
+                self.assertIn("${{ runner.temp }}/host-regressions.log", workflow)
+
+    def test_harness_typecheck_imports_production_native_modules(self):
+        makefile = (ROOT / "Makefile").read_text()
+        line = next(line for line in makefile.splitlines() if "swiftc" in line and "toolhost_modules" in line)
+        for path in ("Shared/ProcessIdentity", "Shared/PetControl"):
+            self.assertIn('-I "$(ROOT_DIR)/' + path + '"', line)
+        self.assertRegex(RUNNER.read_text(), re.compile(r"make harness .*SWIFTPM_SCRATCH="))
+
+
+if __name__ == "__main__":
+    unittest.main()

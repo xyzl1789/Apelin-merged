@@ -54,6 +54,14 @@ class PetBoundary(unittest.TestCase):
                           "kill(", "posix_spawn(", "UserDefaults", "notify_post"):
             self.assertNotIn(forbidden, self.lifecycle + self.role)
 
+    def test_ci_host_gate_has_executable_failure_regressions(self):
+        harness = read("Makefile")
+        self.assertIn('python3 -I -B "$(ROOT_DIR)/Tests/PetHUDLifecycle/test_ci_host_gate.py"', harness)
+        regression = read("Tests/PetHUDLifecycle/test_ci_host_gate.py")
+        for marker in ("test_failure_preserves_exit_status_and_diagnostics", "test_workflows_gate_packaging_and_publication",
+                       "test_harness_typecheck_imports_production_native_modules", "test_missing_runner_variable_fails_before_make"):
+            self.assertIn(marker, regression)
+
     def test_real_model_regressions_are_hooked_into_unified_harness(self):
         harness = read("Scripts/test-chat-transcript.sh")
         for path in ("Shared/Protocol/AppProcessRole.swift", "Shared/Protocol/PetHUDLifecycle.swift", "Tests/PetHUDLifecycle/main.swift"):
@@ -85,9 +93,12 @@ class PetBoundary(unittest.TestCase):
         self.assertNotIn("recv(", native)
         for forbidden in ("kill(", "posix_spawn(", "proc_listpids(", "getpeereid(", "fopen("):
             self.assertNotIn(forbidden, native)
-        peer = native[native.index("bool APProcessPeerRead("):]
-        self.assertLess(peer.index("LOCAL_PEERTOKEN"), peer.index("APProcessSnapshotRead(pid"))
-        self.assertLess(peer.index("pathForToken(&token, path"), peer.index("APProcessSnapshotRead(pid"))
+        token_reader = native[native.index("static bool ReadPeerToken("):native.index("bool APProcessPeerRead(")]
+        self.assertLess(token_reader.index("LOCAL_PEERTOKEN"), token_reader.index("LOCAL_PEERPID"))
+        peer = native[native.index("bool APProcessPeerRead("):native.index("static bool ReadSnapshotForAuditToken(")]
+        self.assertLess(peer.index("ReadPeerToken(socketFD, &token)"), peer.index("APProcessSnapshotReadForAuditToken("))
+        audit = native[native.index("static bool ReadSnapshotForAuditToken("):native.index("bool APProcessSnapshotReadForAuditToken(")]
+        self.assertLess(audit.index("pathForToken(&token, path"), audit.index("APProcessSnapshotRead(pid"))
         self.assertIn("static void Wipe(void *bytes, size_t length)", native)
         self.assertIn("Wipe(arguments, AP_PROCESS_ARGUMENT_BYTES)", native)
 
@@ -184,7 +195,7 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("process.identity.role == .application", auth)
         self.assertIn("process.isTrustedApplicationExecutable(path)", auth)
         native = read("Shared/ProcessIdentity/ProcessIdentity.c")
-        self.assertIn("return APProcessSnapshotReadForAuditToken(&token, sizeof(token), output)", native)
+        self.assertIn("ReadPeerToken(socketFD, &token) && APProcessSnapshotReadForAuditToken(&token, sizeof(token), output)", native)
         self.assertIn("length != sizeof(audit_token_t)", native)
         self.assertIn("memcpy(&token, tokenBytes, sizeof(token))", native)
         self.assertIn("APProcessSnapshotReadForAuditToken(unaligned + 1", read("Tests/PetHUDLifecycle/process_identity.c"))
@@ -360,10 +371,13 @@ class PetBoundary(unittest.TestCase):
     def test_control_authentication_precedes_decode_and_has_no_authority_opcodes(self):
         wire = read("Shared/PetControl/PetControl.c")
         header = read("Shared/PetControl/PetControl.h")
-        frame = wire[wire.index("static bool ReadFrame("):wire.index("static bool WriteFrame(")]
-        self.assertLess(frame.index("APProcessPeerMatches(fd, peer)"), frame.index("Transfer(fd, words, 16"))
-        self.assertEqual(frame.count("APProcessPeerMatches(fd, peer)"), 2)
-        self.assertLess(frame.rindex("APProcessPeerMatches(fd, peer)"), frame.index("ntohl(words[index])"))
+        frame = wire[wire.index("static bool ReadVerifiedFrame("):wire.index("static bool WriteVerifiedFrame(")]
+        self.assertLess(frame.index("MatchPeer(fd, peer, daemon)"), frame.index("Transfer(fd, words, 16"))
+        self.assertEqual(frame.count("MatchPeer(fd, peer, daemon)"), 2)
+        self.assertLess(frame.rindex("MatchPeer(fd, peer, daemon)"), frame.index("ntohl(words[index])"))
+        match = wire[wire.index("static bool MatchPeer("):wire.index("static bool ReadVerifiedFrame(")]
+        self.assertIn("if (!!peer == !!daemon)", match)
+        self.assertIn("daemon ? APDaemonPeerMatches(fd, daemon) : APProcessPeerMatches(fd, peer)", match)
         for marker in ("AP_PET_QUERY = 1", "AP_PET_STOP = 2", "AP_PET_HEARTBEAT = 4", "AP_PET_DEADLINE_MS = 800"):
             self.assertIn(marker, header)
         for forbidden in ("agentApprove", "agentAbort", "ownerVerified", "system(", "execve("):
@@ -419,20 +433,30 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("(old.st_mode & 07777) != 0600", listen)
 
     def test_supervisor_is_unique_serial_and_keeps_exit_evidence(self):
-        supervisor = read("Apelin/Service/PetHUDSupervisor.swift")
-        for marker in ("actor PetHUDSupervisor", "private init() {}", "guard !reconciling",
-                       "defer { reconciling = false }", "case .unavailable:", "if held != nil",
-                       "model.desired == target", "peer.identity.pid == launch.pid",
+        client = read("Apelin/Service/PetHUDSupervisor.swift")
+        self.assertIn("actor PetHUDSupervisor", client)
+        self.assertIn("private init() {}", client)
+        for forbidden in ("spawnProcess(", "LPPetStartChild(", "APPetHeartbeatRequest(", "APPetMirrorRequest(", "ChatRuntime", "waitpid("):
+            self.assertNotIn(forbidden, client)
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        for marker in ("actor PetHUDSessionSupervisor", "guard !reconciling", "defer { reconciling = false }",
+                       "case .unavailable:", "if held != nil", "model.desired == target", "peer.identity.pid == launch.pid",
                        "peer.identity.role == .petHUD(interactive: target.interactive, instance: ticket)",
-                       "held.hasExited", "LPPetReapChild($0) == 1", "retry.take(at: now)"):
+                       "held.hasExited", "waitpid(pid, &status, WNOHANG) == pid", "retry.take(at: now)",
+                       "peer.isSameProcess(as: expected)", "peer.isTrustedApplicationExecutable(executable)", "peer.stillOwnsPeer(on: fd)"):
             self.assertIn(marker, supervisor)
-        stop = supervisor[supervisor.index("private func requestStop("):supervisor.index("private nonisolated static func probe(")]
+        stop = supervisor[supervisor.index("private func requestStop("):supervisor.index("func shutdown()")]
         self.assertNotIn("didStop", stop)
         self.assertNotIn("held = nil", stop)
         for forbidden in ("kill(", "killall(", "ForegroundBackground.", "ChatWidgetPublisher", "ownerVerified: true"):
             self.assertNotIn(forbidden, supervisor)
-        self.assertIn("binding.authenticateHUD(on: fd)", supervisor)
-        self.assertIn("peer.isSameProcess(as: expected)", supervisor)
+        host = read("Apelind/Session/SessionHost.swift")
+        self.assertEqual(host.count("petHUD = PetHUDSessionSupervisor("), 1)
+        for marker in ("await petHUD.reconcile()", "await petHUD.holdsHost()", "await petHUD.shutdown()", "await gate.wait(); await reportWork()"):
+            self.assertIn(marker, host)
+        shutdown = supervisor[supervisor.index("func shutdown()"):supervisor.index("private nonisolated static func connect()")]
+        self.assertNotIn("Self.send(", shutdown)
+        self.assertIn("stopping = true", shutdown)
 
     def test_actual_spawn_boundary_is_closed_role_and_default_off(self):
         executor = read("Apelin/Application/PetHUDProcessExecutor.m")
@@ -456,10 +480,11 @@ class PetBoundary(unittest.TestCase):
     def test_host_holds_lock_and_stop_state_cannot_become_ready_again(self):
         host = read("Apelin/PetHUD/PetHUDHost.swift")
         self.assertLess(host.index("control.start()"), host.index("return LPPetHUDRun(interactive)"))
-        for marker in ("binding.authenticateApplication(on: fd)", "control.shouldKeepRunning()",
-                       "parent.identity.role == .application", "current.isSameProcess(as: owner)",
-                       "LPLoadInteractive() == interactive", "LPLoadLifecycle() == mode", "defer { control.finish() }"):
+        for marker in ("LPPetControlServer(daemonInstallRoot: installRoot, mirror: mirror)", "control.shouldKeepRunning()",
+                       'own.executable.hasSuffix(suffix)', "LPLoadInteractive() == interactive", "LPLoadLifecycle() == mode", "defer { control.finish() }"):
             self.assertIn(marker, host)
+        self.assertNotIn("getppid()", host)
+        self.assertNotIn("PetHUDPeerBinding(", host)
         control = read("Apelin/PetHUD/LPControl.m")
         self.assertLess(control.index("owner->_authorize(fd)"), control.index("APPetControlReceiveMessage(fd"))
         self.assertIn("atomic_store(&owner->_stopRequested, true)", control)
@@ -504,15 +529,19 @@ class PetBoundary(unittest.TestCase):
 
     def test_mirror_is_bounded_readonly_and_identity_checked_around_body(self):
         wire = read("Shared/PetControl/PetControl.c")
-        body = wire[wire.index("bool APPetControlReceiveMessage("):wire.index("bool APPetMirrorRequest(")]
+        body = wire[wire.index("static bool ReceiveMessage("):wire.index("bool APPetControlReceiveMessage(")]
         self.assertIn("count > AP_PET_MIRROR_MAX_BYTES || count > capacity", body)
-        self.assertEqual(body.count("APProcessPeerMatches(fd, peer)"), 2)
+        self.assertEqual(body.count("MatchPeer(fd, peer, daemon)"), 2)
         self.assertLess(body.index("count > AP_PET_MIRROR_MAX_BYTES"), body.index("Transfer(fd, body, count, false, deadline)"))
-        self.assertIn("ReadFrame(fd, peer, words, deadline)", body)
+        self.assertIn("ReadVerifiedFrame(fd, peer, daemon, words, deadline)", body)
         self.assertIn("AP_PET_MIRROR_MAX_BYTES = 65536", read("Shared/PetControl/PetControl.h"))
         server = read("Apelin/PetHUD/LPControl.m")
         self.assertLess(server.index("owner->_authorize(fd)"), server.index("APPetControlReceiveMessage(fd"))
-        self.assertIn("[owner->_mirror acceptData:data peerSnapshot:&peer]", server)
+        self.assertIn("[owner->_mirror acceptData:data peerSnapshot:peer]", server)
+        self.assertIn("[owner->_mirror acceptData:data daemonSnapshot:daemon]", server)
+        self.assertIn("[owner->_mirror renewLeaseForDaemonSnapshot:daemon]", server)
+        self.assertIn("_authorize = nil", server)
+        self.assertNotIn("APProcessSnapshot peer;", server)
         for forbidden in ("agentApprove(", "ownerVerified: true", "agentAbort("):
             self.assertNotIn(forbidden, server)
 
@@ -532,29 +561,113 @@ class PetBoundary(unittest.TestCase):
         overlay = read("Apelin/PetHUD/LPOverlay.m")
         self.assertIn("![oldApproval isEqualToString:newApproval]", overlay)
 
+    def test_daemon_identity_is_a_separate_trust_domain(self):
+        native = read("Shared/ProcessIdentity/ProcessIdentity.c")
+        body = native[native.index("bool APDaemonPeerRead("):native.index("bool APDaemonPeerMatches(")]
+        for marker in ("ReadPeerToken(socketFD, &token)", "token.val[1] == 0", "token.val[2] == 0", "token.val[3] == 0",
+                       "token.val[4] == 0", "DaemonFiles(installRoot, before)", "DaemonFiles(installRoot, after)",
+                       "APDaemonPeerEqual(before, after)", "pathForToken(&finalToken", "Wipe(before", "Wipe(after"):
+            self.assertIn(marker, body)
+        self.assertNotIn("APProcessSnapshotRead(", body)
+        proof = native[native.index("bool APDaemonPeerHasExited("):]
+        self.assertIn("errno == ESRCH", proof)
+        self.assertNotIn("EACCES", proof)
+        mirror = read("Apelin/PetHUD/LPStateMirror.m")
+        for marker in ("APDaemonPeerEqual(&_daemonSource, daemon)", "!APDaemonPeerHasExited(&_daemonSource)",
+                       "!daemon ||", "age >= 8", "_hasDaemonSource = YES; _hasSource = NO"):
+            self.assertIn(marker, mirror)
+
+    def test_daemon_start_authenticates_itself_without_application_role(self):
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        start = supervisor[supervisor.index("private nonisolated static func start("):]
+        self.assertIn("APDaemonProcessIsSessionHost(daemon)", start)
+        self.assertNotIn("AppProcessKernelSnapshot.read(pid: getpid())", start)
+        for marker in ("identity: .mobile, newProcessGroup: true", '"--pet-instance", ticket.uuidString',
+                       '"PATH=/usr/bin:/bin"', '"TMPDIR=/private/var/tmp"'):
+            self.assertIn(marker, start)
+        native = read("Shared/ProcessIdentity/ProcessIdentity.c")
+        auth = native[native.index("bool APDaemonProcessIsSessionHost("):native.index("static bool ProtectedDirectory(")]
+        for marker in ("APProcessSnapshotRead(getpid(), own)", "APProcessSnapshotIsRoot(own)",
+                       "APProcessSnapshotHasTrustedExecutable(own)", "own->arguments.count == 2", '"--session"', "Wipe(own"):
+            self.assertIn(marker, auth)
+
+    def test_configuration_order_is_checked_after_kernel_read_before_save(self):
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        configure = supervisor[supervisor.index("func configure("):supervisor.index("func holdsHost()")]
+        self.assertLess(configure.index("let verified = await perform"), configure.index("ordered.accept("))
+        self.assertLess(configure.index("ordered.accept("), configure.index(".write(to: file"))
+        self.assertIn("request.expectedEpoch == epoch", configure)
+        self.assertIn("previousHasExited: verified.1", configure)
+        order = read("Shared/Protocol/PetHUDIntentOrder.swift")
+        for marker in ("source.role == .application", "sequence > 0", "sequence > self.sequence",
+                       "application == expected", "application == nil || previousHasExited"):
+            self.assertIn(marker, order)
+        client = read("Apelin/Service/PetHUDSupervisor.swift")
+        self.assertIn("observedSequence == intentSequence", client)
+        self.assertGreaterEqual(client.count("submitted == intentSequence"), 2)
+        self.assertIn("state.epoch == epoch", client)
+        self.assertIn("checkIntentOrder()", self.tests)
+
+    def test_disabled_child_report_is_exact_and_bound_to_launch_revision(self):
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        for marker in ("waitpid(pid, &status, WNOHANG) == pid ? Reaped(pid: pid, status: status) : nil",
+                       "launch.revision == intentRevision", "PetHUDChildExit.preferencesDisabled(waitStatus: exit.status)",
+                       "disabled.enabled = false", "manualActivation = false"):
+            self.assertIn(marker, supervisor)
+        self.assertIn("waitStatus == (preferencesDisabledCode << 8)", self.lifecycle)
+        self.assertIn("return PetHUDChildExit.preferencesDisabledCode", read("Apelin/PetHUD/PetHUDHost.swift"))
+        self.assertIn("普通退出、信号、其他失败和异常状态不能冒充关闭偏好", self.tests)
+
+    def test_settings_protocol_cannot_expand_worker_or_console_authority(self):
+        policy = read("Apelind/Session/CallerPolicy.swift")
+        self.assertNotIn(".petHUDConfigure", policy)
+        self.assertNotIn(".petHUDStatus", policy)
+        handler = read("Apelind/Dispatch/PetHUDHandler.swift")
+        self.assertIn("request.caller == .app, request.descriptors.isEmpty", handler)
+        self.assertIn("guard let source = request.applicationPeer", handler)
+        proxy = read("Apelind/Proxy/Proxy.swift")
+        self.assertLess(proxy.index("daemonConnectionAuditToken(peer, &token)"), proxy.index("ChannelApplicationPeer(pid:"))
+        self.assertIn("application.identity.role == .application", proxy)
+        console = read("Packages/ApelinKit/Sources/ApelinConsole/ConsoleRunner.swift")
+        self.assertLess(console.index("operation != .petHUDConfigure"), console.index("service.sendUntyped("))
+
+    def test_cross_uid_production_server_regression_is_isolated(self):
+        fixture = read("Tests/PetHUDLifecycle/host_control_server.m")
+        for marker in ("initWithDaemonInstallRoot:", '"--session"', "ProtectFixture(root)",
+                       "后台真实重启交接只接纳完整新轮次快照", "迟到心跳不能恢复过期审批",
+                       "同 UID 客户端不能走后台认证或退回应用授权"):
+            self.assertIn(marker, fixture)
+        runner = read("Scripts/test-pet-daemon-control.sh")
+        for marker in ("for arch in arm64 arm64e", "--run-fixtures", "ldid -STests/PetHUDLifecycle/Tool.entitlements",
+                       "-Wframe-larger-than=16384", 'rm -rf -- "${work:?}"'):
+            self.assertIn(marker, runner)
+        self.assertIn("Scripts/test-pet-daemon-control.sh", read("Scripts/test-chat-transcript.sh"))
+        for forbidden in ("launchctl", "killall", "uicache", "irisin-cli", "system("):
+            self.assertNotIn(forbidden, runner + fixture)
+
     def test_mirror_producer_does_not_rebuild_ui_or_leak_content(self):
-        producer = read("Apelin/Service/PetHUDMirrorPublisher.swift")
-        projection = read("Apelin/Service/PetHUDMirrorProjection.swift")
-        for forbidden in ("runtime.transcript(", "prepareEvents(", "loadEvents(", "attachment(", "ChatWidget"):
-            self.assertNotIn(forbidden, producer + projection)
-        self.assertIn("petHUDHostCheckedAt.map { now >= $0 && now - $0 < 8 }", producer)
-        self.assertIn("ApprovalCardText.isRoot(event.payload)", projection)
-        self.assertIn("ApprovalCardText.question(event.payload)", projection)
-        self.assertIn("for event in record.events.dropFirst(entry.count)", projection)
-        self.assertIn("sessionID: sessionID", projection)
-        self.assertIn("record.run != .ended", projection)
-        supervisor = read("Apelin/Service/PetHUDSupervisor.swift")
-        self.assertIn("!hasFreshWorkCount", supervisor)
-        self.assertIn("held != nil || launch != nil ? model.desired : nil", supervisor)
-        self.assertIn("APPetMirrorRequest(fd, snapshot", supervisor)
-        self.assertIn("APPetHeartbeatRequest(fd, $0)", supervisor)
-        self.assertIn("sameMirrorState", supervisor)
-        self.assertIn("if !working", projection)
-        self.assertIn("Entry(count: record.events.count", projection)
-        self.assertIn("newestEventAt", projection)
+        projection = read("Shared/Protocol/PetHUDTaskProjection.swift")
+        registry = read("Apelind/Session/TaskRegistry.swift")
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        for forbidden in ("runtime.transcript(", "prepareEvents(", "loadEvents(", "attachment(", "ChatWidget", "ChatRuntime"):
+            self.assertNotIn(forbidden, projection + supervisor)
+        for marker in ('event.payload?["historical"]?.boolValue == true', "event.seq.rawValue > entry.sequence",
+                       "RunCodeApproval.rootCommandDetail", "detail.decode(AgentQuestion.self)", "entry.pending.count < 8",
+                       "entry.tools.count < 32", ".prefix(24)", "activeWorkCount: working.count", "sessionID: entry.sessionID",
+                       "if terminal { entries.removeValue(forKey: task); return }"):
+            self.assertIn(marker, projection)
+        self.assertIn("petHUDProjection.apply(event, task: id, terminal: record.state.isTerminal)", registry)
+        self.assertIn("observedAt: ProcessInfo.processInfo.systemUptime", registry)
+        for marker in ("APPetMirrorRequest(fd, pointer", "APPetHeartbeatRequest(fd, $0)", "heartbeat: unchanged",
+                       "lastDocument = nil", "APPetEndpointOpenMobile", "isCurrent(revision)"):
+            self.assertIn(marker, supervisor)
+        document = read("Shared/Protocol/PetHUDMirrorDocument.swift")
+        for forbidden in ("arguments:", "ownerVerified", "selectedOptions", "command:", "token:", "path:"):
+            self.assertNotIn(forbidden, document)
         harness = read("Scripts/test-chat-transcript.sh")
-        self.assertIn("Tests/ChatTranscript/PetHUDMirrorCheck.swift", harness)
-        self.assertIn("Scripts/test-pet-state-mirror.sh", harness)
+        for path in ("Shared/Protocol/PetHUDMirrorDocument.swift", "Shared/Protocol/PetHUDTaskProjection.swift",
+                     "Tests/PetHUDLifecycle/TaskProjectionCheck.swift", "Scripts/test-pet-state-mirror.sh"):
+            self.assertIn(path, harness)
 
 
     def test_settings_entry_is_separate_from_background_and_uses_native_preferences(self):
@@ -592,13 +705,20 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("if (saved) notify_post", prefs)
 
     def test_manual_activation_cannot_survive_master_or_lifecycle_changes(self):
-        supervisor = read("Apelin/Service/PetHUDSupervisor.swift")
-        self.assertIn("active && LPLoadEnabled() && LPLoadLifecycle() == PetHUDLifecycleMode.manualOnly.rawValue", supervisor)
-        self.assertIn("if !enabled || lifecycle != PetHUDLifecycleMode.manualOnly.rawValue { manualActivation = false }", supervisor)
+        client = read("Apelin/Service/PetHUDSupervisor.swift")
+        self.assertIn("active && value.enabled && value.lifecycle == PetHUDLifecycleMode.manualOnly.rawValue", client)
+        self.assertIn("manual: nil, epoch: state.epoch", client)
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        self.assertIn("if !value.enabled || mode != .manualOnly { manualActivation = false }", supervisor)
+        self.assertIn("if application?.isSameProcess(as: app) != true { manualActivation = false }", supervisor)
+        self.assertIn("request.expectedEpoch == epoch", supervisor)
+        saved = supervisor[supervisor.index("private struct Configuration:"):supervisor.index("private struct Launch:")]
+        self.assertNotIn("manualActivation", saved)
         settings = read("Apelin/Interface/Settings/PetHUDSettingsController.swift")
         self.assertIn("resetManualActivation: true", settings)
         self.assertIn("resetManualActivation: choice == .lifecycle", settings)
-        self.assertIn("await PetHUDSupervisor.shared.setManualActivation(false)", settings)
+        self.assertIn("await PetHUDSupervisor.shared.preferencesChanged(resetManualActivation: resetManualActivation)", settings)
+        self.assertIn("manual: resetManualActivation ? false : nil", client)
         self.assertIn("poller?.cancel()", settings)
 
     def test_hud_reloads_visual_preferences_without_control_authority(self):

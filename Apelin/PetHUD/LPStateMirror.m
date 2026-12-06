@@ -62,14 +62,23 @@ static BOOL ValidSession(id session) {
     NSDictionary *_document;
     APProcessSnapshot _source;
     BOOL _hasSource;
+    APDaemonPeerSnapshot _daemonSource;
+    BOOL _hasDaemonSource;
     NSString *_epoch;
     double _sequence;
     double _receivedAt;
 }
 - (BOOL)acceptData:(NSData *)data peerSnapshot:(const APProcessSnapshot *)peer {
-    if (!peer || !data.length || data.length > 65536) return NO;
-    // 只解码已在控制层核验过角色的对端；此处仍拒绝不完整的进程身份。
-    if (peer->pid <= 1 || !peer->startedAtSeconds) return NO;
+    if (!peer || peer->pid <= 1 || !peer->startedAtSeconds) return NO;
+    return [self acceptData:data process:peer daemon:NULL];
+}
+- (BOOL)acceptData:(NSData *)data daemonSnapshot:(const APDaemonPeerSnapshot *)peer {
+    if (!peer || !APDaemonPeerEqual(peer, peer)) return NO;
+    return [self acceptData:data process:NULL daemon:peer];
+}
+- (BOOL)acceptData:(NSData *)data process:(const APProcessSnapshot *)peer daemon:(const APDaemonPeerSnapshot *)daemon {
+    if (!data.length || data.length > 65536 || (!!peer == !!daemon)) return NO;
+    // 身份只能由控制层提供；JSON 不能声明角色、PID 或设备所有者确认。
     id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (!Keys(root, @[@"version", @"epoch", @"sequence", @"observedAt", @"connected", @"activeWorkCount", @"sessions"], @[])) return NO;
     double now = NSProcessInfo.processInfo.systemUptime;
@@ -90,10 +99,14 @@ static BOOL ValidSession(id session) {
     }
     if (visibleWork > [root[@"activeWorkCount"] unsignedIntegerValue]) return NO;
     @synchronized (self) {
-        BOOL sameSource = _hasSource && APProcessSnapshotEqual(&_source, peer);
+        BOOL sameSource = daemon ? _hasDaemonSource && APDaemonPeerEqual(&_daemonSource, daemon)
+                                 : _hasSource && APProcessSnapshotEqual(&_source, peer);
+        // 已绑定后台后绝不退回主应用源；后台重启也须取得旧审计代次已消失的内核证据。
+        if (_hasDaemonSource && (!daemon || (!sameSource && !APDaemonPeerHasExited(&_daemonSource)))) return NO;
         if (_hasSource && !sameSource && !APProcessSnapshotHasExited(&_source)) return NO;
         if (sameSource && (![_epoch isEqualToString:root[@"epoch"]] || [root[@"sequence"] doubleValue] <= _sequence)) return NO;
-        _source = *peer; _hasSource = YES;
+        if (daemon) { _daemonSource = *daemon; _hasDaemonSource = YES; _hasSource = NO; }
+        else { _source = *peer; _hasSource = YES; }
         _epoch = [root[@"epoch"] copy];
         _sequence = [root[@"sequence"] doubleValue];
         _receivedAt = [root[@"observedAt"] doubleValue];
@@ -113,9 +126,22 @@ static BOOL ValidSession(id session) {
         return YES;
     }
 }
+- (BOOL)renewLeaseForDaemonSnapshot:(const APDaemonPeerSnapshot *)peer {
+    if (!peer) return NO;
+    @synchronized (self) {
+        if (!_document || !_hasDaemonSource || !APDaemonPeerEqual(&_daemonSource, peer) ||
+            APDaemonPeerHasExited(&_daemonSource) || ![_document[@"connected"] boolValue]) return NO;
+        double now = NSProcessInfo.processInfo.systemUptime;
+        double age = now - _receivedAt;
+        if (!isfinite(age) || age < 0 || age >= 8) return NO;
+        _receivedAt = now;
+        return YES;
+    }
+}
 - (NSDictionary *)freshDocument {
     // 身份退出、断连超过短租约或时钟异常时，旧审批不再展示，更不能被点击回调使用。
-    if (!_document || !_hasSource || APProcessSnapshotHasExited(&_source)) return nil;
+    if (!_document || (!_hasSource && !_hasDaemonSource) ||
+        (_hasDaemonSource ? APDaemonPeerHasExited(&_daemonSource) : APProcessSnapshotHasExited(&_source))) return nil;
     double age = NSProcessInfo.processInfo.systemUptime - _receivedAt;
     if (!isfinite(age) || age < 0 || age >= 8) return nil;
     return [_document[@"connected"] boolValue] ? _document : nil;

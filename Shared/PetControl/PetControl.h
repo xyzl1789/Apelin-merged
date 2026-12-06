@@ -10,6 +10,7 @@ enum { AP_PET_QUERY = 1, AP_PET_STOP = 2, AP_PET_MIRROR = 3, AP_PET_HEARTBEAT = 
 typedef struct {
     int directoryFD, lockFD, socketFD;
     uint64_t directoryDevice, directoryInode;
+    uint32_t ownerUID;
     char directory[4096];
     char socketPath[104];
 } APPetEndpoint;
@@ -21,6 +22,8 @@ void APPetEndpointInitialize(APPetEndpoint *endpoint);
 // directory 已有的父目录必须存在。最终目录不允许符号链接，所有者为当前用户且权限为 0700。
 // 测试可传项目内相对目录；生产传系统短临时目录，不持久化解析后的 bootstrap 路径。
 bool APPetEndpointOpen(APPetEndpoint *endpoint, const char *directory, bool create);
+// root 宿主只能连接既有 mobile 目录；不能用此函数创建、改所有权或取得 HUD 单例锁。
+bool APPetEndpointOpenMobile(APPetEndpoint *endpoint, const char *directory);
 bool APPetEndpointListen(APPetEndpoint *endpoint);
 int APPetEndpointConnect(APPetEndpoint *endpoint);
 int APPetEndpointAccept(APPetEndpoint *endpoint);
@@ -39,6 +42,10 @@ bool APPetControlReply(int fd, const APProcessSnapshot *peer, uint32_t operation
 bool APPetControlReceiveMessage(int fd, const APProcessSnapshot *peer, uint32_t *operation,
                                void *body, size_t capacity, size_t *length);
 bool APPetMirrorRequest(int fd, const APProcessSnapshot *peer, const void *body, size_t length);
+// 仅 HUD 接收后台展示源时使用；每个读写点仍以后台审计代次重新认证，没有通用校验回调。
+bool APPetDaemonReceiveMessage(int fd, const APDaemonPeerSnapshot *peer, uint32_t *operation,
+                              void *body, size_t capacity, size_t *length);
+bool APPetDaemonReply(int fd, const APDaemonPeerSnapshot *peer, uint32_t operation, bool ready);
 #ifdef __cplusplus
 }
 #endif

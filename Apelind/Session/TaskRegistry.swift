@@ -111,6 +111,8 @@ actor TaskRegistry {
     /// let one log grow without bound.
     private var stalled: Set<TaskID> = []
     private var waiters: [TaskID: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    // 与记录接纳、结束和 ownerExited 同一 actor 顺序；桌宠不另读事件日志或完整会话。
+    private var petHUDProjection = PetHUDTaskProjection()
 
     init(directory: URL) {
         self.directory = directory
@@ -279,7 +281,16 @@ actor TaskRegistry {
         if kind == .agent, let ownerKey {
             dropSupersededAgentTasks(of: ownerKey)
         }
+        petHUDProjection.created(id, kind: kind, session: ownerKey)
         return TaskHandle(taskID: id, kind: kind)
+    }
+
+    func petHUDMetadata(_ id: TaskID, title: String?, project: String?) {
+        petHUDProjection.metadata(id, title: title, project: project)
+    }
+
+    func petHUDMirror(epoch: String, sequence: UInt64) -> PetHUDMirrorDocument {
+        petHUDProjection.document(epoch: epoch, sequence: sequence, observedAt: ProcessInfo.processInfo.systemUptime)
     }
 
     func record(_ id: TaskID) -> Record? {
@@ -372,6 +383,7 @@ actor TaskRegistry {
         if moved {
             persist(id)
         }
+        petHUDProjection.apply(event, task: id, terminal: record.state.isTerminal)
         wake(id)
         return event
     }

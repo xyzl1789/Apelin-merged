@@ -26,10 +26,10 @@ final class SessionLink: @unchecked Sendable {
     }
 
     /// Forwards one request; the session host answers it.
-    func forward(_ request: WireRequest, descriptors: [OwnedDescriptor]) async -> (WireReply, [OwnedDescriptor]) {
+    func forward(_ request: WireRequest, descriptors: [OwnedDescriptor], applicationPeer: ChannelApplicationPeer? = nil) async -> (WireReply, [OwnedDescriptor]) {
         do {
             let channel = try running()
-            return try await channel.call(request, descriptors: descriptors)
+            return try await channel.call(request, descriptors: descriptors, applicationPeer: applicationPeer)
         } catch let error as ApelinError {
             return (.failure(request.requestID, error), [])
         } catch {
@@ -78,7 +78,7 @@ final class SessionLink: @unchecked Sendable {
             channel.start()
             let pid = try spawnProcess(
                 path: executable,
-                arguments: ["apelind-session", Self.sessionArgument],
+                arguments: [executable, Self.sessionArgument],
                 environment: ["DISABLE_TWEAKS=1", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"],
                 channel: remote,
                 identity: nil,

@@ -132,6 +132,20 @@ final class ConsoleRunnerTests: XCTestCase {
         XCTAssertFalse(log.lines.joined().contains(secret))
     }
 
+    /// 桌宠设置属于本轮设置客户端，脚本中的旧点击不能代替用户操作。
+    func testConsoleCannotReplayPetSettingsOrManualActivation() async throws {
+        let runID = try await runInbox("""
+        [{"op":"petHUDStatus","allowError":true,"label":"state"},
+         {"op":"expect","request":{"step":"state","errorCode":"denied"}},
+         {"op":"petHUDConfigure","allowError":true,"label":"configure","request":{
+           "enabled":true,"interactive":true,"lifecycle":3,"applicationPID":123,
+           "manualActivation":true,"intentSequence":7,"expectedEpoch":"旧宿主"}},
+         {"op":"expect","request":{"step":"configure","errorCode":"denied"}}]
+        """)
+        XCTAssertEqual(output(runID).last?["ok"], .bool(true))
+        XCTAssertEqual(fake.operations, [], "桌宠设置和手动点击不能从脚本发往后台")
+    }
+
     /// The device passcode is typed by a person in Settings, and its test
     /// locks the device: a script never sends one, and the passcode never
     /// reaches the output or the log. Reading the state goes out.

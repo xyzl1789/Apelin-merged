@@ -103,6 +103,8 @@ sources=(
     "$root/Apelind/System.swift"
     "$root/Apelind/Spawn.swift"
     "$root/Apelind/Session/CallerPolicy.swift"
+    "$root/Shared/Protocol/PetHUDMirrorDocument.swift"
+    "$root/Shared/Protocol/PetHUDTaskProjection.swift"
     "$root/Apelind/Session/TaskRegistry.swift"
     "$root/Apelind/Session/TaskResume.swift"
     "$root/Apelind/Session/Approval/ApprovalLedger.swift"

@@ -2,6 +2,8 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <limits.h>
 #include <mach/message.h>
 #include <stddef.h>
@@ -203,6 +205,11 @@ bool APProcessSnapshotIsMobile(const APProcessSnapshot *snapshot) {
         && snapshot->effectiveGID == 501 && snapshot->realGID == 501 && snapshot->savedGID == 501;
 }
 
+bool APProcessSnapshotIsRoot(const APProcessSnapshot *snapshot) {
+    return snapshot && snapshot->effectiveUID == 0 && snapshot->realUID == 0 && snapshot->savedUID == 0
+        && snapshot->effectiveGID == 0 && snapshot->realGID == 0 && snapshot->savedGID == 0;
+}
+
 bool APProcessSnapshotHasTrustedExecutable(const APProcessSnapshot *snapshot) {
     return snapshot && snapshot->executableOwner == 0 && S_ISREG(snapshot->executableMode)
         && (snapshot->executableMode & S_IXUSR) && !(snapshot->executableMode & (S_IWGRP | S_IWOTH));
@@ -216,9 +223,9 @@ bool APProcessSnapshotHasExited(const APProcessSnapshot *snapshot) {
     return current.startSeconds != snapshot->startedAtSeconds || current.startMicroseconds != snapshot->startedAtMicroseconds;
 }
 
-bool APProcessPeerRead(int socketFD, APProcessSnapshot *output) {
-    if (!output) return Reject(EINVAL);
-    memset(output, 0, sizeof(*output));
+static bool ReadPeerToken(int socketFD, audit_token_t *token) {
+    if (!token) return Reject(EINVAL);
+    memset(token, 0, sizeof(*token));
     struct sockaddr_storage local = {0}, peer = {0};
     socklen_t size = sizeof(local);
     int type = 0;
@@ -228,15 +235,20 @@ bool APProcessPeerRead(int socketFD, APProcessSnapshot *output) {
     size = sizeof(type);
     if (getsockopt(socketFD, SOL_SOCKET, SO_TYPE, &type, &size) != 0 || size != sizeof(type) || type != SOCK_STREAM) return Reject(EACCES);
 
-    audit_token_t token = {0};
-    size = sizeof(token);
-    if (getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) != 0 || size != sizeof(token)) return false;
+    size = sizeof(*token);
+    if (getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERTOKEN, token, &size) != 0 || size != sizeof(*token)) return false;
     pid_t pid = 0;
     size = sizeof(pid);
     if (getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) != 0 || size != sizeof(pid)
-        || pid <= 1 || (uint32_t)pid != token.val[5]) return Reject(EACCES);
+        || pid <= 1 || (uint32_t)pid != token->val[5]) return Reject(EACCES);
+    return true;
+}
 
-    return APProcessSnapshotReadForAuditToken(&token, sizeof(token), output);
+bool APProcessPeerRead(int socketFD, APProcessSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    audit_token_t token = {0};
+    return ReadPeerToken(socketFD, &token) && APProcessSnapshotReadForAuditToken(&token, sizeof(token), output);
 }
 
 static bool ReadSnapshotForAuditToken(const void *tokenBytes, size_t length, APProcessSnapshot *parsed) {
@@ -286,4 +298,127 @@ bool APProcessPeerMatches(int socketFD, const APProcessSnapshot *expected) {
     free(peer);
     errno = error;
     return matches;
+}
+
+bool APDaemonProcessIsSessionHost(const char *expectedExecutable) {
+    if (!expectedExecutable || !expectedExecutable[0]) return Reject(EINVAL);
+    APProcessSnapshot *own = calloc(1, sizeof(*own));
+    if (!own) return false;
+    char canonical[AP_PROCESS_PATH_BYTES] = {0};
+    bool ok = realpath(expectedExecutable, canonical) && APProcessSnapshotRead(getpid(), own)
+        && APProcessSnapshotIsRoot(own) && APProcessSnapshotHasTrustedExecutable(own)
+        && !strcmp(canonical, own->executable) && own->arguments.count == 2
+        && !strcmp(APProcessArgument(own, 1), "--session");
+    Wipe(own, sizeof(*own)); free(own);
+    return ok ? true : Reject(EACCES);
+}
+
+static bool ProtectedDirectory(const char *path, struct stat *metadata) {
+    char canonical[AP_PROCESS_PATH_BYTES] = {0};
+    if (!realpath(path, canonical) || strcmp(path, canonical)) return Reject(EACCES);
+    int fd = open(canonical, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) return false;
+    struct stat named;
+    bool ok = fstat(fd, metadata) == 0 && lstat(canonical, &named) == 0
+        && S_ISDIR(metadata->st_mode) && metadata->st_uid == 0 && (metadata->st_mode & S_IXUSR)
+        && !(metadata->st_mode & (S_IWGRP | S_IWOTH))
+        && named.st_dev == metadata->st_dev && named.st_ino == metadata->st_ino
+        && named.st_mode == metadata->st_mode && named.st_uid == metadata->st_uid;
+    close(fd);
+    return ok ? true : Reject(EACCES);
+}
+
+static bool DaemonFiles(const char *root, APDaemonPeerSnapshot *output) {
+    if (!root || root[0] != '/' || !realpath(root, output->installRoot)) return Reject(EINVAL);
+    const char *prefix = !strcmp(output->installRoot, "/") ? "" : output->installRoot;
+    const char *suffixes[] = {"", "/usr", "/usr/libexec"};
+    for (unsigned index = 0; index < 3; ++index) {
+        char path[AP_PROCESS_PATH_BYTES];
+        int size = snprintf(path, sizeof(path), "%s%s", index ? prefix : output->installRoot, suffixes[index]);
+        struct stat metadata;
+        if (size < 0 || (size_t)size >= sizeof(path) || !ProtectedDirectory(path, &metadata)) return false;
+        output->directoryDevices[index] = (uint64_t)metadata.st_dev;
+        output->directoryInodes[index] = metadata.st_ino;
+        output->directoryModes[index] = metadata.st_mode;
+    }
+    char path[AP_PROCESS_PATH_BYTES];
+    int size = snprintf(path, sizeof(path), "%s/usr/libexec/apelind", prefix);
+    if (size < 0 || (size_t)size >= sizeof(path) || !realpath(path, output->executable)
+        || strcmp(path, output->executable)) return Reject(EACCES);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return false;
+    struct stat held, named;
+    bool ok = fstat(fd, &held) == 0 && lstat(path, &named) == 0 && S_ISREG(held.st_mode)
+        && held.st_uid == 0 && (held.st_mode & S_IXUSR) && !(held.st_mode & (S_IWGRP | S_IWOTH))
+        && held.st_dev == named.st_dev && held.st_ino == named.st_ino
+        && held.st_mode == named.st_mode && held.st_uid == named.st_uid && held.st_nlink > 0;
+    close(fd);
+    if (!ok) return Reject(EACCES);
+    output->executableDevice = (uint64_t)held.st_dev;
+    output->executableInode = held.st_ino;
+    output->executableMode = held.st_mode;
+    return true;
+}
+
+bool APDaemonPeerEqual(const APDaemonPeerSnapshot *a, const APDaemonPeerSnapshot *b) {
+    if (!a || !b || a->auditToken[5] <= 1 || !a->auditToken[7] || b->auditToken[5] <= 1
+        || !memchr(a->installRoot, 0, sizeof(a->installRoot)) || !a->installRoot[0]
+        || !memchr(b->installRoot, 0, sizeof(b->installRoot))
+        || !memchr(a->executable, 0, sizeof(a->executable)) || !a->executable[0]
+        || !memchr(b->executable, 0, sizeof(b->executable))) return false;
+    return !memcmp(a->auditToken, b->auditToken, sizeof(a->auditToken))
+        && !strcmp(a->installRoot, b->installRoot) && !strcmp(a->executable, b->executable)
+        && a->executableDevice == b->executableDevice && a->executableInode == b->executableInode
+        && a->executableMode == b->executableMode
+        && !memcmp(a->directoryDevices, b->directoryDevices, sizeof(a->directoryDevices))
+        && !memcmp(a->directoryInodes, b->directoryInodes, sizeof(a->directoryInodes))
+        && !memcmp(a->directoryModes, b->directoryModes, sizeof(a->directoryModes));
+}
+
+bool APDaemonPeerRead(int socketFD, const char *installRoot, APDaemonPeerSnapshot *output) {
+    if (!output) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    APDaemonPeerSnapshot *before = calloc(1, sizeof(*before)), *after = calloc(1, sizeof(*after));
+    if (!before || !after) { free(before); free(after); return false; }
+    audit_token_t token = {0}, finalToken = {0};
+    typedef int (*PathForToken)(audit_token_t *, void *, uint32_t);
+    PathForToken pathForToken = (PathForToken)dlsym(RTLD_DEFAULT, "proc_pidpath_audittoken");
+    char path[AP_PROCESS_PATH_BYTES] = {0}, canonical[AP_PROCESS_PATH_BYTES] = {0};
+    bool ok = pathForToken && ReadPeerToken(socketFD, &token)
+        && token.val[1] == 0 && token.val[2] == 0 && token.val[3] == 0 && token.val[4] == 0 && token.val[7]
+        && DaemonFiles(installRoot, before) && pathForToken(&token, path, sizeof(path)) > 0
+        && memchr(path, 0, sizeof(path)) && realpath(path, canonical) && !strcmp(canonical, before->executable)
+        && DaemonFiles(installRoot, after) && ReadPeerToken(socketFD, &finalToken)
+        && !memcmp(&token, &finalToken, sizeof(token));
+    if (ok) {
+        memcpy(before->auditToken, &token, sizeof(token));
+        memcpy(after->auditToken, &finalToken, sizeof(finalToken));
+        memset(path, 0, sizeof(path));
+        memset(canonical, 0, sizeof(canonical));
+        ok = APDaemonPeerEqual(before, after) && pathForToken(&finalToken, path, sizeof(path)) > 0
+            && memchr(path, 0, sizeof(path)) && realpath(path, canonical) && !strcmp(canonical, before->executable);
+    }
+    if (ok) memcpy(output, before, sizeof(*output));
+    Wipe(before, sizeof(*before)); Wipe(after, sizeof(*after)); free(before); free(after);
+    return ok ? true : Reject(EACCES);
+}
+
+bool APDaemonPeerMatches(int socketFD, const APDaemonPeerSnapshot *expected) {
+    if (!expected || !memchr(expected->installRoot, 0, sizeof(expected->installRoot))) return Reject(EINVAL);
+    APDaemonPeerSnapshot *current = calloc(1, sizeof(*current));
+    if (!current) return false;
+    bool ok = APDaemonPeerRead(socketFD, expected->installRoot, current) && APDaemonPeerEqual(expected, current);
+    Wipe(current, sizeof(*current)); free(current);
+    return ok ? true : Reject(ESTALE);
+}
+
+bool APDaemonPeerHasExited(const APDaemonPeerSnapshot *snapshot) {
+    if (!snapshot || snapshot->auditToken[5] <= 1 || !snapshot->auditToken[7]) return false;
+    typedef int (*PathForToken)(audit_token_t *, void *, uint32_t);
+    PathForToken function = (PathForToken)dlsym(RTLD_DEFAULT, "proc_pidpath_audittoken");
+    if (!function) return false;
+    audit_token_t token; memcpy(&token, snapshot->auditToken, sizeof(token));
+    char path[AP_PROCESS_PATH_BYTES] = {0};
+    errno = 0;
+    return function(&token, path, sizeof(path)) <= 0 && errno == ESRCH;
 }

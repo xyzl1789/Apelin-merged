@@ -462,6 +462,8 @@ enum AgentHandler: DomainHandler {
             )
         }
         let handle = await host.registry.create(kind: .agent, owner: .agent, ownerKey: sessionID)
+        await host.registry.petHUDMetadata(handle.taskID, title: title ?? existing?.title,
+                                           project: project.isTemporary ? nil : project.name)
         await host.notices.opened(session: sessionID, task: handle.taskID, headless: open.closeWhenFinished == true)
         // The host's own Confirm decisions (builds, installs, removals) read
         // the mode from the ledger, keyed by the worker's instance.

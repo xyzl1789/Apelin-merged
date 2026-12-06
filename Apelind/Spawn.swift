@@ -104,6 +104,7 @@ func spawnProcess(
     environment: [String],
     channel: Int32,
     identity: SpawnIdentity?,
+    newProcessGroup: Bool = false,
 ) throws -> pid_t {
     guard let canonical = canonicalPath(path), isRootOwnedExecutable(canonical) else {
         throw SpawnError.untrustedExecutable(path)
@@ -129,7 +130,11 @@ func spawnProcess(
     sigemptyset(&noSignal)
     posix_spawnattr_setsigdefault(&attributes, &everySignal)
     posix_spawnattr_setsigmask(&attributes, &noSignal)
-    let flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)
+    var flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)
+    if newProcessGroup {
+        flags |= Int16(POSIX_SPAWN_SETPGROUP)
+        try requireSpawnStep("set process group", posix_spawnattr_setpgroup(&attributes, 0))
+    }
     posix_spawnattr_setflags(&attributes, flags)
 
     if let identity {

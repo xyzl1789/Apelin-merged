@@ -228,6 +228,9 @@ public actor ConsoleRunner {
         guard operation != .agentQueue else {
             throw ApelinError(.denied, "Pending input is managed only in the conversation.")
         }
+        guard operation != .petHUDConfigure, operation != .petHUDStatus else {
+            throw ApelinError(.denied, "桌宠期望与状态只交给设置客户端，控制台不能提交或重放手动点击。")
+        }
         // API configuration is exposed only to the explicit editing form.
         // Console responses are persisted and logged, so never fetch its key.
         guard operation != .agentAPIConfiguration else {

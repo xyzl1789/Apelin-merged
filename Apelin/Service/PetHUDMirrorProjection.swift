@@ -1,30 +1,6 @@
 import ApelinProtocol
 import Foundation
 
-/// 只传状态、短标题及原始 ID，不传正文、思考、参数、路径、凭据或审批决策。
-struct PetHUDMirrorDocument: Encodable, Sendable {
-    var version = 1
-    var epoch: String
-    var sequence: UInt64
-    var observedAt: TimeInterval
-    var connected: Bool
-    var activeWorkCount: Int
-    var sessions: [PetHUDMirrorSession]
-}
-struct PetHUDMirrorSession: Encodable, Equatable, Sendable {
-    struct Approval: Encodable, Equatable, Sendable {
-        var id: String
-        var root: Bool
-        var question: Bool
-    }
-    var sessionID: String
-    var title: String
-    var status: String
-    var working: Bool
-    var project: String?
-    var approval: Approval?
-}
-
 /// 不构造 transcript、附件或消息行；只对生产记录中已接纳的增量事件作轻量归约。
 struct PetHUDMirrorProjection {
     private struct Entry {
