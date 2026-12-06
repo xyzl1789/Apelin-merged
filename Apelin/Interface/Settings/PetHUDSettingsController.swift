@@ -145,6 +145,7 @@ final class PetHUDSettingsController: TableController {
         if lifecycle == PetHUDLifecycleMode.manualOnly.rawValue {
             running.append(Content(id: .manual, title: String(localized: "本轮显示桌宠", table: "PetHUD"), switchOn: manualActivation, available: enabled))
         }
+        // 普通行会创建新 cell；变化行必须重载，不能走要求同一实例的重配置。
         dataSource.update([
             (0, [Content(id: .enabled, title: String(localized: "启用桌宠", table: "PetHUD"), switchOn: enabled), Content(id: .status, title: String(localized: "实际运行状态", table: "PetHUD"), value: statusText)]),
             (1, running),
@@ -157,7 +158,7 @@ final class PetHUDSettingsController: TableController {
                  Content(id: .horizontal, title: String(localized: "水平位置", table: "PetHUD"), value: "\(Int((settings.x * 100).rounded()))%"),
                  Content(id: .vertical, title: String(localized: "垂直位置", table: "PetHUD"), value: "\(Int((settings.y * 100).rounded()))%"),
                  Content(id: .resetPosition, title: "重置位置")])
-        ], reconfigure: true)
+        ], reconfigure: false)
         updatePreview(size: settings.size, fps: settings.fps)
     }
     private func cell(for row: Content) -> UITableViewCell {
@@ -322,7 +323,7 @@ private final class PetHUDChoiceController: TableController {
     required init?(coder _: NSCoder) { fatalError("请指定桌宠选项") }
     override func viewDidLoad() { super.viewDidLoad(); title = choice.title; reloadChoices() }
     @objc private dynamic func reloadChoices() {
-        dataSource.update([(0, choice.options.enumerated().map { Row(id: $0.offset, title: $0.element, selected: choice.selected == $0.offset) })], reconfigure: true)
+        dataSource.update([(0, choice.options.enumerated().map { Row(id: $0.offset, title: $0.element, selected: choice.selected == $0.offset) })], reconfigure: false)
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)

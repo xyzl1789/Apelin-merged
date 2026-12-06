@@ -79,7 +79,8 @@ final class PetStoreController: TableController {
         if rows.isEmpty { rows = [Row(id: "_empty", title: "尚未载入远程角色", detail: "可点“重新读取”连接官方目录；失败不会改动本地角色。")] }
         var sections = [(0, [Row(id: "_status", title: status, detail: PetStoreService.source)]), (1, rows)]
         if !warnings.isEmpty { sections.append((2, warnings.enumerated().map { Row(id: "_warning\($0.offset)", title: $0.element, detail: "原文件保留，未自动清理。") })) }
-        dataSource.update(sections, reconfigure: true)
+        // provider 会创建新 cell；状态与操作变化用重载，不要求返回旧实例。
+        dataSource.update(sections, reconfigure: false)
     }
     @objc private dynamic func reloadCatalog() {
         guard !busy else { return }
