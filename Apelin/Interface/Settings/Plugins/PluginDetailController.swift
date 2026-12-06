@@ -230,7 +230,7 @@ final class PluginDetailController: TableController {
                     try await artifact.finish(); return
                 }
                 let sheet = UIActivityViewController(activityItems: [artifact.url], applicationActivities: nil)
-                let anchor = tableView.cellForRow(at: IndexPath(row: 7, section: 4)) ?? view
+                let anchor = tableView.cellForRow(at: IndexPath(row: 7, section: 4)) ?? tableView
                 sheet.popoverPresentationController?.sourceView = anchor
                 sheet.popoverPresentationController?.sourceRect = anchor.bounds
                 sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in

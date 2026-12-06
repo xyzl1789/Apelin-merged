@@ -302,10 +302,10 @@ actor PluginSupervisor {
     }
 
     func petActions() -> [PluginPetActionSnapshot] {
-        entries.sorted { $0.key < $1.key }.flatMap { identifier, entry in
+        entries.sorted { $0.key < $1.key }.flatMap { identifier, entry -> [PluginPetActionSnapshot] in
             guard !maintenance.contains(identifier), entry.phase == .running, entry.host.gate.isLive,
                   let binding = entry.snapshot?.binding else { return [] }
-            return entry.host.gate.petActionDescriptors().compactMap { data in
+            return entry.host.gate.petActionDescriptors().compactMap { data -> PluginPetActionSnapshot? in
                 guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let id = value["id"] as? String, let title = value["title"] as? String else { return nil }
                 return PluginPetActionSnapshot(binding: binding, identifier: id, title: title, icon: value["icon"] as? String)

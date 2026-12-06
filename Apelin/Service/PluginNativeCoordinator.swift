@@ -266,7 +266,7 @@ final class PluginNativeCoordinator {
 
     private init() {
         permissionObserver = NotificationCenter.default.addObserver(
-            forName: APPluginNativePermissionsDidChangeNotification, object: permissions, queue: .main
+            forName: .APPluginNativePermissionsDidChange, object: permissions, queue: .main
         ) { [weak self] _ in
             // .main 已保证回调队列；同步关闭旧快照，不留 Task 延后撤销的窗口。
             MainActor.assumeIsolated { self?.revokeInvalidGrants() }

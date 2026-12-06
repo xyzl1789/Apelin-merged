@@ -58,7 +58,7 @@ final class PetStoreController: TableController {
         super.viewDidDisappear(animated)
         if isMovingFromParent || navigationController?.isBeingDismissed == true { operation?.cancel() }
     }
-    @objc private dynamic func setBusy(_ value: Bool) {
+    @objc private dynamic func updateBusy(_ value: Bool) {
         busy = value
         navigationItem.rightBarButtonItem?.isEnabled = !value
         navigationItem.leftBarButtonItem = value ? UIBarButtonItem(title: "取消", primaryAction: UIAction { [weak self] _ in self?.operation?.cancel() }) : nil
@@ -85,7 +85,7 @@ final class PetStoreController: TableController {
         guard !busy else { return }
         status = "正在读取官方目录"
         dataSource.beginLoad()
-        setBusy(true)
+        updateBusy(true)
         operation = Task { [weak self] in
             do {
                 let entries = try await PetStoreService.catalog()
@@ -100,7 +100,7 @@ final class PetStoreController: TableController {
             } catch is CancellationError { self?.stale = true; self?.status = "读取已取消，旧目录仅供查看" }
             catch { self?.stale = true; self?.status = "未能重新读取：\(error.localizedDescription)；旧目录仅供查看" }
             self?.operation = nil
-            self?.setBusy(false)
+            self?.updateBusy(false)
         }
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -117,7 +117,7 @@ final class PetStoreController: TableController {
     private func download(_ entry: PetStoreCatalogEntry) {
         guard !busy else { return }
         status = "正在下载并审核“\(entry.name)”"
-        setBusy(true)
+        updateBusy(true)
         operation = Task { [weak self] in
             do {
                 let review = try await PetStoreService.prepare(entry)
@@ -125,13 +125,13 @@ final class PetStoreController: TableController {
                 guard let self else { return }
                 operation = nil
                 status = "下载和校验完成，等待人工确认"
-                setBusy(false)
+                updateBusy(false)
                 guard viewIfLoaded?.window != nil else { return }
                 confirm(review, name: entry.name)
             } catch {
                 self?.operation = nil
                 self?.status = "未安装：\(error.localizedDescription)"
-                self?.setBusy(false)
+                self?.updateBusy(false)
                 if !Task.isCancelled { self?.notice("未能准备角色包", error.localizedDescription) }
             }
         }
@@ -153,7 +153,7 @@ final class PetStoreController: TableController {
     private func install(_ review: PetStoreReview) {
         guard !busy else { return }
         status = "正在提交已审核的角色包"
-        setBusy(true)
+        updateBusy(true)
         // 原子提交开始后不以取消抢先释放 UI；始终等待提交、回读及结果提示。
         navigationItem.leftBarButtonItem = nil
         operation = Task { [weak self] in
@@ -171,7 +171,7 @@ final class PetStoreController: TableController {
             LPNotifyPetAppearanceChanged()
             self?.didUpdate()
             self?.operation = nil
-            self?.setBusy(false)
+            self?.updateBusy(false)
         }
     }
     @objc private dynamic func notice(_ title: String, _ message: String) {

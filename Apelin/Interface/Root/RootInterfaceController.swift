@@ -836,7 +836,7 @@ final class RootInterfaceController: UIViewController {
         let route = { [weak self, weak source] in
             guard let self, let source, navigator.topViewController === source else { return }
             let project = chatController.chat?.projectName
-            let draft = chatController.chat.flatMap { chatRuntime.records[$0.id]?.draft }
+            let draft = self.chatController.chat.flatMap { self.chatRuntime.records[$0.id]?.draft }
             guard draft.map({ !$0.text.isEmpty || !$0.attachments.isEmpty }) == true else {
                 placePluginCreatorDraft(text, project: project)
                 return
