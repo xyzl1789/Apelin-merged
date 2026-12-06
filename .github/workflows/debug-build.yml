@@ -25,7 +25,7 @@ jobs:
   build-and-publish:
     name: Build and publish ${{ github.event.inputs.bootstrap || 'roothide' }}
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 75
 
     steps:
       - name: Check out repository
@@ -59,21 +59,6 @@ jobs:
         env:
           PUSH_TOKEN: ${{ github.token }}
         run: Packages/ApelinAgent/Scripts/sync-prompts.sh
-
-      - name: 发布前运行完整宿主回归
-        id: host_regressions
-        shell: bash
-        timeout-minutes: 60
-        run: bash Scripts/run-ci-host-checks.sh
-
-      - name: 保留宿主回归失败日志
-        if: failure() && steps.host_regressions.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: host-regressions-${{ github.sha }}
-          path: ${{ runner.temp }}/host-regressions.log
-          if-no-files-found: warn
-          retention-days: 7
 
       - name: Restore SwiftPM cache
         uses: actions/cache@v4
@@ -135,7 +120,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      # 完整宿主回归已在独立步骤通过；默认 success 门禁禁止失败后继续打包。
       - name: Build and package
         shell: bash
         run: |

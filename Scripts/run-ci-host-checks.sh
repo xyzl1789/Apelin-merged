@@ -1,5 +1,5 @@
 #!/bin/bash
-# 两条远端构建共用的前置回归；失败不得降级为仅编译或继续发布。
+# 可手动执行的完整宿主回归；失败返回原退出码，不伪装通过。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}"

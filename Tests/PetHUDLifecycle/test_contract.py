@@ -58,7 +58,7 @@ class PetBoundary(unittest.TestCase):
         harness = read("Makefile")
         self.assertIn('python3 -I -B "$(ROOT_DIR)/Tests/PetHUDLifecycle/test_ci_host_gate.py"', harness)
         regression = read("Tests/PetHUDLifecycle/test_ci_host_gate.py")
-        for marker in ("test_failure_preserves_exit_status_and_diagnostics", "test_workflows_gate_packaging_and_publication",
+        for marker in ("test_failure_preserves_exit_status_and_diagnostics", "test_workflows_preserve_original_packaging_path",
                        "test_harness_typecheck_imports_production_native_modules", "test_missing_runner_variable_fails_before_make"):
             self.assertIn(marker, regression)
 

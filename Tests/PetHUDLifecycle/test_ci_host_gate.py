@@ -98,18 +98,23 @@ class CIHostGateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 9, result.stderr)
         self.assertIn("::error title=宿主回归失败", result.stdout)
 
-    def test_workflows_gate_packaging_and_publication(self):
-        for name in ("build-release.yml", "debug-build.yml"):
+    def test_workflows_preserve_original_packaging_path(self):
+        # 用户选择恢复原出包流程；完整 harness 保留手动入口，不冒充已通过。
+        for name, release_marker in (
+            ("build-release.yml", "uses: softprops/action-gh-release@"),
+            ("debug-build.yml", "- name: Create, upload and publish the release"),
+        ):
             with self.subTest(name=name):
                 workflow = (ROOT / ".github/workflows" / name).read_text()
-                gate = workflow.index("id: host_regressions")
                 build = workflow.index("make deb")
-                self.assertLess(gate, build)
-                self.assertIn("run: bash Scripts/run-ci-host-checks.sh", workflow)
+                release = workflow.index(release_marker)
+                self.assertLess(build, release)
+                self.assertIn("SKIP_HARNESS=1", workflow)
+                self.assertNotIn("run-ci-host-checks.sh", workflow)
+                self.assertNotIn("host_regressions", workflow)
                 self.assertNotIn("continue-on-error", workflow)
+                self.assertNotIn("FAST=1", workflow)
                 self.assertNotIn("always()", workflow[workflow.index("- name: Build and package"):build])
-                self.assertIn("steps.host_regressions.outcome == 'failure'", workflow)
-                self.assertIn("${{ runner.temp }}/host-regressions.log", workflow)
 
     def test_harness_typecheck_imports_production_native_modules(self):
         makefile = (ROOT / "Makefile").read_text()
