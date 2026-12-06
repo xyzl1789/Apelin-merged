@@ -582,6 +582,41 @@
         }
       }
     },
+    "未确认角色选择": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
+    "偏好同步未确认成功，请重新读取。桌宠总开关未改变。": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
+    "未能确认恢复": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
+    "%@\n发布后的错误可能已改变覆盖，不能按旧快照重试。": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
+    "未覆盖草稿": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
+    "目标对话已有草稿，创建需求没有写入。请返回创建插件页面重试。": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
+    "设置未写入。请输入 0 至 100 的整数。": {
+      "extractionState": "manual",
+      "shouldTranslate": false,
+      "localizations": {}
+    },
     "未确认设置写入": {
       "extractionState": "manual",
       "localizations": {
