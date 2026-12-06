@@ -93,6 +93,10 @@ func checkRowDelta() {
     for index in all.indices { all[index].text += "！" }
     precondition(ChatRowDelta.changed(rows, all) == [0, 1, 2])
     precondition(ChatRowDelta.changed(rows, all, limit: 2) == nil)
+    let many = (0 ..< 12).map { row(UUID(), "第 \($0) 行") }
+    let grown = many.map { row($0.id, $0.text + "，继续生成") }
+    precondition(ChatRowDelta.changed(many, grown, limit: grown.count) == Array(grown.indices),
+                 "单次批量布局可更新超过四行，结构仍不变")
     let moved = [row(second, "乙"), row(first, "甲"), row(third, "丙")]
     precondition(ChatRowDelta.changed(rows, moved) == nil)
     precondition(ChatRowDelta.changed(rows, Array(rows.dropLast())) == nil)
@@ -115,10 +119,17 @@ func checkDocumentHeights() {
     precondition(ChatRowHeights.height(id: first, text: "丙丁", width: 320, textSize: "large") == nil)
     precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 280, textSize: "large") == nil)
     precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 320, textSize: "accessibilityExtraLarge") == nil)
-    for invalid in [CGFloat(0), -.infinity, .infinity, .nan] {
+    ChatRowHeights.store(0, id: second, text: "空文档", width: 320, textSize: "large")
+    precondition(ChatRowHeights.height(id: second, text: "空文档", width: 320, textSize: "large") == 0)
+    for invalid in [CGFloat(-1), -.infinity, .infinity, .nan] {
         ChatRowHeights.store(invalid, id: second, text: "无效", width: 320, textSize: "large")
     }
     precondition(ChatRowHeights.height(id: second, text: "无效", width: 320, textSize: "large") == nil)
+    for invalidWidth in [CGFloat(0), -1, .infinity, .nan] {
+        ChatRowHeights.store(80, id: second, text: "无效宽度", width: invalidWidth, textSize: "large")
+    }
+    precondition(ChatRowHeights.height(id: second, text: "空文档", width: 320, textSize: "large") == 0,
+                 "无效宽度不能替换原来有效的零高度")
     ChatRowHeights.forget()
     precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 320, textSize: "large") == nil)
     print("通过：文档测高按消息、文本、宽度和动态字体隔离")

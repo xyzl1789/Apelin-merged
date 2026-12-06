@@ -89,6 +89,7 @@ extension ComposerInputView: UITextViewDelegate {
     }
 
     @objc dynamic func textViewDidChange(_ textView: UITextView) {
+        refreshCommandStyle()
         updatePlaceholderAlpha()
         scheduleTextHeightUpdate()
         updateOverflowState()
@@ -164,13 +165,24 @@ extension ComposerInputView: UITextViewDelegate {
     }
 
     @objc dynamic func clearAttributedText() {
-        let currentText = textView.text
-        textView.attributedText = NSAttributedString(
-            string: currentText ?? "",
-            attributes: [
-                .font: UIFont.preferredFont(forTextStyle: .body),
-                .foregroundColor: UIColor.label,
-            ],
-        )
+        refreshCommandStyle()
+    }
+
+    /// 只改属性，不重建 attributedText；保留选区、撤销栈及中文输入法组合文本。
+    func refreshCommandStyle() {
+        guard !refreshingCommandStyle, textView.markedTextRange == nil else { return }
+        refreshingCommandStyle = true
+        defer { refreshingCommandStyle = false }
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.label]
+        let storage = textView.textStorage
+        storage.beginEditing()
+        storage.setAttributes(base, range: NSRange(location: 0, length: storage.length))
+        if let range = commandNameRange?(storage.string), range.location >= 0, range.length > 0,
+           NSMaxRange(range) <= storage.length {
+            storage.addAttributes(ComposerCommandStyle.attributes(font: font), range: range)
+        }
+        storage.endEditing()
+        textView.typingAttributes = base
     }
 }

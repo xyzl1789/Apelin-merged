@@ -28,13 +28,12 @@ enum BuiltInSkills {
         githubActions,
         packageRepository,
         packageDepiction,
+        grillMe,
     ]
 
-    /// Every built-in's name begins `apelin-` (owner, 2026-10-25), so none
-    /// is taken for a user's skill of the same subject. Transcripts,
-    /// memories and project instructions from before name them without it;
-    /// `apelin_skill_read` still finds them by the old name when no skill
-    /// has it now.
+    /// 内置技能通常以 `apelin-` 开头；`grill-me` 保留用户输入时的名称。
+    /// 同名用户技能仍由 SkillCatalog 明确报告冲突，不能覆盖内置技能。
+    /// 旧记录中的不带前缀名称，在没有同名技能时由 legacyNames 解析。
     static let legacyNames: [String: String] = [
         "tweak-development": "apelin-tweak-development",
         "bootstrap-paths": "apelin-bootstrap-paths",

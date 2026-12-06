@@ -64,6 +64,29 @@ int main(void) {
               @"面板方法只接受同步 JSON，异步结果失败关闭");
         [panel stop];
 
+        APPluginRuntime *command = Active(@"ctx.ui.commands.register({name:'echo-args',description:'合成回显',handler:function(x){return {message:x.args};}});");
+        NSDictionary *commandSnapshot = Snapshot(command);
+        Check([commandSnapshot[@"slots"] count] == 1 && [commandSnapshot[@"slots"][0][@"surface"] isEqual:@"command"], @"命令只注册到自有快照，不在注册时调用处理器");
+        NSDictionary *commandResult = Action(command, @"command", @"echo-args", commandSnapshot[@"revision"], @{@"args": @"中文参数 😀"}, &error);
+        Check([commandResult[@"response"][@"message"] isEqual:@"中文参数 😀"], @"发送后有界参数原样进入命令处理器");
+        Check(Action(command, @"command", @"echo-args", commandSnapshot[@"revision"], @{@"args": @"重放"}, &error) == nil, @"旧命令修订不能重放");
+        for (NSDictionary *input in @[@{}, @{@"args": @YES}, @{@"args": @"参数", @"chatID": @"不传会话"}, @{@"args": @"参数", @"ownerVerified": @YES}]) {
+            NSNumber *revision = Snapshot(command)[@"revision"];
+            Check(Action(command, @"command", @"echo-args", revision, input, &error) == nil, @"命令拒绝缺失、错误类型及附带身份");
+            Check([Snapshot(command)[@"revision"] isEqual:revision], @"拒绝的命令输入不消耗合法修订");
+        }
+        Check(Action(command, @"command", @"echo-args", Snapshot(command)[@"revision"], @{@"args": [@"x" stringByPaddingToLength:4097 withString:@"x" startingAtIndex:0]}, &error) == nil, @"命令参数最多4096字节");
+        [command revoke];
+        Check(Action(command, @"command", @"echo-args", @0, @{@"args": @""}, &error) == nil && !command.isRunning, @"撤销后命令立即不可调用");
+        [command stop];
+        BadScript(@"ctx.ui.commands.register({name:'bad/name',handler:function(){}});");
+        BadScript(@"ctx.ui.commands.register({name:'Bad',handler:function(){}});");
+        BadScript(@"try{ctx.ui.commands.register({get name(){return 'getter';},handler:function(){}});}catch(e){}");
+        BadScript(@"ctx.ui.commands.register({name:'escape',handler:function(){},ownerVerified:true});");
+        command = Active(@"ctx.ui.commands.register({name:'evil',handler:function(){return {sendPrompt:'越权'};}});");
+        Check(Action(command, @"command", @"evil", Snapshot(command)[@"revision"], @{@"args": @""}, &error) == nil && !command.isRunning, @"命令返回不能执行提示或审批指令");
+        [command stop];
+
         APPluginRuntime *r = Active(@"let n=0;ctx.ui.composer.setItem({id:'counter',kind:'badge',title:'计数',text:'0',onTap:function(){n++;ctx.ui.composer.setItem({id:'counter',kind:'badge',title:'计数',text:''+n});return {message:'已加一',openPanel:true};}});ctx.ui.settings.addRow({id:'switch',title:'开关',toggleValue:false,onToggle:function(x){ctx.ui.banners.set({id:'state',title:x.value?'已开':'已关'});}});ctx.ui.menus.add({id:'m',slot:'chat.more',title:'菜单',onTap:function(){return '菜单回应';}});ctx.ui.sidebar.setItem({id:'s',title:'侧栏'});ctx.ui.navbar.setItem({id:'n',title:'导航',screen:'ChatController'});ctx.ui.overlays.set({id:'o',title:'浮层',kind:'pill'});");
         NSDictionary *first = Snapshot(r); Check([first[@"slots"] count] == 6, @"六类初始声明进入统一快照");
         NSNumber *initialRevision = first[@"revision"];

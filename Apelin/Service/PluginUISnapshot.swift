@@ -66,3 +66,10 @@ struct PluginUIActionResult: Sendable {
     /// 原生核心已封闭为 title／message／openPanel；不接发送提示、命令或审批指令。
     let responseJSON: String
 }
+
+/// 命令仍绑定本次隔离实例、原生修订和已验证的自有插槽；名称不是权限。
+struct PluginCommandItem: Equatable, Sendable {
+    let binding: AgentPluginBinding
+    let revision: UInt64
+    let item: PluginUIItem
+}

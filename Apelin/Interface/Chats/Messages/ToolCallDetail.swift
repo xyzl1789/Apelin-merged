@@ -96,6 +96,17 @@ struct ToolCallDetail: Equatable {
         self.sections = sections
     }
 
+    /// 仅供限高面板测量：确认硬换行足够后才截断，显示和复制始终用全文。
+    static func sizingText(_ text: String, lines: Int) -> String {
+        guard lines > 0 else { return "" }
+        var breaks = 0
+        for index in text.prefix(4096).indices where text[index].isNewline {
+            breaks += 1
+            if breaks == lines { return String(text[..<index]) }
+        }
+        return text
+    }
+
     /// Everything as one plain text: what VoiceOver reads.
     var text: String {
         sections.map { section in section.name.map { $0 + "\n" + section.value } ?? section.value }

@@ -15,9 +15,24 @@ final class ChatToolCallRow: UIView {
     let stepID: UUID
 
     private var step: ChatMessage
-    /// Scroll offsets survive rebuilding a growing result row.
-    private static var blockOffsets: [String: CGFloat] = [:]
-    private static var blockOffsetOrder: [String] = []
+    private struct SectionID: Hashable {
+        let name: String?
+        let isResult: Bool
+        var occurrence = 0
+        let maximumHeight: CGFloat
+    }
+
+    private struct BlockID: Hashable {
+        let call: UUID
+        let section: SectionID
+    }
+
+    /// 只跨卸载或重新展开保存读点；挂载时由原滚动视图保有手势和惯性。
+    private static var blockOffsets: [BlockID: CGFloat] = [:]
+    private static var blockOffsetOrder: [BlockID] = []
+    private let measuring: Bool
+    private var sectionOrder: [SectionID] = []
+    private var sectionViews: [SectionID: ToolCallSectionView] = [:]
     private let line = UIControl()
     private let icon = UIImageView()
     private let titleLabel = UILabel()
@@ -57,9 +72,10 @@ final class ChatToolCallRow: UIView {
         }
     }
 
-    init(step: ChatMessage) {
+    init(step: ChatMessage, measuring: Bool = false) {
         stepID = step.id
         self.step = step
+        self.measuring = measuring
         super.init(frame: .zero)
 
         line.isAccessibilityElement = false
@@ -148,7 +164,12 @@ final class ChatToolCallRow: UIView {
     /// says changes in place, and a call the reader opened stays open.
     func show(_ step: ChatMessage) {
         let shape = ChatMessageShape(step)
-        guard shape != shownShape else { return }
+        guard shape != shownShape else {
+            if measuring, showsBody {
+                updateBody(Self.sections(for: step))
+            }
+            return
+        }
         shownShape = shape
         self.step = step
         configure(step)
@@ -176,59 +197,95 @@ final class ChatToolCallRow: UIView {
         reasonLabel.text = showsReason ? reason : nil
         reasonLabel.isHidden = !showsReason
         showsBody = ChatTraceExpansion.isExpanded(call: step.id)
-        rebuildBody(step)
+        updateBody(showsBody ? Self.sections(for: step) : [])
         if animated {
             animateBody()
         }
         updateAccessibility()
     }
 
-    /// The sections under the line: each argument by name, then the result.
-    /// A call not opened has none, so it measures as its line alone.
-    // 量尺寸和显示用的是不同视图，但解码的是同一批 sections。只留最近一次
-    // 调用的缓存，连同 payload 一起比较，好挡住迟到的结果。
-    private static var lastSections: (shape: ChatMessageShape, values: [ToolCallDetail.Section])?
+    /// 显示和测量共用最近几次调用的解码结果，不用大段输出作哈希键。
+    private struct DecodedSections {
+        let title: String
+        let detail: String
+        let tool: String?
+        let values: [ToolCallDetail.Section]
+    }
+
+    private static var decoded: [UUID: DecodedSections] = [:]
+    private static var decodedOrder: [UUID] = []
 
     private static func sections(for step: ChatMessage) -> [ToolCallDetail.Section] {
-        let shape = ChatMessageShape(step)
-        if let cached = lastSections, cached.shape == shape { return cached.values }
+        if let entry = decoded[step.id], entry.detail == step.detail,
+           entry.title == step.text, entry.tool == step.tool {
+            return entry.values
+        }
         let values = ToolCallSections.sections(of: step)
-        lastSections = (shape, values)
+        if decoded[step.id] == nil {
+            if decodedOrder.count >= 8 { decoded[decodedOrder.removeFirst()] = nil }
+            decodedOrder.append(step.id)
+        }
+        decoded[step.id] = DecodedSections(title: step.text, detail: step.detail, tool: step.tool, values: values)
         return values
     }
 
-    private func rebuildBody(_ step: ChatMessage) {
-        for view in body.arrangedSubviews {
-            body.removeArrangedSubview(view)
-            view.removeFromSuperview()
+    private func updateBody(_ sections: [ToolCallDetail.Section]) {
+        var counts: [SectionID: Int] = [:]
+        let nextOrder = sections.map { section in
+            let key = SectionID(
+                name: section.name,
+                isResult: section.isResult,
+                maximumHeight: section.kind == .command ? Style.commandHeightLimit : Style.blockHeightLimit,
+            )
+            let occurrence = counts[key, default: 0]
+            counts[key] = occurrence + 1
+            var id = key
+            id.occurrence = occurrence
+            return id
         }
-        body.layer.removeAllAnimations()
-        body.alpha = 1
-        body.transform = .identity
-        if showsBody {
-            for (index, section) in Self.sections(for: step).enumerated() {
-                // New output can arrive while the reader is part-way through
-                // the old result; restore that block's previous position.
-                let sectionView = ToolCallSectionView(
-                    section: section,
-                    maximumBlockHeight: section.kind == .command
-                        ? Style.commandHeightLimit
-                        : Style.blockHeightLimit,
-                )
-                let key = "\(step.id.uuidString)#\(index)"
-                if let offset = Self.blockOffsets[key] {
-                    sectionView.restoreBlockScroll(to: offset)
+        if sectionOrder != nextOrder {
+            let edits = nextOrder.difference(from: sectionOrder).inferringMoves()
+            for edit in edits.removals {
+                guard case let .remove(_, id, movedTo) = edit, let view = sectionViews[id] else { continue }
+                body.removeArrangedSubview(view)
+                if movedTo == nil {
+                    view.removeFromSuperview()
+                    sectionViews[id] = nil
                 }
-                sectionView.onBlockScroll = { offset in
-                    Self.rememberBlockOffset(offset, key: key)
-                }
-                body.addArrangedSubview(sectionView)
+            }
+            for edit in edits.insertions {
+                guard case let .insert(index, id, _) = edit else { continue }
+                let view = sectionViews[id] ?? makeSectionView(sections[index], id: id)
+                body.insertArrangedSubview(view, at: index)
+                sectionViews[id] = view
+            }
+            sectionOrder = nextOrder
+        }
+        for (id, section) in zip(nextOrder, sections) {
+            sectionViews[id]?.configure(section)
+        }
+        let hidesBody = sections.isEmpty
+        if body.isHidden != hidesBody {
+            body.isHidden = hidesBody
+            body.snp.updateConstraints { make in
+                make.top.equalTo(line.snp.bottom).offset(hidesBody ? 0 : Style.bodySpacing)
+            }
+            if hidesBody {
+                body.layer.removeAllAnimations()
+                body.alpha = 1
+                body.transform = .identity
             }
         }
-        body.isHidden = body.arrangedSubviews.isEmpty
-        body.snp.updateConstraints { make in
-            make.top.equalTo(line.snp.bottom).offset(body.isHidden ? 0 : Style.bodySpacing)
+    }
+
+    private func makeSectionView(_ section: ToolCallDetail.Section, id: SectionID) -> ToolCallSectionView {
+        let view = ToolCallSectionView(section: section, maximumBlockHeight: id.maximumHeight, measuring: measuring)
+        if !measuring {
+            let key = BlockID(call: step.id, section: id)
+            if let offset = Self.blockOffsets[key] { view.restoreBlockScroll(to: offset) }
+            view.onBlockScroll = { offset in Self.rememberBlockOffset(offset, key: key) }
         }
+        return view
     }
 
     /// The sections arriving, as aimini unfolds them: they fade in and
@@ -292,7 +349,7 @@ final class ChatToolCallRow: UIView {
         onToggle?()
     }
 
-    private static func rememberBlockOffset(_ offset: CGFloat, key: String) {
+    private static func rememberBlockOffset(_ offset: CGFloat, key: BlockID) {
         if blockOffsets[key] == nil {
             blockOffsetOrder.append(key)
         }

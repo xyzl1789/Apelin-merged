@@ -17,6 +17,7 @@ BOOL APPluginOnlyKeys(NSDictionary *value, NSArray<NSString *> *keys);
 BOOL APPluginSchema(NSDictionary *schema, NSUInteger depth);
 BOOL APPluginMatchesSchema(id value, NSDictionary *schema, NSUInteger depth);
 BOOL APPluginUISpec(NSDictionary *value, NSString *surface);
+BOOL APPluginUIInput(NSDictionary *value, NSString *surface);
 BOOL APPluginUIResponse(NSDictionary *value);
 BOOL APPluginUISnapshotObject(NSDictionary *value, NSString *identifier, NSString *digest);
 @interface APPreparedPlugin (NativeCore)

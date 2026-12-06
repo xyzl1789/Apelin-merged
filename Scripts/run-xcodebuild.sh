@@ -22,7 +22,8 @@ else
 fi
 
 error_pattern='(^|[[:space:]])error:|^\*\* (BUILD|TEST|ARCHIVE|CLEAN|ANALYZE) FAILED \*\*|^Testing failed:|^Failing tests:'
-error_lines="$(grep -En "$error_pattern" "$log" 2>/dev/null || true)"
+# Swift 诊断中的源码和指示线仍原样显示，但源码参数 error: 不是编译错误。
+error_lines="$(grep -En "$error_pattern" "$log" 2>/dev/null | grep -Ev '^[0-9]+:[[:space:]]*([0-9]+[[:space:]]*)?\|' || true)"
 
 if [[ "$xcode_status" -ne 0 ]]; then
     echo "error: [$label] xcodebuild failed (exit status $xcode_status)" >&2

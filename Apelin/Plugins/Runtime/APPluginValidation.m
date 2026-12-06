@@ -340,6 +340,7 @@ BOOL APPluginUISpec(NSDictionary *v, NSString *surface) {
         @"composer": @[@"kind", @"text", @"progress", @"color", @"symbol"],
         @"banner": @[@"detail", @"color", @"actionTitle"],
         @"menu": @[@"slot", @"operation", @"symbol"],
+        @"command": @[],
         @"settings": @[@"operation", @"section", @"detail", @"toggleValue", @"symbol"],
         @"sidebar": @[@"subtitle", @"symbol"],
         @"navbar": @[@"screen", @"position", @"kind", @"text", @"progress", @"symbol", @"color"],
@@ -350,6 +351,14 @@ BOOL APPluginUISpec(NSDictionary *v, NSString *surface) {
     NSArray *keys = [@[@"id", @"title", @"order"] arrayByAddingObjectsFromArray:extra];
     if (!APPluginOnlyKeys(v, keys) || !PropertyName(v[@"id"]) || !APPluginText(v[@"id"], 64, NO) ||
         !APPluginText(v[@"title"], 256, NO)) return NO;
+    if ([surface isEqual:@"command"]) {
+        NSString *name = v[@"id"];
+        for (NSUInteger i = 0; i < name.length; i++) {
+            unichar c = [name characterAtIndex:i];
+            BOOL letter = c >= 'a' && c <= 'z';
+            if (!letter && (!i || !((c >= '0' && c <= '9') || c == '-' || c == '_'))) return NO;
+        }
+    }
     for (NSString *key in @[@"kind", @"text", @"detail", @"subtitle", @"actionTitle", @"symbol", @"color", @"slot", @"operation", @"section", @"screen", @"position", @"anchor"]) {
         if (v[key] && !APPluginText(v[key], [@[@"text", @"detail", @"subtitle"] containsObject:key] ? 2048 : 256, YES)) return NO;
     }
@@ -372,6 +381,15 @@ BOOL APPluginUISpec(NSDictionary *v, NSString *surface) {
     if (v[@"height"] && ([v[@"height"] doubleValue] < 44 || [v[@"height"] doubleValue] > 120)) return NO;
     return YES;
 }
+BOOL APPluginUIInput(NSDictionary *v, NSString *surface) {
+    if ([surface isEqual:@"command"]) {
+        return APPluginOnlyKeys(v, @[@"args"]) && v.count == 1 && APPluginText(v[@"args"], 4096, YES);
+    }
+    if ([surface isEqual:@"settingsToggle"]) {
+        return APPluginOnlyKeys(v, @[@"value"]) && v.count == 1 && Bool(v[@"value"]);
+    }
+    return APPluginOnlyKeys(v, @[]);
+}
 BOOL APPluginUIResponse(NSDictionary *v) {
     if (!APPluginOnlyKeys(v, @[@"title", @"message", @"openPanel"])) return NO;
     for (NSString *key in @[@"title", @"message"]) if (v[key] && !APPluginText(v[key], [key isEqual:@"title"] ? 256 : 4096, YES)) return NO;
@@ -391,6 +409,7 @@ BOOL APPluginUISnapshotObject(NSDictionary *v, NSString *identifier, NSString *d
         BOOL hasToggle = [item[@"hasToggle"] boolValue];
         if (!APPluginUISpec(plain, item[@"surface"]) || (hasToggle && (![item[@"surface"] isEqual:@"settings"] || !Bool(item[@"toggleValue"]))) ||
             (item[@"toggleValue"] && (![item[@"surface"] isEqual:@"settings"] || !Bool(item[@"toggleValue"])))) return NO;
+        if ([item[@"surface"] isEqual:@"command"] && (![item[@"hasTap"] boolValue] || hasToggle)) return NO;
         NSArray *key = @[item[@"surface"], item[@"id"]];
         if ([seen containsObject:key]) return NO;
         [seen addObject:key];

@@ -452,6 +452,8 @@ check:
 # module maps; passing those too redefines every C module, so they are left
 # out.
 harness:
+	@python3 -I -B "$(ROOT_DIR)/Tests/BuildLog/test_run_xcodebuild.py"
+	@python3 -I -B "$(ROOT_DIR)/Tests/UpstreamFusion/test_contract.py"
 	@python3 -I -B "$(ROOT_DIR)/Tests/PetHUDLifecycle/test_ci_host_gate.py"
 	@python3 -I -B "$(ROOT_DIR)/Tests/BackgroundKeepAlive/test_contract.py"
 	@bash "$(ROOT_DIR)/Scripts/test-team-brief.sh"

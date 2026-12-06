@@ -16,6 +16,9 @@ class ComposerInputView: ComposerSectionView {
 
     let elementClipper = UIView()
 
+    /// 高亮范围由本输入框的命令表提供，不改文字或执行任何命令。
+    var commandNameRange: ((String) -> NSRange?)?
+    var refreshingCommandStyle = false
     let textView = TextEditorView()
     let placeholderLabel = UILabel()
     var textMeasuredWidth: CGFloat?
@@ -249,6 +252,7 @@ class ComposerInputView: ComposerSectionView {
 
     func set(text: String) {
         textView.text = text
+        refreshCommandStyle()
         updatePlaceholderAlpha()
         switchToRequiredStatus()
         updateTextHeight()

@@ -167,7 +167,7 @@ int main(int argc, const char *argv[]) {
         Require(store != nil && !error, @"插件存储准备");
         NSDictionary *manifest = @{@"schemaVersion": @1, @"id": @"com.xyzl.fixture", @"name": @"宿主隔离夹具", @"version": @"1.0",
             @"ui": @{@"entry": @"ui/index.html"}, @"contributes": @{@"tools": @YES, @"hooks": @[@"PreToolUse"], @"ui": @YES, @"quota": @YES}, @"permissions": @[@"tools.register", @"hooks.PreToolUse", @"ui.register", @"quota.refresh"]};
-        NSString *source = @"module.exports=function(ctx){ctx.tools.register({name:'echo',description:'回显',parameters:{type:'object',properties:{text:{type:'string'}},required:['text']},handler:async a=>{if(a.text==='额度'){const p=ctx.quota.refresh({provider:'fixture'});const q=await p;return q.outcome;}if(a.text==='忙循环'){while(true){}}return {text:a.text,isError:false};}});ctx.hooks.on('PreToolUse',()=>({block:true,reason:'夹具阻断'}));ctx.ui.onMessage((method,payload)=>method==='echo'?{echo:payload}:null);let n=0;ctx.ui.sidebar.setItem({id:'counter',title:'计数',onTap:function(){n++;ctx.ui.sidebar.setItem({id:'counter',title:'计数',subtitle:''+n});return '点击成功';}});ctx.ui.settings.addRow({id:'toggle',title:'开关',toggleValue:false,onToggle:function(){}});};";
+        NSString *source = @"module.exports=function(ctx){ctx.tools.register({name:'echo',description:'回显',parameters:{type:'object',properties:{text:{type:'string'}},required:['text']},handler:async a=>{if(a.text==='额度'){const p=ctx.quota.refresh({provider:'fixture'});const q=await p;return q.outcome;}if(a.text==='忙循环'){while(true){}}return {text:a.text,isError:false};}});ctx.hooks.on('PreToolUse',()=>({block:true,reason:'夹具阻断'}));ctx.ui.onMessage((method,payload)=>method==='echo'?{echo:payload}:null);ctx.ui.commands.register({name:'echo-args',description:'回显参数',handler:function(x){return {message:x.args};}});let n=0;ctx.ui.sidebar.setItem({id:'counter',title:'计数',onTap:function(){n++;ctx.ui.sidebar.setItem({id:'counter',title:'计数',subtitle:''+n});return '点击成功';}});ctx.ui.settings.addRow({id:'toggle',title:'开关',toggleValue:false,onToggle:function(){}});};";
         APPreparedPlugin *prepared = APPreparePluginWithPanelFiles(Text(manifest), source,
             @{@"ui/index.html": [@"<!doctype html><title>测试</title>" dataUsingEncoding:NSUTF8StringEncoding]}, &error);
         Require(prepared != nil && !error, @"准备固定字节插件");
@@ -199,7 +199,12 @@ int main(int argc, const char *argv[]) {
         Require([hook[@"blocked"] isEqual:@YES] && [hook[@"annotations"] count] == 1 && !error, @"钩子仅返回有来源的阻断数据");
         Require([client validateRunning:&error] && !error, @"真实资源与内核身份可采样");
         NSDictionary *ui = APPluginDecodeJSON([[client readUISnapshot:&error] dataUsingEncoding:NSUTF8StringEncoding]);
-        Require(ui && !error && [ui[@"slots"] count] == 2 && APPluginUISnapshotObject(ui, record.identifier, record.reviewDigest), @"真实认证通道查询界面快照，不靠未认证磁盘文件");
+        Require(ui && !error && [ui[@"slots"] count] == 3 && APPluginUISnapshotObject(ui, record.identifier, record.reviewDigest), @"真实认证通道查询界面快照，不靠未认证磁盘文件");
+        NSDictionary *uiCommand = APPluginDecodeJSON([[client invokeUI:@"command" target:@"echo-args" revision:[ui[@"revision"] unsignedLongLongValue] payloadJSON:@"{\"args\":\"真实命令参数\"}" error:&error] dataUsingEncoding:NSUTF8StringEncoding]);
+        Require(uiCommand && !error && [uiCommand[@"response"][@"message"] isEqual:@"真实命令参数"], @"真实客户端至隔离子宿主命令参数往返");
+        ui = uiCommand[@"snapshot"];
+        Require(![client invokeUI:@"command" target:@"echo-args" revision:[ui[@"revision"] unsignedLongLongValue] payloadJSON:@"{\"args\":\"参数\",\"sessionID\":\"伪造\"}" error:&error] && error, @"父端发送帧前拒绝命令附带会话身份");
+        Require([client validateRunning:&error] && !error, @"非法命令输入没有破坏已认证实例");
         error = nil;
         Require(![client invokeUIPanelMessage:@"echo" payloadJSON:@"{" error:&error] && error, @"父端拒绝无效面板 JSON 且不发送帧");
         error = nil;

@@ -40,7 +40,7 @@ final class ComposerCommandMenu: UIView {
     }
 
     func show(_ commands: [ComposerCommand]) {
-        let changed = commands.map(\.id) != self.commands.map(\.id)
+        let changed = commands != self.commands
         self.commands = commands
         if changed {
             tableView.reloadData()
@@ -95,7 +95,7 @@ private final class CommandCell: UITableViewCell {
 
         nameLabel.font = .preferredFont(forTextStyle: .subheadline)
         nameLabel.adjustsFontForContentSizeCategory = true
-        nameLabel.textColor = .tintColor
+        nameLabel.textColor = ComposerCommandStyle.color
         nameLabel.setContentHuggingPriority(.required, for: .horizontal)
         nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -126,9 +126,9 @@ private final class CommandCell: UITableViewCell {
     func show(_ command: ComposerCommand) {
         nameLabel.text = command.display
         summaryLabel.text = command.summary
-        kindLabel.text = command.kind == .skill ? String(localized: "Skill") : nil
-        kindLabel.isHidden = command.kind != .skill
-        let kind = command.kind == .skill ? String(localized: "Skill") : String(localized: "Command")
+        kindLabel.text = command.kind == .skill ? String(localized: "Skill") : command.kind == .plugin ? "插件" : nil
+        kindLabel.isHidden = command.kind == .action
+        let kind = command.kind == .skill ? String(localized: "Skill") : command.kind == .plugin ? "插件命令" : String(localized: "Command")
         accessibilityLabel = [command.display, command.summary, kind].joined(separator: ", ")
         setNeedsLayout()
     }

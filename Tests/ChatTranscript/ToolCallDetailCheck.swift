@@ -56,5 +56,21 @@ func checkToolCallDetail() {
     )
     precondition(coloured.sections.last?.value == "error: no such file",
                  "escape sequences are dropped: \(coloured.sections.last?.value ?? "nil")")
+    // 测量使用原文的安全前缀，不因长日志、组合字符或 CRLF 改写显示内容。
+    precondition(ToolCallDetail.sizingText("", lines: 3).isEmpty)
+    precondition(ToolCallDetail.sizingText("甲乙", lines: 0).isEmpty)
+    precondition(ToolCallDetail.sizingText("甲乙", lines: 3) == "甲乙")
+    precondition(ToolCallDetail.sizingText("甲\n乙\n丙\n丁", lines: 2) == "甲\n乙")
+    precondition(ToolCallDetail.sizingText("甲\r\n乙\r\n丙", lines: 2) == "甲\r\n乙")
+    precondition(ToolCallDetail.sizingText("👨‍👩‍👧‍👦\ne\u{301}\n尾", lines: 2) == "👨‍👩‍👧‍👦\ne\u{301}")
+    let log = String(repeating: "输出\n", count: 20_000)
+    precondition(ToolCallDetail.sizingText(log, lines: 3) == "输出\n输出\n输出")
+    precondition(log.hasSuffix("输出\n"), "测量前缀不改变原文")
+    let unbroken = String(repeating: "x", count: 20_000)
+    precondition(ToolCallDetail.sizingText(unbroken, lines: 3) == unbroken,
+                 "没有足够硬换行时仍交给限行标签测高")
+    let lateBreaks = String(repeating: "x", count: 4096) + "\n甲\n乙\n"
+    precondition(ToolCallDetail.sizingText(lateBreaks, lines: 2) == lateBreaks,
+                 "前缀扫描有界，不能擅自丢掉未扫描部分")
     print("ok: a call in the trace reads as its arguments by name and its result, strings as themselves")
 }

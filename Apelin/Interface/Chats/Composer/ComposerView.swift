@@ -34,7 +34,7 @@ class ComposerView: ComposerSectionView {
     let mentionMenu = ComposerMentionMenu()
     /// What the menus list, filled by the conversation once it knows which
     /// project it is in.
-    let commands = ComposerCommandCatalog(
+    let commands = ComposerCommandTable(
         actions: [CompactCommand(), UsageCommand(), InitProjectCommand()],
     )
     /// The project's file paths, relative to its root; nil until read.
@@ -73,8 +73,6 @@ class ComposerView: ComposerSectionView {
     var onModeChanged: ((ComposerMode) -> Void)?
     /// A command that the app runs itself was chosen.
     var onRunCommand: ((ComposerActionCommand, String) -> Void)?
-    /// A skill was chosen: its name, and the arguments typed after the slash.
-    var onRunSkill: ((AgentSkill, String) -> Void)?
 
     let spacing: CGFloat = 10
 
@@ -184,6 +182,8 @@ class ComposerView: ComposerSectionView {
             menu.isHidden = true
         }
         commandMenu.onPick = { [weak self] command in self?.pick(command) }
+        inputEditor.commandNameRange = { [weak self] text in self?.commands.leading(in: text)?.nameRange }
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshPluginCommands), name: .apelinPluginUIChanged, object: nil)
         mentionMenu.onPick = { [weak self] path in self?.pick(path) }
 
         addSubview(rewriteBar)
@@ -459,19 +459,27 @@ class ComposerView: ComposerSectionView {
         return .ready(files: composerMatchingFiles(files, query: query))
     }
 
-    /// A row was chosen: a command runs, a file closes the mention.
+    /// 点选动作仍立即执行；技能和插件只填入草稿，保留附件、参数和草稿身份。
     private func pick(_ command: ComposerCommand) {
-        switch command.kind {
+        guard let current = commands.matching("").first(where: { $0.name == command.name && $0.kind == command.kind }) else { return }
+        switch current.kind {
         case .action:
-            guard let action = commands.action(named: command.name) else { return }
-            onRunCommand?(action, commandArguments(for: command))
-        case .skill:
-            guard let skill = commands.skill(named: command.name) else { return }
-            onRunSkill?(skill, commandArguments(for: command))
+            guard let action = commands.action(named: current.name) else { return }
+            onRunCommand?(action, commandArguments(for: current))
+            resetValues()
+        case .skill, .plugin:
+            let updated = ComposerCommandParser.applying(name: current.name, to: draft.text)
+            currentDraft.text = updated
+            inputEditor.set(text: updated)
+            inputEditor.textView.selectedRange = NSRange(location: updated.utf16.count, length: 0)
+            publishNewEditorStatus()
+            beginEditing()
         }
-        // Choosing a command takes the draft: it was the command being named,
-        // and what is left of it is not a message.
-        resetValues()
+        refreshMenus()
+    }
+
+    @objc(apelin_refreshComposerPluginCommands) private dynamic func refreshPluginCommands() {
+        inputEditor.refreshCommandStyle()
         refreshMenus()
     }
 
@@ -496,6 +504,7 @@ class ComposerView: ComposerSectionView {
     /// The skills the agent reports, for the command menu's second half.
     func setSkills(_ skills: [AgentSkill]) {
         commands.setSkills(skills)
+        inputEditor.refreshCommandStyle()
         refreshMenus()
     }
 

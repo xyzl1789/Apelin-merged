@@ -20,7 +20,7 @@ enum ChatRowHeights {
     }
 
     static func store(_ height: CGFloat, id: UUID, text: String, width: CGFloat, textSize: String) {
-        guard height.isFinite, height > 0 else { return }
+        guard height.isFinite, height >= 0, width.isFinite, width > 0 else { return }
         if heights[id] == nil, heights.count >= capacity {
             heights.removeAll(keepingCapacity: true)
         }

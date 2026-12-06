@@ -67,6 +67,27 @@ struct SkillListingTests {
     }
 
     @Test
+    func `grill-me 保留内置身份并报告用户同名冲突`() throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let directory = home.dataRoot.skills.appendingPathComponent("grill-me", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("SKILL.md")
+        let userText = "---\nname: grill-me\ndescription: 用户同名技能\n---\n不能覆盖内置技能。"
+        try userText.write(to: file, atomically: true, encoding: .utf8)
+        let catalog = SkillCatalog.load(userDirectory: home.dataRoot.skills)
+        let matches = catalog.skills.filter { $0.name == "grill-me" }
+        #expect(matches.count == 1)
+        let builtIn = try #require(matches.first)
+        #expect(!builtIn.isUserSkill)
+        #expect(builtIn.body.contains("一次只问一个问题"))
+        #expect(builtIn.body.contains("推荐不是决定"))
+        #expect(builtIn.body.contains("$ARGUMENTS"))
+        #expect(catalog.diagnostics.contains { $0.location == "grill-me" && $0.message.contains("built-in") })
+        #expect(try String(contentsOf: file, encoding: .utf8) == userText)
+    }
+
+    @Test
     func `a location is the folder of a SKILL.md, else the file, and nothing outside`() {
         let root = "/data/skills"
         #expect(SkillCatalog.location(of: "/data/skills/a/SKILL.md", in: root) == "a")

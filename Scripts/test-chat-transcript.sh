@@ -133,6 +133,12 @@ xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     "${objects[@]}" "${sources[@]}" -o "$work/chat-transcript"
 "$work/chat-transcript"
 
+# 统一命令解析只依赖 Foundation，不引入 UIKit 或插件宿主。
+xcrun --sdk macosx swiftc -swift-version 5 \
+    "$root/Apelin/Interface/Chats/Composer/Commands/ComposerCommandParser.swift" \
+    "$root/Tests/ComposerCommandParser/main.swift" -o "$work/composer-command-parser"
+"$work/composer-command-parser"
+
 # The model picker shares its first read with the automatic selection check.
 # This harness needs Foundation alone and also runs on-device with swiftc.
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \

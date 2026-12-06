@@ -83,6 +83,49 @@ final class PluginUISlotManager: NSObject {
         }
     }
 
+    /// 同名的多个插件一律不参与匹配，避免按加载先后执行另一插件。
+    var commands: [PluginCommandItem] {
+        let candidates = items("command").filter { $0.1.hasTap }.map {
+            PluginCommandItem(binding: $0.0.binding, revision: $0.0.revision, item: $0.1)
+        }
+        let groups = Dictionary(grouping: candidates, by: { $0.item.id.lowercased() })
+        return groups.values.compactMap { $0.count == 1 ? $0.first : nil }
+            .sorted { $0.item.id < $1.item.id }
+    }
+
+    /// 只有用户真正发送命令后才执行；不附带会话、路径、页面内容或审批信息。
+    @discardableResult
+    func performCommand(_ command: PluginCommandItem, arguments: String, from presenter: UIViewController,
+                        completion: @escaping @MainActor (Bool) -> Void) -> Bool {
+        let id = command.binding.instanceID
+        guard arguments.utf8.count <= 4096, canInteract, !pending.contains(id), jobs.count < 4,
+              let current = current(command.binding), current.revision == command.revision,
+              current.slots.contains(command.item), command.item.surface == "command", command.item.hasTap,
+              safePresenter(presenter) != nil,
+              let data = try? JSONSerialization.data(withJSONObject: ["args": arguments]),
+              let payload = String(data: data, encoding: .utf8) else { return false }
+        pending.insert(id); changed()
+        jobs[id] = Task { [weak self, weak presenter] in
+            guard let self else { completion(false); return }
+            var succeeded = false
+            defer { jobs.removeValue(forKey: id); pending.remove(id); changed(); completion(succeeded) }
+            do {
+                guard canInteract, self.current(command.binding)?.revision == command.revision,
+                      safePresenter(presenter) != nil else { return }
+                let result = try await PluginSupervisor.shared.invokeUI(command.binding, revision: command.revision,
+                    surface: "command", target: command.item.id, payloadJSON: payload)
+                guard !Task.isCancelled, canInteract, let latest = self.current(command.binding),
+                      latest.revision == result.instance.revision else { return }
+                succeeded = true
+                showResponse(result.responseJSON, binding: command.binding, from: presenter)
+            } catch {
+                guard canInteract, self.current(command.binding) != nil else { return }
+                showNotice("插件命令未完成", message: "实例已失效或调用被拒绝，不会自动重试。", from: presenter)
+            }
+        }
+        return true
+    }
+
     func perform(_ instance: PluginUIInstance, item: PluginUIItem, value: Bool? = nil, from presenter: UIViewController? = nil) {
         let id = instance.binding.instanceID
         guard canInteract, !pending.contains(id), jobs.count < 4,

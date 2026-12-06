@@ -248,7 +248,7 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
         ![_prepared.requestedCapabilities containsObject:@"ui.register"]) return NO;
     NSDictionary *parsed = APPluginParseJSON(spec, nil);
     if (![parsed isKindOfClass:NSDictionary.class] || !APPluginText(parsed[@"id"], 64, NO) ||
-        ![@[@"composer", @"banner", @"menu", @"settings", @"sidebar", @"navbar", @"overlay"] containsObject:surface]) return NO;
+        ![@[@"composer", @"banner", @"menu", @"command", @"settings", @"sidebar", @"navbar", @"overlay"] containsObject:surface]) return NO;
     NSString *key = [NSString stringWithFormat:@"%@:%@", surface, parsed[@"id"]];
     NSDictionary *old = _uiSlots[key];
     if ([operation isEqual:@"remove"]) {
@@ -533,12 +533,11 @@ static bool Terminate(JSContextRef ctx, void *pointer) {
         }
         BOOL toggle = [surface isEqual:@"settingsToggle"];
         NSString *baseSurface = toggle ? @"settings" : surface;
-        if (![@[@"composer", @"banner", @"menu", @"settings", @"sidebar", @"navbar", @"overlay"] containsObject:baseSurface]) {
+        if (![@[@"composer", @"banner", @"menu", @"command", @"settings", @"sidebar", @"navbar", @"overlay"] containsObject:baseSurface]) {
             APPluginReject(error, APPluginUnknownHandler); return nil;
         }
         NSDictionary *input = value[@"input"];
-        if (!APPluginOnlyKeys(input, toggle ? @[@"value"] : @[]) ||
-            (toggle && (input.count != 1 || CFGetTypeID((__bridge CFTypeRef)input[@"value"]) != CFBooleanGetTypeID()))) {
+        if (!APPluginUIInput(input, surface)) {
             APPluginReject(error, APPluginInvalidJSON); return nil;
         }
         NSString *key = [NSString stringWithFormat:@"%@:%@", baseSurface, value[@"target"]];

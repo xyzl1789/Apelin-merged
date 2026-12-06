@@ -144,7 +144,7 @@ struct SkillAndPromptTests {
         for name in ["apelin-tweak-development", "apelin-bootstrap-paths", "apelin-tweak-runtime", "apelin-preference-bundle",
                      "apelin-project-description", "apelin-external-build", "apelin-packaging-and-install",
                      "apelin-package-dependencies", "apelin-crash-triage", "apelin-icli", "apelin-frida-debugging", "apelin-device-executables",
-                     "apelin-package-depiction", "apelin-github-actions", "apelin-reverse-analysis"]
+                     "apelin-package-depiction", "apelin-github-actions", "apelin-reverse-analysis", "grill-me"]
         {
             #expect(names.contains(name), "no built-in skill \(name)")
             #expect(prompt.contains("<skill name=\"\(name)\">"), "the prompt does not list \(name)")

@@ -338,11 +338,9 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
 - (NSString *)invokeUI:(NSString *)surface target:(NSString *)target revision:(uint64_t)revision payloadJSON:(NSString *)payload error:(NSError **)error {
     if (error) *error = nil;
     NSDictionary *input = APPluginParseJSON(payload, error);
-    BOOL toggle = [surface isEqual:@"settingsToggle"];
     if (![_record.requestedCapabilities containsObject:@"ui.register"] || revision >= 1000000000 ||
         !APPluginText(surface, 32, NO) || !APPluginText(target, 64, NO) ||
-        !APPluginOnlyKeys(input, toggle ? @[@"value"] : @[]) ||
-        (toggle && (input.count != 1 || CFGetTypeID((__bridge CFTypeRef)input[@"value"]) != CFBooleanGetTypeID()))) {
+        !APPluginUIInput(input, surface)) {
         APPluginReject(error, APPluginInvalidJSON); return nil;
     }
     NSData *data = APPluginEncodeJSON(@{@"target": target, @"revision": @(revision), @"input": input});

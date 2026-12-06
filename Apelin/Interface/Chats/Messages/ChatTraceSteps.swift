@@ -28,12 +28,26 @@ final class ChatTraceSteps: UIView {
 
     func show(_ summary: ChatMessage) {
         let steps = Self.drawn(summary).map { Self.paced($0) }
-        guard steps.map(\.id) == order else {
-            rebuild(with: steps)
-            return
+        let nextOrder = steps.map(\.id)
+        if nextOrder != order {
+            reconcile(with: steps, order: nextOrder)
         }
-        for step in steps {
+        for (index, step) in steps.enumerated() {
             let shape = ChatMessageShape(step)
+            // 占位步骤替换为真实内容时可能保留 ID，但不能沿用另一种行视图。
+            let isThought: Bool
+            if case .thinking = step.role {
+                isThought = true
+            } else {
+                isThought = false
+            }
+            if let view = views[step.id], (view is ChatThoughtRow) != isThought {
+                stack.removeArrangedSubview(view)
+                view.removeFromSuperview()
+                let replacement = makeView(for: step)
+                stack.insertArrangedSubview(replacement, at: index)
+                views[step.id] = replacement
+            }
             if shown[step.id] != shape {
                 if let row = views[step.id] as? ChatToolCallRow {
                     row.show(step)
@@ -50,30 +64,37 @@ final class ChatTraceSteps: UIView {
         }
     }
 
-    private func rebuild(with steps: [ChatMessage]) {
-        for view in stack.arrangedSubviews {
+    private func reconcile(with steps: [ChatMessage], order nextOrder: [UUID]) {
+        // 常见流式变化只是尾部追加，不卸载仍在拖动或减速中的旧面板。
+        let edits = nextOrder.difference(from: order).inferringMoves()
+        for edit in edits.removals {
+            guard case let .remove(_, id, movedTo) = edit, let view = views[id] else { continue }
             stack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        views.removeAll(keepingCapacity: true)
-        shown.removeAll(keepingCapacity: true)
-        order = steps.map(\.id)
-        for step in steps {
-            let view: UIView
-            switch step.role {
-            case .thinking:
-                let row = ChatThoughtRow(step: step)
-                row.onToggle = { [weak self] in self?.onExpansionChange?() }
-                view = row
-            default:
-                let row = ChatToolCallRow(step: step)
-                row.onToggle = { [weak self] in self?.onExpansionChange?() }
-                view = row
+            if movedTo == nil {
+                view.removeFromSuperview()
+                views[id] = nil
+                shown[id] = nil
             }
-            stack.addArrangedSubview(view)
-            views[step.id] = view
-            shown[step.id] = ChatMessageShape(step)
         }
+        for edit in edits.insertions {
+            guard case let .insert(index, id, _) = edit else { continue }
+            let view = views[id] ?? makeView(for: steps[index])
+            stack.insertArrangedSubview(view, at: index)
+            views[id] = view
+        }
+        order = nextOrder
+    }
+
+    private func makeView(for step: ChatMessage) -> UIView {
+        shown[step.id] = ChatMessageShape(step)
+        if case .thinking = step.role {
+            let row = ChatThoughtRow(step: step)
+            row.onToggle = { [weak self] in self?.onExpansionChange?() }
+            return row
+        }
+        let row = ChatToolCallRow(step: step)
+        row.onToggle = { [weak self] in self?.onExpansionChange?() }
+        return row
     }
 
     override func layoutSubviews() {
@@ -143,7 +164,7 @@ final class ChatTraceSteps: UIView {
             thought.applyExpansion()
             row = thought
         } else {
-            let call = sizingCall ?? ChatToolCallRow(step: step)
+            let call = sizingCall ?? ChatToolCallRow(step: step, measuring: true)
             sizingCall = call
             call.show(step)
             call.applyExpansion()

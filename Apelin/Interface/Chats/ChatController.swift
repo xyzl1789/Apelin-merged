@@ -6,6 +6,39 @@ import SPIndicator
 import UIKit
 import os
 
+/// 同一流式批次安装完毕后再布局一次，保留列表原有的逐行失效机制。
+private final class ChatMessageList: ListView<ChatMessage> {
+    @objc dynamic private var defersLayout = false
+
+    func updateRows(_ rows: [ChatMessage], at indices: [Int]) {
+        guard let first = indices.first else { return }
+        if indices.count == 1 {
+            update(rows[first])
+            return
+        }
+        let wasDeferring = defersLayout
+        defersLayout = true
+        defer {
+            defersLayout = wasDeferring
+            if !wasDeferring {
+                setNeedsLayout()
+                layoutIfNeeded()
+            }
+        }
+        for index in indices { update(rows[index]) }
+    }
+
+    override func layoutContent() {
+        guard !defersLayout else { return }
+        super.layoutContent()
+    }
+
+    override func enqueueReusableRowView(_ view: ListRowView, forRegistrationAt index: Int) {
+        (view as? ChatMessageRow)?.discardEstimatedHeight()
+        super.enqueueReusableRowView(view, forRegistrationAt: index)
+    }
+}
+
 /// The conversation page, the detail column's root while one is picked.
 /// There is one, made once: picking another conversation hands it that
 /// conversation (`use(_:)`), which rolls the title on the bar to the new
@@ -30,7 +63,7 @@ final class ChatController: UIViewController {
     var onOpenGit: (() -> Void)?
     var onNewChat: (() -> Void)?
     private let titleView = ChatTitleView()
-    private var messageList = ListView<ChatMessage>()
+    private var messageList = ChatMessageList(frame: .zero)
     @objc dynamic private var openingQueueEditor = false
     private let composer = ComposerView()
     private let topBlur = ChatTopBlurView()
@@ -296,13 +329,6 @@ final class ChatController: UIViewController {
             guard let self else { return }
             command.run(arguments: arguments, in: self)
         }
-        composer.onRunSkill = { [weak self] skill, arguments in
-            guard let self else { return }
-            // A skill is the turn's instructions: its body is the prompt, with
-            // what was typed after the name where the body asks for it.
-            let prompt = substituteArguments(skill.body, with: arguments)
-            self.sendPrompt(prompt)
-        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(updateModelSelection),
@@ -355,6 +381,7 @@ final class ChatController: UIViewController {
         view.addSubview(composer)
         view.addSubview(pluginOverlays)
         NotificationCenter.default.addObserver(self, selector: #selector(layoutPluginOverlays), name: .apelinPluginUIChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshCommandRows), name: .apelinPluginUIChanged, object: nil)
         composer.snp.makeConstraints { make in
             if #available(iOS 17.0, *) {
                 // Above a keyboard, the gap the bands keep between
@@ -483,7 +510,7 @@ final class ChatController: UIViewController {
         messageList.delegate = nil
         messageList.layer.mask = nil
         messageList.removeFromSuperview()
-        messageList = ListView<ChatMessage>()
+        messageList = ChatMessageList(frame: .zero)
         messageList.frame = messageListFrame
         messageList.contentInset = contentInset
         messageList.verticalScrollIndicatorInsets = indicatorInset
@@ -522,7 +549,7 @@ final class ChatController: UIViewController {
                     row.onToggle = { [weak self] in
                         guard let self else { return }
                         self.resizeProcess(anchoredAt: message.id) {
-                            self.messageList.reconfigureRow(with: message.id)
+                            // 点按的视图已经应用展开状态，只失效测量，避免重配打断手势。
                             self.messageList.invalidateLayout(forRowWith: message.id)
                         }
                         self.refreshExpandedProcess()
@@ -559,11 +586,16 @@ final class ChatController: UIViewController {
             ListRow(ChatMessageRow.self)
                 .estimatedHeight(120)
                 .height { [weak self] message, context in
-                    ChatMessageRow.height(
+                    let list = self?.messageList
+                    let isReading = list?.isTracking == true || list?.isDragging == true
+                        || list?.isDecelerating == true || self?.isReadingPanel == true
+                    return ChatMessageRow.height(
                         for: message,
                         width: context.width,
                         maximumAttachmentHeight: self?.attachmentHeightLimit ?? 0,
                         displayScale: self?.displayScale ?? 0,
+                        commandNameRange: message.role == .user ? self?.composer.commands.leading(in: message.text)?.nameRange : nil,
+                        mountedRow: isReading ? list?.rowView(for: message.id) as? ChatMessageRow : nil,
                     )
                 }
                 .configure { [weak self] row, message, _ in
@@ -572,16 +604,20 @@ final class ChatController: UIViewController {
                     row.displayScale = self?.displayScale ?? 0
                     // 先给状态再 show，show 一次性按新状态定位与重绘。
                     row.searchHighlightState = self?.searchHighlightCenter.state(for: message.id)
-                    row.show(message, isStreaming: self?.chat?.isWorking == true)
+                    row.show(message, isStreaming: self?.chat?.isWorking == true,
+                             commandNameRange: message.role == .user ? self?.composer.commands.leading(in: message.text)?.nameRange : nil)
                     row.onAttachmentLayoutChanged = { [weak self] in
                         guard let self, chat?.id == chatID else { return }
                         messageList.reconfigureRow(with: message.id)
                         messageList.invalidateLayout(forRowWith: message.id)
                     }
-                    // 文档已经量出新高度，只要求列表重测这一行。
-                    row.onDocumentHeightChange = { [weak self] in
-                        guard let self, chat?.id == chatID else { return }
-                        messageList.invalidateLayout(forRowWith: message.id)
+                    // 文档应用或行回收都可能在布局中回调，下一轮只校正原列表。
+                    let list = self?.messageList
+                    row.onDocumentHeightChange = { [weak self, weak list] in
+                        DispatchQueue.main.async { [weak self, weak list] in
+                            guard let self, let list, chat?.id == chatID, messageList === list else { return }
+                            list.invalidateLayout(forRowWith: message.id)
+                        }
                     }
                     row.onPreview = { [weak self] item in self?.onComposerPreviewAttachment(item) }
                     row.onCopy = { [weak self, weak row] in
@@ -752,7 +788,7 @@ final class ChatController: UIViewController {
     private func restoreReadingPlace() {
         guard let place = readingPlace else { return }
         readingPlace = nil
-        guard !messageList.isTracking, !messageList.isDecelerating else { return }
+        guard !isReadingPanel, !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating else { return }
         messageList.layoutIfNeeded()
         let frame = messageList.rectForRow(with: place.row)
         guard frame.height > 0 else { return }
@@ -1314,18 +1350,26 @@ final class ChatController: UIViewController {
     /// (`followTurn`) while the reader is at the latest message.
     private func updateMessages(_ items: [ChatMessage]) {
         guard Self.differs(messages, items) else { return }
+        let readsPanel = isReadingPanel
+        if readsPanel {
+            if followedTurn != nil || holdsLatestMessage {
+                messageList.cancelCurrentScrolling()
+            }
+            followedTurn = nil
+            holdsLatestMessage = false
+        }
         // A compaction's row comes between turns, with none to follow: a
         // reader at the latest message is shown it.
-        let revealsCompaction = followedTurn == nil && distanceFromLatestMessage <= 2
+        let revealsCompaction = !readsPanel && followedTurn == nil && distanceFromLatestMessage <= 2
             && items.last?.role == .compaction && items.last?.id != messages.last?.id
         // Read before the rows are applied: the new content moves the offset,
         // and what matters is where the reader was before it arrived.
-        let heldLatest = distanceFromLatestMessage <= 2
+        let heldLatest = !readsPanel && distanceFromLatestMessage <= 2
         messages = items
         let message = TurnFollowing.turnMessage(in: items)
         if message != turnMessage {
             turnMessage = message
-            followedTurn = message
+            followedTurn = readsPanel ? nil : message
         }
         showTranscript(items)
         updateWelcome()
@@ -1355,8 +1399,8 @@ final class ChatController: UIViewController {
     /// the latest message; scrolled back into the conversation, they are
     /// reading, and the list stays where they put it.
     private func followTurn(heldLatest: Bool) {
-        guard followedTurn != nil, heldLatest else { return }
-        guard !messageList.isTracking, !messageList.isDecelerating else { return }
+        guard followedTurn != nil, heldLatest, !isReadingPanel else { return }
+        guard !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating else { return }
         messageList.scrollToBottom(
             animated: !isSwitchingChat && !needsInitialScroll && !UIAccessibility.isReduceMotionEnabled,
         )
@@ -1443,8 +1487,10 @@ final class ChatController: UIViewController {
                 max(offset.y + newTop - top, messageList.minimumContentOffset.y),
                 messageList.maximumContentOffset.y,
             )
-            messageList.setContentOffset(CGPoint(x: offset.x, y: y), animated: false)
-            messageList.layoutIfNeeded()
+            if abs(messageList.contentOffset.y - y) > 0.5 {
+                messageList.setContentOffset(CGPoint(x: offset.x, y: y), animated: false)
+                messageList.layoutIfNeeded()
+            }
         }
         updateLatestMessageButton()
     }
@@ -1458,7 +1504,8 @@ final class ChatController: UIViewController {
         }
         // 运行中每批输出都可能改变行高，不能同时让整个视口反复做位移动画。
         let moves = animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled
-            && chat?.isWorking != true
+            && chat?.isWorking != true && !isReadingPanel
+            && !messageList.isTracking && !messageList.isDragging && !messageList.isDecelerating
         ChatPerformance.measure("apply") {
             applyRows(visible, animated: moves)
         }
@@ -1467,13 +1514,11 @@ final class ChatController: UIViewController {
         showApproval(chat?.isWorking == true ? items.first { $0.role.needsApproval } : nil)
     }
 
-    /// 少量行变化只更新对应行，结构变化仍交给列表 diff。
+    /// 内容变化在一次批次内逐行更新，增删或移动仍交给列表 diff。
     private func applyRows(_ visible: [ChatMessage], animated: Bool) {
         let started = CACurrentMediaTime()
-        if let changed = ChatRowDelta.changed(shownRows, visible, limit: Self.updatedRowsLimit) {
-            for index in changed {
-                messageList.update(visible[index])
-            }
+        if let changed = ChatRowDelta.changed(shownRows, visible, limit: visible.count) {
+            messageList.updateRows(visible, at: changed)
             shownRows = visible
             logSlowRefresh(started, rows: visible.count, mode: "更新 \(changed.count) 行")
             return
@@ -1483,7 +1528,6 @@ final class ChatController: UIViewController {
         logSlowRefresh(started, rows: visible.count, mode: "完整比较")
     }
 
-    private static let updatedRowsLimit = 4
     private static let slowRefresh: CFTimeInterval = 0.008
     private static let transcriptLog = Logger(subsystem: "wiki.qaq.apelin", category: "ChatTranscript")
 
@@ -1629,9 +1673,9 @@ final class ChatController: UIViewController {
         }
         if messageList.contentInset.bottom != bottom + 16 {
             // a reader at the latest message, or following a turn, stays there
-            let keepsLatest = followedTurn != nil || distanceFromLatestMessage <= 2
+            let keepsLatest = !isReadingPanel && (followedTurn != nil || distanceFromLatestMessage <= 2)
             messageList.contentInset.bottom = bottom + 16
-            if keepsLatest, !messageList.isTracking, !messageList.isDecelerating {
+            if keepsLatest, !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating {
                 if UIView.inheritedAnimationDuration > 0 {
                     // The composer is springing to a new height: the list
                     // rides the same animation. `scrollToBottom(animated:
@@ -2213,6 +2257,39 @@ extension ChatController: ComposerCommandContext {
 
 extension ChatController: ComposerView.Delegate {
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
+        // 附件始终走原消息通道，不能在执行无附件命令时静默丢弃。
+        if draft.attachments.isEmpty, let named = composer.commands.leading(in: draft.text) {
+            switch named.command.kind {
+            case .action:
+                guard let action = composer.commands.action(named: named.command.name) else { completion(); return }
+                action.run(arguments: named.arguments, in: self)
+                var cleared = composer.draft
+                cleared.text = ""
+                composer.restore(draft: cleared)
+                composer.publishNewEditorStatus()
+                completion()
+                return
+            case .skill:
+                // 原始 /name 参数作为消息发送，智能体再按名称读取技能。
+                break
+            case .plugin:
+                guard let command = named.plugin, let chatID = chat?.id else { completion(); return }
+                let accepted = PluginUISlotManager.shared.performCommand(command, arguments: named.arguments, from: self) { [weak self] succeeded in
+                    defer { completion() }
+                    guard !succeeded, let self else { return }
+                    // 失败只能恢复到原会话的空草稿，不能盖掉等待期间用户新输入的内容。
+                    if let latest = runtime.records[chatID]?.draft, latest.text.isEmpty, latest.attachments.isEmpty {
+                        runtime.saveDraft(draft, for: chatID)
+                        if chat?.id == chatID { composer.restore(draft: draft); composer.publishNewEditorStatus() }
+                    }
+                }
+                if !accepted {
+                    presentNotice(title: "插件命令暂不可用", message: "请确认插件仍已启用、当前页面可交互，且参数不超过 4096 字节。")
+                    completion()
+                }
+                return
+            }
+        }
         guard let chat else {
             completion()
             return
@@ -2414,10 +2491,18 @@ extension ChatController: ComposerView.Delegate {
             do {
                 let listing = try await ApelinService.app.agentSkillList()
                 composer.setSkills(listing.skills)
+                refreshCommandRows()
             } catch {
                 // No skills is a usable composer: the actions still run.
                 composer.setSkills([])
             }
+        }
+    }
+
+    @objc(apelin_refreshChatCommandRows) private dynamic func refreshCommandRows() {
+        for message in messages where message.role == .user && message.text.hasPrefix("/") {
+            messageList.reconfigureRow(with: message.id)
+            messageList.invalidateLayout(forRowWith: message.id)
         }
     }
 
@@ -2535,7 +2620,8 @@ extension ChatController: UIScrollViewDelegate {
     }
 
     private func holdLatestMessage() {
-        guard holdsLatestMessage, !messageList.isTracking, !messageList.isDecelerating,
+        guard holdsLatestMessage, !isReadingPanel,
+              !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating,
               distanceFromLatestMessage > 0.5 else { return }
         if UIView.inheritedAnimationDuration > 0 {
             // inside the sidebar's animation, which ListView leaves to the
@@ -2544,6 +2630,11 @@ extension ChatController: UIScrollViewDelegate {
         } else {
             messageList.scrollToBottom(animated: false)
         }
+    }
+
+    @objc dynamic private var isReadingPanel: Bool {
+        guard let panel = BlockScrollView.activeReader, panel.isReading else { return false }
+        return panel.isDescendant(of: messageList)
     }
 
     private var distanceFromLatestMessage: CGFloat {
