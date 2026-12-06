@@ -161,6 +161,17 @@
 	<array>
 		<string>wiki.qaq.apelin</string>
 	</array>
+	<!-- 桌宠与主应用共用可执行文件：独立 HUD 显示、系统窗口托管及交互输入。
+	     不向辅助产物扩散；诊断 worker 原有的截图与触摸权限保持不变。
+	     应用与辅助产物的最终签名均由打包脚本校验。 -->
+	<key>com.apple.QuartzCore.displayable-context</key>
+	<true/>
+	<key>com.apple.springboard.accessibility-window-hosting</key>
+	<true/>
+	<key>com.apple.private.hid.client.event-monitor</key>
+	<true/>
+	<key>com.apple.private.hid.client.event-dispatch</key>
+	<true/>
 	<key>platform-application</key>
 	<true/>
 </dict>

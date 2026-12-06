@@ -398,9 +398,10 @@ icloud_storage_entitlements=(
 # The app reaches the daemon (the client marker the daemon authenticates
 # against, plus the mach-lookup exception for the service name), reads other
 # apps' bundles and containers beside `no-sandbox`, and carries the GPU list
-# every ad-hoc signed app needs before system frameworks draw. Spawning is the
-# daemon's alone — the app has no process API.
+# every ad-hoc signed app needs before system frameworks draw. 桌宠子角色与主应用
+# 共用此 Mach-O，只允许通过认证的固定参数创建；这不赋予任意执行能力。
 ldid -e "$installed_app/$app_executable" >"$app_signed_entitlements"
+python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py" app "$app_signed_entitlements"
 for key in wiki.qaq.apelin.client \
     platform-application \
     com.apple.private.security.no-sandbox \
@@ -453,6 +454,7 @@ require_app_group "$app_signed_entitlements" "the app"
 for extension in "$installed_widget/$widget_executable" "$installed_share/$share_executable"; do
     signed_entitlements="$scratch/$(basename "$extension")-entitlements.plist"
     ldid -e "$extension" >"$signed_entitlements"
+    python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py" helper "$signed_entitlements"
     require_app_group "$signed_entitlements" "$extension"
     for key in "${icloud_storage_entitlements[@]}"; do
         require_absent "$signed_entitlements" "$key" "$extension"
@@ -477,6 +479,7 @@ done
 # client marker — a daemon that could pass for its own client is an entrance
 # nobody designed.
 ldid -e "$installed_daemon" >"$daemon_signed_entitlements"
+python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py" helper "$daemon_signed_entitlements"
 for key in platform-application \
     com.apple.private.security.no-sandbox \
     wiki.qaq.irisin.client \
@@ -498,6 +501,11 @@ require_absent "$daemon_signed_entitlements" com.apple.security.iokit-user-clien
 for worker in "${workers[@]}"; do
     worker_signed_entitlements="$scratch/$worker-entitlements.plist"
     ldid -e "$installed_workers/$worker" >"$worker_signed_entitlements"
+    if [[ "$worker" == apelin-diagnostics ]]; then
+        python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py" diagnostics "$worker_signed_entitlements"
+    else
+        python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py" helper "$worker_signed_entitlements"
+    fi
     for key in platform-application com.apple.private.security.no-sandbox; do
         require_true "$worker_signed_entitlements" "$key"
     done

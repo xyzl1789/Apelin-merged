@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """桌宠角色和生命周期的源码边界检查；不冒充 Swift 模型执行或真机验收。"""
+import importlib.util
 import json
 from pathlib import Path
+import plistlib
 import re
 import unittest
 
@@ -232,6 +234,82 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("[_petWindow setPrivacyHidden:NO]", rebind)
         self.assertLess(rebind.index("[_petWindow rebindDisplayContext]"),
                         rebind.index("[_petWindow setPrivacyHidden:NO]"))
+
+    @staticmethod
+    def hud_signature_gate():
+        path = ROOT / "Scripts/check-pet-hud-entitlements.py"
+        spec = importlib.util.spec_from_file_location("pet_hud_entitlements", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_hud_app_has_display_and_input_entitlements(self):
+        gate = self.hud_signature_gate()
+        permissions = plistlib.loads((ROOT / "Packaging/Apelin.entitlements").read_bytes())
+        self.assertEqual(gate.validate(permissions, "app"), [])
+
+    def test_hud_permissions_do_not_leak_to_auxiliary_products(self):
+        gate = self.hud_signature_gate()
+        paths = [ROOT / "Packaging" / name for name in (
+            "Apelind.entitlements", "ApelinWidgets.entitlements", "ApelinShare.entitlements")]
+        paths += sorted((ROOT / "Packaging/Workers").glob("*.entitlements"))
+        for path in paths:
+            with self.subTest(path=path.name):
+                role = "diagnostics" if path.name == "apelin-diagnostics.entitlements" else "helper"
+                self.assertEqual(gate.validate(plistlib.loads(path.read_bytes()), role), [])
+
+    def test_hud_signature_gate_rejects_missing_or_non_boolean_permissions(self):
+        gate = self.hud_signature_gate()
+        complete = dict.fromkeys(gate.PET_HUD_ENTITLEMENTS, True)
+        self.assertEqual(set(complete), {
+            "com.apple.QuartzCore.displayable-context",
+            "com.apple.springboard.accessibility-window-hosting",
+            "com.apple.private.hid.client.event-monitor",
+            "com.apple.private.hid.client.event-dispatch",
+        })
+        self.assertEqual(gate.validate(complete, "app"), [])
+        diagnostics = dict.fromkeys(gate.DIAGNOSTICS_ENTITLEMENTS, True)
+        self.assertEqual(set(diagnostics), {
+            "com.apple.QuartzCore.displayable-context",
+            "com.apple.private.hid.client.event-dispatch",
+        })
+        self.assertEqual(gate.validate(diagnostics, "diagnostics"), [])
+        self.assertTrue(gate.validate({}, "diagnostics"))
+        self.assertTrue(gate.validate(complete, "diagnostics"))
+        for key in complete:
+            missing = dict(complete)
+            del missing[key]
+            self.assertTrue(gate.validate(missing, "app"))
+            for value in (False, 0, 1, "true", None):
+                with self.subTest(key=key, value=value):
+                    changed = dict(complete, **{key: value})
+                    self.assertTrue(gate.validate(changed, "app"))
+                    self.assertTrue(gate.validate({key: value}, "helper"))
+        for value in ([], None, True, "not-a-dictionary"):
+            self.assertTrue(gate.validate(value, "app"))
+        with self.assertRaises(ValueError):
+            gate.validate(complete, "unknown")
+
+    def test_hud_final_signatures_are_checked_after_signing(self):
+        packager = read("Scripts/package-deb.sh")
+        checker = 'python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py"'
+        final_signatures = (
+            ('ldid -e "$installed_app/$app_executable" >"$app_signed_entitlements"',
+             f'{checker} app "$app_signed_entitlements"'),
+            ('ldid -e "$installed_daemon" >"$daemon_signed_entitlements"',
+             f'{checker} helper "$daemon_signed_entitlements"'),
+            ('ldid -e "$extension" >"$signed_entitlements"',
+             f'{checker} helper "$signed_entitlements"'),
+            ('ldid -e "$installed_workers/$worker" >"$worker_signed_entitlements"',
+             f'{checker} helper "$worker_signed_entitlements"'),
+            ('ldid -e "$installed_workers/$worker" >"$worker_signed_entitlements"',
+             f'{checker} diagnostics "$worker_signed_entitlements"'),
+        )
+        self.assertIn('if [[ "$worker" == apelin-diagnostics ]]; then', packager)
+        for extraction, check in final_signatures:
+            with self.subTest(check=check):
+                self.assertTrue(check in packager, f"最终签名校验未接入：{check}")
+                self.assertLess(packager.index(extraction), packager.index(check))
 
     def test_hud_privacy_and_accessibility_are_explicit(self):
         overlay = read("Apelin/PetHUD/LPOverlay.m")
