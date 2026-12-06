@@ -321,7 +321,8 @@ actor TaskRegistry {
         let working = Set(document.sessions.filter(\.working).map(\.sessionID))
         var bySession: [String: [Record]] = [:]
         for record in records.values where record.kind == .agent && record.owner == .agent &&
-            !record.state.isTerminal, let sessionID = record.ownerKey, working.contains(sessionID) {
+            !record.state.isTerminal {
+            guard let sessionID = record.ownerKey, working.contains(sessionID) else { continue }
             bySession[sessionID, default: []].append(record)
         }
         // Ambiguous concurrent tasks for one conversation are not exposed as a stop action.
