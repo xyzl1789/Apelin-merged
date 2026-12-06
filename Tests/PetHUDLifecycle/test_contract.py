@@ -371,6 +371,41 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("deadline - now", wire)
         self.assertIn("words[3] > 1", wire)
 
+    def test_reply_keeps_kernel_peer_evidence_until_client_finishes_validation(self):
+        wire = read("Shared/PetControl/PetControl.c")
+        reply = wire[wire.index("bool APPetControlReply("):wire.index("bool APPetControlRequest(")]
+        self.assertIn("WriteFrame(fd, peer, operation, ready ? 1 : 0, deadline)", reply)
+        self.assertIn("WaitForPeerRelease(fd, deadline)", reply)
+        release = wire[wire.index("static bool WaitForPeerRelease("):wire.index("bool APPetControlReply(")]
+        for marker in ("Wait(fd, POLLIN, deadline)", "recv(fd, &extra, sizeof(extra), 0)",
+                       "count == 0 ? true : Refuse(EPROTO)"):
+            self.assertIn(marker, release)
+        for forbidden in ("usleep(", "sleep(", "ReadFrame(", "AP_PET_QUERY"):
+            self.assertNotIn(forbidden, release)
+        for name, end in (("APPetControlRequest", "APPetControlReceiveMessage"),
+                          ("APPetHeartbeatRequest", "APPetMirrorRequest"), ("APPetMirrorRequest", None)):
+            body = wire[wire.index(f"bool {name}("):]
+            if end:
+                body = body[:body.index(f"bool {end}(")]
+            self.assertLess(body.index("ReadFrame(fd, peer, words, deadline)"), body.index("shutdown(fd, SHUT_WR)"))
+        native = read("Tests/PetHUDLifecycle/control_transport.c")
+        for marker in ("应答和等待释放共用八百毫秒期限", "额外字节立即拒绝，不解释第二条报文"):
+            self.assertIn(marker, native)
+
+    def test_actual_async_control_server_renewal_and_recovery_are_exercised(self):
+        runner = read("Scripts/test-pet-control-server.sh")
+        for marker in ("for arch in arm64 arm64e", "production-control.o", "test-control.o",
+                       "control_server_dependencies.h", "Shared/PetControl/PetControl.c",
+                       "ldid -STests/PetHUDLifecycle/Tool.entitlements"):
+            self.assertIn(marker, runner)
+        self.assertIn("Scripts/test-pet-control-server.sh", read("Scripts/test-chat-transcript.sh"))
+        dependencies = read("Tests/PetHUDLifecycle/control_server_dependencies.h")
+        self.assertEqual(re.findall(r"^#define (\w+)", dependencies, re.M), ["APPetEndpointOpen"])
+        fixture = read("Tests/PetHUDLifecycle/control_server.m")
+        for marker in ("[server start]", "APProcessPeerMatches(fd, expected)", "i < 10", "- began > 8",
+                       "过期后重新发布完整新序号可恢复连接", "授权拒绝时不能续租", "断线文档不能靠心跳恢复"):
+            self.assertIn(marker, fixture)
+
     def test_singleton_resources_fail_closed_and_old_close_cannot_unlink(self):
         wire = read("Shared/PetControl/PetControl.c")
         for marker in ("LOCK_EX | LOCK_NB", "O_NOFOLLOW", "AT_SYMLINK_NOFOLLOW", "held.st_nlink == 1",

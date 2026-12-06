@@ -197,8 +197,22 @@ bool APPetControlReceive(int fd, const APProcessSnapshot *peer, uint32_t *operat
     if (words[3] || words[2] == AP_PET_MIRROR) return Refuse(EPROTO);
     *operation = words[2]; return true;
 }
+// 应答后保持服务端端点，直到客户端完成最终内核身份复核并半关闭写端。
+// Darwin 在对端立即 close 后可能撤回 LOCAL_PEERTOKEN；不能靠省略复核或固定延时规避。
+// 这里只等 EOF，不解释第二条报文；额外字节和不释放写端都在同一应答期限内拒绝。
+static bool WaitForPeerRelease(int fd, int64_t deadline) {
+    for (;;) {
+        if (!Wait(fd, POLLIN, deadline)) return false;
+        unsigned char extra = 0;
+        ssize_t count = recv(fd, &extra, sizeof(extra), 0);
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (count < 0) return false;
+        return count == 0 ? true : Refuse(EPROTO);
+    }
+}
 bool APPetControlReply(int fd, const APProcessSnapshot *peer, uint32_t operation, bool ready) {
-    return WriteFrame(fd, peer, operation, ready ? 1 : 0, Milliseconds() + AP_PET_DEADLINE_MS);
+    int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
+    return WriteFrame(fd, peer, operation, ready ? 1 : 0, deadline) && WaitForPeerRelease(fd, deadline);
 }
 bool APPetControlRequest(int fd, const APProcessSnapshot *peer, uint32_t operation, bool *ready) {
     if (!ready || (operation != AP_PET_QUERY && operation != AP_PET_STOP)) return Refuse(EINVAL);
@@ -207,6 +221,7 @@ bool APPetControlRequest(int fd, const APProcessSnapshot *peer, uint32_t operati
     uint32_t words[4] = {0};
     if (!WriteFrame(fd, peer, operation, 0, deadline) || !ReadFrame(fd, peer, words, deadline)) return false;
     if (words[2] != operation || words[3] > 1) return Refuse(EPROTO);
+    if (shutdown(fd, SHUT_WR)) return false; // 最终 ReadFrame 身份复核完成后才释放对端。
     *ready = words[3] != 0; return true;
 }
 bool APPetControlReceiveMessage(int fd, const APProcessSnapshot *peer, uint32_t *operation,
@@ -231,6 +246,7 @@ bool APPetHeartbeatRequest(int fd, const APProcessSnapshot *peer) {
     uint32_t words[4] = {0};
     if (!WriteFrame(fd, peer, AP_PET_HEARTBEAT, 0, deadline) || !ReadFrame(fd, peer, words, deadline)) return false;
     if (words[2] != AP_PET_HEARTBEAT || words[3] > 1) return Refuse(EPROTO);
+    if (shutdown(fd, SHUT_WR)) return false;
     return words[3] != 0;
 }
 
@@ -240,6 +256,7 @@ bool APPetMirrorRequest(int fd, const APProcessSnapshot *peer, const void *body,
     if (!WriteFrame(fd, peer, AP_PET_MIRROR, (uint32_t)length, deadline) ||
         !APProcessPeerMatches(fd, peer) || !Transfer(fd, (void *)body, length, true, deadline)) return false;
     uint32_t words[4] = {0};
-    if (!ReadFrame(fd, peer, words, deadline) || words[2] != AP_PET_MIRROR || words[3] != 1) return Refuse(EPROTO);
-    return true;
+    if (!ReadFrame(fd, peer, words, deadline) || words[2] != AP_PET_MIRROR || words[3] > 1) return Refuse(EPROTO);
+    if (shutdown(fd, SHUT_WR)) return false;
+    return words[3] ? true : Refuse(EPROTO);
 }

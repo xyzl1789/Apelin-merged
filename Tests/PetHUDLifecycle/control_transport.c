@@ -90,7 +90,23 @@ static void *ClientMain(void *context) {
         if (client->rawCase == 2) words[1] = htonl(99);
         if (client->rawCase == 3) words[2] = htonl(999);
         if (client->rawCase == 4) words[3] = htonl(1);
-        if (client->rawCase == 5) {
+        if (client->rawCase == 6 || client->rawCase == 7) {
+            Require(send(fd, words, sizeof(words), 0) == sizeof(words), "闭连负向夹具发送合法查询");
+            struct pollfd input = {.fd = fd, .events = POLLIN};
+            Require(poll(&input, 1, 1000) > 0, "闭连夹具收到真实应答");
+            size_t offset = 0;
+            while (offset < sizeof(words)) {
+                ssize_t count = recv(fd, (char *)words + offset, sizeof(words) - offset, 0);
+                if (count < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+                Require(count > 0, "闭连夹具读取完整固定应答");
+                offset += (size_t)count;
+            }
+            if (client->rawCase == 6) usleep(1100000); // 不释放写端，服务器仍必须有界退出。
+            else {
+                Require(send(fd, "x", 1, 0) == 1, "已应答连接追加非法字节");
+                usleep(50000);
+            }
+        } else if (client->rawCase == 5) {
             const char *bytes = (const char *)words;
             for (size_t index = 0; index < sizeof(words); ++index) {
                 if (send(fd, bytes + index, 1, 0) != 1) break;
@@ -148,6 +164,24 @@ static void TestWire(void) {
         double duration = Now() - began;
         if (invalid == 5) Require(duration >= .65 && duration < 1.5, "慢速分片不能重置整个报文的总时限");
         close(fd); Require(pthread_join(thread, NULL) == 0, "回收坏报文线程");
+    }
+    // 不省略最终身份复核；服务端等客户端半关闭写端，但慢客户端不能长期占用串行队列。
+    for (int invalid = 6; invalid <= 7; ++invalid) {
+        Client client = {.rawCase = invalid}; pthread_t thread;
+        Require(pthread_create(&thread, NULL, ClientMain, &client) == 0, "启动闭连边界测试线程");
+        int fd = Accept(&server); APProcessSnapshot peer; uint32_t operation = 0;
+        Require(APProcessPeerRead(fd, &peer) && APPetControlReceive(fd, &peer, &operation), "闭连夹具仍先完成真实认证请求");
+        double began = Now();
+        bool replied = APPetControlReply(fd, &peer, operation, true);
+        int error = errno;
+        double duration = Now() - began;
+        Require(!replied, "不释放写端或额外字节不能被当作完整交换");
+        if (invalid == 6) {
+            Require(error == ETIMEDOUT && duration >= .65 && duration < 1.5, "应答和等待释放共用八百毫秒期限");
+        } else {
+            Require(error == EPROTO && duration < .65, "额外字节立即拒绝，不解释第二条报文");
+        }
+        close(fd); Require(pthread_join(thread, NULL) == 0, "回收闭连负向夹具");
     }
     // 先发数据再尝试用错误身份读取；MSG_PEEK 证明鉴权失败没有消费一字节。
     Client raw = {.rawCase = 4}; pthread_t thread;

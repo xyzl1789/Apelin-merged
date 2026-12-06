@@ -179,6 +179,7 @@ bash "$root/Scripts/test-pet-control.sh"
 # 无窗口的 iOS ObjC 编译链接；设备上的纯绘制/读取回归显式传 --device。
 bash "$root/Scripts/test-pet-render-assets.sh"
 bash "$root/Scripts/test-pet-state-mirror.sh"
+bash "$root/Scripts/test-pet-control-server.sh"
 bash "$root/Scripts/test-pet-settings.sh"
 bash "$root/Scripts/test-pet-pack-core.sh"
 bash "$root/Scripts/test-pet-pack-store.sh"

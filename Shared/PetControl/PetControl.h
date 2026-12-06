@@ -28,6 +28,8 @@ void APPetEndpointClose(APPetEndpoint *endpoint);
 
 // 每个连接只有一问一答，固定 16 字节、版本 1、保留位为零、总时限有界。
 // 所有读写前及解码前都重新核对该 socket 的内核对端；不以同 UID 降级。
+// 服务端在同一 800 ms 应答期限内等待客户端释放写端，才可安全关闭已认证端点。
+// 请求函数在完整核验应答与内核身份后半关闭写端；每个 FD 仍只允许一问一答。
 bool APPetControlRequest(int fd, const APProcessSnapshot *peer, uint32_t operation, bool *ready);
 // 只续当前已接纳镜像的短租约，不发送或恢复任何快照正文。
 bool APPetHeartbeatRequest(int fd, const APProcessSnapshot *peer);
