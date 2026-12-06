@@ -168,15 +168,12 @@ public struct TaskEventBatch: Codable, Sendable, Equatable {
     public var state: TaskState
     public var lastSeq: EventSeq
     public var finished: Bool
-    /// The newest event the task had when this batch was taken — the end of
-    /// the history a reader catching up has to reach — or nil, as it is for
-    /// every task whose answer nobody has to catch up on.
+    /// 取本批次时任务的真实事件末尾；旧宿主或无需快照的任务可不提供。
+    /// 会话据此识别从旧任务误带入的越界游标；不能用 lastSeq 代替，
+    /// 因为空批次的分页游标可能只是调用者请求的、已经越界的 afterSeq。
     ///
-    /// A terminal keeps writing while it is read, so its batches never come
-    /// back empty on their own: a reader would not know when it had finished
-    /// replaying. The first batch names that end (`snapshotLastSeq`), and the
-    /// reader replays up to it and no further; `lastSeq` stays the paging
-    /// cursor, which goes on rising with the shell's output.
+    /// 终端持续输出时，首批快照也给出历史回放的追平边界；lastSeq 仍是
+    /// 本批次分页游标，会随读取推进，不代表任务当时的完整末尾。
     public var snapshotLastSeq: EventSeq?
 
     public init(

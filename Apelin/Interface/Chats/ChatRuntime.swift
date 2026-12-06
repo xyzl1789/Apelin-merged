@@ -273,11 +273,11 @@ final class ChatRuntime {
         do {
             let answer = try await ApelinService.app.agentList()
             petHUDHostCheckedAt = ProcessInfo.processInfo.systemUptime
-            reconcile(with: answer.sessions)
+            await reconcile(with: answer.sessions)
             if !isReconciled { finishInitialReconciliation(with: answer.sessions) }
         } catch let error as ApelinError where error.code == .backendUnavailable && !isReconciled {
             // 客户端宽限期已过，允许无特权模式正常使用；短暂断线或超时则继续等。
-            reconcile(with: [])
+            await reconcile(with: [])
             finishInitialReconciliation(with: [])
         } catch {
             // 不把连接中断或超时解释成会话全部结束。
@@ -324,15 +324,29 @@ final class ChatRuntime {
         }
     }
 
-    private func reconcile(with live: [AgentSessionSummary]) {
+    private func reconcile(with live: [AgentSessionSummary]) async {
         var changedIDs: [UUID] = []
         for record in records.values {
+            // 前一条会话读盘时，其它会话也可能已打开或换过任务。
+            guard let current = records[record.summary.id],
+                  current.task == record.task,
+                  current.sessionID == record.sessionID else { continue }
             if let session = live.first(where: { $0.sessionID == record.sessionID }) {
-                // Only a task the host names that this row is not on is a
-                // reopened session; asking again about the same task settles
-                // nothing and must not redraw the page.
+                // 切换任务前必须读完旧历史；否则空数组会跳过回放初始化，
+                // 随后装入的旧游标便会过滤新任务的全部事件。
                 if record.task != session.task {
+                    do {
+                        try await prepareEvents(record.summary.id)
+                    } catch {
+                        onError?(error)
+                        continue
+                    }
+                    // 读盘期间允许其它操作继续；结果不再属于这次对账就不覆盖。
+                    guard let current = records[record.summary.id],
+                          current.task == record.task,
+                          current.sessionID == session.sessionID else { continue }
                     records[record.summary.id]?.reopen(as: session.task, ended: session.state.isTerminal)
+                    changedIDs.append(record.summary.id)
                 }
                 // A task the host reports ended is read to its end too: the
                 // reply, and the run's own end, are in the events after this
@@ -1644,6 +1658,13 @@ final class ChatRuntime {
         if let pending = opening[id] {
             return try await pending.value
         }
+        // 即使由预热或发送直接打开，也必须先建立旧历史的回放边界。
+        try await prepareEvents(id)
+        try Task.checkCancellation()
+        // 等待读盘时可能已有另一次打开请求，继续复用，不能创建第二个任务。
+        if let pending = opening[id] {
+            return try await pending.value
+        }
         guard let record = records[id] else { throw CancellationError() }
         if let sessionID = record.sessionID, let task = record.task, readers[id] != nil {
             return AgentOpenResponse(sessionID: sessionID, task: task)
@@ -1758,6 +1779,12 @@ final class ChatRuntime {
                     let batch = try await ApelinService.app.attach(task, afterSeq: cursor)
                     guard !Task.isCancelled, records[id]?.task == task,
                           let previous = records[id]?.summary else { return }
+                    if records[id]?.recoverReplayIfAhead(of: batch) == true {
+                        // 先保存修复后的回放游标，再从该任务开头读取，不能把
+                        // 越界请求的空批次误当作已追平或已结束。
+                        persist(id, urgent: true)
+                        continue
+                    }
                     let fresh = records[id]?.take(batch.events) ?? []
                     if !fresh.isEmpty { eventCounts[id] = records[id]?.events.count ?? 0 }
                     for event in fresh { activity.apply(event) }

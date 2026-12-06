@@ -485,11 +485,9 @@ actor TaskRegistry {
             state: current.state,
             lastSeq: last,
             finished: current.state.isTerminal && last >= current.lastSeq,
-            // A bounded log is a terminal's, whose shell writes on while it is
-            // read: the batch names where the history ended when it was taken,
-            // so a reader can finish catching up. Every other task is read to
-            // its end as it always was.
-            snapshotLastSeq: budgets[id] != nil ? current.lastSeq : nil,
+            // 有界日志需要追平快照；会话还用真实末尾识别误带入的旧任务
+            // 游标。lastSeq 仍是本批次分页游标，不能拿请求游标冒充任务末尾。
+            snapshotLastSeq: (budgets[id] != nil || current.kind == .agent) ? current.lastSeq : nil,
         )
     }
 

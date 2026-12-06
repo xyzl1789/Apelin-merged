@@ -93,6 +93,88 @@ func checkReplayEnd() {
     let legacyData = try! JSONSerialization.data(withJSONObject: legacy)
     precondition(try! JSONDecoder().decode(ChatRecord.self, from: legacyData).automaticCompactionAttempt == nil)
 
+    // 复现故障头：新任务指针已保存，历史却仍带着旧任务的 94224 游标，
+    // 新任务真实末尾只有 87601。不能清历史或重发，只能重建本任务回放。
+    let cursorTask = TaskHandle(taskID: .make(), kind: .agent)
+    let oldMessageID = UUID()
+    let oldCursorEvents = [
+        event(94_220, "prompt", ["id": .string(oldMessageID.uuidString), "text": .string("原消息")]),
+        event(94_224, "text", ["text": .string("保留的旧回复")]),
+    ]
+    var damaged = ChatRecord(summary: ChatSummary(title: "游标恢复", lastInteraction: Date(), isWorking: true))
+    damaged.sessionID = UUID().uuidString
+    damaged.task = cursorTask
+    damaged.run = .running
+    damaged.events = oldCursorEvents
+    let waitingMessage = ComposerDraft(text: "已经交给后台的消息")
+    damaged.submit(waitingMessage)
+    damaged.draft = ComposerDraft(text: "未发送的新草稿")
+    damaged = try! JSONDecoder().decode(ChatRecord.self, from: JSONEncoder().encode(damaged))
+    precondition(damaged.replay == nil && damaged.cursor == EventSeq(94_224))
+    func cursorBatch(_ state: TaskState, finished: Bool = false, task: TaskHandle? = nil,
+                     tail: EventSeq? = EventSeq(87_601)) -> TaskEventBatch {
+        TaskEventBatch(taskID: (task ?? cursorTask).taskID, events: [], state: state, lastSeq: EventSeq(94_224),
+                       finished: finished, snapshotLastSeq: tail)
+    }
+    let savedDraftID = damaged.draft.id
+    let waitingBatch = cursorBatch(.waitingForApproval)
+    precondition(damaged.take(waitingBatch.events).isEmpty && damaged.cursor == EventSeq(94_224),
+                 "越界请求没有事件，旧实现会永远过滤新任务")
+    precondition(damaged.recoverReplayIfAhead(of: waitingBatch) && damaged.cursor == .start)
+    precondition(damaged.events == oldCursorEvents && damaged.draft.id == savedDraftID
+                 && damaged.draft.text == "未发送的新草稿" && damaged.sending?.map(\.id) == [waitingMessage.id]
+                 && damaged.task == cursorTask && damaged.run == .running && damaged.summary.isWorking,
+                 "修复只能重建回放，不能修改历史、发送队列、草稿或任务状态")
+    precondition(!damaged.recoverReplayIfAhead(of: waitingBatch), "同一故障只恢复一次，不能重置进行中的回放")
+    let replayPrefix = [
+        event(1, "prompt", ["id": .string(oldMessageID.uuidString), "text": .string("原消息")]),
+        event(2, "text", ["text": .string("保留的旧回复")]),
+    ]
+    precondition(damaged.take(replayPrefix).isEmpty && damaged.events == oldCursorEvents,
+                 "重新编号的旧历史不重复展示")
+    damaged = try! JSONDecoder().decode(ChatRecord.self, from: JSONEncoder().encode(damaged))
+    precondition(damaged.cursor == EventSeq(2) && damaged.replay != nil, "中途重启保留已修复的回放游标")
+    precondition(!damaged.recoverReplayIfAhead(of: waitingBatch) && damaged.cursor == EventSeq(2))
+    let acceptedMessage = event(3, "queued", ["id": .string(waitingMessage.id.uuidString),
+                                               "text": .string(waitingMessage.text)])
+    let accepted = damaged.take([acceptedMessage])
+    precondition(accepted == [acceptedMessage] && damaged.replay == nil,
+                 "后台已接收的新消息立即结束回放，不依赖再次发送")
+    precondition(damaged.takeEchoed(by: accepted).map { $0.draft.id } == [waitingMessage.id]
+                 && damaged.sending == nil && damaged.draft.id == savedDraftID,
+                 "恢复真实接纳回执并清理发送占位，保留后来输入的草稿")
+    precondition(damaged.take([acceptedMessage]).isEmpty && damaged.events == oldCursorEvents + [acceptedMessage],
+                 "同一回执只接纳一次，旧历史完整保留")
+    let newReply = event(4, "text", ["text": .string("恢复后的新回复")])
+    precondition(damaged.take([newReply]) == [newReply] && damaged.cursor == EventSeq(4),
+                 "新回复不再被旧的高游标过滤")
+
+    var unrepaired = damaged
+    unrepaired.events = oldCursorEvents
+    unrepaired.replay = nil
+    let otherTask = TaskHandle(taskID: .make(), kind: .agent)
+    precondition(!unrepaired.recoverReplayIfAhead(of: cursorBatch(.running, task: otherTask)), "其它任务不能触发恢复")
+    let oldHostBatch = TaskEventBatch(taskID: cursorTask.taskID, events: [], state: .running,
+                                    lastSeq: EventSeq(94_224), finished: false, snapshotLastSeq: nil)
+    precondition(!unrepaired.recoverReplayIfAhead(of: oldHostBatch), "旧宿主未提供真实末尾时不能猜测")
+    precondition(!unrepaired.recoverReplayIfAhead(of: cursorBatch(.running, tail: EventSeq(94_224))), "恰好追平无需恢复")
+    precondition(!unrepaired.recoverReplayIfAhead(of: cursorBatch(.running, tail: EventSeq(94_225))), "正常落后无需恢复")
+    var emptyCursor = unrepaired
+    emptyCursor.events = []
+    precondition(!emptyCursor.recoverReplayIfAhead(of: cursorBatch(.running)), "空历史不生成无意义回放")
+    var existingReplay = unrepaired
+    existingReplay.replay = SessionReplay(of: oldCursorEvents)
+    existingReplay.replay?.cursor = EventSeq(94_224)
+    precondition(!existingReplay.recoverReplayIfAhead(of: waitingBatch)
+                 && existingReplay.cursor == EventSeq(94_224), "已有回放不被破坏")
+    var terminalCursor = unrepaired
+    precondition(terminalCursor.recoverReplayIfAhead(of: cursorBatch(.failed, finished: true)),
+                 "任务已结束也必须先修复越界，不能把空批次当成已读完")
+    precondition(terminalCursor.take(replayPrefix).isEmpty)
+    let terminalEvent = event(87_601, TaskEvent.stateKind, ["state": .string(TaskState.failed.rawValue)])
+    precondition(terminalCursor.take([terminalEvent]) == [terminalEvent] && terminalCursor.replay == nil,
+                 "重读取得真实任务结束，不能丢掉结束回执")
+
     let askedID = UUID()
     // A turn the conversation saw start and not end: its task stopped while
     // the app was away. The new task replays it, numbered as it was.

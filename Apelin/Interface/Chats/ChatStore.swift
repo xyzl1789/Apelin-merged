@@ -332,6 +332,17 @@ extension ChatRecord {
         replay = events.isEmpty ? nil : SessionReplay(of: events)
     }
 
+    /// 旧版可能在历史未加载时换过任务，留下属于旧任务的越界游标。
+    /// 只在同一任务的真实末尾证实越界后重建回放；历史、草稿及发送队列不变。
+    @discardableResult
+    mutating func recoverReplayIfAhead(of batch: TaskEventBatch) -> Bool {
+        guard task?.taskID == batch.taskID, replay == nil,
+              let latest = batch.snapshotLastSeq, cursor > latest,
+              !events.isEmpty else { return false }
+        replay = SessionReplay(of: events)
+        return true
+    }
+
     /// The task this replay belongs to has ended, so the rest of the history
     /// it was reading past is never coming: what arrives next is new.
     mutating func dropReplay() {
