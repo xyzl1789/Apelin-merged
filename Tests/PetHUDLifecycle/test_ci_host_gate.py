@@ -25,6 +25,7 @@ class CIHostGateTests(unittest.TestCase):
         fake = self.bin / "make"
         fake.write_text('#!/bin/bash\nset -eu\nprintf "%s\\n" "$@" > "${CI_ARGS_FILE:?}"\n'
                         'printf "模拟回归输出 50%%\\r\\nerror: 合成失败诊断\\n"\n'
+                        'for ((i=0; i<${CI_TRAILING_LINES:-0}; i++)); do printf "后续日志 %s\\n" "$i"; done\n'
                         'exit "${CI_MAKE_STATUS:?}"\n', encoding="utf-8")
         fake.chmod(0o755)
         self.env = os.environ.copy()
@@ -54,6 +55,15 @@ class CIHostGateTests(unittest.TestCase):
         self.assertIn("::error title=宿主回归诊断::模拟回归输出 50%25%0D", result.stdout)
         self.assertIn("合成失败诊断", (self.directory / "summary.md").read_text())
         self.assertIn(b"50%\r\n", (self.logs / "host-regressions.log").read_bytes())
+        self.assertNotIn("::notice", result.stdout)
+
+    def test_early_compiler_error_survives_long_traceback(self):
+        self.env["CI_MAKE_STATUS"] = "6"
+        self.env["CI_TRAILING_LINES"] = "100"
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertIn("::error title=宿主回归诊断::error: 合成失败诊断", result.stdout)
+        self.assertIn("::error title=宿主回归诊断::后续日志 99", result.stdout)
         self.assertNotIn("::notice", result.stdout)
 
     def test_missing_runner_variable_fails_before_make(self):

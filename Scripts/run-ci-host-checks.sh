@@ -10,12 +10,15 @@ status=0
 make harness "SWIFTPM_SCRATCH=${scratch:?}" 2>&1 | tee "${log:?}" || status=$?
 if [[ "$status" -ne 0 ]]; then
     printf '::error title=宿主回归失败::make harness 未通过（退出码 %s），禁止后续打包与发布。\n' "$status"
-    # 检查批注可由公开 API 读取；即使完整日志暂不可读，也保留真实失败末段。
+    # 优先保留最前面的编译／断言诊断，再补末段；Python traceback 不得遮掉真正原因。
     while IFS= read -r line; do
         line="${line//%/%25}"
         line="${line//$'\r'/%0D}"
         printf '::error title=宿主回归诊断::%s\n' "${line:0:2000}"
-    done < <(tail -n 20 "${log:?}")
+    done < <(
+        grep -E '(^|[[:space:]])(error:|fatal error:|Fatal error:|Precondition failed|FAIL:|ERROR:)' "${log:?}" | head -n 40 || true
+        tail -n 20 "${log:?}"
+    )
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         {
             printf '## 发布前宿主回归未通过\n\n```text\n'
