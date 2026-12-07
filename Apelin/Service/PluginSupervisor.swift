@@ -350,8 +350,8 @@ actor PluginSupervisor {
 
     func uiInstances() -> [PluginUIInstance] {
         entries.sorted { $0.key < $1.key }.compactMap { identifier, entry in
-            guard !maintenance.contains(identifier), entry.phase == .running, let ui = entry.ui,
-                  !ui.slots.isEmpty || entry.panel != nil else { return nil }
+            guard !maintenance.contains(identifier), entry.phase == .running, entry.host.gate.isLive,
+                  let ui = entry.ui, !ui.slots.isEmpty || entry.panel != nil else { return nil }
             return ui
         }
     }
@@ -564,6 +564,7 @@ actor PluginSupervisor {
 
     /// 前台恢复先复核资源与授权，再允许旧界面重新可见；不启动或重启实例。
     func refreshUI() async {
+        await PluginNativeCoordinator.shared.refreshGrants()
         await sweep()
         await publishUI()
     }

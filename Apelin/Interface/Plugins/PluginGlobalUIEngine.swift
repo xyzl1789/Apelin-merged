@@ -26,19 +26,26 @@ final class PluginGlobalUIEngine: NSObject {
         let slots = manager.items("navbar", screen: screen)
         for left in [false, true] {
             let old = left ? page.navigationItem.leftBarButtonItems : page.navigationItem.rightBarButtonItems
-            let original = (old ?? []).filter { !($0 is PluginInjectedBarItem) }
-            let matching = slots.filter { ($0.1.position == "left") == left }
+            let current = old ?? []
+            let injected = current.compactMap { $0 as? PluginInjectedBarItem }
+            let matching = slots.filter { ($0.1.position == "left") == left }.map { instance, item in
+                PluginNavbarAction(instance: instance, item: item, busy: manager.isBusy(instance.binding.instanceID))
+            }
+            if matching.isEmpty && injected.isEmpty { continue }
+            if injected.count == 1, current.last === injected[0], injected[0].actions == matching { continue }
+
             // 一枚明确标注插件来源的菜单，不挤掉应用自己的返回、停止、设置或实时活动按钮。
-            var result = original
+            var result = current.filter { !($0 is PluginInjectedBarItem) }
             if !matching.isEmpty {
-                let actions = matching.map { instance, item in
-                    UIAction(title: "插件 · \(item.title)", image: PluginUIStyle.symbol(item.symbol),
-                             attributes: manager.isBusy(instance.binding.instanceID) ? [.disabled] : []) { [weak page] _ in
-                        if item.hasTap { manager.perform(instance, item: item, from: page) }
-                        else { manager.openPanel(binding: instance.binding, from: page) }
+                let actions = matching.map { action in
+                    UIAction(title: "插件 · \(action.item.title)", image: PluginUIStyle.symbol(action.item.symbol),
+                             attributes: action.busy ? [.disabled] : []) { [weak page] _ in
+                        if action.item.hasTap { manager.perform(action.instance, item: action.item, from: page) }
+                        else { manager.openPanel(binding: action.instance.binding, from: page) }
                     }
                 }
                 let item = PluginInjectedBarItem(image: UIImage(systemName: "puzzlepiece.extension"), menu: UIMenu(title: "插件自述操作", children: actions))
+                item.actions = matching
                 item.accessibilityLabel = "插件操作"
                 result.append(item)
             }
@@ -48,7 +55,15 @@ final class PluginGlobalUIEngine: NSObject {
     }
 }
 
-private final class PluginInjectedBarItem: UIBarButtonItem {}
+private struct PluginNavbarAction: Equatable {
+    let instance: PluginUIInstance
+    let item: PluginUIItem
+    let busy: Bool
+}
+
+private final class PluginInjectedBarItem: UIBarButtonItem {
+    var actions: [PluginNavbarAction] = []
+}
 
 /// 浮层仅在应用明确开放的内容区域内；外部触摸直接穿透，不拥有系统级窗口。
 @MainActor
@@ -56,33 +71,54 @@ final class PluginOverlayHostView: UIView {
     private var childrenByKey: [String: PluginOverlayControl] = [:]
     private var centers: [String: CGPoint] = [:]
     private var screen = ""
+    private var allowsOverlays = false
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
+        isHidden = true
+        accessibilityElementsHidden = true
         NotificationCenter.default.addObserver(self, selector: #selector(reloadOverlays), name: .apelinPluginUIChanged, object: nil)
     }
     deinit { NotificationCenter.default.removeObserver(self) }
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("请指定本应用的浮层区域") }
     @objc dynamic func show(screen: String, allowed: Bool) {
-        if self.screen != screen { self.screen = screen; reloadOverlays() }
-        isHidden = !allowed || !PluginUISlotManager.shared.canInteract || childrenByKey.isEmpty
-        accessibilityElementsHidden = isHidden
+        allowsOverlays = allowed
+        if self.screen != screen {
+            self.screen = screen
+            reloadOverlays()
+        } else {
+            updateVisibility()
+        }
     }
     @objc(apelin_reloadPluginOverlays) private dynamic func reloadOverlays() {
+        // 暂离前台或进入审批时只隐藏，保留同一实例的拖动位置。
+        guard PluginUISlotManager.shared.canInteract else { updateVisibility(); return }
         let entries = PluginUISlotManager.shared.items("overlay", screen: screen)
         let keys = Set(entries.map { "\($0.0.binding.instanceID.uuidString):\($0.1.id)" })
         centers = centers.filter { keys.contains($0.key) }
-        for row in childrenByKey.values { row.removeFromSuperview() }
-        childrenByKey.removeAll()
+        for key in Array(childrenByKey.keys) where !keys.contains(key) {
+            childrenByKey.removeValue(forKey: key)?.removeFromSuperview()
+        }
         for (instance, item) in entries {
             let key = "\(instance.binding.instanceID.uuidString):\(item.id)"
+            if let existing = childrenByKey[key] {
+                if existing.item == item {
+                    existing.instance = instance
+                    continue
+                }
+                existing.removeFromSuperview()
+            }
             let row = PluginOverlayControl(instance: instance, item: item)
             row.onMove = { [weak self] point in self?.centers[key] = point }
             addSubview(row); childrenByKey[key] = row
         }
-        if entries.isEmpty { isHidden = true; accessibilityElementsHidden = true }
+        updateVisibility()
         setNeedsLayout()
+    }
+    @objc private dynamic func updateVisibility() {
+        isHidden = !allowsOverlays || !PluginUISlotManager.shared.canInteract || childrenByKey.isEmpty
+        accessibilityElementsHidden = isHidden
     }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -113,7 +149,7 @@ final class PluginOverlayHostView: UIView {
 @MainActor
 private final class PluginOverlayControl: UIControl {
     let item: PluginUIItem
-    private let instance: PluginUIInstance
+    fileprivate var instance: PluginUIInstance
     private let label = UILabel()
     private var ring: PluginUIProgressRing?
     @objc dynamic var onMove: ((CGPoint) -> Void)?

@@ -197,5 +197,42 @@ class PluginSettingsAvailabilityContract(unittest.TestCase):
         self.assertIn("error.localizedDescription", wrapper)
 
 
+class PluginForegroundReconnectContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = read("Apelin/Interface/Plugins/PluginGlobalUIEngine.swift")
+        cls.slots = read("Apelin/Interface/Plugins/PluginUISlotManager.swift")
+        cls.supervisor = read("Apelin/Service/PluginSupervisor.swift")
+        cls.chat = read("Apelin/Interface/Chats/ChatController.swift")
+
+    def test_chat_reinstalls_plugin_bar_items_before_appearance(self):
+        lifecycle = self.chat.split("override func viewWillAppear(_ animated: Bool)", 1)[1].split("override func viewDidAppear", 1)[0]
+        self.assertIn("PluginGlobalUIEngine.shared.attach(self)", lifecycle)
+        self.assertIn("setInteractionBlocked(shownApproval != nil)", lifecycle)
+        appeared = self.chat.split("override func viewDidAppear(_ animated: Bool)", 1)[1].split("override func viewWillDisappear", 1)[0]
+        self.assertNotIn("PluginGlobalUIEngine.shared.attach", appeared)
+
+    def test_resume_refreshes_before_reenabling_plugin_interactions(self):
+        resume = self.slots.split("private dynamic func resumeUI()", 1)[1].split("@objc dynamic func setInteractionBlocked", 1)[0]
+        self.assertIn("visible = false; changed()", resume)
+        self.assertLess(resume.index("await PluginSupervisor.shared.refreshUI()"), resume.index("visible = true; changed()"))
+        refresh = self.supervisor.split("func refreshUI() async {", 1)[1].split("    }", 1)[0]
+        self.assertLess(refresh.index("await PluginNativeCoordinator.shared.refreshGrants()"), refresh.index("await sweep()"))
+
+    def test_overlay_controls_survive_temporary_suspension_and_rebind_snapshot(self):
+        overlay = self.engine.split("final class PluginOverlayHostView", 1)[1].split("private final class PluginOverlayControl", 1)[0]
+        self.assertIn("guard PluginUISlotManager.shared.canInteract else { updateVisibility(); return }", overlay)
+        self.assertNotIn("childrenByKey.removeAll()", overlay)
+        self.assertIn("if existing.item == item", overlay)
+        self.assertIn("existing.instance = instance", overlay)
+        self.assertIn("centers = centers.filter { keys.contains($0.key) }", overlay)
+
+    def test_navbar_action_cache_tracks_revision_and_busy_state(self):
+        apply = self.engine.split("@objc(apelin_applyPluginPage:)", 1)[1].split("    }\n}", 1)[0]
+        self.assertIn("PluginNavbarAction(instance: instance, item: item, busy:", apply)
+        self.assertIn("injected[0].actions == matching", apply)
+        self.assertIn("item.actions = matching", apply)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -359,6 +359,10 @@ final class PluginNativeCoordinator {
         for gate in targets { retire(gate) }
     }
 
+    func refreshGrants() {
+        revokeInvalidGrants()
+    }
+
     private func revokeInvalidGrants() {
         // 从未获批的声明实例不在这里被误杀；从未获批也不能因通知自动取得执行许可。
         let expired = instances.values.filter {

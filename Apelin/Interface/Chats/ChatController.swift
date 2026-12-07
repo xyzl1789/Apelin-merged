@@ -666,10 +666,14 @@ final class ChatController: UIViewController {
         return view.bounds.inset(by: UIEdgeInsets(top: 0, left: insets.left, bottom: 0, right: insets.right))
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
         PluginUISlotManager.shared.setInteractionBlocked(shownApproval != nil)
         PluginGlobalUIEngine.shared.attach(self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
         layoutPluginOverlays()
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self

@@ -241,6 +241,16 @@ class CoordinatorSourceContract(unittest.TestCase):
         self.assertIn('operation == "unsubscribe" || operation == "unhook"', execute)
         self.assertIn("eventBuffer.remove(identifier: identifier)", execute)
 
+    def test_foreground_refresh_rechecks_grants_without_starting_plugins(self):
+        coordinator = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("func refreshGrants() {\n        revokeInvalidGrants()\n    }", coordinator)
+        self.assertIn("private func revokeInvalidGrants()", coordinator)
+        supervisor = (ROOT / "Apelin/Service/PluginSupervisor.swift").read_text(encoding="utf-8")
+        refresh = supervisor.split("func refreshUI() async {", 1)[1].split("    }", 1)[0]
+        self.assertLess(refresh.index("await PluginNativeCoordinator.shared.refreshGrants()"), refresh.index("await sweep()"))
+        self.assertLess(refresh.index("await sweep()"), refresh.index("await publishUI()"))
+        self.assertNotIn("start(", refresh)
+
     def test_native_header_names_and_existing_bridge_conventions_match(self):
         session = (ROOT / "Apelin/Plugins/Native/APPluginNativeSession.h").read_text()
         permission = (ROOT / "Apelin/Plugins/Native/APPluginNativePermissions.h").read_text()
