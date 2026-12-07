@@ -469,7 +469,8 @@ static NSString *APState(UIGestureRecognizerState state) {
     CALayer *childLayer = [child isKindOfClass:UIView.class] ? [child layer] : child;
     for (CALayer *cursor = parentLayer; cursor; cursor = cursor.superlayer) if (cursor == childLayer) return APFail(error, 1, @"不能构造父子循环");
     NSInteger index = -1;
-    if (payload[@"index"] && !APInteger(payload[@"index"], 0, 1000, &index)) return APFail(error, 1, @"子节点下标无效");
+    id requestedIndex = payload[@"index"];
+    if (requestedIndex && requestedIndex != NSNull.null && !APInteger(requestedIndex, 0, 1000, &index)) return APFail(error, 1, @"子节点下标无效");
     NSUInteger count;
     if ([parent isKindOfClass:UIView.class] && [child isKindOfClass:UIView.class]) {
         UIView *view = parent; UIView *subview = child;

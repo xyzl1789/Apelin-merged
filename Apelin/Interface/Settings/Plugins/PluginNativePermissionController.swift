@@ -138,9 +138,9 @@ final class PluginNativePermissionController: TableController {
     /// 主开关的唯一 UI 写入口；开启、关闭均先由受保护确认框取得本次人工操作。
     @objc dynamic static func presentMasterChange(_ enabled: Bool, from presenter: UIViewController, didFinish: @escaping (String) -> Void) {
         presentChange(
-            title: enabled ? "开启原生能力总开关？" : "关闭原生能力总开关？",
-            message: "只允许已单独确认的当前摘要使用受限原生能力；不授权其他插件、不启动任何实例。授权与认证页面始终不开放。变更前立即撤销旧原生修改，并尝试回收原宿主；失败不恢复旧实例。",
-            actionTitle: enabled ? "确认开启总开关" : "确认关闭并撤销旧实例",
+            title: String(localized: "Native Capability"),
+            message: String(localized: "Allow granted plugins to inspect and modify the interface"),
+            actionTitle: enabled ? String(localized: "On") : String(localized: "Off"),
             destructive: !enabled, from: presenter, didFinish: didFinish
         ) { await performMasterChange(enabled) }
     }
@@ -148,15 +148,17 @@ final class PluginNativePermissionController: TableController {
     /// 单项授权唯一 UI 写入口；调用者不能传入另一份摘要或启用修订代替原生记录。
     static func presentGrantChange(_ granted: Bool, record: InstalledPlugin, from presenter: UIViewController, didFinish: @escaping (String) -> Void) {
         presentChange(
-            title: granted ? "单独授权此摘要？" : "撤销此插件原生授权？",
-            message: "插件：\(record.name)\n\(record.identifier) · \(record.version)\n完整审核摘要：\n\(record.reviewDigest)\n启用修订：\(record.native.authorizationRevision)\n" + (granted ? "原生授权不是运行授权。只保存当前已审核并启用的完整摘要及修订，提交前会撤销并回收原实例，随后两次核验真实记录；失败不恢复旧实例。" : "先撤销此插件的原生修改与已保存授权，再尝试回收原宿主；回收失败也不恢复授权或实例。不会删除插件或私有数据。"),
-            actionTitle: granted ? "单独授权此摘要" : "撤销此插件原生授权",
+            title: String(localized: "Grant Native Access"),
+            message: "\(record.name)\n\(record.identifier) · \(record.version)\n\(record.reviewDigest)\n\(record.native.authorizationRevision)\n\n" + String(localized: "Inspect, modify, animate and hook. Revoking restores everything."),
+            actionTitle: granted ? String(localized: "On") : String(localized: "Off"),
             destructive: !granted, from: presenter, didFinish: didFinish
         ) { await performGrantChange(granted, record: record) }
     }
 
-    private static func presentChange(title: String, message: String, actionTitle: String, destructive: Bool, from presenter: UIViewController, didFinish: @escaping (String) -> Void, perform: @escaping @MainActor () async -> String) {
-        let pending = PluginNativePermissionPresentation(didFinish: didFinish)
+    private static func presentChange(title: String, message: String, actionTitle: String, destructive: Bool, from presenter: UIViewController, didFinish: @escaping (String) -> Void, perform: @escaping @MainActor () async -> (message: String, error: String?)) {
+        let pending = PluginNativePermissionPresentation(didFinish: didFinish, onError: { [weak presenter] message in
+            presenter?.presentNotice(title: "Plugin Error", message: message)
+        })
         guard presenter.isViewLoaded, presenter.viewIfLoaded?.window != nil,
               !presenter.isBeingDismissed, !presenter.isMovingFromParent,
               presenter.presentedViewController == nil else {
@@ -166,11 +168,17 @@ final class PluginNativePermissionController: TableController {
         // 行内入口不要求 presenter 是本页，但必须同样保护整棵授权树。
         APPluginNativeSetProtectedRoot(presenter.view, true)
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
             pending.cancel("已取消原生授权变更；未修改权限，也未启动插件。")
         })
-        alert.addAction(UIAlertAction(title: actionTitle, style: destructive ? .destructive : .default) { _ in
-            pending.begin(perform)
+        alert.addAction(UIAlertAction(title: actionTitle, style: destructive ? .destructive : .default) { [weak alert] _ in
+            guard let alert else { pending.cancel(""); return }
+            pending.begin {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    alert.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { continuation.resume() }
+                }
+                return await perform()
+            }
         })
         alert.loadViewIfNeeded()
         APPluginNativeSetProtectedRoot(alert.view, true)
@@ -196,7 +204,7 @@ final class PluginNativePermissionController: TableController {
     }
 
     // 以下是原权限页迁出的单一事务实现；私有且只能从确认框的操作闭包进入。
-    private static func performMasterChange(_ enabled: Bool) async -> String {
+    private static func performMasterChange(_ enabled: Bool) async -> (message: String, error: String?) {
         // 先关闭所有旧 gate；失败也不把已回滚实例自动恢复。
         PluginNativeCoordinator.shared.revokeAll()
         do {
@@ -209,10 +217,12 @@ final class PluginNativePermissionController: TableController {
                 do { try await PluginSupervisor.shared.stop(status.identifier) }
                 catch { failures.append("\(status.identifier)：\(error.localizedDescription)") }
             }
-            return failures.isEmpty ? "总开关写后回读已确认；旧原生实例已撤销，没有自动启动。" : "总开关已保存，原生修改已撤销；以下宿主回收尚未确认：\(failures.joined(separator: "；"))"
-        } catch { return "总开关写入或核对未确认，旧原生实例不会恢复：\(error.localizedDescription)" }
+            if failures.isEmpty { return ("总开关写后回读已确认；旧原生实例已撤销，没有自动启动。", nil) }
+            let details = failures.joined(separator: "；")
+            return ("总开关已保存，原生修改已撤销；以下宿主回收尚未确认：\(details)", details)
+        } catch { return ("总开关写入或核对未确认，旧原生实例不会恢复：\(error.localizedDescription)", error.localizedDescription) }
     }
-    private static func performGrantChange(_ granted: Bool, record: InstalledPlugin) async -> String {
+    private static func performGrantChange(_ granted: Bool, record: InstalledPlugin) async -> (message: String, error: String?) {
         PluginNativeCoordinator.shared.revoke(identifier: record.identifier)
         do {
             // 撤权不以成功回收子进程为前提；停止失败也不能保留可重新使用的授权。
@@ -240,8 +250,8 @@ final class PluginNativePermissionController: TableController {
                     try await MainActor.run { try PluginNativeCoordinator.shared.permissions.removeGrant(for: record.identifier) }
                 }
             }
-            return granted ? "本摘要及启用修订的原生授权已保存；插件没有自动启动。" : "此插件原生授权已撤销，旧实例已回收；没有删除插件或私有数据。"
-        } catch { return "操作未确认，原实例保持撤销且不会自动恢复：\(error.localizedDescription)" }
+            return (granted ? "本摘要及启用修订的原生授权已保存；插件没有自动启动。" : "此插件原生授权已撤销，旧实例已回收；没有删除插件或私有数据。", nil)
+        } catch { return ("操作未确认，原实例保持撤销且不会自动恢复：\(error.localizedDescription)", error.localizedDescription) }
     }
 }
 
@@ -251,15 +261,22 @@ private final class PluginNativePermissionPresentation: NSObject {
     private enum Phase { case waiting, running, finished }
     private var phase: Phase = .waiting
     @objc private dynamic var didFinish: ((String) -> Void)?
+    private var onError: ((String) -> Void)?
     @objc dynamic var awaitingConfirmation: Bool { phase == .waiting }
 
-    init(didFinish: @escaping (String) -> Void) { self.didFinish = didFinish; super.init() }
-    func begin(_ perform: @escaping @MainActor () async -> String) {
+    init(didFinish: @escaping (String) -> Void, onError: @escaping (String) -> Void) {
+        self.didFinish = didFinish
+        self.onError = onError
+        super.init()
+    }
+    func begin(_ perform: @escaping @MainActor () async -> (message: String, error: String?)) {
         guard phase == .waiting, didFinish != nil else { return }
         phase = .running
         Task { @MainActor in
-            let message = await perform()
-            finish(message)
+            let result = await perform()
+            let reportError = onError
+            finish(result.message)
+            if let error = result.error { reportError?(error) }
         }
     }
     @objc dynamic func cancel(_ message: String) {
@@ -269,6 +286,7 @@ private final class PluginNativePermissionPresentation: NSObject {
     @objc private dynamic func finish(_ message: String) {
         guard let callback = didFinish else { return }
         didFinish = nil
+        onError = nil
         phase = .finished
         callback(message)
     }

@@ -698,16 +698,27 @@ class PetBoundary(unittest.TestCase):
 
     def test_settings_writes_only_selected_fields_and_reads_back(self):
         settings = read("Apelin/Interface/Settings/PetHUDSettingsController.swift")
-        for marker in ("var updated = LPLoadSettings()", "LPSaveFields(updated, mask)", "mask = [.horizontal, .edge]",
-                       "text.utf8.allSatisfy", "value.isFinite", "(0 ... 100).contains(value)",
-                       "readPreferences()", 'presentNotice(title: "未确认设置写入"', "choice.selected != row.id",
-                       "dataSource.value(at: indexPath)", "let saved = choice.save(row.id)",
-                       "let mask: LPFieldMask = size ? .size : .rate", "LPSaveFields(updated, [.position, .edge])"):
-            self.assertIn(marker, settings)
+        # 固定原件没有旧版坐标输入框；仍逐项检查实际可达控件的写入边界。
+        slider = settings.split("func saveSlider(", 1)[1].split("func changeEnabled(", 1)[0]
+        for marker in ("guard value.isFinite else { return }", "var updated = LPLoadSettings()",
+                       "let mask: LPFieldMask = size ? .size : .rate", "LPSaveFields(updated, mask)",
+                       "readPreferences()", "didWrite(saved)"):
+            self.assertIn(marker, slider)
+        self.assertLess(slider.index("LPSaveFields(updated, mask)"), slider.index("readPreferences()"))
+        reset = settings.split("case .resetPosition:", 1)[1].split("case .lifecycle, .bubble:", 1)[0]
+        self.assertIn("updated.x = defaults.x; updated.y = defaults.y; updated.edge = defaults.edge", reset)
+        self.assertIn("LPSaveFields(updated, [.position, .edge])", reset)
+        choice = settings.split("private enum PetHUDChoice", 1)[1]
+        for marker in ("guard options.indices.contains(index) else { return false }", "LPSaveLifecycle(index)",
+                       "LPSaveFields(value, .bubbleMode)", "LPSaveInteractive(index == 0)",
+                       "row.index != choice.selected", "let saved = choice.save(row.index)",
+                       "choose(saved && choice.selected == row.index)"):
+            self.assertIn(marker, choice)
+        self.assertIn("if !saved { presentError(CocoaError(.fileWriteUnknown)) }", settings)
         self.assertNotIn("LPSaveSettings(", settings)
         self.assertNotIn("LPSaveEnabled(true)", settings)
         self.assertIn("cell.accessibilityTraits = row.selected ? [.button, .selected] : .button", settings)
-        self.assertIn("control.accessibilityLabel = row.title", settings)
+        self.assertIn("toggle.accessibilityLabel = row.title", settings)
         self.assertNotIn("UIAccessibility.post", settings)
 
     def test_master_read_sync_failure_is_closed_and_numbers_exclude_booleans(self):
@@ -748,16 +759,30 @@ class PetBoundary(unittest.TestCase):
     def test_settings_catalog_keys_and_shipped_languages_are_complete(self):
         settings = read("Apelin/Interface/Settings/PetHUDSettingsController.swift")
         entry = read("Apelin/Interface/Settings/SettingsViewController.swift")
-        keys = set(re.findall(r'String\(localized: "([^"]+)", table: "PetHUD"\)', settings + entry))
+        keys = set(re.findall(r'String\(localized: "([^"]+)", table: "PetHUD"\)', entry))
         catalog = json.loads(read("Apelin/Resources/PetHUD.xcstrings"))["strings"]
-        self.assertEqual(keys, set(catalog))
-        for key in keys:
+        # 总设置入口暂留旧目录；原版桌宠页面必须使用主目录，旧条目也继续完整校验。
+        self.assertTrue(keys)
+        self.assertLessEqual(keys, set(catalog))
+        self.assertNotIn('table: "PetHUD"', settings)
+        for key in catalog:
             self.assertNotIn("shouldTranslate", catalog[key])
             for language in ("en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"):
                 unit = catalog[key]["localizations"][language]["stringUnit"]
                 self.assertEqual(unit["state"], "translated")
                 self.assertTrue(unit["value"])
             self.assertEqual(catalog[key]["localizations"]["zh-Hans"]["stringUnit"]["value"], key)
+        path = ROOT / "Tests/PetHUDLifecycle/test_upstream_settings_ui.py"
+        spec = importlib.util.spec_from_file_location("pet_fixed_settings_ui", path)
+        original = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(original)
+        self.assertEqual(original.PIN, "93341227eb0d54e5e2cbc53bfe93135f73f8d5f5")
+        self.assertEqual(original.USED_KEYS, original.EXPECTED_KEYS)
+        self.assertEqual(len(original.USED_KEYS), 53)
+        current = json.loads(read("Apelin/Resources/Localizable.xcstrings"))["strings"]
+        for key in original.USED_KEYS:
+            with self.subTest(key=key):
+                self.assertEqual(current[key], original.CATALOG[key])
 
     def test_preference_probe_replaces_dependencies_not_production_behavior(self):
         harness = read("Scripts/test-chat-transcript.sh")
@@ -888,7 +913,15 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("try await PetPackService.validate(record)", ui)
         self.assertIn('LPLoadAvatarID() == record.identifier', ui)
         self.assertIn('LPSaveAvatarID("builtin.cat")', ui)
-        self.assertIn('PetPackController {', read("Apelin/Interface/Settings/PetHUDSettingsController.swift"))
+        root = read("Apelin/Interface/Settings/PetHUDSettingsController.swift")
+        self.assertNotIn("PetPackController(", root)
+        for marker in ("PetPackService.validate(record)", "PetPackService.remove(record)", "PetStoreService.restore(record)",
+                       "guard !busy, !loadingLocal, localCurrent", "guard !busy, localCurrent else { return }"):
+            self.assertIn(marker, root)
+        for forbidden in ("LPSaveEnabled(true)", "agentApprove", "posix_spawn", "BKSProcessAssertion",
+                          "ChatWidgetPublisher", "PetStoreService.install("):
+            self.assertNotIn(forbidden, root)
+        self.assertIn("PetStoreController.presentDownload(entry: entry, from: self)", root)
         self.assertIn('LPNotifyPetAppearanceChanged()', ui)
 
     def test_failed_listing_preserves_old_records_and_unknown_disk_entries(self):

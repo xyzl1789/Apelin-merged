@@ -62,8 +62,7 @@ final class PluginReviewController: TableController {
     override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 0: return effect
-        case 1: return "摘要绑定原始清单、入口及面板资源（如有）的固定字节，不是安全证明。名称、版本与作者自述不授予权限；请先自行审阅来源。确认后目标变化会拒绝操作，不重新读取原始文件提供者 URL。"
-        case 2: return PluginManagementPresentation.runtimeBoundary
+        case 1, 2: return nil
         default: return attempted ? "本次确认已结束，不可再次提交。返回详情或列表重新读取；失败不表示磁盘未变，也不会恢复旧实例。" : "不支持部分授权、默认授权或更新后继承授权；确认后仍需单独点击启动。"
         }
     }

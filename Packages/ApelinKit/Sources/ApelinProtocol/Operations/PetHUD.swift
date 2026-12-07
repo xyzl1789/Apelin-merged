@@ -30,16 +30,38 @@ public struct PetHUDStatusRequest: OperationRequest {
     public static let operation = AppOperation.petHUDStatus
     public init() {}
 }
+/// 只读呈现来自后台实际生命周期与认证窗口，不是用户期望或控制命令。
+public enum PetHUDPresentation: String, Codable, Sendable {
+    case stopped, starting, stopping, runningInteractive, runningPassThrough
+}
+
 public struct PetHUDStatus: Codable, Sendable, Equatable {
     public var epoch: String
     public var summary: String
     public var manualActivation: Bool
     public var windowReady: Bool
-    public init(epoch: String, summary: String = "桌宠已关闭", manualActivation: Bool = false, windowReady: Bool = false) {
+    /// 旧后台或尚未核验的状态为 nil；调用方不得将未知解释成关闭或运行。
+    public var presentation: PetHUDPresentation?
+    public init(epoch: String, summary: String = "桌宠已关闭", manualActivation: Bool = false,
+                windowReady: Bool = false, presentation: PetHUDPresentation? = nil) {
         self.epoch = epoch
         self.summary = summary
         self.manualActivation = manualActivation
         self.windowReady = windowReady
+        self.presentation = presentation
+    }
+    private enum CodingKeys: String, CodingKey {
+        case epoch, summary, manualActivation, windowReady, presentation
+    }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        epoch = try values.decode(String.self, forKey: .epoch)
+        summary = try values.decode(String.self, forKey: .summary)
+        manualActivation = try values.decode(Bool.self, forKey: .manualActivation)
+        windowReady = try values.decode(Bool.self, forKey: .windowReady)
+        // 未知阶段不能使客户端误报运行，保留后台诊断作为兼容回退。
+        presentation = try values.decodeIfPresent(String.self, forKey: .presentation)
+            .flatMap { PetHUDPresentation(rawValue: $0) }
     }
 }
 extension ApelinService {

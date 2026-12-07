@@ -29,11 +29,12 @@ final class PluginConfigurationController: TableController {
             navigationItem.rightBarButtonItem?.isEnabled = !editor.busy
             tableView.reloadData()
         }
+        editor.onError = { [weak self] message in self?.presentNotice(title: "Plugin Error", message: message) }
         editor.reload(record)
     }
     override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { editor.rowCount }
-    override func tableView(_: UITableView, titleForHeaderInSection _: Int) -> String? { "配置" }
-    override func tableView(_: UITableView, titleForFooterInSection _: Int) -> String? { editor.hint }
+    override func tableView(_: UITableView, titleForHeaderInSection _: Int) -> String? { String(localized: "Configuration") }
+    override func tableView(_: UITableView, titleForFooterInSection _: Int) -> String? { nil }
     override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         editor.cell(at: indexPath.row)
     }

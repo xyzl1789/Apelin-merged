@@ -3,8 +3,8 @@ import UniformTypeIdentifiers
 
 /// 布局对齐 Luros 93341227：同页运行状态、已安装与在线商店；授权仍走固定字节审核。
 @MainActor
-final class PluginManagerController: TableController, UISearchResultsUpdating {
-    private enum Section { case runtime, installed, store, warnings }
+final class PluginManagerController: TableController {
+    private enum Section { case runtime, installed, store }
     private var records: [InstalledPlugin] = []
     private var statuses: [PluginHostStatus] = []
     private var items: [PluginCatalogItem] = []
@@ -18,7 +18,8 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
     @objc private dynamic var catalogFresh = false
     private var operation: Task<Void, Never>?
     private var observer: Task<Void, Never>?
-    private let search = UISearchController(searchResultsController: nil)
+    private var catalogLoading = false
+    private var installingItemID: String?
 
     init() { super.init(style: .insetGrouped) }
     @available(*, unavailable)
@@ -28,22 +29,27 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
     override func viewDidLoad() {
         super.viewDidLoad()
         APPluginNativeSetProtectedRoot(view, true)
-        title = "JS 插件"
+        title = String(localized: "Plugins")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: buildBarMenu())
-        navigationItem.rightBarButtonItem?.accessibilityLabel = "插件操作"
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = "搜索已安装及在线插件"
-        navigationItem.searchController = search
-        definesPresentationContext = true
+        navigationItem.rightBarButtonItem?.accessibilityLabel = String(localized: "Plugin Actions")
         let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] _ in self?.reloadPlugins(fetchStore: true) }, for: .valueChanged)
         tableView.refreshControl = refresh
+        NotificationCenter.default.addObserver(self, selector: #selector(handleExternalChange), name: .apelinPluginUIChanged, object: nil)
+        reloadPlugins(fetchStore: true)
+    }
+    @objc private func handleExternalChange() {
+        if !busy { reloadPlugins(fetchStore: false) }
+    }
+    private func createWithAgent() {
+        guard !busy else { return }
+        let prompt = String(localized: "Please help me create a new Luros JS plugin using the luros-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs.")
+        _ = PluginCreatorPresentation.openDraft?(self, prompt)
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if !busy { reloadPlugins(fetchStore: true) }
+        if !busy { reloadPlugins(fetchStore: false) }
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -63,14 +69,14 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
 
     @objc private dynamic func buildBarMenu() -> UIMenu {
         UIMenu(children: [
-            UIAction(title: "创建插件…", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.openPage(PluginCreatorController()) },
-            UIAction(title: "从目录或 ZIP 包导入…", image: UIImage(systemName: "square.and.arrow.down")) { [weak self] _ in self?.pickDirectory() },
-            UIAction(title: "插件源…", image: UIImage(systemName: "globe")) { [weak self] _ in self?.openPage(PluginSourcesController()) },
-            UIAction(title: "查看全部插件日志", image: UIImage(systemName: "doc.text.magnifyingglass")) { [weak self] _ in self?.openPage(PluginLogsController(pluginID: nil)) },
-            UIAction(title: "刷新列表与商店", image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in self?.reloadPlugins(fetchStore: true) },
-            UIAction(title: "重载已运行插件…", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in self?.prepareReloadRunning() },
-            UIAction(title: "原生能力授权…", image: UIImage(systemName: "hand.raised")) { [weak self] _ in self?.openPage(PluginNativePermissionController()) },
-            UIAction(title: "单独查看商店…", image: UIImage(systemName: "puzzlepiece.extension")) { [weak self] _ in self?.openPage(PluginStoreController()) },
+            UIAction(title: String(localized: "Create Plugin with Agent"), image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.createWithAgent() },
+            UIAction(title: String(localized: "Import Plugin ZIP"), image: UIImage(systemName: "square.and.arrow.down")) { [weak self] _ in self?.pickDirectory() },
+            UIAction(title: String(localized: "Plugin Sources"), image: UIImage(systemName: "globe")) { [weak self] _ in
+                guard let self else { return }
+                openPage(PluginSourcesController { [weak self] in self?.reloadPlugins(fetchStore: true) })
+            },
+            UIAction(title: String(localized: "View Runtime Logs"), image: UIImage(systemName: "doc.text.magnifyingglass")) { [weak self] _ in self?.openPage(PluginLogsController(pluginID: nil)) },
+            UIAction(title: String(localized: "Refresh Store"), image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in self?.reloadPlugins(fetchStore: true) },
         ])
     }
     @objc private dynamic func openPage(_ page: UIViewController) {
@@ -97,11 +103,12 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
                 records = catalog.records
                 warnings = catalog.warnings
                 current = true
-                hint = result ?? "已校验 \(records.count) 个插件；运行状态来自监督器，不由磁盘授权推测。"
+                if !warnings.isEmpty { presentNotice(title: "Plugin Error", message: warnings.joined(separator: "\n")) }
+                hint = result ?? ""
             } catch is CancellationError {
                 self?.hint = "读取已取消，请重新读取"
             } catch {
-                self?.hint = "读取失败，保留上次显示但不提供操作：\(error.localizedDescription)"
+                self?.presentNotice(title: "Plugin Error", message: error.localizedDescription)
             }
             guard !Task.isCancelled else { return }
             await self?.readHostStatus()
@@ -118,6 +125,9 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
     }
     private func fetchCatalog() async {
         catalogFresh = false
+        catalogLoading = true
+        catalogWarnings = []
+        defer { catalogLoading = false; tableView.reloadData() }
         catalogHint = "正在读取在线商店；旧条目仅供查看"
         tableView.reloadData()
         do {
@@ -127,7 +137,8 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
             catalogWarnings = sources.warnings + listing.warnings
             // 包括部分源失败：不以不完整网络结果覆盖旧列表，不放行旧下载目标。
             guard catalogWarnings.isEmpty else {
-                catalogHint = "源读取未完整成功，保留上次目录但禁用下载；请检查插件源后刷新。"
+                catalogHint = catalogWarnings.joined(separator: "\n")
+                if !items.isEmpty { presentNotice(title: "Store Unavailable", message: catalogHint) }
                 return
             }
             items = listing.items
@@ -136,86 +147,127 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
         } catch is CancellationError {
             catalogHint = "商店读取已取消，旧条目仅供查看"
         } catch {
-            catalogHint = "在线商店读取失败，保留上次目录但禁用下载：\(error.localizedDescription)"
+            catalogWarnings = [error.localizedDescription]
+            if !items.isEmpty { presentNotice(title: "Store Unavailable", message: error.localizedDescription) }
         }
     }
 
-    @objc private dynamic var query: String { search.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-    private var visibleRecords: [InstalledPlugin] {
-        records.filter { query.isEmpty || "\($0.name) \($0.identifier) \($0.summary)".localizedCaseInsensitiveContains(query) }
-    }
-    private var visibleItems: [PluginCatalogItem] {
-        items.filter { query.isEmpty || "\($0.entry.displayName) \($0.entry.id) \($0.entry.summary) \($0.source.name)".localizedCaseInsensitiveContains(query) }
-    }
-    private var sections: [Section] { warnings.isEmpty && catalogWarnings.isEmpty ? [.runtime, .installed, .store] : [.runtime, .installed, .store, .warnings] }
-    @objc dynamic func updateSearchResults(for _: UISearchController) { tableView.reloadData() }
+    private var visibleRecords: [InstalledPlugin] { records }
+    private var visibleItems: [PluginCatalogItem] { items }
+    private var sections: [Section] { [.runtime, .installed, .store] }
     private func statusText(_ record: InstalledPlugin) -> String {
-        guard statusesCurrent else { return "运行状态尚未确认" }
-        guard let value = statuses.first(where: { $0.identifier == record.identifier }) else { return "最近监测无运行实例" }
-        return [value.phase, value.message].filter { !$0.isEmpty }.joined(separator: "：")
+        guard record.enabled else { return String(localized: "Disabled") }
+        guard let value = statuses.first(where: { $0.identifier == record.identifier }) else { return String(localized: "Stopped") }
+        if value.phase == "运行中" { return String(localized: "Running") }
+        return value.phase == "等待回收" ? String(localized: "Error") : String(localized: "Stopped")
     }
     @objc private dynamic var hostSummary: String {
-        guard statusesCurrent else { return "运行状态尚未确认；不推测已停止或正在运行" }
-        guard !statuses.isEmpty else { return "最近监测无运行实例；不会自动启动旧授权插件" }
-        return statuses.map { "\($0.identifier)：\($0.phase)\($0.message.isEmpty ? "" : " · " + $0.message)" }.joined(separator: "\n")
+        guard statusesCurrent else { return String(localized: "Connecting…") }
+        return statuses.contains { $0.phase == "运行中" }
+            ? String(localized: "Standalone Mobile Host") : String(localized: "Idle")
     }
     override func numberOfSections(in _: UITableView) -> Int { sections.count }
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case .runtime: return 3
-        case .installed: return max(1, visibleRecords.count)
-        case .store: return max(1, visibleItems.count)
-        case .warnings: return warnings.count + catalogWarnings.count
+        case .installed: return max(1, records.count)
+        case .store: return max(1, items.count)
         }
     }
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch sections[section] {
-        case .runtime: return "插件运行状态"
-        case .installed: return "已安装插件"
-        case .store: return "在线插件商店"
-        case .warnings: return "目录与源读取结果"
+        case .runtime: return String(localized: "Plugin Host")
+        case .installed: return String(localized: "Installed Plugins")
+        case .store: return String(localized: "Plugin Store")
         }
     }
     override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
         switch sections[section] {
-        case .runtime: return hint
-        case .installed: return "点按行查看详情、配置、日志与导出。开关显示最近监测的运行状态：开启先审核未授权摘要，已有授权仍须单独确认启动；关闭须人工确认撤销授权并停用。保存授权不自动启动。"
-        case .store: return catalogHint + " 不同源同名条目不互相替代，版本文字不同不代表版本更高。"
-        case .warnings: return "保留的本机条目不会删除；网络异常时旧商店目录不可用于下载。"
+        case .runtime: return String(localized: "Plugins run in an isolated mobile JavaScriptCore host with full tool, hook, UI panel, and desktop pet integration.")
+        case .installed: return nil
+        case .store: return String(localized: "Community plugins are synced from your configured plugin catalog sources.")
         }
     }
     override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         switch sections[indexPath.section] {
         case .runtime:
-            switch indexPath.row {
-            case 0: return PluginManagementPresentation.cell("宿主最近监测", detail: hostSummary)
-            case 1: return PluginManagementPresentation.cell("重载已运行插件…", action: true, enabled: !busy && current && statusesCurrent)
-            default: return nativeMasterCell()
+            if indexPath.row == 2 { return nativeMasterCell() }
+            let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+            var content = UIListContentConfiguration.valueCell()
+            if indexPath.row == 0 {
+                content.text = String(localized: "Host Status")
+                content.secondaryText = hostSummary
+                cell.selectionStyle = .none
+            } else {
+                content.text = String(localized: "Reload All Plugins")
+                content.image = UIImage(systemName: "arrow.clockwise")
+                content.textProperties.color = .tintColor
+                cell.isUserInteractionEnabled = !busy && current && statusesCurrent
             }
-        case .installed:
-            guard !visibleRecords.isEmpty else { return PluginManagementPresentation.cell(query.isEmpty ? "尚未安装插件" : "没有匹配的已安装插件", detail: "可从下方商店安装，或从右上角菜单创建及导入。") }
-            return installedCell(visibleRecords[indexPath.row])
-        case .store:
-            guard !visibleItems.isEmpty else { return PluginManagementPresentation.cell(busy ? "正在读取在线商店…" : "没有匹配的在线插件", detail: catalogHint) }
-            let item = visibleItems[indexPath.row]
-            let installed = records.first { $0.identifier == item.entry.id }
-            let badge = installed.map { $0.version == item.entry.version ? "已安装／可重审" : "不同版本／审核更新" } ?? "下载并审核"
-            let cell = PluginManagementPresentation.cell(item.entry.displayName, detail: "\(item.entry.version) · \(badge)\n\(item.entry.summary)\n来源：\(item.source.name)\n\(item.source.url)", action: true, enabled: catalogFresh && !busy)
-            var content = cell.contentConfiguration as? UIListContentConfiguration
-            content?.image = UIImage(systemName: "arrow.down.circle")
             cell.contentConfiguration = content
             return cell
-        case .warnings:
-            return PluginManagementPresentation.cell("读取诊断（纯文本）", detail: (warnings + catalogWarnings)[indexPath.row])
+        case .installed:
+            guard !records.isEmpty else {
+                let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+                var content = UIListContentConfiguration.subtitleCell()
+                content.text = String(localized: "No Plugins Installed")
+                content.secondaryText = String(localized: "Install from the Plugin Store below, import a ZIP, or ask the Agent to build one.")
+                content.secondaryTextProperties.color = .secondaryLabel
+                cell.contentConfiguration = content
+                cell.selectionStyle = .none
+                return cell
+            }
+            return installedCell(records[indexPath.row])
+        case .store:
+            if items.isEmpty {
+                let cell = UITableViewCell(style: catalogLoading || catalogWarnings.isEmpty ? .default : .subtitle, reuseIdentifier: nil)
+                var content = catalogLoading || catalogWarnings.isEmpty ? UIListContentConfiguration.cell() : UIListContentConfiguration.subtitleCell()
+                content.text = catalogLoading ? String(localized: "Loading Plugin Store…") : catalogWarnings.isEmpty ? String(localized: "No Store Plugins Found") : String(localized: "Store Unavailable")
+                content.secondaryText = catalogLoading ? nil : catalogWarnings.first
+                content.textProperties.color = .secondaryLabel
+                content.secondaryTextProperties.color = .secondaryLabel
+                cell.contentConfiguration = content
+                cell.selectionStyle = !catalogLoading && !catalogWarnings.isEmpty ? .default : .none
+                return cell
+            }
+            let item = items[indexPath.row]
+            let installed = records.first { $0.identifier == item.entry.id }
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            var content = UIListContentConfiguration.subtitleCell()
+            content.text = item.entry.displayName
+            let authorPart = item.entry.author.map { " · \($0)" } ?? ""
+            content.secondaryText = item.entry.summary.isEmpty
+                ? "v\(item.entry.version)\(authorPart)" : "v\(item.entry.version)\(authorPart) — \(item.entry.summary)"
+            content.secondaryTextProperties.color = .secondaryLabel
+            content.secondaryTextProperties.numberOfLines = 2
+            content.image = UIImage(systemName: "arrow.down.circle")
+            cell.contentConfiguration = content
+            if installingItemID == item.id {
+                let spinner = UIActivityIndicatorView(style: .medium)
+                spinner.startAnimating()
+                cell.accessoryView = spinner
+            } else {
+                let badge = UILabel()
+                badge.font = .preferredFont(forTextStyle: .footnote)
+                if let installed {
+                    badge.text = installed.version == item.entry.version ? String(localized: "Installed") : String(localized: "Update")
+                    badge.textColor = installed.version == item.entry.version ? .secondaryLabel : .tintColor
+                } else {
+                    badge.text = String(localized: "Install")
+                    badge.textColor = .tintColor
+                }
+                badge.sizeToFit()
+                cell.accessoryView = badge
+            }
+            cell.isUserInteractionEnabled = catalogFresh && !busy
+            return cell
         }
     }
     private func nativeMasterCell() -> UITableViewCell {
-        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-        var content = UIListContentConfiguration.subtitleCell()
-        content.text = "允许插件使用原生能力"
-        content.secondaryText = "总开关；每个插件仍须单独授权，不会自动启动。"
-        content.textProperties.numberOfLines = 0
-        content.secondaryTextProperties.numberOfLines = 0
+        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        var content = UIListContentConfiguration.valueCell()
+        content.text = String(localized: "Native Capability")
+        content.secondaryText = String(localized: "Allow granted plugins to inspect and modify the interface")
         cell.contentConfiguration = content
         cell.selectionStyle = .none
         cell.isAccessibilityElement = false
@@ -223,7 +275,7 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
         let permissions = PluginNativeCoordinator.shared.permissions
         toggle.isOn = permissions.isMasterEnabled
         toggle.isEnabled = !busy
-        toggle.accessibilityLabel = "允许插件使用原生能力"
+        toggle.accessibilityLabel = String(localized: "Native Capability")
         toggle.addAction(UIAction { [weak self, weak toggle] _ in
             guard let self, let toggle, !busy else { return }
             let requested = toggle.isOn
@@ -244,24 +296,25 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         var content = UIListContentConfiguration.subtitleCell()
         content.text = record.name
-        let authorization = current ? (record.enabled ? "本摘要授权已保存" : "未授权／已停用") : "授权尚未复核，旧显示仅供查看"
-        content.secondaryText = "\(record.version) · \(statusText(record))\n\(authorization) · \(record.identifier)\n\(record.summary)"
-        content.secondaryTextProperties.numberOfLines = 0
+        content.secondaryText = record.summary.isEmpty
+            ? "v\(record.version) · \(statusText(record))" : "v\(record.version) · \(statusText(record)) — \(record.summary)"
+        content.secondaryTextProperties.color = record.enabled && statuses.contains { $0.identifier == record.identifier && $0.phase == "等待回收" } ? .systemRed : .secondaryLabel
+        content.secondaryTextProperties.numberOfLines = 2
         content.image = UIImage(systemName: "puzzlepiece.extension")
         cell.contentConfiguration = content
         // 保持子控件可访问；不能把整行设为单一无障碍元素而藏掉开关。
         cell.isAccessibilityElement = false
         cell.selectionStyle = !busy && current ? .default : .none
         let toggle = UISwitch()
-        let phase = statuses.first { $0.identifier == record.identifier }?.phase
-        toggle.isOn = statusesCurrent && phase == "运行中"
-        toggle.isEnabled = !busy && current && statusesCurrent && (phase == nil || phase == "运行中")
-        toggle.accessibilityLabel = "运行 \(record.name)"
+        toggle.isOn = current && record.enabled
+        toggle.isEnabled = !busy && current && statusesCurrent
+        let pluginName = record.name
+        toggle.accessibilityLabel = String(localized: "Enable \(pluginName)")
         toggle.addAction(UIAction { [weak self, weak toggle] _ in
             guard let self, let toggle else { return }
             let requested = toggle.isOn
             // 开关不乐观提交；取消审核／启动确认时仍保持真实监测值。
-            toggle.setOn(self.statusesCurrent && self.statuses.contains { $0.identifier == record.identifier && $0.phase == "运行中" }, animated: false)
+            toggle.setOn(self.current && record.enabled, animated: false)
             self.togglePlugin(record, enabled: requested)
         }, for: .valueChanged)
         cell.accessoryView = toggle
@@ -277,9 +330,12 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
             guard current, visibleRecords.indices.contains(indexPath.row) else { return }
             openPage(PluginDetailController(record: visibleRecords[indexPath.row]))
         case .store:
+            if !catalogLoading && items.isEmpty && !catalogWarnings.isEmpty {
+                reloadPlugins(fetchStore: true)
+                return
+            }
             guard catalogFresh, visibleItems.indices.contains(indexPath.row) else { return }
             prepareCatalogItem(visibleItems[indexPath.row])
-        case .warnings: break
         }
     }
 
@@ -301,15 +357,16 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
                 navigationController?.pushViewController(PluginReviewController(review: review), animated: !UIAccessibility.isReduceMotionEnabled)
             } catch {
                 self?.current = false
-                self?.hint = "未能准备审核，请重新读取：\(error.localizedDescription)"
+                self?.presentNotice(title: "Plugin Error", message: error.localizedDescription)
             }
         }
     }
     private func prepareCatalogItem(_ item: PluginCatalogItem) {
         guard !busy, catalogFresh else { return }
+        installingItemID = item.id
         setBusy(true)
         operation = Task { [weak self] in
-            defer { self?.setBusy(false); self?.operation = nil }
+            defer { self?.installingItemID = nil; self?.setBusy(false); self?.operation = nil }
             do {
                 let prepared = try await PluginCatalogService.prepare(item)
                 let review = try await PluginManagementService.reviewImport(prepared)
@@ -319,7 +376,7 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
             } catch is CancellationError {
                 self?.hint = "下载审核已取消，没有安装、授权或启动"
             } catch {
-                self?.hint = "未能准备在线插件审核：\(error.localizedDescription)"
+                self?.presentNotice(title: "Installation Failed", message: error.localizedDescription)
             }
         }
     }
@@ -337,14 +394,14 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
                 guard let self, navigationController?.topViewController === self else { return }
                 guard !running.isEmpty else { hint = "当前没有可重载的已运行授权实例；没有扫描旧授权自动启动。"; return }
                 confirmExecution(running, reload: true)
-            } catch { self?.hint = "无法准备重载：\(error.localizedDescription)" }
+            } catch { self?.presentNotice(title: "Reload Failed", message: error.localizedDescription) }
         }
     }
     private func confirmExecution(_ snapshots: [InstalledPlugin], reload: Bool) {
         guard presentedViewController == nil, !snapshots.isEmpty else { return }
-        let alert = UIAlertController(title: reload ? "重载已运行的 \(snapshots.count) 个插件？" : "启动本轮独立宿主？", message: snapshots.map { "\($0.identifier) · \($0.version)\n摘要：\($0.reviewDigest)" }.joined(separator: "\n") + "\n只启动本次已核验且已授权的摘要；重载先确认原实例仍在运行并等待回收。未授权插件不启动，失败不自动重试；工具与钩子仍走原会话审批。", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: reload ? "确认逐项重载" : "启动本轮", style: .default) { [weak self] _ in self?.runConfirmed(snapshots, reload: reload) })
+        let alert = UIAlertController(title: reload ? String(localized: "Reload All Plugins") : String(localized: "Hot Reload Plugin"), message: snapshots.map { "\($0.identifier) · \($0.version)\n\($0.reviewDigest)" }.joined(separator: "\n"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: reload ? String(localized: "Reload All Plugins") : String(localized: "Hot Reload Plugin"), style: .default) { [weak self] _ in self?.runConfirmed(snapshots, reload: reload) })
         alert.loadViewIfNeeded()
         APPluginNativeSetProtectedRoot(alert.view, true)
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -355,6 +412,7 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
         operation = Task { [weak self] in
             defer { self?.setBusy(false); self?.operation = nil }
             var messages: [String] = []
+            var failures: [String] = []
             for record in snapshots {
                 do {
                     try Task.checkCancellation()
@@ -374,11 +432,13 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
                     _ = try await PluginSupervisor.shared.start(record)
                     messages.append("\(record.identifier)：新实例报告就绪")
                 } catch {
+                    if !(error is CancellationError) { failures.append("\(record.identifier)：\(error.localizedDescription)") }
                     messages.append("\(record.identifier)：未确认就绪，未重试：\(error.localizedDescription)")
                     if error is CancellationError { break }
                 }
             }
             self?.hint = messages.joined(separator: "\n")
+            if !failures.isEmpty { self?.presentNotice(title: "Reload Failed", message: failures.joined(separator: "\n")) }
             await self?.readHostStatus()
         }
     }
@@ -405,7 +465,7 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
             } catch is CancellationError {
                 self?.hint = "导入准备已取消，没有安装、授权或启动插件"
             } catch {
-                self?.hint = "未能准备插件：\(error.localizedDescription)"
+                self?.presentNotice(title: "Import Failed", message: error.localizedDescription)
             }
         }
     }

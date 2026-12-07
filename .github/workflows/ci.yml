@@ -90,6 +90,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Prepare fixed Luros source baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin="93341227eb0d54e5e2cbc53bfe93135f73f8d5f5"
+          if ! git fetch --no-tags --depth=1 https://github.com/1103945342/Luros.git "$pin"; then
+            echo "::error title=Luros baseline::Unable to fetch the pinned source commit"
+            exit 1
+          fi
+          if ! git cat-file -e "${pin}^{commit}"; then
+            echo "::error title=Luros baseline::The pinned source commit is unavailable"
+            exit 1
+          fi
+          for path in Luros/PetHUD/PetHUDController.swift Luros/Resources/Localizable.xcstrings; do
+            if ! git cat-file -e "$pin:$path"; then
+              echo "::error title=Luros baseline::$path is missing from the pinned source commit"
+              exit 1
+            fi
+          done
+
       - name: Select Xcode 27.1
         run: |
           sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer

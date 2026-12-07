@@ -93,7 +93,14 @@ actor PetHUDSupervisor {
 
     private func accept(_ state: PetHUDStatus) {
         hostEpoch = state.epoch
-        summary = state.summary
+        switch state.presentation {
+        case .some(.stopped): summary = String(localized: "Off")
+        case .some(.starting): summary = String(localized: "Starting…")
+        case .some(.stopping): summary = String(localized: "Stopping…")
+        case .some(.runningInteractive) where state.windowReady: summary = String(localized: "Running · Interactive")
+        case .some(.runningPassThrough) where state.windowReady: summary = String(localized: "Running · Pass-Through")
+        default: summary = state.summary
+        }
         manualActivation = state.manualActivation
     }
 

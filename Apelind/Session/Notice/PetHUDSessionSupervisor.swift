@@ -69,6 +69,7 @@ actor PetHUDSessionSupervisor {
     private var reconcileAgain = false
     private var stopping = false
     private var windowReady = false
+    private var lastStatusProbe: Probe?
     private var summary = "桌宠已关闭"
     private let epoch = UUID().uuidString
     private var sequence: UInt64 = 0
@@ -108,7 +109,29 @@ actor PetHUDSessionSupervisor {
     }
 
     func status() -> PetHUDStatus {
-        PetHUDStatus(epoch: epoch, summary: summary, manualActivation: manualActivation, windowReady: windowReady)
+        PetHUDStatus(epoch: epoch, summary: summary, manualActivation: manualActivation,
+                     windowReady: windowReady, presentation: settingsPresentation())
+    }
+
+    /// 仅投影观测值，不改启停、授权或重试语义。未知探测不能冒充 Off 或 Running。
+    private func settingsPresentation() -> PetHUDPresentation? {
+        guard !stopping, let lastStatusProbe else { return nil }
+        switch lastStatusProbe {
+        case .unavailable:
+            return nil
+        case let .found(peer, ready):
+            if case let .stop(_, expected) = model.pending, expected == peer.identity { return .stopping }
+            if case .start = model.pending { return .starting }
+            guard ready, windowReady, model.pending == nil, model.running == peer.identity,
+                  held?.identity == peer.identity,
+                  case let .petHUD(interactive, _) = peer.identity.role else { return nil }
+            return interactive ? .runningInteractive : .runningPassThrough
+        case .absent:
+            if case .start = model.pending { return .starting }
+            if case .stop = model.pending { return .stopping }
+            guard model.running == nil, held == nil, launch == nil, model.failure == nil else { return nil }
+            return .stopped
+        }
     }
 
     func configureActionHandlers(stop: @escaping StopActionHandler, plugin: @escaping PluginActionHandler) {
@@ -152,6 +175,7 @@ actor PetHUDSessionSupervisor {
         intentOrder = ordered
         intentRevision = UUID()
         windowReady = false
+        lastStatusProbe = nil
         if !value.enabled || mode != .manualOnly { manualActivation = false }
         else if let requested = request.manualActivation { manualActivation = requested }
         await reconcile()
@@ -190,6 +214,7 @@ actor PetHUDSessionSupervisor {
 
     private func reconcileOnce() async {
         let revision = intentRevision
+        lastStatusProbe = nil
         let owned = Array(children)
         let exited = await perform {
             owned.compactMap { pid -> Reaped? in
@@ -231,6 +256,7 @@ actor PetHUDSessionSupervisor {
         let path = executable
         let probe = await perform { Self.probe(executable: path) }
         guard isCurrent(revision) else { return }
+        lastStatusProbe = probe
         if configuration.enabled, case let .found(peer, ready) = probe {
             let sources = await registry.petHUDActionTargets(for: document)
             guard isCurrent(revision) else { return }
@@ -395,7 +421,7 @@ actor PetHUDSessionSupervisor {
         if case let .stop(ticket, expected) = model.pending, expected == process { _ = model.didStop(ticket: ticket, process: process) }
         else { _ = model.didExit(process) }
         if held?.identity == process { held = nil }
-        windowReady = false; lastPeer = nil; lastDocument = nil
+        windowReady = false; lastStatusProbe = nil; lastPeer = nil; lastDocument = nil
         invalidateActionDirectory()
     }
     private func requestStop(_ peer: AppProcessKernelSnapshot) async -> Bool {
@@ -417,6 +443,7 @@ actor PetHUDSessionSupervisor {
         intentRevision = revision
         passThroughTransition = PassThroughTransition(revision: revision, source: peer.identity)
         windowReady = false
+        lastStatusProbe = nil
         invalidateActionDirectory()
         summary = "正在切换为触摸穿透"
         reconcileAgain = true
@@ -554,6 +581,7 @@ actor PetHUDSessionSupervisor {
 
     func shutdown() async {
         stopping = true; manualActivation = false
+        lastStatusProbe = nil
         lastPeer = nil; lastDocument = nil
         passThroughTransition = nil
         invalidateActionDirectory()

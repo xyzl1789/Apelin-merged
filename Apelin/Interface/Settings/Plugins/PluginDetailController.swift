@@ -6,8 +6,8 @@ final class PluginDetailController: TableController {
     private enum Action { case panel, htmlPanel, reload, logs, export, remove }
     private var record: InstalledPlugin
     private let editor: PluginConfigurationEditor
-    private var toolsText = "运行状态尚未确认"
-    private var hooksText = "运行状态尚未确认"
+    private var toolsText = String(localized: "None")
+    private var hooksText = String(localized: "None")
     private var lastError: String?
     private var current = false
     private var busy = false
@@ -35,6 +35,7 @@ final class PluginDetailController: TableController {
             updateMenu()
             tableView.reloadData()
         }
+        editor.onError = { [weak self] message in self?.presentNotice(title: "Plugin Error", message: message) }
         updateMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginInterfaceEntry), name: .apelinPluginUIChanged, object: nil)
     }
@@ -71,14 +72,14 @@ final class PluginDetailController: TableController {
         guard !Task.isCancelled else { return }
         let value = statuses.first { $0.identifier == record.identifier }
         let message = value.map { [$0.phase, $0.message].filter { !$0.isEmpty }.joined(separator: "：") } ?? "最近监测未持有运行实例；不会自动启动"
-        var tools = "最近监测无运行实例"
-        var hooks = "最近监测无运行实例"
+        var tools = String(localized: "None")
+        var hooks = String(localized: "None")
         if let instance = instances.first(where: { $0.binding.pluginID == record.identifier && $0.binding.reviewDigest == record.reviewDigest && $0.binding.version == record.version }) {
             do {
                 let names = try instance.tools().compactMap { $0["localName"]?.stringValue }
-                tools = names.isEmpty ? "无" : names.joined(separator: ", ")
-            } catch { tools = "工具描述未通过校验" }
-            hooks = instance.hooks.isEmpty ? "无" : instance.hooks.map(\.rawValue).joined(separator: ", ")
+                tools = names.isEmpty ? String(localized: "None") : names.joined(separator: ", ")
+            } catch { tools = error.localizedDescription }
+            hooks = instance.hooks.isEmpty ? String(localized: "None") : instance.hooks.map(\.rawValue).joined(separator: ", ")
         }
         let error = value?.phase == "等待回收" ? value?.message : nil
         if hostStatus != message || toolsText != tools || hooksText != hooks || lastError != error {
@@ -106,7 +107,7 @@ final class PluginDetailController: TableController {
             } catch is CancellationError {
                 self?.hint = "读取已取消，请重新读取"
             } catch {
-                self?.hint = "回读失败，原快照仅供查看：\(error.localizedDescription)"
+                self?.presentNotice(title: "Plugin Error", message: error.localizedDescription)
             }
         }
     }
@@ -120,7 +121,6 @@ final class PluginDetailController: TableController {
     }
     private var actions: [Action] {
         var values: [Action] = []
-        if record.capabilities.contains("ui.register") { values.append(.panel) }
         if record.native.manifest["ui"] != nil { values.append(.htmlPanel) }
         values += [.reload, .logs, .export, .remove]
         return values
@@ -136,35 +136,24 @@ final class PluginDetailController: TableController {
     }
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch sections[section] {
-        case .overview: return "信息"
-        case .settings: return "配置"
-        case .native: return "原生能力"
-        case .actions: return "操作"
+        case .overview: return String(localized: "Information")
+        case .settings: return String(localized: "Configuration")
+        case .native: return String(localized: "Native Access")
+        case .actions: return String(localized: "Actions")
         }
     }
-    override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
-        switch sections[section] {
-        case .overview:
-            let capabilities = record.capabilities.map { "\($0)：\(PluginManagementPresentation.capability($0))" }.joined(separator: "\n")
-            return "作者自述：\(record.author.isEmpty ? "未提供" : record.author)\n\(record.summary)\n完整审核摘要：\n\(record.reviewDigest)\n授权修订：\(record.native.authorizationRevision)\n\(current ? (record.enabled ? "本摘要及完整能力授权已保存" : "未授权／已停用") : "旧快照仅供查看，不能用作授权")\n声明能力（不代表可信）：\n\(capabilities.isEmpty ? "无" : capabilities)\n\(hostStatus)\n\(hint)"
-        case .settings: return editor.hint
-        case .native: return "总开关\(PluginNativeCoordinator.shared.permissions.isMasterEnabled ? "已开启" : "已关闭")；本行授权绑定上方完整摘要及启用修订。变更必须再次确认，并先撤销、回滚和回收旧实例；失败不恢复旧实例，也不自动启动。"
-        case .actions: return PluginManagementPresentation.runtimeBoundary + " 停止本轮宿主不撤销磁盘授权；额外审核及启停操作位于右上菜单。"
-        }
-    }
+    override func tableView(_: UITableView, titleForFooterInSection _: Int) -> String? { nil }
     override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         switch sections[indexPath.section] {
         case .overview:
             let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
             var content = UIListContentConfiguration.valueCell()
-            content.textProperties.numberOfLines = 0
-            content.secondaryTextProperties.numberOfLines = 0
             switch indexPath.row {
-            case 0: content.text = "标识符"; content.secondaryText = record.identifier
-            case 1: content.text = "版本"; content.secondaryText = record.version
-            case 2: content.text = "工具"; content.secondaryText = toolsText
-            case 3: content.text = "钩子"; content.secondaryText = hooksText
-            default: content.text = "最近错误"; content.secondaryText = lastError; content.secondaryTextProperties.color = .systemRed
+            case 0: content.text = String(localized: "Identifier"); content.secondaryText = record.identifier
+            case 1: content.text = String(localized: "Version"); content.secondaryText = record.version
+            case 2: content.text = String(localized: "Tools"); content.secondaryText = toolsText
+            case 3: content.text = String(localized: "Hooks"); content.secondaryText = hooksText
+            default: content.text = String(localized: "Last Error"); content.secondaryText = lastError; content.secondaryTextProperties.color = .systemRed
             }
             cell.contentConfiguration = content
             cell.selectionStyle = .none
@@ -177,17 +166,16 @@ final class PluginDetailController: TableController {
             let symbol: String
             let enabled: Bool
             switch action {
-            case .panel: title = "打开插件原生界面"; symbol = "rectangle.on.rectangle"; enabled = PluginUISlotManager.shared.canInteract
-            case .htmlPanel: title = "打开插件面板"; symbol = "rectangle.on.rectangle"; enabled = PluginUISlotManager.shared.canInteract && PluginUISlotManager.shared.instances.contains { $0.binding.pluginID == record.identifier }
-            case .reload: title = "热重载插件…"; symbol = "arrow.clockwise"; enabled = current && record.enabled
-            case .logs: title = "查看插件日志"; symbol = "doc.text.magnifyingglass"; enabled = true
-            case .export: title = "导出插件 ZIP…"; symbol = "square.and.arrow.up"; enabled = current
-            case .remove: title = "卸载插件…"; symbol = "trash"; enabled = current
+            case .panel: title = String(localized: "Open Plugin Panel"); symbol = "rectangle.on.rectangle"; enabled = PluginUISlotManager.shared.canInteract
+            case .htmlPanel: title = String(localized: "Open Plugin Panel"); symbol = "rectangle.on.rectangle"; enabled = PluginUISlotManager.shared.canInteract && PluginUISlotManager.shared.instances.contains { $0.binding.pluginID == record.identifier }
+            case .reload: title = String(localized: "Hot Reload Plugin"); symbol = "arrow.clockwise"; enabled = current && record.enabled
+            case .logs: title = String(localized: "View Plugin Logs"); symbol = "doc.text.magnifyingglass"; enabled = true
+            case .export: title = String(localized: "Export Plugin ZIP"); symbol = "square.and.arrow.up"; enabled = current
+            case .remove: title = String(localized: "Uninstall Plugin"); symbol = "trash"; enabled = current
             }
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             var content = UIListContentConfiguration.cell()
             content.text = title; content.image = UIImage(systemName: symbol)
-            content.textProperties.numberOfLines = 0
             if action == .remove { content.textProperties.color = .systemRed; content.imageProperties.tintColor = .systemRed }
             else if action == .panel || action == .htmlPanel || action == .reload { content.textProperties.color = .tintColor }
             cell.contentConfiguration = content
@@ -199,10 +187,9 @@ final class PluginDetailController: TableController {
     private func nativePermissionCell() -> UITableViewCell {
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         var content = UIListContentConfiguration.cell()
-        content.text = "授予原生能力"
-        content.secondaryText = "检查、修改、动画与受限钩子；撤权先回滚全部修改。"
-        content.textProperties.numberOfLines = 0
-        content.secondaryTextProperties.numberOfLines = 0
+        content.text = String(localized: "Grant Native Access")
+        content.secondaryText = String(localized: "Inspect, modify, animate and hook. Revoking restores everything.")
+        content.secondaryTextProperties.numberOfLines = 2
         cell.contentConfiguration = content
         cell.selectionStyle = .none
         cell.isAccessibilityElement = false
@@ -210,7 +197,7 @@ final class PluginDetailController: TableController {
         let permissions = PluginNativeCoordinator.shared.permissions
         toggle.isOn = current && permissions.hasGrant(for: record.native)
         toggle.isEnabled = current && record.enabled && !busy && !editor.busy
-        toggle.accessibilityLabel = "授予原生能力"
+        toggle.accessibilityLabel = String(localized: "Grant Native Access")
         toggle.addAction(UIAction { [weak self, weak toggle] _ in
             guard let self, let toggle, current, !busy, !editor.busy else { return }
             let granted = toggle.isOn
@@ -246,28 +233,27 @@ final class PluginDetailController: TableController {
             case .reload: if current && record.enabled { confirmReload() }
             case .logs: navigationController?.pushViewController(PluginLogsController(pluginID: record.identifier, pluginTitle: record.name), animated: !UIAccessibility.isReduceMotionEnabled)
             case .export: if current { exportPlugin() }
-            case .remove: if current { prepareReview(.remove) }
+            case .remove: if current { confirmUninstall() }
             }
         }
     }
     private func updateMenu() {
-        let unavailable: UIMenuElement.Attributes = busy || editor.busy ? [.disabled] : []
-        let editable: UIMenuElement.Attributes = busy || editor.busy || !current ? [.disabled] : []
-        let runnable: UIMenuElement.Attributes = busy || editor.busy || !current || !record.enabled ? [.disabled] : []
-        let menu = UIMenu(children: [
-            UIAction(title: "重新读取", image: UIImage(systemName: "arrow.clockwise"), attributes: unavailable) { [weak self] _ in self?.reloadRecord() },
-            UIAction(title: "审核并保存本摘要授权…", attributes: editable) { [weak self] _ in self?.prepareReview(.authorize) },
-            UIAction(title: "本轮启动宿主…", attributes: runnable) { [weak self] _ in self?.confirmStart() },
-            UIAction(title: "停止本轮宿主", attributes: unavailable) { [weak self] _ in self?.stopHost() },
-            UIAction(title: "撤销授权并停用…", attributes: editable.union(.destructive)) { [weak self] _ in self?.prepareReview(.disable) },
-            UIAction(title: "独立配置页", attributes: editable) { [weak self] _ in
-                guard let self else { return }
-                navigationController?.pushViewController(PluginConfigurationController(record: record), animated: !UIAccessibility.isReduceMotionEnabled)
-            },
-            UIAction(title: "检查在线更新…", attributes: editable) { [weak self] _ in self?.openUpdates() }
-        ])
-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: menu)
-        navigationItem.rightBarButtonItem?.accessibilityLabel = "插件详情操作"
+        // 固定上游详情页没有第二套管理菜单；授权与停用仍由首页开关进入固定快照审核。
+        navigationItem.rightBarButtonItem = nil
+    }
+
+    private func confirmUninstall() {
+        let pluginName = record.name
+        presentConfirmation(
+            title: "Uninstall Plugin?",
+            message: "Remove \(pluginName) and stop its background services?",
+            confirmTitle: "Uninstall",
+            destructive: true
+        ) { [weak self] in self?.prepareReview(.remove) }
+        if let alert = presentedViewController {
+            alert.loadViewIfNeeded()
+            APPluginNativeSetProtectedRoot(alert.view, true)
+        }
     }
 
     private func prepareReview(_ action: APPluginManagementAction) {
@@ -283,7 +269,7 @@ final class PluginDetailController: TableController {
                 navigationController?.pushViewController(PluginReviewController(review: review), animated: !UIAccessibility.isReduceMotionEnabled)
             } catch {
                 self?.current = false
-                self?.hint = "未能准备确认，请重新读取：\(error.localizedDescription)"
+                self?.presentNotice(title: "Uninstall Failed", message: error.localizedDescription)
             }
         }
     }
@@ -345,12 +331,12 @@ final class PluginDetailController: TableController {
                 sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in
                     Task { @MainActor in
                         do { try await artifact.finish() }
-                        catch { self?.hint = "分享已结束，但本次导出回收未确认：\(error.localizedDescription)"; self?.tableView.reloadData() }
+                        catch { self?.presentNotice(title: "Export Failed", message: error.localizedDescription) }
                     }
                 }
                 present(sheet, animated: !UIAccessibility.isReduceMotionEnabled)
                 hint = "已导出本次校验的清单、脚本与面板原字节；不含授权、配置、私有数据或日志。"
-            } catch { self?.hint = "未能导出：\(error.localizedDescription)" }
+            } catch { self?.presentNotice(title: "Export Failed", message: error.localizedDescription) }
         }
     }
     @objc private dynamic func openUpdates() {
@@ -370,9 +356,9 @@ final class PluginDetailController: TableController {
     @objc private dynamic func confirmReload() {
         guard !busy, !editor.busy, current, record.enabled else { return }
         let snapshot = record
-        let alert = UIAlertController(title: "热重载本摘要宿主？", message: "只针对当前已授权摘要 \(snapshot.reviewDigest)。先等待旧实例确认回收，再人工启动同一原生快照；清单或授权发生变化时拒绝，不自动重试。配置按本摘要重新读取。", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "停止并重载本摘要", style: .default) { [weak self] _ in
+        let alert = UIAlertController(title: String(localized: "Hot Reload Plugin"), message: "\(snapshot.identifier) · \(snapshot.version)\n\(snapshot.reviewDigest)", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Hot Reload Plugin"), style: .default) { [weak self] _ in
             guard let self, !busy else { return }
             setBusy(true)
             operation = Task { [weak self] in
@@ -382,7 +368,7 @@ final class PluginDetailController: TableController {
                     try Task.checkCancellation()
                     _ = try await PluginSupervisor.shared.start(snapshot)
                     self?.hint = "本摘要新宿主已报告就绪；运行结果仍须查看真实日志，不改变磁盘授权。"
-                } catch { self?.hint = "重载未就绪：\(error.localizedDescription)；不恢复或重试旧实例。" }
+                } catch { self?.presentNotice(title: "Reload Failed", message: error.localizedDescription) }
                 await self?.readHostStatus()
             }
         })

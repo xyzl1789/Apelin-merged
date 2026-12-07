@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 import re
+import runpy
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -10,61 +11,115 @@ def read(name):
     return (ROOT / name).read_text()
 
 class PetStoreSettingsContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fixed = runpy.run_path(str(ROOT / 'Tests/PetHUDLifecycle/test_upstream_settings_ui.py'))
+        cls.original = cls.fixed['ORIGINAL']
+        if cls.fixed['PIN'] != '93341227eb0d54e5e2cbc53bfe93135f73f8d5f5':
+            raise AssertionError('原件基线必须固定为93341227，不接受分支最新值。')
+
     def test_preview_uses_real_frames_without_launching_or_writing(self):
         text = read('Apelin/Interface/Settings/PetHUDPreviewView.swift')
         for token in ('LPNewPreviewLayer()', 'LPAnimateLayerWithAvatar(', 'UIAccessibility.isReduceMotionEnabled',
-                      'sprite.contentsScale', 'sprite.frame =', 'sprite.removeAllAnimations()', 'UIApplication.didEnterBackgroundNotification'):
+                      'petLayer.contentsScale', 'petLayer.frame =', 'onGeometryChanged?()'):
+            self.assertIn(token, self.original)
+            self.assertIn(token, text)
+        for token in ('petContainer.petLayer.removeAllAnimations()', 'UIApplication.didEnterBackgroundNotification',
+                      'UIApplication.willEnterForegroundNotification', 'guard !suspended, let avatarID',
+                      'let mood: LPMood = currentActive ? .happy : .idle'):
             self.assertIn(token, text)
         for token in ('LPSave', 'PetHUDSupervisor', 'posix_spawn', 'URLSession', 'ForegroundBackground'):
             self.assertNotIn(token, text)
 
     def test_sliders_use_existing_ranges_steps_and_commit_selected_mask(self):
         text = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
-        for token in ('lower: size ? 32 : 4', 'upper: size ? 144 : 16', 'step: size ? 2 : 1',
-                      'guard !sliderTracking else { return }', 'var updated = LPLoadSettings()',
-                      'let mask: LPFieldMask = size ? .size : .rate', 'LPSaveFields(updated, mask)'):
+        for token in ('sliderMin: 32', 'sliderMax: 144', 'sliderMin: 4', 'sliderMax: 16',
+                      'step: isSize ? 2 : 1'):
+            self.assertIn(token, self.original)
+        for token in ('min: size ? 32 : 4', 'max: size ? 144 : 16', 'step: size ? 2 : 1',
+                      'guard !sliderTracking else { return }'):
             self.assertIn(token, text)
+        save = text.split('func saveSlider(', 1)[1].split('func changeEnabled(', 1)[0]
+        for token in ('guard value.isFinite else { return }', 'var updated = LPLoadSettings()',
+                      'let mask: LPFieldMask = size ? .size : .rate', 'LPSaveFields(updated, mask)',
+                      'readPreferences()', 'didWrite(saved)'):
+            self.assertIn(token, save)
+        self.assertLess(save.index('LPSaveFields(updated, mask)'), save.index('readPreferences()'))
+        self.assertNotIn('LPSaveSettings(', save)
         slider = read('Apelin/Interface/Settings/PetHUDSliderCell.swift')
-        for token in ('slider.isContinuous = true', '.touchUpInside', 'onChange?(slider.value)',
-                      'onCommit?(slider.value)', 'slider.accessibilityValue = text', 'if !slider.isTracking'):
+        # 原件在 valueChanged 连续提交步进值，不等 touchUpInside，也没有第二个 onCommit。
+        for token in ('min: Float', 'max: Float', 'slider.isContinuous = true', 'for: .valueChanged',
+                      'let stepped = (slider.value / step).rounded() * step',
+                      'slider.setValue(stepped, animated: false)', 'onChange?(stepped)'):
+            self.assertIn(token, self.original)
             self.assertIn(token, slider)
+        for token in ('slider.accessibilityValue = text', '!slider.isTracking', 'valueLabel.text = text'):
+            self.assertIn(token, slider)
+        self.assertNotIn('.touchUpInside', slider)
+        self.assertNotIn('onCommit', slider)
 
     def test_reset_is_position_and_edge_only(self):
         text = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
-        reset = text[text.index('case .resetPosition:'):text.index('case .lifecycle, .bubble, .edge:')]
+        reset = text.split('case .resetPosition:', 1)[1].split('case .lifecycle, .bubble:', 1)[0]
+        self.assertIn('PetHUDController.shared.resetPosition()', self.original)
+        upstream = self.fixed['upstream']('Luros/PetHUD/PetHUDController.swift')
+        original_reset = upstream.split('func resetPosition()', 1)[1].split('func updateSettings(', 1)[0]
+        for token in ('next.x = def.x', 'next.y = def.y', 'next.edge = 0',
+                      'LPFieldMask.position.rawValue | LPFieldMask.edge.rawValue'):
+            self.assertIn(token, original_reset)
         for token in ('LPDefaultSettings()', 'updated.x = defaults.x', 'updated.y = defaults.y',
                       'updated.edge = defaults.edge', 'LPSaveFields(updated, [.position, .edge])'):
             self.assertIn(token, reset)
+        defaults = read('Apelin/PetHUD/LPSettings.m').split('LPSettings LPDefaultSettings(void)', 1)[1].split('static double ClampValue', 1)[0]
+        self.assertIn('.edge = 0', defaults)
         for token in ('updated.size =', 'updated.fps =', 'LPSaveEnabled', 'LPSaveAvatarID', 'LPSaveSettings'):
             self.assertNotIn(token, reset)
 
     def test_catalog_key_references_are_preserved(self):
-        text = read('Apelin/Interface/Settings/PetHUDSettingsController.swift') + read('Apelin/Interface/Settings/SettingsViewController.swift')
-        keys = set(re.findall(r'String\(localized: "([^"]+)", table: "PetHUD"\)', text))
-        self.assertEqual(keys, set(json.loads(read('Apelin/Resources/PetHUD.xcstrings'))['strings']))
+        page = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
+        keys = self.fixed['localized_keys'](page)
+        self.assertEqual(keys, self.fixed['EXPECTED_KEYS'])
+        self.assertEqual(len(keys), 53)
+        self.assertNotIn('table: "PetHUD"', page)
+        current = json.loads(read('Apelin/Resources/Localizable.xcstrings'))['strings']
+        for key in keys:
+            with self.subTest(key=key):
+                self.assertEqual(current[key], self.fixed['CATALOG'][key])
+        # 总设置入口尚用旧目录；只检查真实引用，不把已移除的自加字段强塞回原版页面。
+        entry = read('Apelin/Interface/Settings/SettingsViewController.swift')
+        legacy_keys = set(re.findall(r'String\(localized: "([^"]+)", table: "PetHUD"\)', entry))
+        legacy = json.loads(read('Apelin/Resources/PetHUD.xcstrings'))['strings']
+        self.assertTrue(legacy_keys)
+        self.assertLessEqual(legacy_keys, set(legacy))
 
     def test_failure_notices_exist_in_main_catalog_with_every_language(self):
-        # 来自真实编译提取缺失项；这些提示走presentNotice，属于Localizable而非PetHUD表。
         source = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
         catalog = json.loads(read('Apelin/Resources/Localizable.xcstrings'))['strings']
-        keys = ('%@\n结果须重新读取，不能按旧快照重试。', '未能确认角色移除',
-                '未能选择角色', '角色选择回读不一致，请重新读取。桌宠总开关未改变。')
-        languages = ('ar', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'ru', 'vi', 'zh-Hans', 'zh-Hant')
-        for key in keys:
-            literal = key.replace('%@', r'\(error.localizedDescription)').replace('\n', r'\n')
-            self.assertIn(literal, source)
-            entry = catalog[key]
-            self.assertIsNot(entry.get('shouldTranslate'), False)
-            self.assertNotEqual(entry.get('extractionState'), 'stale')
-            for language in languages:
-                with self.subTest(key=key, language=language):
-                    unit = entry['localizations'][language]['stringUnit']
-                    self.assertEqual(unit['state'], 'translated')
-                    self.assertTrue(unit['value'].strip())
-                    if language == 'zh-Hans':
-                        self.assertEqual(unit['value'], key)
-                    else:
-                        self.assertNotEqual(unit['value'], key)
+        # 原件用统一错误框和真实 localizedDescription；不能恢复旧版自加诊断文案。
+        for token in ('title: String(localized: "Desktop Pet Error")', 'message: error.localizedDescription',
+                      'UIAlertAction(title: String(localized: "Close"), style: .default)'):
+            self.assertIn(token, self.original)
+            self.assertIn(token, source)
+        for key in ('Desktop Pet Error', 'Close'):
+            with self.subTest(key=key):
+                self.assertEqual(catalog[key], self.fixed['CATALOG'][key])
+        for first, last, operation in (
+            ('private func selectAvatar(', 'private func saveAvatar(', 'PetPackService.validate(record)'),
+            ('private func removeRecord(', 'private func confirmRestore(', 'PetPackService.remove(record)'),
+            ('private func restoreRecord(', 'private func presentError(', 'PetStoreService.restore(record)'),
+        ):
+            block = source.split(first, 1)[1].split(last, 1)[0]
+            self.assertIn(operation, block)
+            self.assertIn('catch { self?.presentError(error) }', block)
+        save = source.split('private func saveAvatar(', 1)[1].split('trailingSwipeActionsConfigurationForRowAt', 1)[0]
+        self.assertIn('let saved = LPSaveAvatarID(identifier)', save)
+        self.assertIn('didWrite(saved)', save)
+        self.assertIn('if saved && LPLoadAvatarID() != identifier', save)
+        self.assertIn('presentError(CocoaError(.fileWriteUnknown))', save)
+        write = source.split('func didWrite(', 1)[1].split('override func tableView(', 1)[0]
+        self.assertIn('readPreferences()', write)
+        self.assertIn('if !saved { presentError(CocoaError(.fileWriteUnknown)) }', write)
+        self.assertNotIn('presentNotice(', source)
 
     def test_removal_failure_translations_keep_error_argument_and_newline(self):
         key = '%@\n结果须重新读取，不能按旧快照重试。'
