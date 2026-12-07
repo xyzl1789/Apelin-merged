@@ -134,7 +134,7 @@ extension ToolRunner {
             detail: .runMode(asked),
             allowsSessionScope: false,
         )
-        let decision = await gate.request(request, cancellation: cancellation)
+        let decision = await gate.request(request, cancellation: cancellation, generation: activePluginRunGeneration ?? 0)
         try cancellation?.throwIfCancelled()
         try Task.checkCancellation()
         guard case .approve = decision else {

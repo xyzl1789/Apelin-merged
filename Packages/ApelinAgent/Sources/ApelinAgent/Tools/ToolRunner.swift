@@ -64,6 +64,7 @@ actor ToolRunner {
     var pluginInstances: [AgentPluginInstance] = []
     var pluginGeneration: UInt64 = 0
     var pluginCallsAllowed = true
+    var activePluginRunGeneration: UInt64?
     private var notices = UserNotices()
     /// apelin_conversation_compact's: asks the session to compact at the
     /// run's next step, and answers what the model is told.
@@ -493,7 +494,7 @@ actor ToolRunner {
             detail: detail,
             allowsSessionScope: sessionScope,
         )
-        switch await gate.request(request, cancellation: cancellation) {
+        switch await gate.request(request, cancellation: cancellation, generation: activePluginRunGeneration ?? 0) {
         case .approve:
             return .user(requestID: request.id, fingerprint: fingerprint)
         case let .deny(reason):

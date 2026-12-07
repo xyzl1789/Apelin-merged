@@ -24,6 +24,7 @@ actor ApprovalGate {
     private var waiting: [String: (
         request: ApprovalRequest,
         continuation: CheckedContinuation<ApprovalDecision, Never>,
+        generation: UInt64,
     )] = [:]
     /// The answers given to questions, from `resolve` until `ask` takes them.
     private var answers: [String: AgentQuestionAnswer] = [:]
@@ -47,7 +48,11 @@ actor ApprovalGate {
     }
 
     /// Emits `approvalRequested` and suspends until a decision arrives.
-    func request(_ request: ApprovalRequest, cancellation: CancellationHandle?) async -> ApprovalDecision {
+    func request(
+        _ request: ApprovalRequest,
+        cancellation: CancellationHandle?,
+        generation: UInt64 = 0,
+    ) async -> ApprovalDecision {
         await emit(.approvalRequested(request))
         let id = request.id
         let registration = cancellation?.onCancel { reason in
@@ -61,7 +66,7 @@ actor ApprovalGate {
                     Task { await self.emit(.approvalResolved(requestID: id, decision: .deny(reason: "aborted"))) }
                     return
                 }
-                waiting[id] = (request, continuation)
+                waiting[id] = (request, continuation, generation)
             }
         } onCancel: {
             Task { await self.cancel(id, reason: "aborted") }
@@ -106,8 +111,12 @@ actor ApprovalGate {
 
     /// Asks a question (`detail.question`) and waits: the reader's answer,
     /// or nil when they skipped it or the run was stopped.
-    func ask(_ request: ApprovalRequest, cancellation: CancellationHandle?) async -> AgentQuestionAnswer? {
-        let decision = await self.request(request, cancellation: cancellation)
+    func ask(
+        _ request: ApprovalRequest,
+        cancellation: CancellationHandle?,
+        generation: UInt64 = 0,
+    ) async -> AgentQuestionAnswer? {
+        let decision = await self.request(request, cancellation: cancellation, generation: generation)
         let answer = answers.removeValue(forKey: request.id)
         guard case .approve = decision else { return nil }
         return answer
@@ -125,8 +134,11 @@ actor ApprovalGate {
         entry.continuation.resume(returning: decision)
     }
 
-    func cancelAll(reason: String) async {
-        for id in waiting.keys.sorted() {
+    func cancelAll(reason: String, generation: UInt64? = nil) async {
+        let ids = waiting.compactMap { id, entry in
+            generation == nil || entry.generation == generation ? id : nil
+        }.sorted()
+        for id in ids {
             await cancel(id, reason: reason)
         }
     }

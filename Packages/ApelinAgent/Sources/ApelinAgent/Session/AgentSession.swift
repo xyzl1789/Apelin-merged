@@ -1064,6 +1064,7 @@ public actor AgentSession {
             try pending.beginDirect(item)
             rememberTitleSource(text)
             submitted.insert(id)
+            if aborted { stopGeneration &+= 1 }
             pendingBlocked = false
             aborted = false
             runFailed = false
@@ -1182,6 +1183,8 @@ public actor AgentSession {
             throw ApelinError(.conflict, "请求准备期间队列被停止。请再次恢复以继续。")
         }
         try pending.change(.init(sessionID: id, action: .resume))
+        // 直到恢复操作本身提交后才让旧停止清理失效。
+        stopGeneration &+= 1
         pendingBlocked = false
         let publication = publishPending()
         schedulePending()
@@ -1349,7 +1352,7 @@ public actor AgentSession {
             guard generation == stopGeneration, !aborted, !pendingBlocked, !historyMutation, compaction == nil, !runEnding else {
                 if direct != nil { await recoverPendingHandoff(item.id) }; return
             }
-            await runner.beginPluginCalls()
+            await runner.beginPluginCalls(for: generation)
             let pluginNotes = try await runner.pluginHooks(.beforePrompt, callID: item.id.uuidString,
                 payload: .object(["text": .string(item.text)]))
             // 插件审批期间可能收到停止、队列编辑或历史操作，不能把旧预备输入继续送给模型。
@@ -1879,29 +1882,44 @@ public actor AgentSession {
         )
     }
 
-    /// Stops the run. Waiting approvals resolve as denied. Once the loop's
-    /// already-emitted message events settle, untaken reader and source
-    /// messages are dropped separately; sources never return to the composer.
-    @discardableResult
-    public func abort() async -> StoppedWork {
-        let stopped = StoppedWork([runTask, compaction].compactMap { $0 })
+    /// 立即接受停止：先切断旧运行的继续路径，较慢的持久化和审批清理由
+    /// `finishAbort` 异步完成，不阻塞 Stop 的回执。
+    public func acceptAbort() -> StoppedWork {
+        let generation = stopGeneration
+        let stopped = StoppedWork([runTask, compaction].compactMap { $0 }, generation: generation)
         aborted = true
         stopGeneration &+= 1
         titleTask?.cancel()
-        // Cancel before the first suspension; neither queue may sneak into
-        // the next model step while dropped-message events are written.
+        // 在第一次挂起前取消，避免队列偷偷进入下一步。
         agent.abort()
         runTask?.cancel()
         agent.clearSteeringQueue()
         agent.clearFollowUpQueue()
         pendingSteers.removeAll()
-        await runner.cancelPluginCalls()
-        await pausePending()
-        // A messageStart already emitted by kwwk may still be waiting for
-        // this actor. Let that acceptance settle before dropping untaken
-        // entries in runEnded; clearing kwwk's queues above prevents more.
+        Task { await runner.cancelPluginCalls(for: stopped.generation) }
+        return stopped
+    }
+
+    /// 完成停止清理。若已有新一轮运行，只取消旧代审批，不触碰新队列。
+    public func finishAbort(_ stopped: StoppedWork) async {
+        if stopped.generation &+ 1 == stopGeneration {
+            await pausePending()
+        }
+        // 即使停止清理已被新一轮超越，代次筛选仍可安全取消旧审批。
+        await gate.cancelAll(reason: "aborted", generation: stopped.generation)
+        guard stopped.generation &+ 1 == stopGeneration else { return }
+        // 已发出的 messageStart 可能仍在等待本 actor；清空 kwwk 队列后，
+        // 只有旧运行已经收尾时才丢弃未取消息。
         if runTask == nil || runEnding { await dropQueued() }
-        await gate.cancelAll(reason: "aborted")
+        guard stopped.generation &+ 1 == stopGeneration else { return }
+    }
+
+    /// 停止运行并等待取消清理。Worker 面向用户的停止路径会先调用 `acceptAbort`，
+    /// 再在后台调用 `finishAbort`，避免慢速磁盘或审批延迟停止确认。
+    @discardableResult
+    public func abort() async -> StoppedWork {
+        let stopped = acceptAbort()
+        await finishAbort(stopped)
         return stopped
     }
 

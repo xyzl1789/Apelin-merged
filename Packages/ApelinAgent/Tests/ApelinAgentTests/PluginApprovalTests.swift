@@ -103,6 +103,61 @@ struct PluginApprovalTests {
         #expect(await h.backend.pluginDispatched.isEmpty)
     }
     @Test
+    func anOldStopCancelsOnlyItsOwnApprovalGeneration() async throws {
+        let gate = ApprovalGate { _ in }
+        func approval(_ id: String) -> ApprovalRequest {
+            ApprovalRequest(
+                id: id, toolCallID: "call-\(id)", tool: "file_read", arguments: "{}",
+                workingDirectory: ".", projectID: "project", fingerprint: id,
+                reason: "合成审批", detail: .none, allowsSessionScope: false,
+            )
+        }
+        let old = Task { await gate.request(approval("old"), cancellation: nil, generation: 2) }
+        while await gate.pending.isEmpty { await Task.yield() }
+        let replacement = Task { await gate.request(approval("replacement"), cancellation: nil, generation: 4) }
+        while await gate.pending.count < 2 { await Task.yield() }
+        await gate.cancelAll(reason: "旧运行停止", generation: 2)
+        let oldDecision = await old.value
+        guard case .deny(let reason) = oldDecision else { Issue.record("旧审批应被拒绝"); return }
+        #expect(reason == "旧运行停止")
+        #expect(await gate.pending.map(\.id) == ["replacement"], "新运行的审批继续等待用户")
+        await gate.cancelAll(reason: "测试结束", generation: 4)
+        _ = await replacement.value
+    }
+
+    @Test
+    func anOldStopCannotDisablePluginsForTheReplacementRun() async throws {
+        let h = try DigestApprovalTests.Harness(mode: .full)
+        defer { h.home.remove() }
+        await h.backend.offerPlugins([instance(hooks: [.beforePrompt])])
+        _ = await h.runner.refreshPlugins(excluding: [])
+        await h.runner.beginPluginCalls(for: 2)
+        let oldToken = await h.runner.pluginGeneration
+        let oldCall = Task {
+            try await h.runner.pluginHooks(.beforePrompt, callID: "old", payload: .object([:]))
+        }
+        for _ in 0 ..< 1000 {
+            if await !h.gate.pending.isEmpty { break }
+            await Task.yield()
+        }
+        let pending = await h.gate.pending
+        let request = try #require(pending.first)
+
+        await h.runner.beginPluginCalls(for: 4)
+        #expect(await h.runner.pluginGeneration != oldToken, "新代次必须立刻撤销旧调用令牌")
+        try await h.gate.resolve(request.id, decision: .approve(.once))
+        await #expect(throws: CancellationError.self) { _ = try await oldCall.value }
+        #expect(await h.backend.pluginDispatched.isEmpty, "旧调用不能在新运行许可下派发")
+
+        await h.runner.cancelPluginCalls(for: 2)
+        await h.runner.beginPluginCalls(for: 2)
+        #expect(await h.runner.activePluginRunGeneration == 4, "迟到的旧停止或旧启动不能倒退代次")
+        #expect(await h.runner.pluginCallsAllowed, "迟到的旧停止不能关闭新轮次的插件边界")
+        await h.runner.cancelPluginCalls(for: 4)
+        #expect(await !h.runner.pluginCallsAllowed, "当前轮次的停止仍会关闭其插件边界")
+    }
+
+    @Test
     func postHookKeepsActualSuccessOrErrorAsData() async throws {
         let h = try DigestApprovalTests.Harness(mode: .full)
         defer { h.home.remove() }

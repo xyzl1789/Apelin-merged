@@ -1,12 +1,14 @@
 import Foundation
 
 extension AgentSession {
-    /// 一次停止请求发出时的工作快照；之后启动的轮次不计入这份回执。
+    /// 停止回执：watchdog 只观察本次捕获的工作，不会把后续运行算进来。
     public final class StoppedWork: @unchecked Sendable {
         private let lock = NSLock()
         private var ended = false
+        let generation: UInt64
 
-        init(_ tasks: [Task<Void, Never>]) {
+        init(_ tasks: [Task<Void, Never>], generation: UInt64 = 0) {
+            self.generation = generation
             guard !tasks.isEmpty else {
                 ended = true
                 return

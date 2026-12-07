@@ -121,7 +121,7 @@ extension ToolRunner {
             detail: .question(question),
             allowsSessionScope: false,
         )
-        let answer = await gate.ask(request, cancellation: cancellation)
+        let answer = await gate.ask(request, cancellation: cancellation, generation: activePluginRunGeneration ?? 0)
         try cancellation?.throwIfCancelled()
         try Task.checkCancellation()
         guard let answer else {

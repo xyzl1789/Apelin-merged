@@ -6,8 +6,33 @@ import KWWKAgent
 import KWWKAI
 
 extension ToolRunner {
-    func cancelPluginCalls() { pluginGeneration &+= 1; pluginCallsAllowed = false }
-    func beginPluginCalls() { pluginCallsAllowed = true }
+    func cancelPluginCalls() { cancelPluginCalls(for: activePluginRunGeneration ?? 0) }
+
+    /// 结束指定代次的插件调用；迟到的旧停止不能撤销新一轮许可。
+    func cancelPluginCalls(for generation: UInt64) {
+        if let activePluginRunGeneration, generation < activePluginRunGeneration { return }
+        guard activePluginRunGeneration != generation || pluginCallsAllowed else { return }
+        pluginGeneration &+= 1
+        pluginCallsAllowed = false
+        activePluginRunGeneration = generation
+    }
+
+    func beginPluginCalls() { beginPluginCalls(for: activePluginRunGeneration ?? 0) }
+
+    /// 只允许单调前进的代次；新代次使先前运行的调用令牌失效。
+    func beginPluginCalls(for generation: UInt64) {
+        if let activePluginRunGeneration {
+            guard generation >= activePluginRunGeneration else { return }
+            if generation == activePluginRunGeneration {
+                // 同一已撤销代次不能再次开放。
+                guard pluginCallsAllowed else { return }
+                return
+            }
+        }
+        pluginGeneration &+= 1
+        activePluginRunGeneration = generation
+        pluginCallsAllowed = true
+    }
     private func checkPluginGeneration(_ generation: UInt64) throws {
         guard pluginCallsAllowed, generation == pluginGeneration else { throw CancellationError() }
     }
@@ -74,7 +99,11 @@ extension ToolRunner {
             reason: "本次把完整输入交给插件 " + invocation.binding.pluginID + " " + invocation.binding.version
                 + "；仅批准本实例这一次纯计算，不批准原工具或任何后续操作。",
             detail: .none, allowsSessionScope: false)
-        guard case .approve(.once) = await gate.request(request, cancellation: cancellation) else {
+        guard case .approve(.once) = await gate.request(
+            request,
+            cancellation: cancellation,
+            generation: activePluginRunGeneration ?? 0,
+        ) else {
             throw ToolDeniedError(message: "用户未逐次批准本插件输入；不会派发、代批或重试。")
         }
         try checkPluginGeneration(generation)

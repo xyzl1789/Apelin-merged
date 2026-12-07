@@ -156,9 +156,13 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
         for text in ("pluginGeneration &+= 1", "pluginCallsAllowed = false", "generation == pluginGeneration", "try checkPluginGeneration(generation)"):
             self.assertIn(text, self.runner)
         self.assertGreaterEqual(self.runner.count("try checkPluginGeneration(generation)"), 5)
-        abort = self.session.split("public func abort()")[1].split("public func approve(")[0]
-        self.assertLess(abort.index("runner.cancelPluginCalls()"), abort.index("gate.cancelAll"))
-        self.assertIn("await runner.beginPluginCalls()", self.session)
+        accept = self.session.split("public func acceptAbort()")[1].split("public func finishAbort(")[0]
+        finish = self.session.split("public func finishAbort(")[1].split("public func abort()")[0]
+        self.assertIn("runner.cancelPluginCalls(for: stopped.generation)", accept)
+        self.assertLess(finish.index("await pausePending()"), finish.index("await gate.cancelAll"))
+        self.assertLess(finish.index("await gate.cancelAll"), finish.rindex("guard stopped.generation &+ 1 == stopGeneration"))
+        self.assertIn('generation: stopped.generation', finish)
+        self.assertIn("await runner.beginPluginCalls(for: generation)", self.session)
 
     def test_stop_fence_rejects_approvals_not_yet_enqueued_and_prior_turn(self):
         for text in ("blockedSessions.insert(sessionID)", "!blockedSessions.contains(invocation.sessionID)",

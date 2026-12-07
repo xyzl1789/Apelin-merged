@@ -61,7 +61,7 @@ public enum AgentWorker {
         case .agentPrompt:
             await WorkerMain.serve(AgentPromptRequest.self, request) { prompt in
                 let session = try await state.session(prompt.sessionID)
-                await state.markRunActive()
+                try await state.markRunActive()
                 if let mode = prompt.approvalMode {
                     await session.setApprovalMode(AgentWorker.approvalMode(mode))
                 }
@@ -682,7 +682,10 @@ actor WorkerState {
     }
 
     /// Marks the start of a run, for the stop fallback.
-    func markRunActive() {
+    func markRunActive() throws {
+        guard !finished else {
+            throw ApelinError(.unavailable, "该代理进程已结束，请重新打开会话后继续。")
+        }
         stopWatch?.cancel()
         stopWatch = nil
         runActive = true
@@ -699,7 +702,9 @@ actor WorkerState {
 
     func stop() async {
         guard let session else { return }
-        let stopped = await session.abort()
+        // 先取得旧运行快照并立即返回；磁盘、插件和审批清理由后台任务完成。
+        let stopped = await session.acceptAbort()
+        Task { await session.finishAbort(stopped) }
         stopWatch?.cancel()
         let patience = stopPatience
         stopWatch = Task { [weak self] in
@@ -722,7 +727,7 @@ actor WorkerState {
                 "reason": .string(ApelinError.Reason.unstopped.rawValue),
             ]))
         }
-        await close(.cancelled, message: message)
+        await close(.cancelled, message: message, forceExit: true)
     }
 
     func abort() async {
@@ -748,14 +753,19 @@ actor WorkerState {
     }
 
     /// Ends the task and, a moment after the reply has gone, the process.
-    func close(_ state: TaskState, message: String) async {
+    func close(_ state: TaskState, message: String, forceExit: Bool = false) async {
         guard !finished else { return }
         finished = true
         let session = session
         let context = context
         let taskID = taskID
         Task.detached {
-            await session?.close()
+            if forceExit {
+                // Provider 可能永不响应取消。这里独立完成任务记录，进程退出提供最终时限。
+                Task.detached { await session?.close() }
+            } else {
+                await session?.close()
+            }
             if let context, let taskID {
                 context.finish(taskID, state, message: message)
             }
