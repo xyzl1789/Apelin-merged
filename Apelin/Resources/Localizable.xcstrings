@@ -1,6 +1,338 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@\n结果须重新读取，不能按旧快照重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nأعد القراءة للتحقق من النتيجة. لا تعاود المحاولة باستخدام اللقطة القديمة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nLesen Sie das Ergebnis erneut ein. Wiederholen Sie den Vorgang nicht mit dem alten Snapshot."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nReload to confirm the result. Do not retry using the old snapshot."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nVuelve a cargar el resultado. No reintentes la operación con la instantánea anterior."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nRechargez le résultat. Ne réessayez pas avec l’ancien instantané."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nRileggi il risultato. Non riprovare usando la vecchia istantanea."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n結果を再読み込みしてください。古いスナップショットで再試行しないでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n결과를 다시 읽어 확인하세요. 이전 스냅샷으로 다시 시도하지 마세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nRecarregue o resultado. Não tente novamente usando o snapshot anterior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nПеречитайте результат. Не повторяйте операцию со старым снимком."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nHãy đọc lại kết quả. Không thử lại bằng bản chụp trạng thái cũ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n结果须重新读取，不能按旧快照重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n結果須重新讀取，不能依舊快照重試。"
+          }
+        }
+      }
+    },
+    "未能确认角色移除": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تأكيد إزالة الشخصية"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen der Figur nicht bestätigt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pet Removal Not Confirmed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar la eliminación del personaje"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suppression du personnage non confirmée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimozione del personaggio non confermata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターの削除を確認できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캐릭터 삭제를 확인할 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remoção do personagem não confirmada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить удаление персонажа"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể xác nhận việc xóa nhân vật"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能确认角色移除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認角色移除"
+          }
+        }
+      }
+    },
+    "未能选择角色": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر اختيار الشخصية"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Figur konnte nicht ausgewählt werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to Select Pet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo seleccionar el personaje"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de sélectionner le personnage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile selezionare il personaggio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターを選択できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캐릭터를 선택할 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível selecionar o personagem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось выбрать персонажа"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể chọn nhân vật"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能选择角色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法選擇角色"
+          }
+        }
+      }
+    },
+    "角色选择回读不一致，请重新读取。桌宠总开关未改变。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختيار الشخصية المقروء مجددًا غير مطابق. أعد القراءة. لم يتغير المفتاح الرئيسي للحيوان الأليف."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die zurückgelesene Figurenwahl stimmt nicht überein. Bitte erneut einlesen. Der Hauptschalter für das Desktop-Haustier wurde nicht geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pet selection did not match when read back. Reload the settings. The pet master switch was not changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La selección del personaje no coincide al volver a leerla. Vuelve a cargarla. El interruptor principal de la mascota no ha cambiado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sélection du personnage ne correspond pas après relecture. Rechargez les données. L’interrupteur principal de l’animal de bureau n’a pas été modifié."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La selezione del personaggio non corrisponde dopo la rilettura. Rileggi le impostazioni. L’interruttore principale dell’animale desktop non è stato modificato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込みしたキャラクターの選択が一致しません。設定を再読み込みしてください。デスクトップペットのメインスイッチは変更されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 읽은 캐릭터 선택이 일치하지 않습니다. 설정을 다시 읽어주세요. 데스크톱 펫의 마스터 스위치는 변경되지 않았습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A seleção do personagem não corresponde após a releitura. Recarregue as configurações. O interruptor principal do pet não foi alterado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбор персонажа не совпал при повторном чтении. Перечитайте настройки. Главный переключатель питомца не изменён."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lựa chọn nhân vật không khớp khi đọc lại. Hãy đọc lại cài đặt. Công tắc chính của thú cưng không thay đổi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "角色选择回读不一致，请重新读取。桌宠总开关未改变。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "角色選擇回讀不一致，請重新讀取。桌寵總開關未變更。"
+          }
+        }
+      }
+    },
     "插件命令暂不可用": {
       "extractionState": "manual",
       "localizations": {

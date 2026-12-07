@@ -43,6 +43,39 @@ class PetStoreSettingsContract(unittest.TestCase):
         keys = set(re.findall(r'String\(localized: "([^"]+)", table: "PetHUD"\)', text))
         self.assertEqual(keys, set(json.loads(read('Apelin/Resources/PetHUD.xcstrings'))['strings']))
 
+    def test_failure_notices_exist_in_main_catalog_with_every_language(self):
+        # 来自真实编译提取缺失项；这些提示走presentNotice，属于Localizable而非PetHUD表。
+        source = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
+        catalog = json.loads(read('Apelin/Resources/Localizable.xcstrings'))['strings']
+        keys = ('%@\n结果须重新读取，不能按旧快照重试。', '未能确认角色移除',
+                '未能选择角色', '角色选择回读不一致，请重新读取。桌宠总开关未改变。')
+        languages = ('ar', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'ru', 'vi', 'zh-Hans', 'zh-Hant')
+        for key in keys:
+            literal = key.replace('%@', r'\(error.localizedDescription)').replace('\n', r'\n')
+            self.assertIn(literal, source)
+            entry = catalog[key]
+            self.assertIsNot(entry.get('shouldTranslate'), False)
+            self.assertNotEqual(entry.get('extractionState'), 'stale')
+            for language in languages:
+                with self.subTest(key=key, language=language):
+                    unit = entry['localizations'][language]['stringUnit']
+                    self.assertEqual(unit['state'], 'translated')
+                    self.assertTrue(unit['value'].strip())
+                    if language == 'zh-Hans':
+                        self.assertEqual(unit['value'], key)
+                    else:
+                        self.assertNotEqual(unit['value'], key)
+
+    def test_removal_failure_translations_keep_error_argument_and_newline(self):
+        key = '%@\n结果须重新读取，不能按旧快照重试。'
+        entry = json.loads(read('Apelin/Resources/Localizable.xcstrings'))['strings'][key]
+        for language, localization in entry['localizations'].items():
+            with self.subTest(language=language):
+                value = localization['stringUnit']['value']
+                self.assertTrue(value.startswith('%@\n'))
+                self.assertEqual(value.count('%@'), 1)
+                self.assertEqual(value.count('%'), 1)
+
     def test_store_requires_download_then_frozen_install_confirmation(self):
         text = read('Apelin/Interface/Settings/PetStoreController.swift')
         self.assertIn('title: "下载并审核角色？"', text)
