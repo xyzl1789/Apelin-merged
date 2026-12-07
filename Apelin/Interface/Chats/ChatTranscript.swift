@@ -462,10 +462,15 @@ struct ChatTranscript {
                     add(request)
                 }
             case "approvalResolved":
-                if let approvalID = payload?["approvalID"]?.stringValue,
-                   let index = firstRows[Self.rowID(approvalID)]
-                {
-                    rows[index].role = .approval(payload?["decision"]?.stringValue == "approve" ? .approve : .deny)
+                if let approvalID = payload?["approvalID"]?.stringValue {
+                    let rowID = Self.rowID(approvalID)
+                    let role = ChatMessage.Role.approval(payload?["decision"]?.stringValue == "approve" ? .approve : .deny)
+                    // A duplicated replay of one request names the same row ID;
+                    // resolve every copy so a late decision cannot leave a stale
+                    // approval card waiting forever.
+                    for index in rows.indices where rows[index].id == rowID {
+                        rows[index].role = role
+                    }
                 }
             case "error":
                 // Also the sessions that recorded a whole NSError before the agent cut it.
