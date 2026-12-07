@@ -116,5 +116,86 @@ class PluginHTMLPanelContract(unittest.TestCase):
         self.assertIn("encoded.length > APPluginJSONLimit", method)
 
 
+class PluginSettingsAvailabilityContract(unittest.TestCase):
+    """慢网与失效实例的源码接线检查，不声称执行了 UIKit 或真实网络。"""
+    @classmethod
+    def setUpClass(cls):
+        cls.manager = read("Apelin/Interface/Settings/Plugins/PluginManagerController.swift")
+        cls.detail = read("Apelin/Interface/Settings/Plugins/PluginDetailController.swift")
+        cls.slots = read("Apelin/Interface/Plugins/PluginUISlotManager.swift")
+
+    def test_store_fetch_does_not_hold_the_local_operation_lock(self):
+        local = self.manager.split("func reloadPlugins(", 1)[1].split("private func readHostStatus", 1)[0]
+        self.assertIn("reloadCatalog()", local)
+        self.assertNotIn("await self?.fetchCatalog()", local)
+        catalog = self.manager.split("func reloadCatalog()", 1)[1].split("private func fetchCatalog", 1)[0]
+        for token in ("guard !catalogLoading", "catalogOperation = Task", "await self?.fetchCatalog()"):
+            self.assertIn(token, catalog)
+        for forbidden in ("setBusy(", "operation = Task", "current = false", "statusesCurrent = false"):
+            self.assertNotIn(forbidden, catalog)
+
+    def test_store_failure_keeps_local_snapshots_and_switches_independent(self):
+        catalog = self.manager.split("private func fetchCatalog", 1)[1].split("private var visibleRecords", 1)[0]
+        for forbidden in ("setBusy(", "current = false", "statusesCurrent = false", "records = []"):
+            self.assertNotIn(forbidden, catalog)
+        self.assertIn("try Task.checkCancellation()", catalog)
+        self.assertIn("guard catalogWarnings.isEmpty", catalog)
+        master = self.manager.split("private func nativeMasterCell", 1)[1].split("private func installedCell", 1)[0]
+        installed = self.manager.split("private func installedCell", 1)[1].split("override func tableView", 1)[0]
+        self.assertIn("toggle.isEnabled = !busy", master)
+        self.assertIn("toggle.isEnabled = !busy && current && statusesCurrent", installed)
+        self.assertNotIn("catalogLoading", master + installed)
+        self.assertNotIn("catalogFresh", master + installed)
+
+    def test_independent_catalog_task_is_cancelled_when_page_is_removed(self):
+        self.assertIn("catalogOperation?.cancel()", self.manager.split("deinit", 1)[1].split("override func viewDidLoad", 1)[0])
+        lifecycle = self.manager.split("override func viewDidDisappear", 1)[1].split("func buildBarMenu", 1)[0]
+        self.assertIn("isMovingFromParent", lifecycle)
+        self.assertIn("catalogOperation?.cancel()", lifecycle)
+
+    def test_panel_row_is_actionable_without_an_existing_host(self):
+        row = self.detail.split("case .htmlPanel: title", 1)[1].split("case .reload:", 1)[0]
+        self.assertIn("enabled = current", row)
+        self.assertNotIn("instances", row)
+        self.assertNotIn("canInteract", row)
+        self.assertIn("case .htmlPanel: openPluginPanel()", self.detail)
+
+    def test_panel_click_preserves_authorization_and_confirms_missing_host(self):
+        click = self.detail.split("func openPluginPanel()", 1)[1].split("private func confirmUninstall", 1)[0]
+        for token in ("prepareReview(.authorize)", "PluginSupervisor.shared.runningInstances()",
+                      "$0.binding.pluginID == snapshot.identifier", "$0.binding.version == snapshot.version",
+                      "$0.binding.reviewDigest == snapshot.reviewDigest", "confirmStart(openPanelAfterStart: true)",
+                      "try await PluginUISlotManager.shared.presentHTMLPanel", "Task.checkCancellation()",
+                      "presentNotice(title: \"Plugin Error\""):
+            self.assertIn(token, click)
+        self.assertNotIn("PluginSupervisor.shared.start(", click)
+        self.assertNotIn("try?", click)
+
+    def test_confirmed_start_opens_only_the_same_authenticated_snapshot(self):
+        confirm = self.detail.split("func confirmStart(", 1)[1].split("private func startHost", 1)[0]
+        self.assertIn("startHost(snapshot, openPanelAfterStart: openPanelAfterStart)", confirm)
+        start = self.detail.split("private func startHost", 1)[1].split("private func stopHost", 1)[0]
+        self.assertLess(start.index("PluginSupervisor.shared.start(snapshot)"), start.index("if openPanelAfterStart"))
+        for token in ("$0.binding.pluginID == snapshot.identifier", "$0.binding.version == snapshot.version",
+                      "$0.binding.reviewDigest == snapshot.reviewDigest", "throw PluginUIInstance.invalid",
+                      "try await PluginUISlotManager.shared.presentHTMLPanel", "presentNotice(title: \"Plugin Error\""):
+            self.assertIn(token, start)
+
+    def test_panel_presentation_rechecks_ticket_and_reports_failure(self):
+        presentation = self.slots.split("func presentHTMLPanel(", 1)[1].split("private func showResponse", 1)[0]
+        self.assertIn("async throws", presentation)
+        self.assertGreaterEqual(presentation.count("current(binding) != nil"), 2)
+        self.assertGreaterEqual(presentation.count("throw PluginUIInstance.invalid"), 2)
+        for token in ("await PluginSupervisor.shared.htmlPanel(binding)", "Task.checkCancellation()",
+                      "safePresenter(candidate)", "PluginWebPanelController(panel: panel)"):
+            self.assertIn(token, presentation)
+        self.assertNotIn("else { return }", presentation)
+        self.assertNotIn(".start(", presentation)
+        wrapper = self.slots.split("func openHTMLPanel(", 1)[1].split("func presentHTMLPanel(", 1)[0]
+        self.assertIn("try await self.presentHTMLPanel", wrapper)
+        self.assertIn("catch", wrapper)
+        self.assertIn("error.localizedDescription", wrapper)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -167,7 +167,7 @@ final class PluginDetailController: TableController {
             let enabled: Bool
             switch action {
             case .panel: title = String(localized: "Open Plugin Panel"); symbol = "rectangle.on.rectangle"; enabled = PluginUISlotManager.shared.canInteract
-            case .htmlPanel: title = String(localized: "Open Plugin Panel"); symbol = "rectangle.on.rectangle"; enabled = PluginUISlotManager.shared.canInteract && PluginUISlotManager.shared.instances.contains { $0.binding.pluginID == record.identifier }
+            case .htmlPanel: title = String(localized: "Open Plugin Panel"); symbol = "rectangle.on.rectangle"; enabled = current
             case .reload: title = String(localized: "Hot Reload Plugin"); symbol = "arrow.clockwise"; enabled = current && record.enabled
             case .logs: title = String(localized: "View Plugin Logs"); symbol = "doc.text.magnifyingglass"; enabled = true
             case .export: title = String(localized: "Export Plugin ZIP"); symbol = "square.and.arrow.up"; enabled = current
@@ -226,10 +226,7 @@ final class PluginDetailController: TableController {
         case .actions:
             switch actions[indexPath.row] {
             case .panel: PluginUISlotManager.shared.openPanel(pluginID: record.identifier, from: self)
-            case .htmlPanel:
-                if let instance = PluginUISlotManager.shared.instances.first(where: { $0.binding.pluginID == record.identifier }) {
-                    PluginUISlotManager.shared.openHTMLPanel(binding: instance.binding, from: self)
-                }
+            case .htmlPanel: openPluginPanel()
             case .reload: if current && record.enabled { confirmReload() }
             case .logs: navigationController?.pushViewController(PluginLogsController(pluginID: record.identifier, pluginTitle: record.name), animated: !UIAccessibility.isReduceMotionEnabled)
             case .export: if current { exportPlugin() }
@@ -240,6 +237,39 @@ final class PluginDetailController: TableController {
     private func updateMenu() {
         // 固定上游详情页没有第二套管理菜单；授权与停用仍由首页开关进入固定快照审核。
         navigationItem.rightBarButtonItem = nil
+    }
+
+    @objc(apelin_openPluginPanel) private dynamic func openPluginPanel() {
+        guard current, !busy, !editor.busy else { return }
+        guard PluginUISlotManager.shared.canInteract else {
+            presentNotice(title: "Plugin Error", message: PluginUIInstance.invalid.localizedDescription)
+            return
+        }
+        guard record.enabled else { prepareReview(.authorize); return }
+        let snapshot = record
+        setBusy(true)
+        operation = Task { [weak self] in
+            guard let self else { return }
+            var needsStart = false
+            defer {
+                setBusy(false); operation = nil
+                if needsStart { confirmStart(openPanelAfterStart: true) }
+            }
+            do {
+                let instances = await PluginSupervisor.shared.runningInstances()
+                try Task.checkCancellation()
+                guard navigationController?.topViewController === self else { return }
+                guard let instance = instances.first(where: {
+                    $0.binding.pluginID == snapshot.identifier && $0.binding.version == snapshot.version &&
+                        $0.binding.reviewDigest == snapshot.reviewDigest
+                }) else { needsStart = true; return }
+                try await PluginUISlotManager.shared.presentHTMLPanel(binding: instance.binding, from: self)
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, navigationController?.topViewController === self else { return }
+                presentNotice(title: "Plugin Error", message: error.localizedDescription)
+            }
+        }
     }
 
     private func confirmUninstall() {
@@ -273,17 +303,18 @@ final class PluginDetailController: TableController {
             }
         }
     }
-    private func confirmStart() {
-        guard !busy, !editor.busy, current, record.enabled else { return }
+    @objc private dynamic func confirmStart(openPanelAfterStart: Bool = false) {
+        guard !busy, !editor.busy, current, record.enabled, PluginUISlotManager.shared.canInteract,
+              presentedViewController == nil, navigationController?.topViewController === self else { return }
         let snapshot = record
         let alert = UIAlertController(title: "启动本轮独立宿主？", message: "插件：\(snapshot.identifier)\n只运行当前已保存授权的固定摘要。隔离失败会拒绝执行；持续实例由监督器管理，每次执行保留硬预算，失败不自动重启。生产工具和钩子始终逐次走原会话审批；界面交互只传本控件数据。", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "启动本轮", style: .default) { [weak self] _ in self?.startHost(snapshot) })
+        alert.addAction(UIAlertAction(title: "启动本轮", style: .default) { [weak self] _ in self?.startHost(snapshot, openPanelAfterStart: openPanelAfterStart) })
         alert.loadViewIfNeeded()
         APPluginNativeSetProtectedRoot(alert.view, true)
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
-    private func startHost(_ snapshot: InstalledPlugin) {
+    private func startHost(_ snapshot: InstalledPlugin, openPanelAfterStart: Bool = false) {
         guard !busy, !editor.busy else { return }
         setBusy(true)
         operation = Task { [weak self] in
@@ -292,8 +323,21 @@ final class PluginDetailController: TableController {
                 _ = try await PluginSupervisor.shared.start(snapshot)
                 try Task.checkCancellation()
                 self?.hint = "本轮宿主已就绪；工具与钩子仍须原会话逐次审批，原生界面只响应明确点击"
+                if openPanelAfterStart {
+                    let instances = await PluginSupervisor.shared.runningInstances()
+                    try Task.checkCancellation()
+                    guard let self, let instance = instances.first(where: {
+                        $0.binding.pluginID == snapshot.identifier && $0.binding.version == snapshot.version &&
+                            $0.binding.reviewDigest == snapshot.reviewDigest
+                    }) else { throw PluginUIInstance.invalid }
+                    try await PluginUISlotManager.shared.presentHTMLPanel(binding: instance.binding, from: self)
+                }
+            } catch is CancellationError {
             } catch {
                 self?.hint = "宿主未就绪或已撤销，不会自动重启：\(error.localizedDescription)"
+                if openPanelAfterStart, let self, navigationController?.topViewController === self {
+                    presentNotice(title: "Plugin Error", message: error.localizedDescription)
+                }
             }
             await self?.readHostStatus()
         }

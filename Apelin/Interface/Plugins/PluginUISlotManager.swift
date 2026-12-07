@@ -178,17 +178,33 @@ final class PluginUISlotManager: NSObject {
         }
     }
     func openHTMLPanel(binding: AgentPluginBinding, from candidate: UIViewController?) {
-        guard canInteract, current(binding) != nil, let candidate = safePresenter(candidate) else { return }
         Task { [weak self, weak candidate] in
-            guard let panel = await PluginSupervisor.shared.htmlPanel(binding),
-                  let self, let candidate, self.canInteract, self.current(binding) != nil,
-                  let presenter = self.safePresenter(candidate) else { return }
-            let controller = PluginWebPanelController(panel: panel)
-            if let nav = presenter.navigationController {
-                nav.pushViewController(controller, animated: !UIAccessibility.isReduceMotionEnabled)
-            } else {
-                presenter.present(UINavigationController(rootViewController: controller), animated: !UIAccessibility.isReduceMotionEnabled)
+            guard let self else { return }
+            do {
+                try await self.presentHTMLPanel(binding: binding, from: candidate)
+            } catch is CancellationError {
+            } catch {
+                self.showNotice(String(localized: "Plugin Error"), message: error.localizedDescription, from: candidate)
             }
+        }
+    }
+    func presentHTMLPanel(binding: AgentPluginBinding, from candidate: UIViewController?) async throws {
+        try Task.checkCancellation()
+        guard canInteract, current(binding) != nil, let candidate = safePresenter(candidate) else {
+            throw PluginUIInstance.invalid
+        }
+        guard let panel = await PluginSupervisor.shared.htmlPanel(binding) else {
+            throw PluginUIInstance.invalid
+        }
+        try Task.checkCancellation()
+        guard canInteract, current(binding) != nil, let presenter = safePresenter(candidate) else {
+            throw PluginUIInstance.invalid
+        }
+        let controller = PluginWebPanelController(panel: panel)
+        if let nav = presenter.navigationController {
+            nav.pushViewController(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+        } else {
+            presenter.present(UINavigationController(rootViewController: controller), animated: !UIAccessibility.isReduceMotionEnabled)
         }
     }
     private func showResponse(_ json: String, binding: AgentPluginBinding, from presenter: UIViewController?) {

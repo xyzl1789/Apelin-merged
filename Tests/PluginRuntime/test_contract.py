@@ -395,7 +395,7 @@ class PluginManagementBoundary(unittest.TestCase):
         presentation = read("Apelin/Interface/Settings/Plugins/PluginManagementPresentation.swift")
         for marker in ("导入与更新不会授权或启动", "保存授权也不会启动", "ZIP32", "生产工具和钩子始终逐次走原会话审批"):
             self.assertIn(marker, presentation)
-        self.assertIn("confirmStart()", self.detail)
+        self.assertIn("confirmStart(openPanelAfterStart: true)", self.detail)
         self.assertIn("UIAlertController(title: \"启动本轮独立宿主？\"", self.detail)
         commit = self.service[self.service.index("static func commit("):self.service.index("struct PluginExportArtifact")]
         self.assertNotIn("PluginSupervisor.shared.start", commit + self.review)

@@ -18,13 +18,14 @@ final class PluginManagerController: TableController {
     @objc private dynamic var catalogFresh = false
     private var operation: Task<Void, Never>?
     private var observer: Task<Void, Never>?
+    private var catalogOperation: Task<Void, Never>?
     private var catalogLoading = false
     private var installingItemID: String?
 
     init() { super.init(style: .insetGrouped) }
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("请使用插件管理入口") }
-    deinit { operation?.cancel(); observer?.cancel() }
+    deinit { operation?.cancel(); observer?.cancel(); catalogOperation?.cancel() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -64,7 +65,9 @@ final class PluginManagerController: TableController {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         observer?.cancel(); observer = nil
-        if isMovingFromParent || navigationController?.isBeingDismissed == true { operation?.cancel() }
+        if isMovingFromParent || navigationController?.isBeingDismissed == true {
+            operation?.cancel(); catalogOperation?.cancel()
+        }
     }
 
     @objc private dynamic func buildBarMenu() -> UIMenu {
@@ -92,7 +95,7 @@ final class PluginManagerController: TableController {
         guard !busy else { return }
         current = false
         statusesCurrent = false
-        if fetchStore { catalogFresh = false }
+        if fetchStore { reloadCatalog() }
         setBusy(true)
         operation = Task { [weak self] in
             defer { self?.setBusy(false); self?.operation = nil; self?.tableView.refreshControl?.endRefreshing() }
@@ -112,7 +115,6 @@ final class PluginManagerController: TableController {
             }
             guard !Task.isCancelled else { return }
             await self?.readHostStatus()
-            if fetchStore { await self?.fetchCatalog() }
         }
     }
     private func readHostStatus() async {
@@ -123,10 +125,17 @@ final class PluginManagerController: TableController {
         statusesCurrent = true
         if changed { tableView.reloadData() }
     }
-    private func fetchCatalog() async {
-        catalogFresh = false
+    @objc(apelin_reloadPluginCatalog) private dynamic func reloadCatalog() {
+        guard !catalogLoading else { return }
         catalogLoading = true
+        catalogFresh = false
         catalogWarnings = []
+        catalogOperation = Task { [weak self] in
+            defer { self?.catalogOperation = nil }
+            await self?.fetchCatalog()
+        }
+    }
+    private func fetchCatalog() async {
         defer { catalogLoading = false; tableView.reloadData() }
         catalogHint = "正在读取在线商店；旧条目仅供查看"
         tableView.reloadData()
