@@ -173,6 +173,16 @@ class UpstreamPetRootUI(unittest.TestCase):
                       'posix_spawn', 'URLSession', 'removeItem', 'FileManager'):
             self.assertNotIn(token, self.text)
 
+    def test_status_prompt_uses_explicit_string_parts(self):
+        # 源级防退化，不冒充Swift类型检查；原多重+表达式曾使CI类型检查超时。
+        prompt = body(body(self.text, 'private func updateMenu()'), 'let status = UIAction')
+        self.assertTrue(ordered(prompt, 'guard let self else { return }',
+                                'let title = String(localized:',
+                                'let parts: [String] = [self.statusText, self.localStatus, self.catalogStatus]',
+                                'let message = parts.joined(separator: "\\n")',
+                                'self.presentNotice(title: title, message: message)'))
+        self.assertNotRegex(prompt, r'\b(?:self\.)?(?:statusText|localStatus|catalogStatus)\s*\+')
+
     def test_guards_detect_layout_order_reconfigure_and_validate_after_save_regressions(self):
         # 对审查器做负例，防止测试退化为只证明若干 token 恰好存在。
         swapped = self.text.replace('(.control, controls)', '(.temporary, controls)').replace(

@@ -46,6 +46,17 @@ class UpstreamPluginRootUI(unittest.TestCase):
         self.assertNotIn("let titles =", self.source)
         self.assertIn("sections[section]", counts)
 
+    def test_busy_refresh_selector_does_not_collide_with_property_setter(self):
+        # busy继续可hook；刷新方法必须另取selector，不能删掉dynamic规避冲突。
+        self.assertIn('@objc private dynamic var busy = false', self.source)
+        refresh = member(self.source, 'setBusy')
+        declaration = refresh.split('{', 1)[0]
+        self.assertIn('@objc(apelin_updatePluginManagerBusy:)', declaration)
+        self.assertIn('private dynamic func setBusy(_ value: Bool)', declaration)
+        self.assertNotIn('@objc(setBusy:)', declaration)
+        ordered(self, refresh, 'busy = value',
+                'navigationItem.rightBarButtonItem?.isEnabled = !value', 'tableView.reloadData()')
+
     def test_navigation_menu_retains_all_existing_subpages(self):
         menu = member(self.source, "buildBarMenu")
         for target in ("PluginCreatorController()", "pickDirectory()", "PluginSourcesController()",

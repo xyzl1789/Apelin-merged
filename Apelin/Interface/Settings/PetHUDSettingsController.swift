@@ -457,7 +457,10 @@ final class PetHUDSettingsController: TableController {
         let vertical = UIAction(title: String(localized: "垂直位置", table: "PetHUD")) { [weak self] _ in self?.editPosition(horizontal: false) }
         let status = UIAction(title: String(localized: "实际运行状态", table: "PetHUD")) { [weak self] _ in
             guard let self else { return }
-            presentNotice(title: String(localized: "实际运行状态", table: "PetHUD"), message: statusText + "\n" + localStatus + "\n" + catalogStatus)
+            let title = String(localized: "实际运行状态", table: "PetHUD")
+            let parts: [String] = [self.statusText, self.localStatus, self.catalogStatus]
+            let message = parts.joined(separator: "\n")
+            self.presentNotice(title: title, message: message)
         }
         let stop = UIAction(title: "关闭桌宠", attributes: .destructive) { [weak self] _ in
             self?.didWrite(LPSaveEnabled(false), resetManualActivation: true)

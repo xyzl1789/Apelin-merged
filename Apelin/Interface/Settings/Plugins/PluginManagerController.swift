@@ -77,7 +77,7 @@ final class PluginManagerController: TableController, UISearchResultsUpdating {
         guard !busy else { return }
         navigationController?.pushViewController(page, animated: !UIAccessibility.isReduceMotionEnabled)
     }
-    @objc private dynamic func setBusy(_ value: Bool) {
+    @objc(apelin_updatePluginManagerBusy:) private dynamic func setBusy(_ value: Bool) {
         busy = value
         navigationItem.rightBarButtonItem?.isEnabled = !value
         tableView.reloadData()
