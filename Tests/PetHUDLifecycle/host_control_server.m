@@ -19,6 +19,15 @@ static NSData *Document(NSString *epoch, NSUInteger sequence, BOOL connected, do
         @"activeWorkCount": @(connected ? 1 : 0), @"sessions": connected ? @[item] : @[] };
     return [NSJSONSerialization dataWithJSONObject:document options:0 error:nil];
 }
+static NSData *ActionDocument(NSUInteger sequence, double observationAge, double actionDelay) {
+    NSMutableDictionary *document = [[NSJSONSerialization JSONObjectWithData:Document(NextEpoch, sequence, YES, observationAge)
+        options:NSJSONReadingMutableContainers error:nil] mutableCopy];
+    double observedAt = [document[@"observedAt"] doubleValue];
+    document[@"configurationGeneration"] = @"3468FA68-3490-47C3-924B-234510F5B13F";
+    document[@"actions"] = @[@{ @"id": @"7565C28E-1EB5-44E1-AEF6-A7F6637BB1E5", @"kind": @"passThrough",
+        @"title": @"切换为触摸穿透", @"expiresAt": @(observedAt + actionDelay + 3.5) }];
+    return [NSJSONSerialization dataWithJSONObject:document options:0 error:nil];
+}
 static BOOL Exchange(uint32_t operation, NSData *body, BOOL *ready) {
     APPetEndpoint endpoint;
     BOOL opened = getuid() == 0 ? APPetEndpointOpenMobile(&endpoint, "server-endpoint")
@@ -121,7 +130,10 @@ int main(int argc, char **argv) {
         Require(Exchange(AP_PET_MIRROR, Document(NextEpoch, 3, YES, 0), NULL), "过期后由新完整快照恢复");
         Require(Exchange(AP_PET_MIRROR, Document(NextEpoch, 4, NO, 0), NULL) &&
             !Exchange(AP_PET_HEARTBEAT, nil, NULL), "明确断线撤下状态且心跳不能复活");
-        Require(Exchange(AP_PET_MIRROR, Document(NextEpoch, 5, YES, 0), NULL), "恢复最后一轮有效审批展示");
+        Require(!Exchange(AP_PET_MIRROR, ActionDocument(5, 0.75, 0.75), NULL), "独立时钟晚取四分之三秒导致动作超界时仍整体拒绝镜像");
+        Require(Exchange(AP_PET_MIRROR, ActionDocument(5, 0.75, 0), NULL), "复用快照观察时刻后异步延迟不再把合法动作推过四秒上界");
+        Require(Exchange(AP_PET_HEARTBEAT, nil, NULL), "含合法动作的状态镜像可正常续租");
+        Require(Exchange(AP_PET_MIRROR, Document(NextEpoch, 6, YES, 0), NULL), "恢复最后一轮有效审批展示");
         Require(Exchange(AP_PET_STOP, nil, &ready), "只请求精确显示端停止，不执行会话操作");
         WaitChild(server);
         Require(!unlink("server-endpoint/control.sock") && !unlink("server-endpoint/singleton.lock") && !rmdir("server-endpoint"), "只回收本次项目夹具端点");

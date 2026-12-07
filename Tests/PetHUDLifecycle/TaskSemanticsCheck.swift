@@ -6,6 +6,7 @@ import Foundation
 @main
 enum PetHUDTaskSemanticsCheck {
     static func main() throws {
+        checkRestoredTitles()
         var projection = PetHUDTaskProjection()
         let session = UUID().uuidString, task = TaskID.make(), epoch = UUID().uuidString
         var seq: UInt64 = 0
@@ -62,5 +63,40 @@ enum PetHUDTaskSemanticsCheck {
         let encoded = String(decoding: try JSONEncoder().encode(document()), as: UTF8.self)
         precondition(!encoded.contains("不得外传") && !encoded.contains("arguments") && !encoded.contains("ownerVerified"))
         print("桌宠后台任务安全摘要、终态、重放与镜像去重回归通过。")
+    }
+
+    private static func checkRestoredTitles() {
+        let suppliedTitles: [String?] = [nil, "当前会话名称", "  \n  "]
+        for suppliedTitle in suppliedTitles {
+            var projection = PetHUDTaskProjection()
+            let task = TaskID.make(), session = UUID().uuidString
+            let epoch = UUID().uuidString
+            var sequence: UInt64 = 0
+            func apply(_ kind: String, _ values: [String: JSONValue]) {
+                sequence += 1
+                projection.apply(TaskEvent(seq: EventSeq(sequence), kind: kind, time: Date(), payload: .object(values)),
+                                 task: task, terminal: false)
+            }
+            func document() -> PetHUDMirrorDocument {
+                projection.document(epoch: epoch, sequence: sequence + 1, observedAt: ProcessInfo.processInfo.systemUptime)
+            }
+            projection.created(task, kind: .agent, session: session)
+            projection.metadata(task, title: suppliedTitle, project: "标题回归项目")
+            apply("title", ["text": .string("历史旧名称"), "historical": .bool(true)])
+            apply("title", ["text": .string("历史最终名称"), "historical": .bool(true)])
+            apply("prompt", ["historical": .bool(true)])
+            apply("approvalRequested", ["approvalID": .string("历史审批"), "historical": .bool(true)])
+            precondition(document().activeWorkCount == 0 && document().sessions.isEmpty,
+                         "恢复历史标题不能唤醒历史任务、审批或终态")
+            apply("prompt", [:])
+            var item = document().sessions.first
+            let expected = suppliedTitle == "当前会话名称" ? "当前会话名称" : "历史最终名称"
+            precondition(item?.title == expected && item?.project == "标题回归项目",
+                         "有当前名称时不被历史覆盖；缺少名称时恢复最后历史标题")
+            precondition(item?.approval == nil && item?.working == true)
+            apply("title", ["text": .string("本轮新名称")])
+            item = document().sessions.first
+            precondition(item?.title == "本轮新名称", "本轮真实标题事件仍能更新名称")
+        }
     }
 }

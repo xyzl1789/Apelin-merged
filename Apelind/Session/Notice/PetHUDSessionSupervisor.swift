@@ -251,12 +251,13 @@ actor PetHUDSessionSupervisor {
         guard isCurrent(revision) else { return }
         guard sequence < 9_007_199_254_740_991 else { summary = "桌宠状态序号已用尽，未降低重放保护"; return }
         sequence += 1
-        var document = await registry.petHUDMirror(epoch: epoch, sequence: sequence)
-        guard isCurrent(revision) else { return }
         let path = executable
         let probe = await perform { Self.probe(executable: path) }
         guard isCurrent(revision) else { return }
         lastStatusProbe = probe
+        // 探测可能消耗一次完整事务期限，不能提前消耗状态快照的租约。
+        var document = await registry.petHUDMirror(epoch: epoch, sequence: sequence)
+        guard isCurrent(revision) else { return }
         if configuration.enabled, case let .found(peer, ready) = probe {
             let sources = await registry.petHUDActionTargets(for: document)
             guard isCurrent(revision) else { return }
@@ -277,21 +278,32 @@ actor PetHUDSessionSupervisor {
             }
             let generation = intentRevision.uuidString
             document.configurationGeneration = generation
+            // 动作期限必须与快照共用观察时刻；异步目录查询不能把期限推到接收端上限之外。
             document.actions = actionDirectory(drafts, generation: generation, peer: peer,
-                                               now: ProcessInfo.processInfo.systemUptime)
+                                               now: document.observedAt)
             let unchanged = lastPeer?.isSameProcess(as: peer) == true && lastDocument.map {
                 $0.epoch == document.epoch && $0.connected == document.connected &&
                     $0.activeWorkCount == document.activeWorkCount && $0.sessions == document.sessions &&
                     $0.pluginBubble == document.pluginBubble &&
                     $0.configurationGeneration == document.configurationGeneration && $0.actions == document.actions
             } == true
-            let sent = await perform {
-                Self.send(document, heartbeat: unchanged, expected: peer, executable: path)
+            let outgoing = document
+            var sent = await perform {
+                Self.send(outgoing, heartbeat: unchanged, expected: peer, executable: path)
             }
             guard isCurrent(revision) else { return }
+            var sentFullDocument = !unchanged
+            if !sent, unchanged {
+                // 迟到心跳不能复活过期镜像；仅重发本轮完整快照，并重新核验同一内核实例。
+                sent = await perform {
+                    Self.send(outgoing, heartbeat: false, expected: peer, executable: path)
+                }
+                guard isCurrent(revision) else { return }
+                sentFullDocument = true
+            }
             if sent {
                 lastPeer = peer
-                if !unchanged {
+                if sentFullDocument {
                     lastDocument = document
                     for id in actionTickets.keys {
                         guard var ticket = actionTickets[id] else { continue }

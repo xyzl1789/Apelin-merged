@@ -234,7 +234,7 @@ static NSString *gWindowDiagnostic = @"尚未启动";
     _pan.maximumNumberOfTouches = 1;
     [_body addGestureRecognizer:_pan];
 
-    if (![self placeInFrame:[self screenRectForFixed:fixedFrame] rotation:0]) {
+    if (![self placeInFrame:[self screenRectForFixed:fixedFrame] rotation:0 edge:LPEdgeFree]) {
         gWindowDiagnostic = @"桌宠窗口初始布局失败";
         return nil;
     }
@@ -242,7 +242,7 @@ static NSString *gWindowDiagnostic = @"尚未启动";
     [_window makeKeyAndVisible];
     [_window layoutIfNeeded];
     [CATransaction flush];
-    BOOL placed = [self placeInFrame:[self screenRectForFixed:fixedFrame] rotation:0];
+    BOOL placed = [self placeInFrame:[self screenRectForFixed:fixedFrame] rotation:0 edge:LPEdgeFree];
     unsigned context = 0;
     if (NSClassFromString(@"SBSAccessibilityWindowHostingController") == nil) {
         context = [self attachOwnContext];
@@ -387,7 +387,7 @@ static NSString *gWindowDiagnostic = @"尚未启动";
     return own ? own : [_window _contextId];
 }
 
-- (BOOL)placeInFrame:(CGRect)screenRect rotation:(CGFloat)rotation {
+- (BOOL)placeInFrame:(CGRect)screenRect rotation:(CGFloat)rotation edge:(LPEdge)edge {
     if (!_window || CGRectIsEmpty(screenRect) || !isfinite(screenRect.origin.x) || !isfinite(screenRect.origin.y)) return NO;
     CGFloat scale = (_window.screen ?: UIScreen.mainScreen).scale;
     if (!isfinite(scale) || scale <= 0) return NO;
@@ -412,9 +412,8 @@ static NSString *gWindowDiagnostic = @"尚未启动";
     _petLayer.frame = _art.bounds;
     _heart.position = CGPointMake(frame.size.width * .78, frame.size.height * .18);
     _heart.affineTransform = CGAffineTransformMakeScale(frame.size.width / 32., frame.size.height / 32.);
-    CGFloat badgeSize = 18.0;
-    _badgeBg.frame = CGRectMake(frame.size.width - badgeSize + 2, -2, badgeSize, badgeSize);
-    _badgeText.frame = CGRectMake(0, 2, badgeSize, badgeSize - 3);
+    _badgeBg.frame = LPPetBadgeFrame(_art.bounds, edge);
+    _badgeText.frame = CGRectMake(0, 2, CGRectGetWidth(_badgeBg.bounds), CGRectGetHeight(_badgeBg.bounds) - 3);
     [CATransaction commit];
     return YES;
 }

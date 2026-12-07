@@ -87,6 +87,11 @@ int main(void) {
         Require(![mirror containsSession:Session] && [mirror snapshotWithPinned:nil focus:nil].pendingApproval == nil,
                 "实际单调时钟到期后隐藏旧审批并拒绝旧回调");
         Require(![mirror renewLeaseForPeerSnapshot:&own], "过期镜像不能由迟到心跳复活");
+        next = [Document(@[Item()], 5) mutableCopy];
+        Require(Accept(mirror, next, &own) && [mirror containsSession:Session], "过期后只能由本源更大序号的完整新快照恢复");
+        Require([mirror renewLeaseForPeerSnapshot:&own], "完整恢复成功后可继续正常续租");
+        Require(!Accept(mirror, next, &own), "恢复不能绕过重复序号门禁");
+        Require(![mirror renewLeaseForPeerSnapshot:&other], "恢复不能绕过内核来源身份校验");
         printf("桌宠只读镜像原生回归通过：%u 项断言；未启动真实桌宠。\n", checks);
     }
     return 0;

@@ -393,6 +393,9 @@ enum AgentHandler: DomainHandler {
                 return request.fail(ApelinError(.conflict, "This chat belongs to another project. Start a new chat."))
             }
             if let record = await host.registry.record(existing.task.taskID), !record.state.isTerminal {
+                // 已运行的会话也接纳应用恢复的展示名称，不重开任务。
+                await host.registry.petHUDMetadata(existing.task.taskID, title: open.title ?? existing.title,
+                                                   project: project.isTemporary ? nil : project.name)
                 // Nothing to open: the conversation runs already, and what its
                 // children reported meanwhile is offered to it now.
                 await AgentReportRelay.shared.reopened(sessionID)

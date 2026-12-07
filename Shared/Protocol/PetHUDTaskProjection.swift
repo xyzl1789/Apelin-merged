@@ -8,6 +8,7 @@ struct PetHUDTaskProjection: Sendable {
     private struct Entry: Sendable {
         var sessionID: String
         var title = "未命名会话"
+        var hasTitleMetadata = false
         var project: String?
         var sequence: UInt64 = 0
         var working = false
@@ -41,7 +42,10 @@ struct PetHUDTaskProjection: Sendable {
 
     mutating func metadata(_ task: TaskID, title: String?, project: String?) {
         guard var entry = entries[task], !entry.taskEnded else { return }
-        if let title { entry.title = Self.clean(title, limit: 80) }
+        if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            entry.title = Self.clean(title, limit: 80)
+            entry.hasTitleMetadata = true
+        }
         entry.project = project.map { Self.clean($0, limit: 60) }
         entries[task] = entry
     }
@@ -49,8 +53,13 @@ struct PetHUDTaskProjection: Sendable {
     mutating func apply(_ event: TaskEvent, task: TaskID, terminal: Bool) {
         guard var entry = entries[task], !entry.taskEnded, event.seq.rawValue > entry.sequence else { return }
         entry.sequence = event.seq.rawValue
-        // 回放时间不能变成新鲜度，历史中的终态也不能触发新庆祝。
+        // 历史标题可以恢复展示名称，但不能恢复工作、审批或终态新鲜度。
         if event.payload?["historical"]?.boolValue == true {
+            if event.kind == "title", !entry.hasTitleMetadata,
+               let text = event.payload?["text"]?.stringValue,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                entry.title = Self.clean(text, limit: 80)
+            }
             if terminal { entry.taskEnded = true; entry.working = false; entry.pending = []; entry.tools = [] }
             entries[task] = entry
             return

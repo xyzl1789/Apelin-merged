@@ -140,8 +140,26 @@ static void CheckAvatars(NSString *work) {
     Require([store removeRecord:external error:nil], "移除合成外部角色");
     Require([LPPetHUDAvailableAvatarIDs(root) isEqualToArray:builtins], "快捷列表不残留已移除外部角色");
 }
+static void CheckBadgeLayout(void) {
+    for (NSNumber *size in @[@32, @60, @120, @200]) {
+        CGFloat side = size.doubleValue;
+        CGRect pet = CGRectMake(43, 127, side, side);
+        CGRect left = LPPetBadgeFrame(pet, LPEdgeLeft);
+        CGRect right = LPPetBadgeFrame(pet, LPEdgeRight);
+        CGRect free = LPPetBadgeFrame(pet, LPEdgeFree);
+        Require(CGRectGetMinX(left) == CGRectGetMinX(pet) - 2, "贴左角标紧邻左侧头部，不随画布宽度向右漂移");
+        Require(CGRectGetMaxX(right) == CGRectGetMaxX(pet) + 2, "贴右角标保留原有位置");
+        Require(CGRectEqualToRect(free, right), "非贴边角标保持原有右上角位置");
+        Require(CGRectGetMinY(left) == CGRectGetMinY(right) && left.size.width == 18 && left.size.height == 18,
+                "左右角标高度和尺寸保持一致");
+        CGRect local = LPPetBadgeFrame(CGRectMake(0, 0, side, side), LPEdgeLeft);
+        Require(CGRectEqualToRect(CGRectOffset(local, pet.origin.x, pet.origin.y), left),
+                "独立窗口局部坐标与备用画布坐标布局一致");
+    }
+}
 int main(int argc, char **argv) {
     @autoreleasepool {
+        CheckBadgeLayout();
         Require(argc == 2, "需指定本次项目临时夹具目录");
         CheckAvatars([[NSFileManager defaultManager] stringWithFileSystemRepresentation:argv[1] length:strlen(argv[1])]);
         APProcessSnapshot own;

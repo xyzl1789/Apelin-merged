@@ -130,6 +130,32 @@ class PetTaskSemanticsContract(unittest.TestCase):
         self.assertNotIn("activeWorkCount:", block)
         self.assertNotIn("Self.start", block)
 
+    def test_action_deadlines_use_snapshot_time_after_identity_probe(self):
+        source = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        block = source.split("private func reconcileOnce() async {", 1)[1].split("private func recordExit(", 1)[0]
+        self.assertLess(block.index("Self.probe(executable: path)"), block.index("await registry.petHUDMirror("))
+        self.assertRegex(block, r"actionDirectory\(drafts, generation: generation, peer: peer,\s*now: document\.observedAt\)")
+        directory = source.split("private func actionDirectory(", 1)[1].split("private func invalidateActionDirectory(", 1)[0]
+        self.assertIn("actionDirectoryExpiresAt = now + 3.5", directory)
+        self.assertNotIn("ProcessInfo", directory)
+
+    def test_failed_heartbeat_resends_one_full_snapshot_and_updates_receipt(self):
+        source = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        block = source.split("let outgoing = document", 1)[1].split("if configuration.interactive, ready, passThroughTransition == nil", 1)[0]
+        fallback = block.split("if !sent, unchanged {", 1)[1].split("if sent {", 1)[0]
+        self.assertEqual(fallback.count("Self.send("), 1)
+        self.assertIn("Self.send(outgoing, heartbeat: false, expected: peer, executable: path)", fallback)
+        self.assertIn("guard isCurrent(revision) else { return }", fallback)
+        self.assertIn("sentFullDocument = true", fallback)
+        self.assertRegex(block, r"if sentFullDocument\s*\{\s*lastDocument = document")
+        self.assertIn("ticket.sequence = document.sequence", block)
+        send = source.split("private nonisolated static func send(", 1)[1].split("private nonisolated static func start(", 1)[0]
+        self.assertIn("peer.isSameProcess(as: expected)", send)
+        self.assertIn("APPetMirrorRequest(fd, pointer", send)
+        fixture = read("Tests/PetHUDLifecycle/host_control_server.m")
+        self.assertIn("ActionDocument(5, 0.75, 0.75)", fixture)
+        self.assertIn("ActionDocument(5, 0.75, 0)", fixture)
+
     def test_shortcuts_and_official_assets_use_separate_validated_stores(self):
         source = read("Apelin/PetHUD/LPAssets.m")
         for marker in ("LPPetHUDAvailableAvatarIDs", "createIfMissing:NO", "[store validateRecord:record error:nil]",

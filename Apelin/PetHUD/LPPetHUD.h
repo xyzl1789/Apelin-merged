@@ -37,6 +37,14 @@ typedef NS_ENUM(NSInteger, LPEdge) {
     LPEdgeRight
 };
 
+// 贴左时与贴右镜像对齐；角标不能停留在精灵透明画布的另一端。
+NS_INLINE CGRect LPPetBadgeFrame(CGRect petFrame, LPEdge edge) {
+    const CGFloat side = 18.0;
+    CGFloat x = edge == LPEdgeLeft ? CGRectGetMinX(petFrame) - 2.0
+                                  : CGRectGetMaxX(petFrame) - side + 2.0;
+    return CGRectMake(x, CGRectGetMinY(petFrame) - 2.0, side, side);
+}
+
 typedef NS_ENUM(NSInteger, LPBubbleMode) {
     LPBubbleSmartTap = 0,
     LPBubbleManualOnly = 1,

@@ -1732,6 +1732,7 @@ final class ChatRuntime {
             prompt: initialPrompt,
             runMode: initialPrompt == nil ? nil : ComposerModeStore.mode(for: id).runMode,
             messageID: messageID,
+            title: !isFreshSession && !record.summary.isUntitled ? record.summary.title : nil,
         )
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString))

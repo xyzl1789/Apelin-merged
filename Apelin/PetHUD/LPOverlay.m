@@ -966,12 +966,14 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     LPGeometry g = ComputePetGeometry(_settings, _orientation);
     if (CGRectIsEmpty(g.pet)) return NO;
     _geometry = g;
+    LPEdge edge = LPEdgeFree;
+    if (_settings.edge > 0.5) edge = _settings.edge < 1.5 ? LPEdgeLeft : LPEdgeRight;
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     BOOL placed = YES;
     if (_petWindow) {
-        placed = [_petWindow placeInFrame:CGRectApplyAffineTransform(g.pet, g.toFixed) rotation:g.angle];
+        placed = [_petWindow placeInFrame:CGRectApplyAffineTransform(g.pet, g.toFixed) rotation:g.angle edge:edge];
         [_petWindow setBadgeText:_snapshot.badgeText urgent:_snapshot.badgeUrgent];
     } else {
         _root.bounds = (CGRect){CGPointZero, g.fixed};
@@ -983,13 +985,12 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _plane.affineTransform = CGAffineTransformMakeRotation(g.angle);
         _petLayer.frame = g.pet;
         if (_snapshot.badgeText.length) {
-            CGFloat badgeSize = 18.0;
             _badgeBg.hidden = NO;
-            _badgeBg.frame = CGRectMake(CGRectGetMaxX(g.pet) - badgeSize + 2, CGRectGetMinY(g.pet) - 2, badgeSize, badgeSize);
+            _badgeBg.frame = LPPetBadgeFrame(g.pet, edge);
             _badgeBg.backgroundColor = _snapshot.badgeUrgent
                 ? [UIColor colorWithRed:0.95 green:0.35 blue:0.22 alpha:1.0].CGColor
                 : [UIColor colorWithRed:0.20 green:0.49 blue:0.92 alpha:1.0].CGColor;
-            _badgeText.frame = CGRectMake(0, 2, badgeSize, badgeSize - 3);
+            _badgeText.frame = CGRectMake(0, 2, CGRectGetWidth(_badgeBg.bounds), CGRectGetHeight(_badgeBg.bounds) - 3);
             _badgeText.string = _snapshot.badgeText;
         } else {
             _badgeBg.hidden = YES;
@@ -997,8 +998,6 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     LPMood mood = _snapshot ? _snapshot.mood : (LPMood)(NSInteger)_settings.action;
-    LPEdge edge = LPEdgeFree;
-    if (_settings.edge > 0.5) edge = _settings.edge < 1.5 ? LPEdgeLeft : LPEdgeRight;
     BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
     size_t pixels = LPSpritePixelSide(_petLayer);
     NSString *avatar = _avatarID.length ? _avatarID : @"builtin.cat";

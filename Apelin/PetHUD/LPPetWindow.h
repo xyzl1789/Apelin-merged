@@ -22,7 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)prepareApplication;
 + (NSString *)diagnostic;
 - (instancetype)initWithFrame:(CGRect)fixedFrame;
-- (BOOL)placeInFrame:(CGRect)fixedFrame rotation:(CGFloat)rotation;
+- (BOOL)placeInFrame:(CGRect)fixedFrame rotation:(CGFloat)rotation edge:(LPEdge)edge;
 - (void)setBadgeText:(nullable NSString *)text urgent:(BOOL)urgent;
 - (void)celebrate;
 - (void)cancelDrag;
