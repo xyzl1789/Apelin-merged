@@ -115,6 +115,34 @@ static void TestOwnership(void) {
     Set(first, firstHandle, @"alpha", @0.2); Deny(second, @"set", @{@"handle":secondHandle, @"key":@"alpha", @"value":@0.8});
     [first restore]; Set(second, secondHandle, @"alpha", @0.8); [first restore]; Check(fabs(root.alpha - 0.8) < 0.001, @"同插件同名实例仍以独立令牌归属，旧回滚不覆盖新实例"); [second restore];
 }
+static void TestDefaultAddIndex(void) {
+    UIView *root = Root(); APPluginNativeSession *s = Session(root); NSNumber *rh = ViewHandle(s, @"根");
+    NSNumber *view = Op(s, @"create", @{@"class":@"UIView"})[@"handle"];
+    // 原版 ctx.native.add(parent, child) 的桥接参数将省略的 index 编码为 JSON null。
+    Op(s, @"add", @{@"handle":rh, @"child":view, @"index":NSNull.null});
+    UIView *actualView = root.subviews.lastObject;
+    Check(actualView.superview == root, @"JSON null 下标与省略下标一样追加真实 UIView");
+    NSNumber *stack = Op(s, @"create", @{@"class":@"UIStackView"})[@"handle"];
+    Op(s, @"add", @{@"handle":rh, @"child":stack, @"index":NSNull.null});
+    NSNumber *label = Op(s, @"create", @{@"class":@"UILabel"})[@"handle"];
+    Op(s, @"add", @{@"handle":stack, @"child":label, @"index":NSNull.null});
+    UIStackView *actualStack = (id)root.subviews.lastObject;
+    Check(actualStack.arrangedSubviews.count == 1, @"JSON null 下标追加真实 arrangedSubview");
+    NSNumber *shape = Op(s, @"create", @{@"class":@"CAShapeLayer"})[@"handle"];
+    Op(s, @"add", @{@"handle":view, @"child":shape, @"index":NSNull.null});
+    Check([actualView.layer.sublayers.lastObject isKindOfClass:CAShapeLayer.class], @"JSON null 下标追加真实 CALayer");
+    NSNumber *first = Op(s, @"create", @{@"class":@"UIView"})[@"handle"];
+    Op(s, @"add", @{@"handle":rh, @"child":first, @"index":@0});
+    Check(root.subviews.firstObject != actualView && root.subviews[1] == actualView, @"显式零下标仍插在首位");
+    NSArray *order = root.subviews.copy;
+    for (id invalid in @[@YES, @"0", @(-1), @0.5, @1001]) {
+        Deny(s, @"add", @{@"handle":rh, @"child":view, @"index":invalid});
+        Check([root.subviews isEqual:order], @"无效下标不改变现有视图顺序");
+    }
+    Deny(s, @"add", @{@"handle":rh, @"child":view, @"index":@4});
+    Check([root.subviews isEqual:order], @"超出实际子节点数量不执行部分移动");
+    [s restore]; Check(root.subviews.count == 0, @"停用仍完整回收默认追加的视图与图层");
+}
 static void TestSubtreeAndAnimation(void) {
     UIView *root = Root(); APPluginNativeSession *s = Session(root); NSNumber *rh = ViewHandle(s, @"根");
     NSNumber *stack = Op(s, @"create", @{@"class":@"UIStackView"})[@"handle"];
@@ -235,6 +263,6 @@ static void TestBudget(void) {
 }
 int main(void) { @autoreleasepool {
     Check(NSThread.isMainThread, @"测试在主线程");
-    TestTreeAndBoundary(); TestTypedUndo(); TestOwnership(); TestSubtreeAndAnimation(); TestEventsAndRevocation(); TestTypedLayerAndCleanup(); TestReleaseAndDisplayResources(); TestBudget();
+    TestTreeAndBoundary(); TestTypedUndo(); TestOwnership(); TestDefaultAddIndex(); TestSubtreeAndAnimation(); TestEventsAndRevocation(); TestTypedLayerAndCleanup(); TestReleaseAndDisplayResources(); TestBudget();
     printf("原生会话离屏回归通过：%lu 项检查。\n", (unsigned long)checks); return 0;
 } }
