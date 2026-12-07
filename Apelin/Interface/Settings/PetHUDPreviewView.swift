@@ -21,21 +21,27 @@ final class PetHUDPreviewView: UIView {
         card.layer.cornerRadius = 14
         card.translatesAutoresizingMaskIntoConstraints = false
         addSubview(card)
-        canvas.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        canvas.translatesAutoresizingMaskIntoConstraints = false
+        canvas.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        canvas.heightAnchor.constraint(equalToConstant: 72).isActive = true
         canvas.layer.addSublayer(sprite)
         canvas.isAccessibilityElement = false
         nameLabel.font = .preferredFont(forTextStyle: .headline)
         nameLabel.adjustsFontForContentSizeCategory = true
         nameLabel.numberOfLines = 0
-        nameLabel.textAlignment = .center
+        nameLabel.textAlignment = .natural
         statusLabel.font = .preferredFont(forTextStyle: .subheadline)
         statusLabel.adjustsFontForContentSizeCategory = true
         statusLabel.textColor = .secondaryLabel
         statusLabel.numberOfLines = 0
-        statusLabel.textAlignment = .center
-        let stack = UIStackView(arrangedSubviews: [canvas, nameLabel, statusLabel])
-        stack.axis = .vertical
-        stack.spacing = 6
+        statusLabel.textAlignment = .natural
+        let labels = UIStackView(arrangedSubviews: [nameLabel, statusLabel])
+        labels.axis = .vertical
+        labels.spacing = 6
+        let stack = UIStackView(arrangedSubviews: [canvas, labels])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -45,7 +51,7 @@ final class PetHUDPreviewView: UIView {
             card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
             stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16)
         ])
         isAccessibilityElement = true
@@ -64,7 +70,7 @@ final class PetHUDPreviewView: UIView {
         petSize = size
         rate = fps
         nameLabel.text = name
-        statusLabel.text = "本页动画预览 · \(Int(size)) 点 · \(Int(fps)) 帧/秒\n\(status)"
+        statusLabel.text = status
         accessibilityLabel = "角色预览，\(name)"
         accessibilityValue = statusLabel.text
         setNeedsLayout()
@@ -79,7 +85,7 @@ final class PetHUDPreviewView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let side = min(CGFloat(petSize), canvas.bounds.width, canvas.bounds.height)
+        let side = min(CGFloat(72), canvas.bounds.width, canvas.bounds.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.frame = CGRect(x: (canvas.bounds.width - side) / 2, y: (canvas.bounds.height - side) / 2, width: side, height: side)

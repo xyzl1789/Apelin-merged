@@ -50,7 +50,7 @@ final class PetStoreController: TableController {
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "重新读取", primaryAction: UIAction { [weak self] _ in self?.reloadCatalog() })
         dataSource.headerTitle = { section in section == 1 ? "1103945342/LurosPets" : section == 2 ? "保留的未载入条目" : nil }
         dataSource.footerTitle = { section in
-            section == 1 ? "与 Luros v1.0.8 使用同一官方源。目录不是安装授权；点开后先确认下载，再核对冻结包的完整摘要并确认安装。更新不会自动选择角色、开启桌宠或主应用保活。内置更新可从角色管理恢复。官方源目前不提供签名或校验摘要，本地摘要仅标识本次审核字节，不是作者身份证明。" : nil
+            section == 1 ? "与原版使用同一官方源。目录不是安装授权；点开后先确认下载，再核对冻结包的完整摘要并确认安装。更新不会自动选择角色、开启桌宠或主应用保活。内置更新可从角色管理恢复。官方源目前不提供签名或校验摘要，本地摘要仅标识本次审核字节，不是作者身份证明。" : nil
         }
         reloadCatalog()
     }
@@ -61,7 +61,6 @@ final class PetStoreController: TableController {
     @objc private dynamic func updateBusy(_ value: Bool) {
         busy = value
         navigationItem.rightBarButtonItem?.isEnabled = !value
-        navigationItem.leftBarButtonItem = value ? UIBarButtonItem(title: "取消", primaryAction: UIAction { [weak self] _ in self?.operation?.cancel() }) : nil
         updateRows()
     }
     @objc private dynamic func updateRows() {
@@ -108,32 +107,90 @@ final class PetStoreController: TableController {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)
         guard !busy, !stale, let row = dataSource.value(at: indexPath), row.actionable,
               let entry = catalog.first(where: { $0.identifier == row.id }) else { return }
-        let local = installed.first { $0.identifier == entry.identifier }
-        let message = "\(entry.name)\n\(entry.identifier) · \(entry.version)\n\(entry.summary)\n\n来源：\(PetStoreService.source)\n\(local.map { "本地已有版本 \($0.version)，安装前将再次确认替换。" } ?? (entry.builtin ? "将下载内置角色的本地覆盖，应用内原版保留。" : "将准备一个新角色包。"))\n最多 32 MiB，只读取 PNG/JPEG 和清单；下载结束后仍须确认安装。"
+        updateBusy(true)
+        Self.presentDownload(entry: entry, from: self) { [weak self] in
+            self?.updateBusy(false)
+            self?.didUpdate()
+            self?.reloadCatalog()
+        }
+    }
+
+    /// 设置首页与独立目录复用同一个确认链，不需要再打开一个商店详情页。
+    static func presentDownload(entry: PetStoreCatalogEntry, from presenter: UIViewController, didFinish: @escaping () -> Void) {
+        PetStoreDownloadFlow(entry: entry, presenter: presenter, didFinish: didFinish).begin()
+    }
+}
+
+/// 仅由当前确认框或进行中的任务持有；不持有来源 URL，不替换角色选择或开关。
+@MainActor
+private final class PetStoreDownloadFlow {
+    private let entry: PetStoreCatalogEntry
+    private weak var presenter: UIViewController?
+    private let didFinish: () -> Void
+    private weak var prompt: UIAlertController?
+    private var operation: Task<Void, Never>?
+    private var busy = false
+    private var finished = false
+
+    init(entry: PetStoreCatalogEntry, presenter: UIViewController, didFinish: @escaping () -> Void) {
+        self.entry = entry
+        self.presenter = presenter
+        self.didFinish = didFinish
+    }
+    deinit { operation?.cancel() }
+
+    private var canPresent: Bool {
+        guard let presenter, presenter.viewIfLoaded?.window != nil,
+              !presenter.isBeingDismissed, presenter.presentedViewController == nil else { return false }
+        return presenter.navigationController.map { $0.topViewController === presenter } ?? true
+    }
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        operation = nil
+        didFinish()
+    }
+    private func show(_ alert: UIAlertController) {
+        guard canPresent else { finish(); return }
+        prompt = alert
+        presenter?.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+    private func dismissPrompt() async {
+        guard let alert = prompt, alert.presentingViewController != nil else { prompt = nil; return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            alert.dismiss(animated: false) { continuation.resume() }
+        }
+        prompt = nil
+    }
+    func begin() {
+        let message = "\(entry.name)\n\(entry.identifier) · \(entry.version)\n\(entry.summary)\n\n来源：\(PetStoreService.source)\n最多 32 MiB，只读取 PNG/JPEG 和清单；下载结束后仍须核对固定摘要并确认安装。本地已有角色的替换也会再次确认。"
         let alert = UIAlertController(title: "下载并审核角色？", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "下载并审核", style: .default) { [weak self] _ in self?.download(entry) })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [self] _ in finish() })
+        // 确认框持有这次流程；任务开始后由任务持有，避免页面保留临时下载对象。
+        alert.addAction(UIAlertAction(title: "下载并审核", style: .default) { [self] _ in self.download(entry) })
+        show(alert)
     }
     private func download(_ entry: PetStoreCatalogEntry) {
-        guard !busy else { return }
-        status = "正在下载并审核“\(entry.name)”"
-        updateBusy(true)
-        operation = Task { [weak self] in
+        guard !busy, !finished else { return }
+        busy = true
+        operation = Task { [self] in
+            await dismissPrompt()
+            guard canPresent else { finish(); return }
+            let loading = UIAlertController(title: "正在下载并审核", message: entry.name, preferredStyle: .alert)
+            loading.addAction(UIAlertAction(title: "取消下载", style: .cancel) { [weak self] _ in self?.operation?.cancel() })
+            show(loading)
             do {
                 let review = try await PetStoreService.prepare(entry)
                 try Task.checkCancellation()
-                guard let self else { return }
-                operation = nil
-                status = "下载和校验完成，等待人工确认"
-                updateBusy(false)
-                guard viewIfLoaded?.window != nil else { return }
+                await dismissPrompt()
+                busy = false
+                guard canPresent else { finish(); return }
                 confirm(review, name: entry.name)
             } catch {
-                self?.operation = nil
-                self?.status = "未安装：\(error.localizedDescription)"
-                self?.updateBusy(false)
-                if !Task.isCancelled { self?.notice("未能准备角色包", error.localizedDescription) }
+                await dismissPrompt()
+                busy = false
+                if Task.isCancelled { finish() }
+                else { notice("未能准备角色包", error.localizedDescription) }
             }
         }
     }
@@ -144,41 +201,35 @@ final class PetStoreController: TableController {
         let alert = UIAlertController(title: review.replacing == nil ? "安装已审核角色？" : "更新已审核角色？",
                                       message: "\(name)\n\(review.identifier) · \(review.version) · \(size)\n\(target)\n来源：\(review.source)\n\n本次审核 SHA-256：\n\(review.digest)\n\n只提交这些固定字节，不重新联网；确认后目标变化会拒绝。不会自动选择或启用桌宠。",
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
-            self?.status = "已取消安装，下载字节已释放，本地角色未更改"
-            self?.updateRows()
-        })
-        alert.addAction(UIAlertAction(title: review.replacing == nil ? "安装" : "确认更新", style: .default) { [weak self] _ in self?.install(review) })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [self] _ in finish() })
+        alert.addAction(UIAlertAction(title: review.replacing == nil ? "安装" : "确认更新", style: .default) { [self] _ in self.install(review) })
+        show(alert)
     }
     private func install(_ review: PetStoreReview) {
-        guard !busy else { return }
-        status = "正在提交已审核的角色包"
-        updateBusy(true)
-        // 原子提交开始后不以取消抢先释放 UI；始终等待提交、回读及结果提示。
-        navigationItem.leftBarButtonItem = nil
-        operation = Task { [weak self] in
+        guard !busy, !finished else { return }
+        busy = true
+        operation = Task { [self] in
+            await dismissPrompt()
+            // 原子提交开始后不提供抢先取消；等待提交、回读及刷新通知结束。
+            if canPresent { show(UIAlertController(title: "正在安装已审核角色", message: entry.name, preferredStyle: .alert)) }
+            var failure: String?
             do {
                 try await PetStoreService.install(review)
-                let listing = try await PetStoreService.listing()
-                self?.installed = listing.records
-                self?.warnings = listing.warnings
-                self?.status = "角色包已安装并回读；角色选择及总开关未改变"
+                _ = try await PetStoreService.listing()
             } catch {
-                self?.status = "安装结果未确认，请重新读取"
-                self?.notice("未能确认角色更新", "\(error.localizedDescription)\n发布后故障可能已更新，请重新读取；不会自动重试或开启桌宠。")
+                failure = "\(error.localizedDescription)\n发布后故障可能已更新，请重新读取；不会自动重试或开启桌宠。"
             }
+            await dismissPrompt()
             LPClearExternalAvatarCache()
             LPNotifyPetAppearanceChanged()
-            self?.didUpdate()
-            self?.operation = nil
-            self?.updateBusy(false)
+            busy = false
+            if let failure { notice("未能确认角色更新", failure) }
+            else { finish() }
         }
     }
-    @objc private dynamic func notice(_ title: String, _ message: String) {
-        guard viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+    private func notice(_ title: String, _ message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "知道了", style: .cancel))
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        alert.addAction(UIAlertAction(title: "知道了", style: .cancel) { [self] _ in finish() })
+        show(alert)
     }
 }

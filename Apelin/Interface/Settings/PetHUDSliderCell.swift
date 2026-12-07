@@ -22,7 +22,14 @@ final class PetHUDSliderCell: UITableViewCell {
         valueLabel.adjustsFontForContentSizeCategory = true
         valueLabel.textColor = .secondaryLabel
         valueLabel.numberOfLines = 0
-        let stack = UIStackView(arrangedSubviews: [titleLabel, valueLabel, slider])
+        valueLabel.textAlignment = .right
+        valueLabel.setContentHuggingPriority(.required, for: .horizontal)
+        valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let labels = UIStackView(arrangedSubviews: [titleLabel, valueLabel])
+        labels.axis = .horizontal
+        labels.alignment = .firstBaseline
+        labels.spacing = 8
+        let stack = UIStackView(arrangedSubviews: [labels, slider])
         stack.axis = .vertical
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false

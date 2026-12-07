@@ -46,10 +46,12 @@ class PetStoreSettingsContract(unittest.TestCase):
     def test_store_requires_download_then_frozen_install_confirmation(self):
         text = read('Apelin/Interface/Settings/PetStoreController.swift')
         self.assertIn('title: "下载并审核角色？"', text)
-        self.assertIn('self?.download(entry)', text)
+        self.assertIn('self.download(entry)', text)
         self.assertIn('confirm(review, name: entry.name)', text)
         self.assertIn('review.digest', text)
-        self.assertIn('self?.install(review)', text)
+        self.assertIn('self.install(review)', text)
+        self.assertIn('PetStoreDownloadFlow(entry: entry, presenter: presenter, didFinish: didFinish).begin()', text)
+        self.assertIn('try await PetStoreService.install(review)', text)
         for token in ('LPSaveEnabled', 'LPSaveAvatarID', 'ForegroundBackground', 'ChatWidget', 'ActivityKit'):
             self.assertNotIn(token, text)
 

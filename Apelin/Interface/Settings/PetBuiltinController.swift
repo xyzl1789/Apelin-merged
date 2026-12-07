@@ -55,7 +55,7 @@ final class PetBuiltinController: TableController {
             Row(id: 1, title: "使用此角色", value: "不改变桌宠总开关", actionable: !busy && current, selected: LPLoadAvatarID() == identifier),
             Row(id: 2, title: "恢复应用内原版…", value: record.map { "移除本地官方覆盖 \($0.version)" } ?? "当前使用应用内原版，无覆盖可移除", actionable: !busy && current && record != nil),
             Row(id: 3, title: "在 LurosPets 检查更新", value: "下载和安装分别确认", actionable: !busy)
-        ])], reconfigure: true)
+        ])], reconfigure: false)
         navigationItem.rightBarButtonItem?.isEnabled = !busy
     }
     @objc private dynamic func reloadRecord() {
