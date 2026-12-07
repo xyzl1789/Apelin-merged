@@ -30,6 +30,31 @@ class TaskCursorContract(unittest.TestCase):
         self.assertLess(block.index("try await prepareEvents(id)"), block.index("guard let record = records[id]"))
         self.assertLess(block.index("try await prepareEvents(id)"), block.index("?.reopen(as:"))
 
+    def test_interactive_history_load_preempts_only_speculative_reads(self):
+        text = RUNTIME.read_text()
+        loads = section(text, "private enum EventLoadPriority", "/// 尚未准备好的页面")
+        self.assertIn("case background", loads)
+        self.assertIn("case interactive", loads)
+        self.assertIn("existing.task.cancel()", loads)
+        self.assertIn("reader.cancel()", loads)
+        self.assertIn("eventLoads[id]?.token == token", loads)
+        self.assertIn("func warmRecentEvents(limit: Int = 1)", text)
+        self.assertIn("priority == .interactive ? 2 : 1", loads)
+
+    def test_lineage_cache_is_derived_private_and_invalidated(self):
+        events = (ROOT / "Apelin/Interface/Chats/ChatEventsFile.swift").read_text()
+        for text in (
+            "static func cachedScan(",
+            "saved.stamp == stamp",
+            "removeScanCache(for: id, in: folder)",
+            "O_EXCL | O_NOFOLLOW",
+            "S_IRUSR | S_IWUSR",
+            "FileStamp(source) == stamp",
+        ):
+            self.assertIn(text, events)
+        runtime = RUNTIME.read_text()
+        self.assertIn("ChatEventsFile.cachedScan(", runtime)
+
     def test_repair_is_task_scoped_and_preserves_user_data(self):
         text = STORE.read_text()
         self.assertIn("mutating func recoverReplayIfAhead(of batch: TaskEventBatch)", text)

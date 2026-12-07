@@ -157,10 +157,10 @@ final class ChatRuntime {
         let found = await Task.detached(priority: .utility) { () -> [UUID: [TaskEvent]] in
             var opened: [UUID: [TaskEvent]] = [:]
             for id in ids {
-                guard let events = try? ChatEventsFile.scan(AgentConversations.openedEventKind, for: id, in: folder),
-                      !events.isEmpty
+                guard let result = try? ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: id, in: folder),
+                      !result.events.isEmpty
                 else { continue }
-                opened[id] = events
+                opened[id] = result.events
             }
             return opened
         }.value
@@ -309,7 +309,7 @@ final class ChatRuntime {
     /// 预热最近几条对话的事件：冷启动后第一次打开原本要等整份历史读完、
     /// 解码完才显示，而读者最先点的几乎总是最近那几条。以较低的优先级读，
     /// 读完就装进内存，打开时 `prepareEvents` 便不必再等。
-    private func warmRecentEvents(limit: Int = 2) {
+    private func warmRecentEvents(limit: Int = 1) {
         let recent = records.values
             .filter { unloadedEvents.contains($0.summary.id) }
             .sorted { $0.summary.lastInteraction > $1.summary.lastInteraction }
@@ -319,7 +319,7 @@ final class ChatRuntime {
         Task(priority: .utility) { [weak self] in
             for id in recent {
                 guard let self, !Task.isCancelled else { return }
-                _ = try? await self.prepareEvents(id, priority: .utility)
+                _ = try? await self.prepareEvents(id, priority: .background)
             }
         }
     }
@@ -681,7 +681,7 @@ final class ChatRuntime {
             }) else { throw ApelinError(.badRequest, "附件仍被草稿或待发送消息使用。") }
             if shareDraftURL(key) == url { try FileManager.default.removeItem(at: url) }
         case let .history(id, key):
-            try await prepareEvents(id, priority: .utility)
+            try await prepareEvents(id, priority: .background)
             guard let file = records[id]?.sharedFiles?.first(where: { $0.id == key }),
                   let url = shareHistoryURL(file, in: id), let path = CanonicalPath.resolve(url.path) else { return }
             guard isReconciled, !hasWorkingConversations, !shareHistoryQueued(file, in: id) else {
@@ -840,6 +840,8 @@ final class ChatRuntime {
 
     private func removeRecord(_ id: UUID) async throws {
         // Keep the in-memory row on disk failure, so Delete can be retried.
+        eventLoads[id]?.task.cancel()
+        eventLoads[id] = nil
         try await store.remove(id)
         // its agent's journal goes with its history, as its banners do
         if let session = records[id]?.sessionID {
@@ -856,40 +858,78 @@ final class ChatRuntime {
         autoRecovered.remove(id)
     }
 
-    /// 同一会话的显示与后台跟随共享一次磁盘读取。
-    private var eventLoads: [UUID: Task<[TaskEvent], Error>] = [:]
+    /// 当前页面可以抢占同会话的预读；只有仍持有令牌的读取结果才会安装。
+    /// 页面取消只结束等待，不取消独立读取；高优先级页面会显式取消预读并以新令牌重启。
+    private enum EventLoadPriority: Sendable, Equatable {
+        case background
+        case interactive
 
-    private func prepareEvents(_ id: UUID, priority: TaskPriority = .userInitiated) async throws {
-        guard unloadedEvents.contains(id), records[id] != nil else { return }
-        let load = eventLoads[id] ?? startEventLoad(id, priority: priority)
-        _ = try await load.value
+        var taskPriority: TaskPriority {
+            switch self {
+            case .background: .utility
+            case .interactive: .userInitiated
+            }
+        }
     }
 
-    /// 读一盘 `id` 的事件并装进内存，这一次读自己活到读完。
-    ///
-    /// 打开它的那次 `loadHistory` 会随读者切走而被取消，而读盘本身不该
-    /// 跟着白费：取消的只是「等的人」，六十多兆的旧历史仍要读完、结果
-    /// 仍要装进去。此前结果是在等待方的 `await` 之后才写入的，读者一切
-    /// 走，那一读就成了空转，切回来还得从头再读一遍——这正是「要切换
-    /// 会话才刷出来」的由来。
-    private func startEventLoad(_ id: UUID, priority: TaskPriority = .userInitiated) -> Task<[TaskEvent], Error> {
+    private struct EventLoad {
+        let token: UUID
+        let priority: EventLoadPriority
+        let task: Task<[TaskEvent], Error>
+    }
+
+    /// 同一会话的显示与后台跟随共享一次磁盘读取；交互读取可替换低优先级预读。
+    private var eventLoads: [UUID: EventLoad] = [:]
+
+    private func prepareEvents(_ id: UUID, priority: EventLoadPriority = .interactive) async throws {
+        guard unloadedEvents.contains(id), records[id] != nil else { return }
+        let load: EventLoad
+        if let existing = eventLoads[id] {
+            if priority == .background || existing.priority == .interactive {
+                load = existing
+            } else {
+                existing.task.cancel()
+                load = startEventLoad(id, priority: .interactive)
+            }
+        } else {
+            load = startEventLoad(id, priority: priority)
+        }
+        _ = try await load.task.value
+    }
+
+    /// Page cancellation only stops its waiter; the independent load continues
+    /// and installs its result. A higher-priority page explicitly cancels a
+    /// speculative read and starts one replacement under a new token.
+    private func startEventLoad(_ id: UUID, priority: EventLoadPriority = .interactive) -> EventLoad {
         let folder = DataFolder.app.root.appendingPathComponent("Chats")
-        let load = Task { [weak self] () throws -> [TaskEvent] in
-            defer { self?.eventLoads[id] = nil }
-            // 读者正等着这一页：这一读不排到后台的其它工作后面去。
-            let events = try await Task.detached(priority: priority) {
-                try ChatEventsFile.read(id, in: folder)
-            }.value
-            await self?.installEvents(events, for: id)
+        let token = UUID()
+        let taskPriority = priority.taskPriority
+        let decodeParallelism = priority == .interactive ? 2 : 1
+        let task = Task { [weak self] () throws -> [TaskEvent] in
+            defer {
+                if self?.eventLoads[id]?.token == token { self?.eventLoads[id] = nil }
+            }
+            let reader = Task.detached(priority: taskPriority) {
+                try ChatEventsFile.read(id, in: folder, parallelism: decodeParallelism)
+            }
+            let events = try await withTaskCancellationHandler {
+                try await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
+            try Task.checkCancellation()
+            await self?.installEvents(events, for: id, token: token)
             return events
         }
+        let load = EventLoad(token: token, priority: priority, task: task)
         eventLoads[id] = load
         return load
     }
 
     /// 把读到的事件装进 `id`：内存里的记录、条数，以及磁盘上真实的条数。
-    /// 装好了才通知页面重画，免得历史已在内存里却没人把它画出来。
-    private func installEvents(_ events: [TaskEvent], for id: UUID) async {
+    /// 只接受仍持有当前加载令牌的结果，旧的已取消预读不能覆盖新读取。
+    private func installEvents(_ events: [TaskEvent], for id: UUID, token: UUID) async {
+        guard eventLoads[id]?.token == token else { return }
         let installing = unloadedEvents.contains(id) && records[id] != nil
         if installing {
             records[id]?.events = events

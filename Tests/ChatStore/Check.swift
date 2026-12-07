@@ -196,6 +196,49 @@ func checkChatStore(_ scratch: URL, check: (Bool, String) -> Void) async throws 
         "a scan drops the last line a write cut short",
     )
 
+    let cachedScan = try ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: scanID, in: chats)
+    check(!cachedScan.usedCache && cachedScan.events.map(\.seq.rawValue) == [2], "a cold lineage scan reads authoritative events")
+    let scanCacheURL = chats.appendingPathComponent(scanID.uuidString + ".lineage-cache")
+    check(FileManager.default.fileExists(atPath: scanCacheURL.path), "a bounded lineage projection is cached")
+    let cachePermissions = try FileManager.default.attributesOfItem(atPath: scanCacheURL.path)[.posixPermissions] as? NSNumber
+    check(cachePermissions?.intValue == 0o600, "the derived cache is private to its owner")
+    let warmScan = try ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: scanID, in: chats)
+    check(warmScan.usedCache && warmScan.events == cachedScan.events, "an unchanged lineage scan reuses its projection")
+    try ChatEventsFile.append([
+        TaskEvent(seq: EventSeq(5), kind: AgentConversations.openedEventKind,
+                  payload: .object(["sessionID": .string("opened-two")])),
+    ], for: scanID, in: chats)
+    check(!FileManager.default.fileExists(atPath: scanCacheURL.path), "appending history invalidates its derived cache")
+    let appendedScan = try ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: scanID, in: chats)
+    check(!appendedScan.usedCache && appendedScan.events.map(\.seq.rawValue) == [2, 5], "a changed history rescans all lineage edges")
+    try ChatEventsFile.write([
+        TaskEvent(seq: EventSeq(6), kind: AgentConversations.openedEventKind,
+                  payload: .object(["sessionID": .string("opened-three")])),
+    ], for: scanID, in: chats)
+    check(!FileManager.default.fileExists(atPath: scanCacheURL.path), "rewriting history invalidates its derived cache")
+    try Data("not-json".utf8).write(to: scanCacheURL)
+    let repairedScan = try ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: scanID, in: chats)
+    check(!repairedScan.usedCache && repairedScan.events.map(\.seq.rawValue) == [6], "a corrupt derived cache falls back to the event log")
+    check(try ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: scanID, in: chats).usedCache,
+          "a rebuilt lineage projection is reusable")
+    ChatEventsFile.remove(scanID, in: chats)
+    check(!FileManager.default.fileExists(atPath: scanCacheURL.path), "deleting history also removes the derived cache")
+
+    let linkedID = UUID()
+    try ChatEventsFile.write([
+        TaskEvent(seq: EventSeq(1), kind: AgentConversations.openedEventKind,
+                  payload: .object(["sessionID": .string("opened-linked-cache")])),
+    ], for: linkedID, in: chats)
+    let linkedCacheURL = chats.appendingPathComponent(linkedID.uuidString + ".lineage-cache")
+    let protectedTarget = scratch.appendingPathComponent("protected-lineage-target")
+    let protectedBytes = Data("preserve".utf8)
+    try protectedBytes.write(to: protectedTarget)
+    try FileManager.default.createSymbolicLink(atPath: linkedCacheURL.path, withDestinationPath: protectedTarget.path)
+    _ = try ChatEventsFile.cachedScan(AgentConversations.openedEventKind, for: linkedID, in: chats)
+    check(try Data(contentsOf: protectedTarget) == protectedBytes, "a cache symlink is never followed or overwritten")
+    ChatEventsFile.remove(linkedID, in: chats)
+    check(try Data(contentsOf: protectedTarget) == protectedBytes, "removing history unlinks only its cache path")
+
     // A history big enough to be decoded in slices reads back exactly the
     // events it holds, in the file's order, and drops a damaged line the same
     // way a small one does.
@@ -208,7 +251,9 @@ func checkChatStore(_ scratch: URL, check: (Bool, String) -> Void) async throws 
     let bigURL = eventsURL(bigID)
     check(try Data(contentsOf: bigURL).count > 256 * 1024, "the history is big enough to be read in slices")
     let bigRead = try ChatEventsFile.read(bigID, in: chats)
+    let singleThreadRead = try ChatEventsFile.read(bigID, in: chats, parallelism: 1)
     check(bigRead.count == 4000, "a sliced read keeps every event")
+    check(singleThreadRead == bigRead, "bounded parallel decode preserves exact event order and values")
     check(bigRead.map(\.seq.rawValue) == (1 ... 4000).map { UInt64($0) }, "a sliced read keeps the file's order")
     // A damaged line in the middle costs that line alone, wherever the slice
     // boundaries fall.

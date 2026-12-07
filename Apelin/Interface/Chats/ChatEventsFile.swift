@@ -1,5 +1,6 @@
 import ApelinCore
 import ApelinProtocol
+import Darwin
 import Dispatch
 import Foundation
 
@@ -29,11 +30,15 @@ enum ChatEventsFile {
     /// used to make the whole conversation unopenable, which is far worse than
     /// losing the one line. The count that comes back is what the file really
     /// holds, and `ChatStore` writes it into the head.
-    static func read(_ id: UUID, in folder: URL) throws -> [TaskEvent] {
+    static func read(_ id: UUID, in folder: URL, parallelism: Int = 2) throws -> [TaskEvent] {
         let url = url(for: id, in: folder)
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        let data = try Data(contentsOf: url)
-        return decodeEveryLine(in: data)
+        // 映射读取避免在解码前再复制一份完整历史字节缓冲区。
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        try Task.checkCancellation()
+        let events = decodeEveryLine(in: data, parallelism: parallelism)
+        try Task.checkCancellation()
+        return events
     }
 
     /// 大型历史只读末尾固定字节数，供首屏显示，不用来计算游标或落盘条数。
@@ -64,8 +69,8 @@ enum ChatEventsFile {
     /// at line boundaries and the pieces are decoded beside each other, then
     /// put back in order, so the answer is the same array the one-by-one read
     /// gave and only the time it takes differs.
-    private static func decodeEveryLine(in data: Data) -> [TaskEvent] {
-        let pieces = min(8, max(1, ProcessInfo.processInfo.activeProcessorCount))
+    private static func decodeEveryLine(in data: Data, parallelism: Int) -> [TaskEvent] {
+        let pieces = min(max(1, parallelism), max(1, ProcessInfo.processInfo.activeProcessorCount))
         // A small history decodes in one pass: starting threads would cost
         // more than it saves.
         guard pieces > 1, data.count > 256 * 1024 else { return decodeLines(in: data) }
@@ -105,6 +110,7 @@ enum ChatEventsFile {
         let decoder = JSONCoding.decoder()
         var events: [TaskEvent] = []
         for line in bytes.split(separator: 0x0A, omittingEmptySubsequences: true) {
+            if Task.isCancelled { break }
             guard let event = try? decoder.decode(TaskEvent.self, from: Data(line)) else { continue }
             events.append(event)
         }
@@ -151,16 +157,12 @@ enum ChatEventsFile {
         // history is still on disk, and a history of tens of megabytes held in
         // memory for each of them is the memory the rest of the launch needed.
         let chunk: Int = 1 << 20
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+        let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var carry = Data()
         while true {
-            let piece: Data?
-            do {
-                piece = try handle.read(upToCount: chunk)
-            } catch {
-                break
-            }
+            try Task.checkCancellation()
+            let piece = try handle.read(upToCount: chunk)
             guard let piece, !piece.isEmpty else { break }
             carry.append(piece)
             // Only whole lines are looked at; the rest waits for the next
@@ -181,6 +183,115 @@ enum ChatEventsFile {
             events.append(event)
         }
         return events
+    }
+
+    /// 派生的展示缓存：只存会话关联事件，不参与游标、审批或消息回放。
+    /// 文件身份、大小或纳秒时间戳变化即失效，缓存损坏也只触发重新扫描。
+    struct CachedScan {
+        let events: [TaskEvent]
+        let usedCache: Bool
+    }
+
+    private struct FileStamp: Codable, Equatable {
+        let device: Int64
+        let inode: UInt64
+        let size: Int64
+        let modifiedSeconds: Int64
+        let modifiedNanoseconds: Int64
+        let changedSeconds: Int64
+        let changedNanoseconds: Int64
+
+        init?(_ url: URL) {
+            var value = stat()
+            guard lstat(url.path, &value) == 0,
+                  value.st_mode & S_IFMT == S_IFREG else { return nil }
+            device = Int64(value.st_dev)
+            inode = UInt64(value.st_ino)
+            size = Int64(value.st_size)
+            modifiedSeconds = Int64(value.st_mtimespec.tv_sec)
+            modifiedNanoseconds = Int64(value.st_mtimespec.tv_nsec)
+            changedSeconds = Int64(value.st_ctimespec.tv_sec)
+            changedNanoseconds = Int64(value.st_ctimespec.tv_nsec)
+        }
+    }
+
+    private struct ScanCache: Codable {
+        let version: Int
+        let kind: String
+        let stamp: FileStamp
+        let events: [TaskEvent]
+    }
+
+    static func cachedScan(_ kind: String, for id: UUID, in folder: URL) throws -> CachedScan {
+        let source = url(for: id, in: folder)
+        let cache = folder.appendingPathComponent(id.uuidString + ".lineage-cache")
+        guard let root = CanonicalPath.resolve(folder.path),
+              CanonicalPath.resolve(source.path) == root + "/" + source.lastPathComponent,
+              let stamp = FileStamp(source) else {
+            return CachedScan(events: try scan(kind, for: id, in: folder), usedCache: false)
+        }
+        // persisted-read: 可重建的展示缓存，不是持久化会话或授权记录。
+        if CanonicalPath.resolve(cache.path) == root + "/" + cache.lastPathComponent,
+           let cacheStamp = FileStamp(cache), cacheStamp.size <= 2 * 1024 * 1024,
+           let bytes = try? Data(contentsOf: cache),
+           let saved = try? JSONCoding.decode(ScanCache.self, from: bytes),
+           saved.version == 1, saved.kind == kind, saved.stamp == stamp,
+           saved.events.allSatisfy({ $0.kind == kind }), FileStamp(source) == stamp {
+            return CachedScan(events: saved.events, usedCache: true)
+        }
+        let events = try scan(kind, for: id, in: folder)
+        try Task.checkCancellation()
+        if FileStamp(source) == stamp,
+           let bytes = try? JSONCoding.encode(ScanCache(version: 1, kind: kind, stamp: stamp, events: events)),
+           bytes.count <= 2 * 1024 * 1024 {
+            writeScanCache(bytes, to: cache, source: source, stamp: stamp, folder: folder, root: root)
+        }
+        return CachedScan(events: events, usedCache: false)
+    }
+
+    /// 原子写入权限为 0600 的缓存，绝不跟随缓存符号链接。
+    private static func writeScanCache(
+        _ bytes: Data,
+        to cache: URL,
+        source: URL,
+        stamp: FileStamp,
+        folder: URL,
+        root: String,
+    ) {
+        var existing = stat()
+        let absent = lstat(cache.path, &existing) != 0 && errno == ENOENT
+        let regular = existing.st_mode & S_IFMT == S_IFREG
+        guard absent || (regular && CanonicalPath.resolve(cache.path) == root + "/" + cache.lastPathComponent) else { return }
+        let temporary = folder.appendingPathComponent(".\(UUID().uuidString).lineage-cache")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(S_IRUSR | S_IWUSR))
+        guard descriptor >= 0 else { return }
+        defer {
+            close(descriptor)
+            unlink(temporary.path)
+        }
+        let written = bytes.withUnsafeBytes { buffer -> Bool in
+            guard let base = buffer.baseAddress else { return buffer.isEmpty }
+            var offset = 0
+            while offset < buffer.count {
+                let count = Darwin.write(descriptor, base.advanced(by: offset), buffer.count - offset)
+                if count < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                guard count > 0 else { return false }
+                offset += count
+            }
+            return fsync(descriptor) == 0
+        }
+        guard written,
+              CanonicalPath.resolve(temporary.path) == root + "/" + temporary.lastPathComponent,
+              FileStamp(source) == stamp
+        else { return }
+        var latest = stat()
+        let cacheAbsent = lstat(cache.path, &latest) != 0 && errno == ENOENT
+        let cacheRegular = latest.st_mode & S_IFMT == S_IFREG
+        guard cacheAbsent || (cacheRegular && CanonicalPath.resolve(cache.path) == root + "/" + cache.lastPathComponent),
+              rename(temporary.path, cache.path) == 0 else { return }
     }
 
     /// Replaces the file with `events`, atomically: a compaction, a rewind or an
@@ -210,6 +321,7 @@ enum ChatEventsFile {
             unlink(temporary.path)
             throw CocoaError(.fileWriteUnknown)
         }
+        removeScanCache(for: id, in: folder)
     }
 
     /// Adds the events the conversation gained, one line each. The caller has
@@ -237,6 +349,15 @@ enum ChatEventsFile {
         defer { try? handle.close() }
         try handle.seekToEnd()
         try handle.write(contentsOf: data)
+        removeScanCache(for: id, in: folder)
+    }
+
+    private static func removeScanCache(for id: UUID, in folder: URL) {
+        let cache = folder.appendingPathComponent(id.uuidString + ".lineage-cache")
+        guard let root = CanonicalPath.resolve(folder.path),
+              CanonicalPath.resolve(cache.path) == root + "/" + cache.lastPathComponent
+        else { return }
+        unlink(cache.path)
     }
 
     /// Whether the file's last event is `events[count - 1]` — that is, whether
@@ -263,6 +384,7 @@ enum ChatEventsFile {
 
     static func remove(_ id: UUID, in folder: URL) {
         unlink(url(for: id, in: folder).path)
+        removeScanCache(for: id, in: folder)
     }
 
     /// The last line the file holds, as it was written — the bytes are what
