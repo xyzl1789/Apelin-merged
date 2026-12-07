@@ -415,7 +415,10 @@ class PluginManagementBoundary(unittest.TestCase):
         self.assertIn("current = false", self.listing)
         self.assertIn("!busy && current", self.listing)
         self.assertIn("current = false", self.detail)
-        self.assertIn("indexPath.row == 2 || indexPath.row == 6 || current", self.detail)
+        self.assertIn("case .settings: return editor.cell(at: indexPath.row, enabled: current && !busy)", self.detail)
+        self.assertIn("toggle.isEnabled = current && record.enabled && !busy && !editor.busy", self.detail)
+        self.assertIn("cell.isUserInteractionEnabled = enabled && !busy && !editor.busy", self.detail)
+        self.assertIn("guard current else { return }", self.detail)
 
     def test_management_runner_and_races_are_in_concentrated_harness(self):
         runner = read("Scripts/test-plugin-management.sh")
