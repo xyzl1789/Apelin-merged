@@ -457,7 +457,7 @@ final class PetHUDSettingsController: TableController {
         let vertical = UIAction(title: String(localized: "垂直位置", table: "PetHUD")) { [weak self] _ in self?.editPosition(horizontal: false) }
         let status = UIAction(title: String(localized: "实际运行状态", table: "PetHUD")) { [weak self] _ in
             guard let self else { return }
-            let title = String(localized: "实际运行状态", table: "PetHUD")
+            let title = String.LocalizationValue(String(localized: "实际运行状态", table: "PetHUD"))
             let parts: [String] = [self.statusText, self.localStatus, self.catalogStatus]
             let message = parts.joined(separator: "\n")
             self.presentNotice(title: title, message: message)

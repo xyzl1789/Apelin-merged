@@ -177,7 +177,7 @@ class UpstreamPetRootUI(unittest.TestCase):
         # 源级防退化，不冒充Swift类型检查；原多重+表达式曾使CI类型检查超时。
         prompt = body(body(self.text, 'private func updateMenu()'), 'let status = UIAction')
         self.assertTrue(ordered(prompt, 'guard let self else { return }',
-                                'let title = String(localized:',
+                                'let title = String.LocalizationValue(String(localized: "实际运行状态", table: "PetHUD"))',
                                 'let parts: [String] = [self.statusText, self.localStatus, self.catalogStatus]',
                                 'let message = parts.joined(separator: "\\n")',
                                 'self.presentNotice(title: title, message: message)'))
