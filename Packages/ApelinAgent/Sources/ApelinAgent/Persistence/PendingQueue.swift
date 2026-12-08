@@ -12,11 +12,12 @@ public struct PendingModelChoice: Sendable, Hashable, Codable {
     public var serviceTier: AgentServiceTier?
     public var parameters: AgentModelParameters
     public var defaults: AgentModelDefaults?
+    public var modelLimits: AgentModelLimits?
 
     public init(provider: ProviderConfiguration, wireProvider: AgentProvider? = nil, model: String? = nil,
                 reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
                 parameters: AgentModelParameters = .init(), defaults: AgentModelDefaults? = nil,
-                accountID: String? = nil) {
+                modelLimits: AgentModelLimits? = nil, accountID: String? = nil) {
         self.provider = provider
         self.wireProvider = wireProvider
         self.accountID = accountID
@@ -25,6 +26,24 @@ public struct PendingModelChoice: Sendable, Hashable, Codable {
         self.serviceTier = serviceTier
         self.parameters = parameters
         self.defaults = defaults
+        self.modelLimits = modelLimits
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case provider, wireProvider, accountID, model, reasoningEffort, serviceTier, parameters, defaults, modelLimits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try values.decode(ProviderConfiguration.self, forKey: .provider)
+        wireProvider = try values.decodeIfPresent(AgentProvider.self, forKey: .wireProvider)
+        accountID = try values.decodeIfPresent(String.self, forKey: .accountID)
+        model = try values.decodeIfPresent(String.self, forKey: .model)
+        reasoningEffort = try values.decodeIfPresent(AgentReasoningEffort.self, forKey: .reasoningEffort)
+        serviceTier = try values.decodeIfPresent(AgentServiceTier.self, forKey: .serviceTier)
+        parameters = try values.decodeIfPresent(AgentModelParameters.self, forKey: .parameters) ?? .init()
+        defaults = try values.decodeIfPresent(AgentModelDefaults.self, forKey: .defaults)
+        modelLimits = try values.decodeIfPresent(AgentModelLimits.self, forKey: .modelLimits)
     }
 }
 

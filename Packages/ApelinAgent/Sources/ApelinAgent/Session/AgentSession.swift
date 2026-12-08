@@ -1292,8 +1292,13 @@ public actor AgentSession {
             }
             var resolvedChoice: ResolvedProvider?
             var resolvedVision: ResolvedProvider?
+            let extensionsStarted = Date()
+            let extensionRefresh = Task { [weak self] in
+                await self?.refreshToolExtensions()
+            }
             if !steering {
                 if let choice = item.modelChoice {
+                    let providerStarted = Date()
                     let stored = try await ProviderResolver.storedCredentials(choice.provider, in: credentials)
                     if choice.provider == resolvedFrom.provider, stored == resolvedFrom.credentials, let recordModel {
                         resolvedChoice = ResolvedProvider(model: recordModel, authResolver: agent.authResolver, credentials: stored)
@@ -1305,11 +1310,14 @@ public actor AgentSession {
                             quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot),
                         )
                     }
+                    journal.startup("prompt provider prepared in \(Self.milliseconds(since: providerStarted))")
                 }
                 if !images.isEmpty, let vision = (item.modelChoice?.defaults ?? modelDefaults).vision {
                     // Optional auxiliary choice; keep the main model if it is unavailable.
+                    let visionStarted = Date()
                     resolvedVision = try? await ProviderResolver.resolve(
                         .auxiliary(provider: vision.provider, model: vision.model, accountID: vision.accountID), credentials: credentials)
+                    journal.startup("prompt vision provider prepared in \(Self.milliseconds(since: visionStarted))")
                 }
             }
             var facts = await SystemState.facts(
@@ -1350,7 +1358,9 @@ public actor AgentSession {
             // itself, which is what it did before.
             var imageReading: String?
             if !steering, let vision = resolvedVision, !images.isEmpty {
+                let visionReadStarted = Date()
                 imageReading = await readImages(images, vision: vision)
+                journal.startup("vision reading \(imageReading == nil ? "failed" : "completed") in \(Self.milliseconds(since: visionReadStarted))")
                 if imageReading != nil {
                     images = []
                 }
@@ -1358,13 +1368,16 @@ public actor AgentSession {
             let suffix = ConversationHistory.attachmentSuffix(item.attachments.map { (name: $0.name, path: $0.path) })
             let toldBefore = told
             let restartBefore = restartUntold
-            await refreshToolExtensions()
+            await extensionRefresh.value
+            journal.startup("prompt extensions refreshed in \(Self.milliseconds(since: extensionsStarted))")
             guard generation == stopGeneration, !aborted, !pendingBlocked, !historyMutation, compaction == nil, !runEnding else {
                 if direct != nil { await recoverPendingHandoff(item.id) }; return
             }
             await runner.beginPluginCalls(for: generation)
+            let beforePromptStarted = Date()
             let pluginNotes = try await runner.pluginHooks(.beforePrompt, callID: item.id.uuidString,
                 payload: .object(["text": .string(item.text)]))
+            journal.startup("beforePrompt hooks completed in \(Self.milliseconds(since: beforePromptStarted))")
             // 插件审批期间可能收到停止、队列编辑或历史操作，不能把旧预备输入继续送给模型。
             let stillReserved = direct == nil ? revision == pending.revision : pending.state.handoffs.contains(where: { $0.id == item.id })
             guard generation == stopGeneration, stillReserved, !aborted, !pendingBlocked, !historyMutation,
@@ -1387,13 +1400,15 @@ public actor AgentSession {
             if !steering {
                 if let choice = item.modelChoice, let resolved = resolvedChoice {
                     recordModel = resolved.model
-                    agent.state.model = ProviderResolver.applying(choice.parameters, to: resolved.model)
+                    resolvedModel = resolved.model
+                    let configured = ProviderResolver.applying(choice.parameters, to: resolved.model)
+                    agent.state.model = choice.modelLimits?.sanitized?.applied(to: configured) ?? configured
                     agent.state.thinkingLevel = .init(rawValue: choice.reasoningEffort?.rawValue ?? "off") ?? .off
                     agent.state.serviceTier = choice.serviceTier.flatMap { ServiceTier(rawValue: $0.rawValue) }
                     agent.authResolver = resolved.authResolver
                     resolvedFrom = (choice.provider, resolved.credentials)
                     if let defaults = choice.defaults { modelDefaults = defaults }
-                    journal.modelChanged(to: agent.state.model)
+                    journal.modelChanged(to: agent.state.model, userLimits: choice.modelLimits?.sanitized != nil)
                 }
                 if let vision = resolvedVision, imageReading == nil {
                     modelRestoreAfterRun = (agent.state.model, agent.authResolver)

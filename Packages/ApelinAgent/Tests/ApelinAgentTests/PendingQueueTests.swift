@@ -113,7 +113,8 @@ struct PendingQueueTests {
         parameters.contextWindow = 32768
         let choice = PendingModelChoice(provider: .openAICompatible(model: "queued-model"),
             wireProvider: .openAICompatible, model: "queued-model", reasoningEffort: .max,
-            serviceTier: .ultrafast, parameters: parameters)
+            serviceTier: .ultrafast, parameters: parameters,
+            modelLimits: AgentModelLimits(contextWindow: 32768, maxOutputTokens: 4096))
         let original = PendingMessage(id: UUID(), text: "same", attachments: [],
             sender: ConversationSender(sessionID: "reviewer", title: "Review"),
             delivery: .steer, modelChoice: choice)

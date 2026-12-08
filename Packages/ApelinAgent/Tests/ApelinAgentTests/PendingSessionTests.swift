@@ -211,9 +211,10 @@ struct PendingSessionTests {
         let provider = ProviderConfiguration.registered(faux.getModel())
         let session = try await AgentSession(configuration: .init(project: home.project, provider: provider, approval: ApprovalPolicy(mode: .confirm), dataRoot: home.dataRoot), backend: MockBackend(), digests: MockDigestLedger(), credentials: DeliveredCredentialSource())
         func choice(_ window: Int) -> PendingModelChoice {
-            var parameters = AgentModelParameters()
-            parameters.contextWindow = window
-            return PendingModelChoice(provider: provider, parameters: parameters)
+            PendingModelChoice(
+                provider: provider,
+                modelLimits: AgentModelLimits(contextWindow: window),
+            )
         }
         let stream = try await session.events(afterSeq: 0)
         try await session.prompt("first", modelChoice: choice(8192))
@@ -221,6 +222,9 @@ struct PendingSessionTests {
             guard case let .approvalRequested(request) = record.event else { continue }
             try await session.prompt("second", modelChoice: choice(16384))
             try await session.prompt("third", modelChoice: choice(32768))
+            let directory = await session.log.directory
+            let queued = try JSONDecoder().decode(PendingQueue.State.self, from: Data(contentsOf: directory.appendingPathComponent("pending.json")))
+            #expect(queued.messages.map { $0.modelChoice?.modelLimits?.contextWindow } == [16384, 32768])
             let active = await session.contextFigure()
             #expect(active.window == 8192, "queued choices do not reconfigure the active run")
             try await session.approve(requestID: request.id, decision: .approve(.once))

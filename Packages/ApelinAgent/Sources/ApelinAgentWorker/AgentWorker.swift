@@ -86,20 +86,9 @@ public enum AgentWorker {
                         wireProvider: provider, model: prompt.model,
                         reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier,
                         parameters: prompt.modelParameters ?? .init(), defaults: prompt.modelDefaults,
-                        accountID: prompt.accountID)
+                        modelLimits: prompt.modelLimits, accountID: prompt.accountID)
                 }
                 if let provider = prompt.provider {
-                    do {
-                        try await session.configure(
-                            provider: AgentWorker.provider(AgentOpenRequest(provider: provider, accountID: prompt.accountID, model: prompt.model)),
-                            thinking: .init(rawValue: prompt.reasoningEffort?.rawValue ?? "off") ?? .off,
-                            serviceTier: AgentWorker.serviceTier(prompt.serviceTier),
-                            modelLimits: prompt.modelLimits,
-                            credentials: KeychainCredentialSource(accessGroup: keychainAccessGroup),
-                        )
-                    } catch let error as ProviderResolutionError {
-                        throw AgentWorker.signInError(error)
-                    }
                     await state.modelChoice.set(
                         provider: provider,
                         model: prompt.model,
@@ -594,6 +583,7 @@ actor WorkerState {
             await choiceStore.set(provider: choice.wireProvider, model: choice.model,
                                   reasoningEffort: choice.reasoningEffort, serviceTier: choice.serviceTier,
                                   modelParameters: choice.parameters,
+                                  modelLimits: choice.modelLimits,
                                   accountID: choice.accountID ?? choice.provider.storeID)
             if let defaults = choice.defaults { await choiceStore.setDefaults(defaults) }
         }

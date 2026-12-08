@@ -307,6 +307,8 @@ public final class SessionJournal: @unchecked Sendable {
     /// keeps the status for its own line.
     func observingRequests(_ inner: @escaping StreamFn) -> StreamFn {
         { [weak self] model, context, options in
+            let started = Date()
+            defer { self?.startup("model request stream created in \(Self.seconds(since: started))") }
             let attempt = try await inner(model, context, options)
             guard let self else { return attempt }
             let (stream, out) = AssistantMessageStream.makeStream()
