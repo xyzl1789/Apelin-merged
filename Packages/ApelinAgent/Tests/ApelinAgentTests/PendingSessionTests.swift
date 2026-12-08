@@ -253,6 +253,10 @@ struct PendingSessionTests {
                 modelChoice: PendingModelChoice(provider: .openAICompatible(model: "missing")))
         }
         await barrier.waitUntilEntered()
+        // The message is already committed to pending.json, so the prompt's
+        // acknowledgement must not wait for credential/model preparation.
+        // This task would remain suspended here until the test releases barrier.
+        try await send.value
         let directory = await session.log.directory
         let path = directory.appendingPathComponent("pending.json")
         let reserved = try JSONDecoder().decode(PendingQueue.State.self, from: Data(contentsOf: path))

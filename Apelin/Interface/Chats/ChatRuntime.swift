@@ -1914,6 +1914,13 @@ final class ChatRuntime {
                     // 状态更新不改变会话排序；空轮询不触碰页面。回放即使不显示，
                     // 也要保存新的游标，避免下次重复读。
                     records[id]?.summary.isWorking = !batch.finished && isWorking
+                    if let current = records[id]?.summary, current.isWorking != previous.isWorking {
+                        ConversationJournal.stateChanged(
+                            session: records[id]?.sessionID,
+                            from: previous.isWorking,
+                            to: current.isWorking,
+                        )
+                    }
                     guard let summary = records[id]?.summary else { return }
                     let summaryChanged = summary != previous
                     let presentationChanged = !fresh.isEmpty || summaryChanged || finishesRun || recoveredEnd

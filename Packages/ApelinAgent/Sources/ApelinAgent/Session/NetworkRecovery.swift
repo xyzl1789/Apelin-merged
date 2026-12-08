@@ -94,6 +94,7 @@ enum NetworkRecovery {
         },
         onRequest: @escaping @Sendable () -> Void = {},
         onProviderFailure: @escaping @Sendable (ProviderFailure) -> Void = { _ in },
+        onAbort: @escaping @Sendable (_ cause: String, _ detail: String?) -> Void = { _, _ in },
         onWait: @escaping @Sendable (Wait) async -> Void,
     ) -> StreamFn {
         { model, context, options in
@@ -107,6 +108,12 @@ enum NetworkRecovery {
             } catch let failure as ProviderFailure {
                 onProviderFailure(failure)
                 throw failure
+            } catch {
+                onAbort(
+                    error is CancellationError ? "cancellation" : "error",
+                    Self.abortDiagnostic(for: error),
+                )
+                throw error
             }
             let (stream, continuation) = AssistantMessageStream.makeStream()
             let out = Output(continuation)
@@ -138,6 +145,10 @@ enum NetworkRecovery {
                         failed.failure = failure
                         finish(out, .error(reason: .error, error: failed), failed)
                     } else {
+                        onAbort(
+                            error is CancellationError ? "cancellation" : "error",
+                            Self.abortDiagnostic(for: error),
+                        )
                         let stopped = stopped(AssistantMessage(
                             content: [], api: model.api, provider: model.provider, model: model.id,
                         ))
@@ -147,6 +158,14 @@ enum NetworkRecovery {
             }
             return stream
         }
+    }
+
+    /// Only the error type and NSError domain/code are recorded; error text
+    /// can contain provider or request data and is deliberately omitted.
+    private static func abortDiagnostic(for error: any Error) -> String? {
+        guard !(error is CancellationError) else { return nil }
+        let nsError = error as NSError
+        return "type=\(String(reflecting: type(of: error))) domain=\(nsError.domain) code=\(nsError.code)"
     }
 
     /// Do not use a task group here: leaving its scope waits for every child,

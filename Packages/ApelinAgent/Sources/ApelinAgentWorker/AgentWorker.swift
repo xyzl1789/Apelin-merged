@@ -703,7 +703,7 @@ actor WorkerState {
     func stop() async {
         guard let session else { return }
         // 先取得旧运行快照并立即返回；磁盘、插件和审批清理由后台任务完成。
-        let stopped = await session.acceptAbort()
+        let stopped = await session.acceptAbort(source: "agentAbort")
         Task { await session.finishAbort(stopped) }
         stopWatch?.cancel()
         let patience = stopPatience
@@ -731,7 +731,7 @@ actor WorkerState {
     }
 
     func abort() async {
-        await session?.abort()
+        await session?.abort(source: "workerChannelCancel")
     }
 
     /// The run's own marks, cleared where the actor owns them.

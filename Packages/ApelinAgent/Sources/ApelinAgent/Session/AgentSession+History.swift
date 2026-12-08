@@ -43,7 +43,7 @@ extension AgentSession {
         historyMutation = true
         defer { endHistoryMutation() }
         // Even an idle rewind invalidates older Send/Resume requests.
-        await abort()
+        await abort(source: "historyRewind")
         await waitForIdle()
         guard truncate else { return }
         let messages = agent.state.messages

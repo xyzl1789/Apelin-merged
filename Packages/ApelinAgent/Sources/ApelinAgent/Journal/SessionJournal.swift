@@ -216,16 +216,48 @@ public final class SessionJournal: @unchecked Sendable {
         }
     }
 
-    func runEnded(_ reason: FinishReason) {
+    func runEnded(_ reason: FinishReason, abortSource: String? = nil) {
         let now = Date()
         perform { journal in
             guard let run = journal.run else { return }
             journal.run = nil
+            var fields = "Run \(run.number) ended reason=\(reason.rawValue)"
+            if let abortSource {
+                fields += " abortSource=\(Self.token(abortSource))"
+            }
+            fields += " duration=\(Self.seconds(since: run.started, to: now)) tools=\(run.calls)"
             journal.write(
                 .model,
-                "Run \(run.number) ended reason=\(reason.rawValue) duration=\(Self.seconds(since: run.started, to: now)) tools=\(run.calls)",
+                fields,
                 level: reason == .failed ? .warning : .info,
                 at: now,
+            )
+        }
+    }
+
+    /// Records who asked the current run to stop. It contains no prompt or
+    /// model text, so an `aborted` end can be distinguished from a stream
+    /// cancellation after the fact.
+    func abortRequested(source: String) {
+        perform { journal in
+            journal.write(
+                .model,
+                "Abort requested source=\(Self.token(source))",
+                level: .warning,
+            )
+        }
+    }
+
+    /// A stream can turn a non-provider error into an empty `aborted` reply.
+    /// Keep its class and redacted detail beside the run, without recording
+    /// the request or response body.
+    func streamTerminated(cause: String, detail: String? = nil) {
+        perform { journal in
+            let detail = detail.map { " detail=\(journal.errorText($0))" } ?? ""
+            journal.write(
+                .model,
+                "Stream terminated cause=\(Self.token(cause))\(detail)",
+                level: .warning,
             )
         }
     }

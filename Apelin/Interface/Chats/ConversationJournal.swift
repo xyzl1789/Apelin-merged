@@ -24,6 +24,13 @@ enum ConversationJournal {
     static func note(_ events: [TaskEvent], session: String?) {
         for event in events {
             switch event.kind {
+            case "prompt", "messageStarted", "finished":
+                let historical = event.payload?["historical"]?.boolValue == true
+                let messageID = event.payload?["id"]?.stringValue ?? "-"
+                write(
+                    "Event received session=\(session ?? "-") kind=\(event.kind) seq=\(event.seq.rawValue) historical=\(historical) messageID=\(messageID)",
+                    level: .info,
+                )
             case "error":
                 let message = event.payload?["message"]?.stringValue ?? "no message"
                 write("Error in session=\(session ?? "-"): \(message)")
@@ -35,6 +42,24 @@ enum ConversationJournal {
                 continue
             }
         }
+    }
+
+    /// Records the runtime's working-state transition independently of the
+    /// event receipt, so a missing transition can be separated from a UI miss.
+    static func stateChanged(session: String?, from oldValue: Bool, to newValue: Bool) {
+        write(
+            "Runtime state session=\(session ?? "-") isWorking \(oldValue)->\(newValue)",
+            level: .info,
+        )
+    }
+
+    /// Records the state actually applied to the visible composer, after the
+    /// runtime has requested a refresh.
+    static func composerStateApplied(session: String?, isWorking: Bool) {
+        write(
+            "Composer state session=\(session ?? "-") isWorking=\(isWorking)",
+            level: .info,
+        )
     }
 
     /// Compact… could not be asked for, or its answer never came.
@@ -50,10 +75,10 @@ enum ConversationJournal {
         write("Saved chat \(name) could not be read and was moved to Chats/Unreadable: \(error)")
     }
 
-    private static func write(_ message: String) {
+    private static func write(_ message: String, level: DiagnosticLevel = .error) {
         queue.async {
             let line = LogText.oneLine(AppJournal.redaction.text(message, limit: messageBytes))
-            Dog.shared.join(category, line, level: .error)
+            Dog.shared.join(category, line, level: level)
         }
     }
 }

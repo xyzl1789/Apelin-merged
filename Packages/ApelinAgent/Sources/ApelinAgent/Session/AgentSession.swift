@@ -129,6 +129,8 @@ public actor AgentSession {
     /// The project's context went with a message that started a run.
     var projectContextGiven = false
     private var aborted = false
+    /// Why this run was cancelled, if an explicit host/session path asked it.
+    private var abortSource: String?
     /// 用量记录器：每次模型回复完成时追加一条到 `<数据根>/usage/usage.jsonl`。
     private let usageRecorder: UsageRecorder
     private let workspace: ScopedRoot
@@ -371,6 +373,7 @@ public actor AgentSession {
                 inner: SpentAllowance.stream(journal.observingRequests(stream)),
                 onRequest: { streamFailureCapture.reset() },
                 onProviderFailure: { streamFailureCapture.store($0) },
+                onAbort: { cause, detail in journal.streamTerminated(cause: cause, detail: detail) },
             ) { wait in
                 journal.waitingForNetwork()
                 _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
@@ -1073,8 +1076,13 @@ public actor AgentSession {
             let preparation = Task<Void, Never> { [weak self] in
                 await self?.drainPending(direct: item, directGeneration: generation)
             }
+            // The direct handoff is already durable. Its acknowledgement must
+            // not wait for image reading, provider resolution, plugin hooks or
+            // any other preparation in `drainPending`; the worker continues it
+            // in the background and can recover it from `pending.json` after a
+            // crash. Waiting here let a slow preparation outlive the app's XPC
+            // call bound, making the same accepted message look unsent.
             pendingDrain = preparation
-            await preparation.value
             return
         }
         try pending.enqueue(item)
@@ -1129,6 +1137,8 @@ public actor AgentSession {
                 self.pendingBlocked = true
                 self.runFailed = true
                 self.stopGeneration &+= 1
+                self.abortSource = "pendingEventWriteFailure"
+                self.journal.abortRequested(source: "pendingEventWriteFailure")
                 self.agent.abort()
                 try? self.pending.update { $0.paused = true }
                 throw error
@@ -1420,6 +1430,7 @@ public actor AgentSession {
                     reports: item.reports, told: toldBefore, restartUntold: restartBefore))
                 agent.steer(message)
             } else {
+                abortSource = nil
                 aborted = false
                 runFailed = false
                 turnLimitFailure = false
@@ -1483,6 +1494,8 @@ public actor AgentSession {
         if error != nil {
             runFailed = true
             stopGeneration &+= 1
+            abortSource = "pendingPersistenceFailure"
+            journal.abortRequested(source: "pendingPersistenceFailure")
             agent.abort()
         }
         // Set the memory flag even on a full disk; never auto-send after a failure.
@@ -1884,9 +1897,14 @@ public actor AgentSession {
 
     /// 立即接受停止：先切断旧运行的继续路径，较慢的持久化和审批清理由
     /// `finishAbort` 异步完成，不阻塞 Stop 的回执。
-    public func acceptAbort() -> StoppedWork {
+    public func acceptAbort(source: String = "explicitStop") -> StoppedWork {
         let generation = stopGeneration
+        let hasActiveWork = runTask != nil || compaction != nil || pendingDrain != nil
         let stopped = StoppedWork([runTask, compaction].compactMap { $0 }, generation: generation)
+        if hasActiveWork {
+            abortSource = source
+            journal.abortRequested(source: source)
+        }
         aborted = true
         stopGeneration &+= 1
         titleTask?.cancel()
@@ -1917,8 +1935,8 @@ public actor AgentSession {
     /// 停止运行并等待取消清理。Worker 面向用户的停止路径会先调用 `acceptAbort`，
     /// 再在后台调用 `finishAbort`，避免慢速磁盘或审批延迟停止确认。
     @discardableResult
-    public func abort() async -> StoppedWork {
-        let stopped = acceptAbort()
+    public func abort(source: String = "sessionAbort") async -> StoppedWork {
+        let stopped = acceptAbort(source: source)
         await finishAbort(stopped)
         return stopped
     }
@@ -1965,7 +1983,7 @@ public actor AgentSession {
 
     /// Stops everything and closes the log.
     public func close() async {
-        await abort()
+        await abort(source: "sessionClose")
         await titleTask?.value
         await waitForIdle()
         unsubscribe?()
@@ -2487,6 +2505,7 @@ public actor AgentSession {
         runEnding = true
         if case let .assistant(message)? = agent.state.messages.last, message.stopReason == .aborted {
             aborted = true
+            if abortSource == nil { abortSource = "streamCancellationOrError" }
         }
         let lastFinishedWithError: Bool = if case let .assistant(message)? = agent.state.messages.last {
             message.stopReason == .error
@@ -2548,7 +2567,7 @@ public actor AgentSession {
         await runner.turnEnded()
         // a request the run never reached a step for goes with it
         compactionAsked = false
-        journal.runEnded(reason)
+        journal.runEnded(reason, abortSource: reason == .aborted ? (abortSource ?? "unknownAbort") : nil)
         let interrupted = aborted && !ForkContext.hasCompleteToolResults(agent.state.messages)
         do {
             if interrupted {
