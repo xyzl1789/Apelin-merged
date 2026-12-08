@@ -125,10 +125,10 @@ class PluginBoundary(unittest.TestCase):
 
     def test_jsc_links_only_into_application_and_headers_not_resources(self):
         project = read("Apelin.xcodeproj/project.pbxproj")
-        self.assertEqual(project.count("\t\t\t\t\tJavaScriptCore,"), 2)
+        self.assertEqual(project.count("\t\t\t\t\tJavaScriptCore,"), 4)
         for path in ("APPluginRuntime.h", "APPluginInternal.h", "APPluginBootstrap.h"):
             self.assertIn("Plugins/Runtime/" + path, project)
-        daemon = project[project.index("AA0000000000000000000071 /* Debug */ = {"):]
+        daemon = project[project.index("AA0000000000000000000071 /* Debug */ = {"):project.index("AA0000000000000000000112 /* Debug */ = {")]
         self.assertNotIn("JavaScriptCore,", daemon)
 
     def test_storage_preserves_prepared_manifest_and_never_calls_runtime(self):
@@ -184,7 +184,7 @@ class PluginBoundary(unittest.TestCase):
         main = host[host.index("int APPluginHostMain(void)"):]
         self.assertLess(main.index("APProcessPeerMatches(fd, &parent)"), main.index("APPluginApplyIsolation(&own)"))
         self.assertLess(main.index("APPluginApplyIsolation(&own)"), main.index("APPluginLoad, 2"))
-        for marker in ("getppid()", "APPluginMainRole(&parent)", "APPluginChildRole(&own)", "APPluginSameExecutable", "SO_TYPE"):
+        for marker in ("getppid()", "APPluginMainRole(&parent)", "APPluginChildRole(&own)", "APPluginMainExecutable(&parent)", "APPluginChildExecutable(&own)", "APPluginDistinctExecutables(&own, &parent)", "SO_TYPE"):
             self.assertIn(marker, main)
         for forbidden in ("UIApplicationMain", "ConsoleClient", "APPluginStore", "agentApprove", "ownerVerified", "URLSession"):
             self.assertNotIn(forbidden, main)
@@ -216,7 +216,7 @@ class PluginBoundary(unittest.TestCase):
         self.assertLess(request.index("validateRecord:_record"), request.index("APPluginSend"))
         self.assertGreater(request.rindex("validateRecord:_record"), request.index("[self ap_receive:"))
         self.assertLess(request.index("APPluginText(payload"), request.index("APPluginEncodeJSON"))
-        for marker in ("peer.pid == _pid", "APPluginChildRole(&peer)", "APPluginSameExecutable(&own, &peer)", "record.authorizationRevision"):
+        for marker in ("peer.pid == _pid", "APPluginChildRole(&peer)", "APPluginChildExecutableMatches(&peer, hostCanonical)", "record.authorizationRevision"):
             self.assertIn(marker, client)
 
     def test_spawning_is_fixed_and_termination_keeps_unknown_owned_child(self):
@@ -253,6 +253,36 @@ class PluginBoundary(unittest.TestCase):
         self.assertNotIn("APPluginRuntime", supervisor)
         for forbidden in ("BKSProcessAssertion", "ForegroundBackground", "ChatWidgetPublisher", "agentApprove", "ownerVerified", "LPSaveEnabled"):
             self.assertNotIn(forbidden, supervisor)
+
+    def test_independent_host_has_closed_sources_copy_phase_and_minimal_signing(self):
+        import plistlib
+        import re
+        project = read("Apelin.xcodeproj/project.pbxproj")
+        def obj(identifier):
+            match = re.search(r"\n\t\t" + identifier + r" /\*[^\n]*\*/ = \{\n(.*?)\n\t\t\};", project, re.S)
+            self.assertIsNotNone(match, identifier)
+            return match.group(1)
+        target = obj("B30000000000000000000010")
+        self.assertIn('productType = "com.apple.product-type.tool"', target)
+        self.assertNotIn("fileSystemSynchronizedGroups", target)
+        for config in ("B30000000000000000000021", "B30000000000000000000022"):
+            settings = obj(config)
+            for marker in ("CLANG_ENABLE_OBJC_ARC = YES", "CLANG_ENABLE_MODULES = YES", "JavaScriptCore,", "Packaging/ApelinPluginHost.entitlements"):
+                self.assertIn(marker, settings)
+        sources = obj("B30000000000000000000012")
+        self.assertEqual(len(re.findall(r" in Sources \*/", sources)), 8)
+        self.assertNotIn("APPluginStore.m", sources)
+        self.assertIn("B30000000000000000000014", obj("AA0000000000000000000030"))
+        self.assertIn('dstPath = ""', obj("B30000000000000000000011"))
+        self.assertIn("dstSubfolderSpec = 1", obj("B30000000000000000000011"))
+        entitlements = plistlib.loads((ROOT / "Packaging/ApelinPluginHost.entitlements").read_bytes())
+        self.assertEqual(entitlements, {"platform-application": True})
+        package = read("Scripts/package-deb.sh")
+        for marker in ('ldid -S"$plugin_host_entitlements"', 'ldid -e "$installed_app/$plugin_host_executable"', 'require_absent "$plugin_host_signed_entitlements"'):
+            self.assertIn(marker, package)
+        runner = read("Scripts/test-plugin-host.sh")
+        self.assertIn("PluginHost/APPluginHostToolMain.m", runner)
+        self.assertIn("host-entitlements.plist", runner)
 
     def test_host_probes_sign_every_binary_and_explicitly_use_isolation_substitutes(self):
         runner = read("Scripts/test-plugin-host.sh")

@@ -77,9 +77,9 @@ static bool ParentAlive(void *context) {
 int APPluginHostMain(void) {
     @autoreleasepool {
         APProcessSnapshot own, parent;
-        if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) ||
-            !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) ||
-            !APPluginSameExecutable(&own, &parent)) return EX_NOPERM;
+        if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) || !APPluginChildExecutable(&own) ||
+            !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) || !APPluginMainExecutable(&parent) ||
+            !APPluginDistinctExecutables(&own, &parent)) return EX_NOPERM;
         // FD 3 仅发现本次私有端点。socketpair 的内核 peer 可能仍是 spawn 前的父进程，不能用它冒充子角色。
         struct sockaddr_un address = {0}; socklen_t size = sizeof(address);
         int socketType = 0; socklen_t optionSize = sizeof(socketType);

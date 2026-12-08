@@ -63,11 +63,13 @@ widget_entitlements="$packaging_root/ApelinWidgets.entitlements"
 share_appex=ApelinShare.appex
 share_bundle_identifier=wiki.qaq.apelin.share
 share_entitlements="$packaging_root/ApelinShare.entitlements"
+plugin_host_executable=ApelinPluginHost
+plugin_host_entitlements="$packaging_root/ApelinPluginHost.entitlements"
 app_group=group.wiki.qaq.apelin
 
 [[ -d "$app_bundle" && -f "$app_bundle/Info.plist" ]] || { echo "error: $app_bundle is not a complete app bundle; expected a directory containing Info.plist" >&2; exit 66; }
 [[ -x "$daemon_binary" ]] || { echo "error: daemon binary is missing" >&2; exit 66; }
-for input in "$control_template" "$app_entitlements" "$daemon_entitlements" "$launch_plist" "$widget_entitlements" "$share_entitlements"; do
+for input in "$control_template" "$app_entitlements" "$daemon_entitlements" "$launch_plist" "$widget_entitlements" "$share_entitlements" "$plugin_host_entitlements"; do
     [[ -f "$input" ]] || { echo "error: missing packaging input: $input" >&2; exit 66; }
 done
 for resource in "${worker_resources[@]}"; do
@@ -135,7 +137,7 @@ extension_executable() {
 }
 widget_executable="$(extension_executable "$app_bundle/PlugIns/$widget_appex")"
 share_executable="$(extension_executable "$app_bundle/PlugIns/$share_appex")"
-native_binaries=("$foreground_binary" "$daemon_binary" "$app_bundle/$app_executable" "$app_bundle/PlugIns/$widget_appex/$widget_executable" "$app_bundle/PlugIns/$share_appex/$share_executable")
+native_binaries=("$foreground_binary" "$daemon_binary" "$app_bundle/$app_executable" "$app_bundle/$plugin_host_executable" "$app_bundle/PlugIns/$widget_appex/$widget_executable" "$app_bundle/PlugIns/$share_appex/$share_executable")
 for worker in "${workers[@]}"; do
     native_binaries+=("$workers_dir/$worker")
 done
@@ -147,6 +149,7 @@ for native_binary in "${native_binaries[@]}"; do
 done
 
 bundle_identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")"
+[[ -x "$app_bundle/$plugin_host_executable" ]] || { echo "error: app bundle is missing independent plugin host $plugin_host_executable" >&2; exit 65; }
 [[ "$bundle_identifier" == wiki.qaq.apelin && -x "$app_bundle/$app_executable" ]] || {
     echo "error: $app_bundle is not the Apelin app; expected bundle ID wiki.qaq.apelin and an executable $app_executable" >&2
     exit 65
@@ -220,6 +223,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/apelin-deb-scratch.XXXXXX")"
 trap 'rm -rf -- "${staging:?}" "${scratch:?}"; rm -f "$temporary_deb"' EXIT
 app_signed_entitlements="$scratch/app-entitlements.plist"
 daemon_signed_entitlements="$scratch/daemon-entitlements.plist"
+plugin_host_signed_entitlements="$scratch/plugin-host-entitlements.plist"
 chmod 0755 "$staging"
 
 debian="$staging/DEBIAN"
@@ -324,9 +328,11 @@ done
 strip_and_check_private_paths "$foreground_dir/ApelinForeground.dylib"
 ldid -S -Cadhoc "$foreground_dir/ApelinForeground.dylib"
 strip_and_check_private_paths "$installed_app/$app_executable"
+strip_and_check_private_paths "$installed_app/$plugin_host_executable"
 strip_and_check_private_paths "$installed_daemon"
 
 ldid -S"$app_entitlements" -Cadhoc "$installed_app/$app_executable"
+ldid -S"$plugin_host_entitlements" -Cadhoc "$installed_app/$plugin_host_executable"
 ldid -S"$daemon_entitlements" -Cadhoc "$installed_daemon"
 for worker in "${workers[@]}"; do
     strip_and_check_private_paths "$installed_workers/$worker"
@@ -474,10 +480,15 @@ for extension in "$installed_widget/$widget_executable" "$installed_share/$share
     done
 done
 
-# The daemon: platform, unsandboxed, the two storage classes, irisind's
-# client key (its session host installs through Irisin), and never Apelin's
-# client marker — a daemon that could pass for its own client is an entrance
-# nobody designed.
+# 独立插件宿主只带平台权限，不带主应用 client、no-sandbox 或存储权限。
+ldid -e "$installed_app/$plugin_host_executable" >"$plugin_host_signed_entitlements"
+for key in platform-application; do
+    require_true "$plugin_host_signed_entitlements" "$key"
+done
+for key in wiki.qaq.apelin.client com.apple.private.security.no-sandbox com.apple.private.security.storage.AppBundles com.apple.private.security.storage.AppDataContainers; do
+    require_absent "$plugin_host_signed_entitlements" "$key" "独立插件宿主"
+done
+# daemon：平台权限、no-sandbox、两项存储权限和 irisind client；不带主应用 client 标记。
 ldid -e "$installed_daemon" >"$daemon_signed_entitlements"
 python3 -I -B "$repository_root/Scripts/check-pet-hud-entitlements.py" helper "$daemon_signed_entitlements"
 for key in platform-application \
@@ -567,6 +578,7 @@ if dpkg-deb -f "$temporary_deb" Recommends Suggests | grep -qF 'wiki.qaq.apelin.
 fi
 contents="$(dpkg-deb --contents "$temporary_deb")"
 grep -F ".$install_prefix/Applications/Apelin.app/$app_executable" <<<"$contents" >/dev/null
+grep -F ".$install_prefix/Applications/Apelin.app/$plugin_host_executable" <<<"$contents" >/dev/null
 grep -F ".$install_prefix/Applications/Apelin.app/Licenses.json" <<<"$contents" >/dev/null
 for component in Library/MobileSubstrate/DynamicLibraries/ApelinForeground.dylib \
     Library/MobileSubstrate/DynamicLibraries/ApelinForeground.plist \

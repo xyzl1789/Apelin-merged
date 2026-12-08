@@ -11,7 +11,7 @@ for arch in arm64 arm64e; do
     directory="${work:?}/$arch"; mkdir -p "${directory:?}"
     for source in Apelin/Plugins/Host/APPluginChannel.m Apelin/Plugins/Host/APPluginHostMain.m Apelin/Plugins/Host/APPluginHostClient.m; do
         name="$(basename "$source" .m)"
-        clang -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
+        clang -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror -DAP_PLUGIN_HOST_TEST=1 \
             -include Tests/PluginRuntime/host_dependencies.h -c "$source" -o "${directory:?}/${name:?}.o"
     done
     clang -arch "$arch" -g -O2 -Wall -Wextra -Werror -c Shared/ProcessIdentity/ProcessIdentity.c -o "${directory:?}/identity.o"

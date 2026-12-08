@@ -23,7 +23,7 @@ for arch in arm64 arm64e; do
     done
     for source in Apelin/Plugins/Host/APPluginChannel.m Apelin/Plugins/Host/APPluginHostMain.m Apelin/Plugins/Host/APPluginHostClient.m; do
         name="$(basename "$source" .m)"
-        "${compiler[@]}" -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
+        "${compiler[@]}" -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror -DAP_PLUGIN_HOST_TEST=1 \
             -include Tests/PluginRuntime/host_dependencies.h -c "$source" -o "${directory:?}/${name:?}-test.o"
     done
     "${compiler[@]}" -arch "$arch" -g -O2 -Wall -Wextra -Werror -c Shared/ProcessIdentity/ProcessIdentity.c -o "${directory:?}/identity.o"
@@ -38,6 +38,12 @@ for arch in arm64 arm64e; do
         Apelin/Plugins/Runtime/APPluginRuntime.m Apelin/Plugins/Runtime/APPluginValidation.m \
         Apelin/Plugins/Storage/APPluginArchive.m Apelin/Plugins/Storage/APPluginStore.m \
         -framework Foundation -framework JavaScriptCore -lz -o "${directory:?}/plugin-host-production.dylib"
+    # 按独立 target 的完整源集合链接，禁止靠客户端／存储对象补齐缺失符号；不启动生产宿主。
+    "${compiler[@]}" -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
+        PluginHost/APPluginHostToolMain.m "${directory:?}/APPluginChannel-production.o" \
+        "${directory:?}/APPluginHostMain-production.o" "${directory:?}/APPluginIsolation-production.o" "${directory:?}/identity.o" \
+        Apelin/Plugins/Runtime/APPluginRuntime.m Apelin/Plugins/Runtime/APPluginValidation.m Apelin/Plugins/Storage/APPluginArchive.m \
+        -framework Foundation -framework JavaScriptCore -lz -o "${directory:?}/ApelinPluginHost"
     "${compiler[@]}" -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
         -include Tests/PluginRuntime/isolation_dependencies.h -c Apelin/Plugins/Host/APPluginIsolation.m -o "${directory:?}/isolation-fixture.o"
     "${compiler[@]}" -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
@@ -45,6 +51,9 @@ for arch in arm64 arm64e; do
         Apelin/Plugins/Runtime/APPluginValidation.m Apelin/Plugins/Storage/APPluginArchive.m Tests/PluginRuntime/isolation_gate.m \
         -framework Foundation -lz -o "${directory:?}/plugin-isolation-probe"
     if [[ "${1:-}" == --device ]]; then
+        ldid -SPackaging/ApelinPluginHost.entitlements "${directory:?}/ApelinPluginHost"
+        ldid -e "${directory:?}/ApelinPluginHost" > "${directory:?}/host-entitlements.plist"
+        python3 -I -B -c 'import plistlib, sys; value = plistlib.load(open(sys.argv[1], "rb")); assert value == {"platform-application": True}, value' "${directory:?}/host-entitlements.plist"
         ldid -STests/PetHUDLifecycle/Tool.entitlements "${directory:?}/plugin-host-probe"
         ldid -STests/PetHUDLifecycle/Tool.entitlements "${directory:?}/plugin-isolation-probe"
         python3 -I -B Tests/PluginRuntime/run_probe.py "${root:?}/${directory:?}/plugin-isolation-probe"
