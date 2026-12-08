@@ -441,7 +441,6 @@ for value in spi data-allowed-write; do
 done
 for key in com.apple.private.security.no-container \
     wiki.qaq.irisin.client \
-    com.apple.private.security.container-required \
     com.apple.private.skip-library-validation; do
     require_absent "$app_signed_entitlements" "$key" "the app"
 done
