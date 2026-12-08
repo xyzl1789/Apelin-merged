@@ -29,7 +29,7 @@ enum ConversationJournal {
                 let messageID = event.payload?["id"]?.stringValue ?? "-"
                 write(
                     "Event received session=\(session ?? "-") kind=\(event.kind) seq=\(event.seq.rawValue) historical=\(historical) messageID=\(messageID)",
-                    level: .info,
+                    informational: true,
                 )
             case "error":
                 let message = event.payload?["message"]?.stringValue ?? "no message"
@@ -49,7 +49,7 @@ enum ConversationJournal {
     static func stateChanged(session: String?, from oldValue: Bool, to newValue: Bool) {
         write(
             "Runtime state session=\(session ?? "-") isWorking \(oldValue)->\(newValue)",
-            level: .info,
+            informational: true,
         )
     }
 
@@ -58,7 +58,7 @@ enum ConversationJournal {
     static func composerStateApplied(session: String?, chatID: UUID, isWorking: Bool) {
         write(
             "Composer state chat=\(chatID) session=\(session ?? "-") isWorking=\(isWorking)",
-            level: .info,
+            informational: true,
         )
     }
 
@@ -75,10 +75,10 @@ enum ConversationJournal {
         write("Saved chat \(name) could not be read and was moved to Chats/Unreadable: \(error)")
     }
 
-    private static func write(_ message: String, level: DiagnosticLevel = .error) {
+    private static func write(_ message: String, informational: Bool = false) {
         queue.async {
             let line = LogText.oneLine(AppJournal.redaction.text(message, limit: messageBytes))
-            Dog.shared.join(category, line, level: level)
+            Dog.shared.join(category, line, level: informational ? .info : .error)
         }
     }
 }
