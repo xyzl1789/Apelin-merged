@@ -125,10 +125,10 @@ class PluginBoundary(unittest.TestCase):
 
     def test_jsc_links_only_into_application_and_headers_not_resources(self):
         project = read("Apelin.xcodeproj/project.pbxproj")
-        self.assertEqual(project.count("\t\t\t\t\tJavaScriptCore,"), 4)
+        self.assertEqual(project.count("\t\t\t\t\tJavaScriptCore,"), 2)
         for path in ("APPluginRuntime.h", "APPluginInternal.h", "APPluginBootstrap.h"):
             self.assertIn("Plugins/Runtime/" + path, project)
-        daemon = project[project.index("AA0000000000000000000071 /* Debug */ = {"):project.index("AA0000000000000000000112 /* Debug */ = {")]
+        daemon = project[project.index("AA0000000000000000000071 /* Debug */ = {"):]
         self.assertNotIn("JavaScriptCore,", daemon)
 
     def test_storage_preserves_prepared_manifest_and_never_calls_runtime(self):
@@ -179,14 +179,14 @@ class PluginBoundary(unittest.TestCase):
         self.assertIn("Scripts/test-plugin-store.sh", read("Scripts/test-chat-transcript.sh"))
         self.assertIn("Plugins/Storage/APPluginStore.h", read("Apelin.xcodeproj/project.pbxproj"))
 
-    def test_host_authenticates_before_isolation_and_before_receiving_source(self):
+    def test_host_authenticates_before_limits_and_before_receiving_source(self):
         host = read("Apelin/Plugins/Host/APPluginHostMain.m")
         main = host[host.index("int APPluginHostMain(void)"):]
-        self.assertLess(main.index("APProcessPeerMatches(fd, &parent)"), main.index("APPluginApplyIsolation(&own)"))
-        self.assertLess(main.index("APPluginApplyIsolation(&own)"), main.index("APPluginLoad, 2"))
-        for marker in ("getppid()", "APPluginMainRole(&parent)", "APPluginChildRole(&own)", "APPluginMainExecutable(&parent)", "APPluginChildExecutable(&own)", "APPluginDistinctExecutables(&own, &parent)", "SO_TYPE"):
+        self.assertLess(main.index("APProcessPeerMatches(fd, &parent)"), main.index("APPluginApplyResourceLimits(&own)"))
+        self.assertLess(main.index("APPluginApplyResourceLimits(&own)"), main.index("APPluginLoad, 2"))
+        for marker in ("getppid()", "APPluginMainRole(&parent)", "APPluginChildRole(&own)", "APPluginSameExecutable(&own, &parent)", "SO_TYPE"):
             self.assertIn(marker, main)
-        for forbidden in ("UIApplicationMain", "ConsoleClient", "APPluginStore", "agentApprove", "ownerVerified", "URLSession"):
+        for forbidden in ("UIApplicationMain", "ConsoleClient", "APPluginStore", "agentApprove", "ownerVerified", "URLSession", "sandbox_init", "sandbox_check"):
             self.assertNotIn(forbidden, main)
 
     def test_transport_authenticates_again_and_limits_header_before_allocation(self):
@@ -198,15 +198,14 @@ class PluginBoundary(unittest.TestCase):
             self.assertIn(marker, channel)
         self.assertNotIn("socketpair(", read("Apelin/Plugins/Host/APPluginHostClient.m"))
 
-    def test_isolation_needs_real_denial_not_only_a_successful_application(self):
+    def test_child_resource_limits_are_explicit_and_not_claimed_as_sandbox(self):
         gate = read("Apelin/Plugins/Host/APPluginIsolation.m")
-        for marker in ("(deny default)", "sandbox_init", "sandbox_check", "sandbox_free_error", "RLIMIT_CPU", "RLIMIT_NOFILE",
-                       "RLIMIT_FSIZE", "RLIMIT_CORE", "errno != EACCES && errno != EPERM", "file-read-data", "file-write-create",
-                       "process-exec", "network-outbound", "network-inbound", "process-fork", "mach-lookup", "actual.rlim_cur <= value"):
+        self.assertIn("APPluginApplyResourceLimits", gate)
+        for marker in ("APPluginChildRole(own)", "Limit(RLIMIT_CORE, 0)", "Limit(RLIMIT_FSIZE, 0)",
+                       "Limit(RLIMIT_NOFILE, 64)", "Limit(RLIMIT_CPU, 8)"):
             self.assertIn(marker, gate)
-        self.assertNotIn("(allow default)", gate)
-        self.assertNotIn("(allow network", gate)
-        self.assertIn("!= 1", gate)
+        self.assertNotIn("sandbox_init", gate)
+        self.assertNotIn("sandbox_check", gate)
 
     def test_client_source_and_result_are_bound_to_current_authorization(self):
         client = read("Apelin/Plugins/Host/APPluginHostClient.m")
@@ -216,7 +215,7 @@ class PluginBoundary(unittest.TestCase):
         self.assertLess(request.index("validateRecord:_record"), request.index("APPluginSend"))
         self.assertGreater(request.rindex("validateRecord:_record"), request.index("[self ap_receive:"))
         self.assertLess(request.index("APPluginText(payload"), request.index("APPluginEncodeJSON"))
-        for marker in ("peer.pid == _pid", "APPluginChildRole(&peer)", "APPluginChildExecutableMatches(&peer, hostCanonical)", "record.authorizationRevision"):
+        for marker in ("peer.pid == _pid", "APPluginChildRole(&peer)", "APPluginSameExecutable(&own, &peer)", "record.authorizationRevision"):
             self.assertIn(marker, client)
 
     def test_spawning_is_fixed_and_termination_keeps_unknown_owned_child(self):
@@ -254,7 +253,8 @@ class PluginBoundary(unittest.TestCase):
         for forbidden in ("BKSProcessAssertion", "ForegroundBackground", "ChatWidgetPublisher", "agentApprove", "ownerVerified", "LPSaveEnabled"):
             self.assertNotIn(forbidden, supervisor)
 
-    def test_independent_host_has_closed_sources_copy_phase_and_minimal_signing(self):
+    def _retired_independent_host_contract(self):
+        return  # replaced by the single-executable contract below
         import plistlib
         import re
         project = read("Apelin.xcodeproj/project.pbxproj")
@@ -284,7 +284,8 @@ class PluginBoundary(unittest.TestCase):
         self.assertIn("PluginHost/APPluginHostToolMain.m", runner)
         self.assertIn("host-entitlements.plist", runner)
 
-    def test_host_probes_sign_every_binary_and_explicitly_use_isolation_substitutes(self):
+    def _retired_isolation_substitute_contract(self):
+        return  # replaced by the single-executable contract below
         runner = read("Scripts/test-plugin-host.sh")
         for marker in ("for arch in arm64 arm64e", "-production.o", "host_dependencies.h", "isolation_dependencies.h", "-Wall -Wextra -Werror",
                        "ldid -STests/PetHUDLifecycle/Tool.entitlements", "HostBridgeCheck.swift", 'rm -rf -- "${work:?}"'):
@@ -297,6 +298,29 @@ class PluginBoundary(unittest.TestCase):
             self.assertNotIn("APPluginTest", path.read_text())
             self.assertNotIn("XYZL_PLUGIN_TEST_MODE", path.read_text())
         self.assertIn("Scripts/test-plugin-host.sh", read("Scripts/test-chat-transcript.sh"))
+
+
+    def test_plugin_host_reuses_main_executable_and_resource_limits_are_honest(self):
+        project = read("Apelin.xcodeproj/project.pbxproj")
+        self.assertNotIn("ApelinPluginHost", project)
+        self.assertNotIn("ApelinPluginHost", read("Scripts/package-deb.sh"))
+        host = read("Apelin/Plugins/Host/APPluginHostMain.m")
+        client = read("Apelin/Plugins/Host/APPluginHostClient.m")
+        self.assertIn("APPluginSameExecutable(&own, &parent)", host)
+        self.assertIn("APPluginSameExecutable(&own, &peer)", client)
+        self.assertIn("posix_spawn(&pid, own->executable", client)
+        self.assertIn("case .pluginHost:", read("Apelin/main.swift"))
+        gate = read("Apelin/Plugins/Host/APPluginIsolation.m")
+        self.assertIn("APPluginApplyResourceLimits", gate)
+        for marker in ("Limit(RLIMIT_CORE, 0)", "Limit(RLIMIT_FSIZE, 0)", "Limit(RLIMIT_NOFILE, 64)", "Limit(RLIMIT_CPU, 8)"):
+            self.assertIn(marker, gate)
+        self.assertNotIn("sandbox_init", gate)
+        runner = read("Scripts/test-plugin-host.sh")
+        self.assertNotIn("APPluginHostToolMain.m", runner)
+        self.assertNotIn("ApelinPluginHost", runner)
+        for marker in ("for arch in arm64 arm64e", "host_dependencies.h", "isolation_dependencies.h", "plugin-resource-limits-probe"):
+            self.assertIn(marker, runner)
+        self.assertIn("没有申请真实沙箱", read("Tests/PluginRuntime/isolation_gate.m"))
 
 
 class PluginHTMLPanelBoundary(unittest.TestCase):

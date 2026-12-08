@@ -28,10 +28,7 @@ NSData * _Nullable APPluginEncodeJSON(NSDictionary *value);
 NSDictionary * _Nullable APPluginDecodeJSON(NSData *bytes);
 bool APPluginMainRole(const APProcessSnapshot *process);
 bool APPluginChildRole(const APProcessSnapshot *process);
-bool APPluginMainExecutable(const APProcessSnapshot *process);
-bool APPluginChildExecutable(const APProcessSnapshot *process);
-bool APPluginChildExecutableMatches(const APProcessSnapshot *process, const char *expected);
-bool APPluginDistinctExecutables(const APProcessSnapshot *left, const APProcessSnapshot *right);
-// 必须在认证后、接收清单／源码前完成；仅能限制当前子角色。不可用或实际权限未被收紧则拒绝。
-bool APPluginApplyIsolation(const APProcessSnapshot *own);
+bool APPluginSameExecutable(const APProcessSnapshot *left, const APProcessSnapshot *right);
+// 认证后、接收清单／源码前收紧当前子角色的进程资源上限；这不是操作系统沙箱。
+bool APPluginApplyResourceLimits(const APProcessSnapshot *own);
 NS_ASSUME_NONNULL_END

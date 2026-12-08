@@ -1,5 +1,5 @@
 #!/bin/bash
-# 双架构真实父子通信扩展夹具；隔离仍由现有显式测试替身提供。
+# 双架构真实父子通信扩展夹具；资源限额仍由显式测试替身提供。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${APELIN_PROJECT_ROOT:?}" "${APELIN_TOOLCHAIN_BIN:?}"
@@ -11,7 +11,7 @@ for arch in arm64 arm64e; do
     directory="${work:?}/$arch"; mkdir -p "${directory:?}"
     for source in Apelin/Plugins/Host/APPluginChannel.m Apelin/Plugins/Host/APPluginHostMain.m Apelin/Plugins/Host/APPluginHostClient.m; do
         name="$(basename "$source" .m)"
-        clang -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror -DAP_PLUGIN_HOST_TEST=1 \
+        clang -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
             -include Tests/PluginRuntime/host_dependencies.h -c "$source" -o "${directory:?}/${name:?}.o"
     done
     clang -arch "$arch" -g -O2 -Wall -Wextra -Werror -c Shared/ProcessIdentity/ProcessIdentity.c -o "${directory:?}/identity.o"

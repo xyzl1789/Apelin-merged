@@ -1,4 +1,4 @@
-// 复用现有身份、spawn、资源替身，新增认证反向服务与长寿命场景；不代表真实沙箱验收。
+// 复用现有身份、spawn 与资源限额替身，新增认证反向服务与长寿命场景；不代表 OS 沙箱验收。
 #define main APPluginBaselineHostMain
 #import "host_core.m"
 #undef main
@@ -82,7 +82,7 @@ int main(int argc, const char *argv[]) {
             Require([store disableRecord:record error:nil], @"反向服务期间撤销真实授权修订"); return @{};
         }];
         Require(![client start:&error] && client.isRevoked, @"服务后再次validateRecord丢弃已撤销回包和Loaded"); Require([client stop:nil], @"撤销场景回收"); Reaped();
-        printf("上游认证持续宿主：%u 项断言通过；真实peer/帧，隔离仍为显式替身。\n", checks);
+        printf("上游认证持续宿主：%u 项断言通过；真实 peer/帧，资源限额使用显式测试替身。\n", checks);
         return 0;
     }
 }

@@ -52,15 +52,6 @@
 		A30000000000000000000161 /* Dog in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000160 /* Dog */; };
 		A40000000000000000000101 /* ScrubberKit in Frameworks */ = {isa = PBXBuildFile; productRef = A40000000000000000000102 /* ScrubberKit */; };
 		A50000000000000000000101 /* ApelinWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A50000000000000000000102 /* ApelinWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		B20000000000000000000001 /* APPluginHostToolMain.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* APPluginHostToolMain.m */; };
-		B20000000000000000000002 /* APPluginChannel.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* APPluginChannel.m */; };
-		B20000000000000000000003 /* APPluginHostMain.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* APPluginHostMain.m */; };
-		B20000000000000000000004 /* APPluginIsolation.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* APPluginIsolation.m */; };
-		B20000000000000000000005 /* APPluginRuntime.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* APPluginRuntime.m */; };
-		B20000000000000000000006 /* APPluginValidation.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* APPluginValidation.m */; };
-		B20000000000000000000007 /* APPluginArchive.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* APPluginArchive.m */; };
-		B20000000000000000000008 /* ProcessIdentity.c in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* ProcessIdentity.c */; };
-		B20000000000000000000009 /* ApelinPluginHost in Embed Plugin Host */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* ApelinPluginHost */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -113,13 +104,6 @@
 			remoteGlobalIDString = A50000000000000000000110;
 			remoteInfo = ApelinWidgets;
 		};
-		B30000000000000000000001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = AA0000000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = B30000000000000000000010;
-			remoteInfo = ApelinPluginHost;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -135,17 +119,6 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B30000000000000000000011 /* Embed Plugin Host */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 1;
-			files = (
-				B20000000000000000000009 /* ApelinPluginHost in Embed Plugin Host */,
-			);
-			name = "Embed Plugin Host";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -157,15 +130,6 @@
 		AA0000000000000000000141 /* apelin-diagnostics */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelin-diagnostics"; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000000000014F /* apelin-log-reader */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelin-log-reader"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A50000000000000000000102 /* ApelinWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ApelinWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		B10000000000000000000001 /* APPluginHostToolMain.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PluginHost/APPluginHostToolMain.m; sourceTree = "<group>"; };
-		B10000000000000000000002 /* APPluginChannel.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Apelin/Plugins/Host/APPluginChannel.m; sourceTree = "<group>"; };
-		B10000000000000000000003 /* APPluginHostMain.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Apelin/Plugins/Host/APPluginHostMain.m; sourceTree = "<group>"; };
-		B10000000000000000000004 /* APPluginIsolation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Apelin/Plugins/Host/APPluginIsolation.m; sourceTree = "<group>"; };
-		B10000000000000000000005 /* APPluginRuntime.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Apelin/Plugins/Runtime/APPluginRuntime.m; sourceTree = "<group>"; };
-		B10000000000000000000006 /* APPluginValidation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Apelin/Plugins/Runtime/APPluginValidation.m; sourceTree = "<group>"; };
-		B10000000000000000000007 /* APPluginArchive.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Apelin/Plugins/Storage/APPluginArchive.m; sourceTree = "<group>"; };
-		B10000000000000000000008 /* ProcessIdentity.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Shared/ProcessIdentity/ProcessIdentity.c; sourceTree = "<group>"; };
-		B10000000000000000000010 /* ApelinPluginHost */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = ApelinPluginHost; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -409,11 +373,6 @@
 			files = (
 			);
 		};
-		B30000000000000000000013 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			files = (
-			);
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -434,14 +393,6 @@
 				A60000000000000000000106 /* Shares/Extension */,
 				A60000000000000000000107 /* Shares/Shared */,
 				AA0000000000000000000015 /* Products */,
-				B10000000000000000000001 /* APPluginHostToolMain.m */,
-				B10000000000000000000002 /* APPluginChannel.m */,
-				B10000000000000000000003 /* APPluginHostMain.m */,
-				B10000000000000000000004 /* APPluginIsolation.m */,
-				B10000000000000000000005 /* APPluginRuntime.m */,
-				B10000000000000000000006 /* APPluginValidation.m */,
-				B10000000000000000000007 /* APPluginArchive.m */,
-				B10000000000000000000008 /* ProcessIdentity.c */,
 			);
 			sourceTree = "<group>";
 		};
@@ -457,7 +408,6 @@
 				AA000000000000000000014F /* apelin-log-reader */,
 				A50000000000000000000102 /* ApelinWidgets.appex */,
 				A60000000000000000000102 /* ApelinShare.appex */,
-				B10000000000000000000010 /* ApelinPluginHost */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -474,7 +424,6 @@
 				AA0000000000000000000034 /* Resources */,
 				AA0000000000000000000035 /* Collect Licenses */,
 				A50000000000000000000104 /* Embed Foundation Extensions */,
-				B30000000000000000000011 /* Embed Plugin Host */,
 			);
 			buildRules = (
 			);
@@ -487,7 +436,6 @@
 				AA0000000000000000000157 /* PBXTargetDependency */,
 				A50000000000000000000108 /* PBXTargetDependency */,
 				A60000000000000000000108 /* PBXTargetDependency */,
-				B30000000000000000000014 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				AA0000000000000000000012 /* Apelin */,
@@ -694,22 +642,6 @@
 			productReference = A50000000000000000000102 /* ApelinWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		B30000000000000000000010 /* ApelinPluginHost */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = B30000000000000000000020 /* Build configuration list for PBXNativeTarget "ApelinPluginHost" */;
-			buildPhases = (
-				B30000000000000000000012 /* Sources */,
-				B30000000000000000000013 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = ApelinPluginHost;
-			productName = ApelinPluginHost;
-			productReference = B10000000000000000000010 /* ApelinPluginHost */;
-			productType = "com.apple.product-type.tool";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -774,7 +706,6 @@
 				AA000000000000000000014E /* WorkerLogReader */,
 				A50000000000000000000110 /* ApelinWidgets */,
 				A60000000000000000000110 /* ApelinShare */,
-				B30000000000000000000010 /* ApelinPluginHost */,
 			);
 		};
 /* End PBXProject section */
@@ -856,19 +787,6 @@
 			files = (
 			);
 		};
-		B30000000000000000000012 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			files = (
-				B20000000000000000000001 /* APPluginHostToolMain.m in Sources */,
-				B20000000000000000000002 /* APPluginChannel.m in Sources */,
-				B20000000000000000000003 /* APPluginHostMain.m in Sources */,
-				B20000000000000000000004 /* APPluginIsolation.m in Sources */,
-				B20000000000000000000005 /* APPluginRuntime.m in Sources */,
-				B20000000000000000000006 /* APPluginValidation.m in Sources */,
-				B20000000000000000000007 /* APPluginArchive.m in Sources */,
-				B20000000000000000000008 /* ProcessIdentity.c in Sources */,
-			);
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -906,11 +824,6 @@
 			isa = PBXTargetDependency;
 			target = A50000000000000000000110 /* ApelinWidgets */;
 			targetProxy = A50000000000000000000103 /* PBXContainerItemProxy */;
-		};
-		B30000000000000000000014 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = B30000000000000000000010 /* ApelinPluginHost */;
-			targetProxy = B30000000000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1237,50 +1150,6 @@
 			};
 			name = Release;
 		};
-		B30000000000000000000021 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CODE_SIGN_ENTITLEMENTS = Packaging/ApelinPluginHost.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-framework",
-					Foundation,
-					"-framework",
-					JavaScriptCore,
-					"-lz",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.apelin.plugin-host;
-				PRODUCT_NAME = ApelinPluginHost;
-				SKIP_INSTALL = YES;
-			};
-			name = Debug;
-		};
-		B30000000000000000000022 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CODE_SIGN_ENTITLEMENTS = Packaging/ApelinPluginHost.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-framework",
-					Foundation,
-					"-framework",
-					JavaScriptCore,
-					"-lz",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.apelin.plugin-host;
-				PRODUCT_NAME = ApelinPluginHost;
-				SKIP_INSTALL = YES;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1353,14 +1222,6 @@
 			buildConfigurations = (
 				A50000000000000000000115 /* Debug */,
 				A50000000000000000000116 /* Release */,
-			);
-			defaultConfigurationName = Release;
-		};
-		B30000000000000000000020 /* Build configuration list for PBXNativeTarget "ApelinPluginHost" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B30000000000000000000021 /* Debug */,
-				B30000000000000000000022 /* Release */,
 			);
 			defaultConfigurationName = Release;
 		};

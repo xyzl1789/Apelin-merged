@@ -5,8 +5,8 @@
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const APPluginHostErrorDomain;
 typedef NS_ERROR_ENUM(APPluginHostErrorDomain, APPluginHostError) {
-    APPluginHostIdentity = 1, APPluginHostTransport, APPluginHostIsolationUnavailable,
-    APPluginHostResourceLimit, APPluginHostCancelled, APPluginHostExited, APPluginHostStopped,
+    APPluginHostIdentity = 1, APPluginHostTransport, APPluginHostResourceLimit,
+    APPluginHostCancelled, APPluginHostExited, APPluginHostStopped,
 };
 // 不创建 UIKit，不连接 daemon，不接受调用方指定的可执行文件、命令或权限。
 int APPluginHostMain(void);

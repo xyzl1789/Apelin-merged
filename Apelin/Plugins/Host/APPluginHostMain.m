@@ -77,9 +77,9 @@ static bool ParentAlive(void *context) {
 int APPluginHostMain(void) {
     @autoreleasepool {
         APProcessSnapshot own, parent;
-        if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) || !APPluginChildExecutable(&own) ||
-            !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) || !APPluginMainExecutable(&parent) ||
-            !APPluginDistinctExecutables(&own, &parent)) return EX_NOPERM;
+        if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) ||
+            !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) ||
+            !APPluginSameExecutable(&own, &parent)) return EX_NOPERM;
         // FD 3 仅发现本次私有端点。socketpair 的内核 peer 可能仍是 spawn 前的父进程，不能用它冒充子角色。
         struct sockaddr_un address = {0}; socklen_t size = sizeof(address);
         int socketType = 0; socklen_t optionSize = sizeof(socketType);
@@ -91,12 +91,12 @@ int APPluginHostMain(void) {
         if (fd < 0) return EX_OSERR;
         if (fcntl(fd, F_SETFD, FD_CLOEXEC) || connect(fd, (struct sockaddr *)&address, size) ||
             !APProcessPeerMatches(fd, &parent) || !ParentAlive(&parent)) { close(fd); return EX_NOPERM; }
-        // 先认证，再隔离，然后才向主应用发原生门禁结果；此之前不接收一字节清单／源码。
-        bool isolated = APPluginApplyIsolation(&own);
-        uint8_t ready = isolated ? 1 : 0;
+        // 先认证，再收紧可用的进程资源上限；此之前不接收一字节清单／源码。
+        bool limited = APPluginApplyResourceLimits(&own);
+        uint8_t ready = limited ? 1 : 0;
         uint64_t deadline = APPluginMonotonicNS() + 4000000000ull;
         if (!APPluginSend(fd, &parent, APPluginReady, 1, [NSData dataWithBytes:&ready length:1], 1,
-                          deadline, ParentAlive, &parent) || !isolated) { close(fd); return EX_UNAVAILABLE; }
+                          deadline, ParentAlive, &parent) || !limited) { close(fd); return EX_UNAVAILABLE; }
         __block uint64_t serviceSequence = 1, turnDeadline = deadline;
         const APProcessSnapshot *servicePeer = &parent;
         id (^service)(NSDictionary *) = ^id(NSDictionary *request) {

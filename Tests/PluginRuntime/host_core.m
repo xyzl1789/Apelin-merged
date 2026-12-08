@@ -1,14 +1,12 @@
-// 合成目录、测试身份信任与隔离替身不代表生产沙箱通过；内核 peer 与资源读取仍用真实接口。
+// 合成目录、测试身份信任与资源限额替身不代表生产 OS 沙箱；内核 peer 与资源采样仍用真实接口。
 #import "host_dependencies.h"
 #undef APProcessSnapshotHasTrustedExecutable
-#undef APPluginApplyIsolation
 #undef mkdtemp
 #undef dlsym
 #undef posix_spawn
 #undef kill
 #undef recv
 #undef waitpid
-#undef stat
 #import "../../Apelin/Plugins/Host/APPluginHost.h"
 #include <sys/socket.h>
 #include <sysexits.h>
@@ -43,22 +41,8 @@ bool APPluginTestTrusted(const APProcessSnapshot *p) {
     // 临时二进制是 mobile 所有；仅测试对象用此替身，生产对象已另行严格编译。
     return p && p->executableOwner == getuid() && S_ISREG(p->executableMode) && !(p->executableMode & 022);
 }
-static unsigned hostMetadataFault;
-int APPluginTestHostStat(const char *path, struct stat *metadata) {
-    int result = stat(path, metadata);
-    if (result) return result;
-    APProcessSnapshot own;
-    Require(APProcessSnapshotRead(getpid(), &own) && APProcessExecutable(&own) &&
-            !strcmp(path, APProcessExecutable(&own)), @"元数据替身只覆盖当前测试宿主文件");
-    // 仅替换读取结果，不修改磁盘权限；生产 root 所有权门禁仍用原始 stat。
-    metadata->st_uid = hostMetadataFault == 1 ? getuid() : 0;
-    if (hostMetadataFault == 2) metadata->st_mode |= S_IWGRP;
-    if (hostMetadataFault == 3) metadata->st_mode &= ~S_IXUSR;
-    if (hostMetadataFault == 4) metadata->st_mode = (metadata->st_mode & ~S_IFMT) | S_IFDIR;
-    return 0;
-}
-bool APPluginTestIsolation(const APProcessSnapshot *p) {
-    if (!p || p->pid != getpid() || !APPluginChildRole(p)) return false;
+bool APPluginTestResourceLimits(const APProcessSnapshot *snapshot) {
+    if (!snapshot || snapshot->pid != getpid() || !APPluginChildRole(snapshot)) return false;
     const char *value = getenv("XYZL_PLUGIN_TEST_MODE");
     if (!value || !strcmp(value, "deny")) return false;
     if (!strcmp(value, "exit")) _exit(42);
@@ -173,7 +157,7 @@ int main(int argc, const char *argv[]) {
         impostor.arguments.count = 2; impostor.arguments.offsets[1] = impostor.arguments.used;
         strcpy(impostor.arguments.bytes + impostor.arguments.used, "--plugin-host"); impostor.arguments.used += 14;
         Require(APPluginChildRole(&impostor) && !APPluginMainRole(&impostor), @"插件角色不能嵌套主应用");
-        Require(!APPluginDistinctExecutables(&own, &own), @"同 PID 不构成父子对端");
+        Require(!APPluginSameExecutable(&own, &own), @"同 PID 不构成父子对端");
         NSURL *root = [NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
         Require([NSFileManager.defaultManager createDirectoryAtURL:root withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions: @0700} error:nil], @"只在项目临时夹具创建根");
         diagnosticFile = [root.path stringByAppendingPathComponent:@"child.log"];
@@ -192,15 +176,6 @@ int main(int argc, const char *argv[]) {
         Require(![client start:&error] && error.code == APPluginAuthorizationRequired && !spawns, @"未人工授权不启动任何进程");
         Require([client stop:nil], @"未启动的停止幂等");
         APPluginRecord *record = Authorize(store);
-        for (hostMetadataFault = 1; hostMetadataFault <= 4; ++hostMetadataFault) {
-            unsigned before = spawns;
-            client = [[APPluginHostClient alloc] initWithStore:store record:record];
-            error = nil;
-            Require(![client start:&error] && error.code == APPluginHostIdentity && spawns == before,
-                    @"非 root 所有、组可写、不可执行或非普通文件在 spawn 前拒绝");
-            Require([client stop:nil], @"元数据拒绝没有遗留子进程");
-        }
-        hostMetadataFault = 0;
         client = [[APPluginHostClient alloc] initWithStore:store record:record];
         Require(!client.toolDescriptors.count && !client.hookEvents.count, @"构造器不启动也不出现工具");
         error = nil;
@@ -307,7 +282,7 @@ int main(int argc, const char *argv[]) {
         waitFailure = NO;
         Require([client stop:nil], @"证据恢复后仍持有旧子进程句柄并可回收"); Reaped();
         Require(samples > 0 && signals > 0 && spawns >= 12, @"真实采样和自有子进程回收路径确有命中");
-        printf("插件宿主：%u 项断言通过；生产沙箱未执行，测试隔离替身不等于隔离验收。\n", checks);
+        printf("插件宿主：%u 项断言通过；仅验证同一可执行文件子角色和认证通道，不代表 OS 沙箱。\n", checks);
         return 0;
     }
 }
