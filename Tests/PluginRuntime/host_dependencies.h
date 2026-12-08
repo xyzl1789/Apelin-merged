@@ -11,6 +11,8 @@
 // 只在测试编译时强制包含。生产文件没有测试标志、路径或隔离回退。
 bool APPluginTestTrusted(const APProcessSnapshot *snapshot);
 bool APPluginTestResourceLimits(const APProcessSnapshot *snapshot);
+int APPluginTestHostStat(const char *path, struct stat *metadata);
+#define stat(path, metadata) APPluginTestHostStat(path, metadata)
 char *APPluginTestTemporary(char *path);
 void *APPluginTestSymbol(void *handle, const char *name);
 int APPluginTestSpawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,

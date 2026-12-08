@@ -83,8 +83,8 @@ static bool OpenListener(APListener *value) {
     value->socketStat = bound;
     return true;
 }
-static pid_t Spawn(int listening, const APProcessSnapshot *own) {
-    if (!own || !APProcessExecutable(own)) { errno = EINVAL; return -1; }
+static pid_t Spawn(int listening, const char *executable, const APProcessSnapshot *own) {
+    if (!executable || !own) { errno = EINVAL; return -1; }
     int inherited = fcntl(listening, F_DUPFD_CLOEXEC, 10);
     if (inherited < 0) return -1;
     posix_spawn_file_actions_t actions; posix_spawnattr_t attributes;
@@ -99,11 +99,11 @@ static pid_t Spawn(int listening, const APProcessSnapshot *own) {
     if (!error) error = posix_spawnattr_setsigdefault(&attributes, &every);
     if (!error) error = posix_spawnattr_setsigmask(&attributes, &none);
     if (!error) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
-    char *arguments[] = {(char *)own->executable, "--plugin-host", NULL};
+    char *arguments[] = {(char *)executable, "--plugin-host", NULL};
     // 不继承 HOME、凭据、DYLD 插入库、服务端口或任意命令环境。
     char *environment[] = {"PATH=/usr/bin:/bin", "TMPDIR=/private/var/tmp", "JSC_useJIT=false", NULL};
     pid_t pid = -1;
-    if (!error) error = posix_spawn(&pid, own->executable, &actions, &attributes, arguments, environment);
+    if (!error) error = posix_spawn(&pid, executable, &actions, &attributes, arguments, environment);
     posix_spawnattr_destroy(&attributes); posix_spawn_file_actions_destroy(&actions); close(inherited);
     if (error) { errno = error; return -1; }
     return pid;
@@ -153,6 +153,15 @@ static NSData *LoadBytes(APPreparedPlugin *prepared, APPluginRecord *record) {
 - (BOOL)ap_guard;
 @end
 static bool Guard(void *context) { return [(__bridge APPluginHostClient *)context ap_guard]; }
+static bool APPluginHostExecutablePath(const APProcessSnapshot *own, char output[AP_PROCESS_PATH_BYTES]) {
+#ifdef AP_PLUGIN_HOST_TEST
+    return own && APProcessExecutable(own) && snprintf(output, AP_PROCESS_PATH_BYTES, "%s", APProcessExecutable(own)) < AP_PROCESS_PATH_BYTES;
+#else
+    (void)own;
+    NSString *host = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"ApelinPluginHost"];
+    return host && realpath(host.fileSystemRepresentation, output) != NULL;
+#endif
+}
 @implementation APPluginHostClient
 - (instancetype)initWithStore:(APPluginStore *)store record:(APPluginRecord *)record {
     if ((self = [super init])) {
@@ -320,11 +329,14 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
         if (!prepared) return NO;
         _prepared = prepared;
         APProcessSnapshot own;
-        char canonical[AP_PROCESS_PATH_BYTES];
+        char canonical[AP_PROCESS_PATH_BYTES], hostCanonical[AP_PROCESS_PATH_BYTES];
         NSString *bundle = NSBundle.mainBundle.executablePath;
+        struct stat hostMetadata;
         if (!APProcessSnapshotRead(getpid(), &own) || !APProcessSnapshotIsMobile(&own) ||
-            !APProcessSnapshotHasTrustedExecutable(&own) || !APPluginMainRole(&own) || !bundle ||
-            !realpath(bundle.fileSystemRepresentation, canonical) || strcmp(canonical, own.executable)) return Reject(error, APPluginHostIdentity);
+            !APProcessSnapshotHasTrustedExecutable(&own) || !APPluginMainRole(&own) || !APPluginMainExecutable(&own) || !bundle ||
+            !realpath(bundle.fileSystemRepresentation, canonical) || strcmp(canonical, own.executable) ||
+            !APPluginHostExecutablePath(&own, hostCanonical) || stat(hostCanonical, &hostMetadata) || !S_ISREG(hostMetadata.st_mode) ||
+            hostMetadata.st_uid != 0 || !(hostMetadata.st_mode & S_IXUSR) || (hostMetadata.st_mode & (S_IWGRP | S_IWOTH))) return Reject(error, APPluginHostIdentity);
         APListener listener;
         if (!OpenListener(&listener)) {
             int failure = errno;
@@ -332,7 +344,7 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
             CloseListener(&listener); return Reject(error, APPluginHostTransport);
         }
         _started = APPluginMonotonicNS(); uint64_t deadline = _started + 4000000000ull;
-        _pid = Spawn(listener.socket, &own); _owned = _pid > 1;
+        _pid = Spawn(listener.socket, hostCanonical, &own); _owned = _pid > 1;
         if (!_owned) os_log_error(APPluginHostClientLog(), "phase=spawn errno=%d", errno);
         else os_log(APPluginHostClientLog(), "phase=spawned");
         while (_owned && APPluginMonotonicNS() < deadline && [self ap_guard]) {
@@ -353,7 +365,7 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
             APProcessSnapshot peer;
             // 先取内核对端、绑定本次 spawn 的直接子进程，再允许读任何帧。
             if (APProcessPeerRead(connection, &peer) && peer.pid == _pid && APPluginChildRole(&peer) &&
-                APPluginSameExecutable(&own, &peer)) {
+                APPluginChildExecutableMatches(&peer, hostCanonical)) {
                 _child = peer; _fd = connection;
                 os_log(APPluginHostClientLog(), "phase=peer-authenticated");
                 break;

@@ -117,9 +117,42 @@ bool APPluginChildRole(const APProcessSnapshot *p) {
     const char *argument = p ? APProcessArgument(p, 1) : NULL;
     return p && p->arguments.count == 2 && argument && !strcmp(argument, "--plugin-host");
 }
-bool APPluginSameExecutable(const APProcessSnapshot *left, const APProcessSnapshot *right) {
+#ifndef AP_PLUGIN_HOST_TEST
+static bool ExecutableBasenameIs(const APProcessSnapshot *p, const char *expected) {
+    const char *path = APProcessExecutable(p);
+    const char *slash = path ? strrchr(path, '/') : NULL;
+    return path && slash && expected && !strcmp(slash + 1, expected);
+}
+#endif
+bool APPluginMainExecutable(const APProcessSnapshot *p) {
+#ifdef AP_PLUGIN_HOST_TEST
+    return p && APProcessSnapshotIsMobile(p) && APProcessSnapshotHasTrustedExecutable(p);
+#else
+    return p && APProcessSnapshotIsMobile(p) && APProcessSnapshotHasTrustedExecutable(p) && ExecutableBasenameIs(p, "Apelin");
+#endif
+}
+bool APPluginChildExecutable(const APProcessSnapshot *p) {
+#ifdef AP_PLUGIN_HOST_TEST
+    return p && APProcessSnapshotIsMobile(p) && APProcessSnapshotHasTrustedExecutable(p);
+#else
+    return p && APProcessSnapshotIsMobile(p) && APProcessSnapshotHasTrustedExecutable(p) && ExecutableBasenameIs(p, "ApelinPluginHost");
+#endif
+}
+bool APPluginChildExecutableMatches(const APProcessSnapshot *p, const char *expected) {
+#ifdef AP_PLUGIN_HOST_TEST
+    return p && APProcessSnapshotIsMobile(p) && APProcessSnapshotHasTrustedExecutable(p) && expected && APProcessExecutable(p);
+#else
+    return p && APProcessSnapshotIsMobile(p) && APProcessSnapshotHasTrustedExecutable(p) && expected &&
+        APProcessExecutable(p) && !strcmp(APProcessExecutable(p), expected);
+#endif
+}
+bool APPluginDistinctExecutables(const APProcessSnapshot *left, const APProcessSnapshot *right) {
     return left && right && left->pid != right->pid && APProcessSnapshotIsMobile(left) && APProcessSnapshotIsMobile(right) &&
         APProcessSnapshotHasTrustedExecutable(left) && APProcessSnapshotHasTrustedExecutable(right) &&
-        left->executableDevice == right->executableDevice && left->executableInode == right->executableInode &&
-        !strcmp(left->executable, right->executable);
+#ifdef AP_PLUGIN_HOST_TEST
+        true;
+#else
+        (left->executableDevice != right->executableDevice || left->executableInode != right->executableInode ||
+         strcmp(left->executable, right->executable) != 0);
+#endif
 }

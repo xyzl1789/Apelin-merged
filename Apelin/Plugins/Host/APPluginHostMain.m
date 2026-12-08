@@ -86,9 +86,9 @@ int APPluginHostMain(void) {
     @autoreleasepool {
         os_log(APPluginHostMainLog(), "phase=entry");
         APProcessSnapshot own, parent;
-        if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) ||
-            !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) ||
-            !APPluginSameExecutable(&own, &parent)) {
+        if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) || !APPluginChildExecutable(&own) ||
+            !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) || !APPluginMainExecutable(&parent) ||
+            !APPluginDistinctExecutables(&own, &parent)) {
             os_log_error(APPluginHostMainLog(), "phase=identity-rejected errno=%d", errno);
             return EX_NOPERM;
         }
