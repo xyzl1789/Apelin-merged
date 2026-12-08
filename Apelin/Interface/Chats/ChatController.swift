@@ -146,6 +146,9 @@ final class ChatController: UIViewController {
     /// Approve does not ask again.
     private var checkingOwner: UUID?
     private var stoppableChat: UUID?
+    /// Last composer working state written to the conversation journal; avoids
+    /// one diagnostic line for every streamed event refresh.
+    private var loggedComposerWorkingState: String?
     private var historyLoadTask: Task<Void, Never>?
     private var historyPreviewRows: [ChatMessage] = []
     private var historyLoadGeneration = UUID()
@@ -1170,6 +1173,11 @@ final class ChatController: UIViewController {
                 messageList.isUserInteractionEnabled = false
                 updateMessages(historyPreviewRows)
                 composer.setBusy(summary.isWorking)
+                logComposerWorkingState(
+                    summary.isWorking,
+                    chatID: chat.id,
+                    sessionID: runtime.records[chat.id]?.sessionID,
+                )
                 return
             }
             messageList.isUserInteractionEnabled = true
@@ -1245,7 +1253,19 @@ final class ChatController: UIViewController {
                     hasContent: !composer.draft.text.isEmpty || !composer.draft.attachments.isEmpty,
                 )
             }
+            logComposerWorkingState(
+                summary.isWorking,
+                chatID: chat.id,
+                sessionID: runtime.records[chat.id]?.sessionID,
+            )
         }
+    }
+
+    private func logComposerWorkingState(_ isWorking: Bool, chatID: UUID, sessionID: String?) {
+        let key = "\(chatID)/\(sessionID ?? "-")/\(isWorking)"
+        guard loggedComposerWorkingState != key else { return }
+        loggedComposerWorkingState = key
+        ConversationJournal.composerStateApplied(session: sessionID, chatID: chatID, isWorking: isWorking)
     }
 
     /// Sends the reader's decision. Approving a command as root first asks

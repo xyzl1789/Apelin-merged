@@ -55,9 +55,9 @@ enum ConversationJournal {
 
     /// Records the state actually applied to the visible composer, after the
     /// runtime has requested a refresh.
-    static func composerStateApplied(session: String?, isWorking: Bool) {
+    static func composerStateApplied(session: String?, chatID: UUID, isWorking: Bool) {
         write(
-            "Composer state session=\(session ?? "-") isWorking=\(isWorking)",
+            "Composer state chat=\(chatID) session=\(session ?? "-") isWorking=\(isWorking)",
             level: .info,
         )
     }
