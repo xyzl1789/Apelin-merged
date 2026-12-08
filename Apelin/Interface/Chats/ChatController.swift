@@ -1159,6 +1159,7 @@ final class ChatController: UIViewController {
         ConversationNotices.shared.refreshViewedConversation()
         guard let chat else { return }
         if let summary = runtime.summary(chat.id) {
+            let isBusy = summary.isWorking || (runtime.records[chat.id]?.isSending == true)
             self.chat = summary
             updateLiveActivityPinButton()
             if title != summary.displayTitle {
@@ -1172,7 +1173,7 @@ final class ChatController: UIViewController {
                 // 预览行的事件编号不是完整历史的位置，不能用来回溯或派生。
                 messageList.isUserInteractionEnabled = false
                 updateMessages(historyPreviewRows)
-                composer.setBusy(summary.isWorking)
+                composer.setBusy(isBusy)
                 logComposerWorkingState(
                     summary.isWorking,
                     chatID: chat.id,
@@ -1183,7 +1184,7 @@ final class ChatController: UIViewController {
             messageList.isUserInteractionEnabled = true
             let transcript = runtime.transcript(chat.id)
             updateMessages(transcript.messages)
-            composer.setBusy(summary.isWorking)
+            composer.setBusy(isBusy)
             composer.queuePanel.show(transcript.pendingMessages, paused: transcript.pendingPaused,
                                      held: transcript.pendingHeld, canSteer: summary.isWorking)
             // Agent 通过工具写入；先比较文件戳，避免每个流式批次都同步解码待办文件。
@@ -1245,11 +1246,11 @@ final class ChatController: UIViewController {
                     refreshBalancesAfterRun()
                 }
             }
-            let stoppable = summary.isWorking ? chat.id : nil
+            let stoppable = isBusy ? chat.id : nil
             if stoppable != stoppableChat {
                 stoppableChat = stoppable
                 composer.modelBar.setSendState(
-                    isBusy: summary.isWorking,
+                    isBusy: isBusy,
                     hasContent: !composer.draft.text.isEmpty || !composer.draft.attachments.isEmpty,
                 )
             }
