@@ -34,7 +34,8 @@ static void Check(BOOL ok, NSString *message) { checks++; if (!ok) { fprintf(std
 static APPluginNativeSession *Session(UIView *root) { return [[APPluginNativeSession alloc] initWithPluginIdentifier:NSUUID.UUID.UUIDString reviewDigest:@"审阅" instanceID:NSUUID.UUID.UUIDString roots:^NSArray *{ return @[root]; } authorization:^BOOL{ return YES; }]; }
 static id Op(APPluginNativeSession *s, NSString *operation, NSDictionary *payload) { NSError *error; id answer = [s executeOperation:operation payload:payload error:&error]; Check(answer && !error, [NSString stringWithFormat:@"%@ 应成功：%@", operation, error.localizedDescription]); return answer; }
 static void Deny(APPluginNativeSession *s, NSString *operation, NSDictionary *payload) { NSError *error; Check(![s executeOperation:operation payload:payload error:&error] && error != nil, [operation stringByAppendingString:@" 必须拒绝"]); }
-static NSDictionary *Hook(NSString *identifier, NSString *selector, NSString *signature, NSString *mode) { return @{@"id":identifier, @"class":NSStringFromClass(APNativeLabelFixture.class), @"selector":selector, @"signature":signature, @"mode":mode}; }
+static NSDictionary *HookForClass(Class cls, NSString *identifier, NSString *selector, NSString *signature, NSString *mode) { return @{ @"id":identifier, @"class":NSStringFromClass(cls), @"selector":selector, @"signature":signature, @"mode":mode}; }
+static NSDictionary *Hook(NSString *identifier, NSString *selector, NSString *signature, NSString *mode) { return HookForClass(APNativeLabelFixture.class, identifier, selector, signature, mode); }
 static void TestModes(void) {
     APNativeLabelFixture *view = [APNativeLabelFixture new]; APPluginNativeSession *s = Session(view);
     for (NSString *mode in @[@"before", @"after", @"replace"]) {
@@ -75,7 +76,7 @@ static void TestIsolationAndRollback(void) {
     [a restore]; view.calls = 0; [view layoutSubviews]; Check(view.calls == 0 && [b drainEvents].count == 1, @"旧实例再次停用不会覆盖新实例 hook");
     [b revoke]; [view layoutSubviews]; Check(view.calls == 1, @"revoke 后真实恢复方法");
     APPluginNativeSession *c = Session(view);
-    Deny(c, @"hook", @{@"class":NSStringFromClass(APNativeHookChild.class), @"selector":@"layoutSubviews", @"signature":@"v"});
+    Check(APNativeHookAllowed(APNativeHookChild.class, @"layoutSubviews", @"v"), @"安全表允许子类使用继承的视觉 selector");
     Deny(c, @"hook", Hook(@"错签名", @"setText:", @"v", @"after"));
     Deny(c, @"hook", Hook(@"错模式", @"layoutSubviews", @"v", @"同步"));
     Deny(c, @"hook", @{@"class":@"NSObject", @"selector":@"description", @"signature":@"o"});
@@ -83,6 +84,103 @@ static void TestIsolationAndRollback(void) {
     [c restore];
 }
 static void ExternalLayout(id object, SEL selector) { (void)selector; [(APNativeLabelFixture *)object setCalls:999]; }
+static void TestInheritedSubclassHook(void) {
+    APNativeLabelFixture *root = [APNativeLabelFixture new];
+    APNativeHookChild *child = [APNativeHookChild new]; [root addSubview:child];
+    SEL selector = @selector(layoutSubviews);
+    Method parentMethod = class_getInstanceMethod(APNativeLabelFixture.class, selector);
+    APPluginNativeSession *childSession = Session(child);
+    NSDictionary *childHook = @{@"id":@"子类继承", @"class":NSStringFromClass(APNativeHookChild.class),
+        @"selector":@"layoutSubviews", @"signature":@"v", @"mode":@"after"};
+    Op(childSession, @"hook", childHook);
+    Check(class_getInstanceMethod(APNativeHookChild.class, selector) != parentMethod, @"继承方法只在目标子类添加本地转发槽");
+    child.calls = 0; [child layoutSubviews];
+    Check(child.calls == 1 && [childSession drainEvents].count == 1, @"继承方法对子类实例触发一次且保留父类实现");
+    [root layoutSubviews];
+    Check(root.calls == 1 && ![childSession drainEvents].count, @"父类实例不会被子类 hook 捕获");
+
+    APPluginNativeSession *parentSession = Session(root);
+    Deny(parentSession, @"hook", Hook(@"同链冲突", @"layoutSubviews", @"v", @"after"));
+    [childSession restore];
+    child.calls = 0; [child layoutSubviews];
+    Check(child.calls == 1 && ![childSession drainEvents].count, @"子类撤销后本地槽只做无事件转发");
+    Op(parentSession, @"hook", Hook(@"父类后挂", @"layoutSubviews", @"v", @"after"));
+    child.calls = 0; [child layoutSubviews];
+    Check(child.calls == 1 && [parentSession drainEvents].count == 1, @"空闲子类槽仍跟随之后安装的父类 hook");
+    [parentSession restore];
+    child.calls = 0; [child layoutSubviews];
+    Check(child.calls == 1 && ![parentSession drainEvents].count, @"父类 hook 撤销后子类转发回原实现");
+}
+
+static void TestInheritedSignaturesAndReinstall(void) {
+    APNativeHookChild *view = [APNativeHookChild new]; APNativeHookChild *outside = [APNativeHookChild new];
+    APPluginNativeSession *s = Session(view); Class cls = APNativeHookChild.class;
+    IMP parentLayout = class_getMethodImplementation(APNativeLabelFixture.class, @selector(layoutSubviews));
+    IMP parentSetter = class_getMethodImplementation(APNativeLabelFixture.class, @selector(setText:));
+    IMP parentGetter = class_getMethodImplementation(APNativeLabelFixture.class, @selector(text));
+    for (NSString *mode in @[@"before", @"after", @"replace"]) {
+        view.calls = 0;
+        Op(s, @"hook", HookForClass(cls, @"继承布局", @"layoutSubviews", @"v", mode));
+        [view layoutSubviews];
+        Check(view.calls == ([mode isEqual:@"replace"] ? 0U : 1U) && [s drainEvents].count == 1, @"继承 v 三模式保留调用边界且只产生一个事件");
+        outside.calls = 0; [outside layoutSubviews];
+        Check(outside.calls == 1 && ![s drainEvents].count, @"根以外同一子类的实例不受继承 hook 影响");
+        APPluginNativeSetProtectedRoot(view, YES); view.calls = 0; [view layoutSubviews];
+        Check(view.calls == 1 && ![s drainEvents].count, @"继承 hook 同样即时避让受保护子树");
+        APPluginNativeSetProtectedRoot(view, NO);
+        Op(s, @"unhook", @{@"id":@"继承布局"}); view.calls = 0; [view layoutSubviews];
+        Check(view.calls == 1 && ![s drainEvents].count, @"继承 v 解除后无事件转发，允许下一次重新安装");
+    }
+    for (NSString *mode in @[@"before", @"after", @"replace"]) {
+        view.text = @"原文"; view.calls = 0;
+        Op(s, @"hook", HookForClass(cls, @"继承入参", @"setText:", @"vo", mode));
+        view.text = @"事件参数"; NSArray *events = [s drainEvents];
+        Check(events.count == 1 && [events[0][@"payload"][@"args"][0] isEqual:@"事件参数"], @"继承 vo 三模式精确排队对象参数");
+        Check([view.text isEqual:[mode isEqual:@"replace"] ? @"原文" : @"事件参数"] && view.calls == ([mode isEqual:@"replace"] ? 0U : 1U), @"继承 setter 三模式保留或抑制父实现");
+        Op(s, @"unhook", @{@"id":@"继承入参"}); view.calls = 0; view.text = @"撤销后";
+        Check(view.calls == 1 && [view.text isEqual:@"撤销后"] && ![s drainEvents].count, @"继承 setter 解除后恢复原调用");
+    }
+    for (NSString *mode in @[@"before", @"after", @"replace"]) {
+        view.text = @"原文"; outside.text = @"外部原文";
+        Op(s, @"hook", HookForClass(cls, @"继承返回", @"text", @"o", mode)); NSString *answer = view.text;
+        Check([mode isEqual:@"replace"] ? answer == nil : [answer isEqual:@"原文"], @"继承 getter 三模式返回父实现或空值");
+        Check([s drainEvents].count == 1, @"继承 getter 三模式只产生一个事件");
+        Check([outside.text isEqual:@"外部原文"] && ![s drainEvents].count, @"继承 getter 不影响根以外实例");
+        Op(s, @"unhook", @{@"id":@"继承返回"});
+        Check([view.text isEqual:@"原文"] && ![s drainEvents].count, @"继承 getter 解除后恢复父实现");
+    }
+    Check(class_getMethodImplementation(APNativeLabelFixture.class, @selector(layoutSubviews)) == parentLayout && class_getMethodImplementation(APNativeLabelFixture.class, @selector(setText:)) == parentSetter && class_getMethodImplementation(APNativeLabelFixture.class, @selector(text)) == parentGetter, @"三种继承签名的安装解除始终不改写父类 IMP");
+    NSDictionary *payload = HookForClass(cls, @"撤销重挂", @"layoutSubviews", @"v", @"after");
+    Op(s, @"hook", payload); [s revoke]; view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 1 && ![s drainEvents].count, @"继承 hook 撤销后无事件转发");
+    APPluginNativeSession *next = Session(view); Op(next, @"hook", payload);
+    [s restore]; view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 1 && [next drainEvents].count == 1, @"旧实例再次恢复不覆盖新实例继承 hook");
+    [next restore]; view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 1 && ![next drainEvents].count, @"新实例停用后继承方法恢复无事件转发");
+}
+static void TestInheritedExternalChange(void) {
+    APNativeHookChild *view = [APNativeHookChild new]; APPluginNativeSession *s = Session(view);
+    SEL selector = @selector(layoutSubviews); Method parent = class_getInstanceMethod(APNativeLabelFixture.class, selector);
+    IMP original = method_getImplementation(parent);
+    NSDictionary *payload = HookForClass(APNativeHookChild.class, @"继承外部", @"layoutSubviews", @"v", @"after");
+    Op(s, @"hook", payload); method_setImplementation(parent, (IMP)ExternalLayout);
+    view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 999 && [s drainEvents].count == 1, @"活动继承槽跟随父类外部替换，不冻结旧 IMP");
+    [s restore]; view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 999 && ![s drainEvents].count, @"停用继承槽继续跟随父类外部替换且无事件");
+    Op(s, @"hook", payload); view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 999 && [s drainEvents].count == 1, @"父类外部替换后仍可重新安装子类局部 hook");
+    Method local = class_getInstanceMethod(APNativeHookChild.class, selector); IMP trampoline = method_getImplementation(local);
+    method_setImplementation(local, (IMP)ExternalLayout); [s restore];
+    Check(method_getImplementation(local) == (IMP)ExternalLayout, @"子类局部实现被外部替换后撤销不得覆盖它");
+    Deny(s, @"hook", payload);
+    method_setImplementation(local, trampoline); method_setImplementation(parent, original);
+    Op(s, @"hook", payload); view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 1 && [s drainEvents].count == 1, @"外部夹具还原后子类局部 hook 可重新安装");
+    [s restore]; view.calls = 0; [view layoutSubviews];
+    Check(view.calls == 1 && ![s drainEvents].count, @"外部替换回归收尾后只调用父类原实现");
+}
 static void TestExternalChange(void) {
     APNativeLabelFixture *view = [APNativeLabelFixture new]; APPluginNativeSession *s = Session(view);
     Method method = class_getInstanceMethod(APNativeLabelFixture.class, @selector(layoutSubviews)); IMP original = method_getImplementation(method);
@@ -109,8 +207,8 @@ static void TestThreadAndPropertyConflict(void) {
     Check(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0, @"后台调用不等待主线程或 JS");
     Check(view.calls == 1 && ![threadSession drainEvents].count, @"非主线程方法保持原调用且不读取 UI"); [threadSession restore];
 }
-static void TestRegistryOrderingAndConcurrency(void) {
-    APNativeLabelFixture *view = [APNativeLabelFixture new]; APPluginNativeHooks *registry = [[APPluginNativeHooks alloc] initWithOwnerToken:@"合成独占令牌"];
+static void TestRegistryOrderingAndConcurrency(Class fixtureClass) {
+    APNativeLabelFixture *view = [fixtureClass new]; APPluginNativeHooks *registry = [[APPluginNativeHooks alloc] initWithOwnerToken:@"合成独占令牌"];
     for (NSString *mode in @[@"before", @"after", @"replace"]) {
         __block NSUInteger atFire = NSNotFound; view.calls = 0; NSError *error;
         Check([registry installID:@"顺序" className:NSStringFromClass(view.class) selector:@"layoutSubviews" mode:mode signature:@"v" filter:^BOOL(id target) { return target == view; } emit:^(__unused NSString *identifier, __unused NSArray *arguments) { atFire = view.calls; } error:&error], @"直接注册表安装成功");
@@ -124,6 +222,6 @@ static void TestRegistryOrderingAndConcurrency(void) {
         [registry restore];
     }
     Check(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0 && view.calls == 10000, @"后台读 IMP 与主线程撤销竞争不悬挂、不释放在途跳板、不吞原调用");
-    APPluginNativeSession *s = Session(view); Op(s, @"hook", Hook(@"清队列", @"layoutSubviews", @"v", @"after")); [view layoutSubviews]; Op(s, @"unhook", @{@"id":@"清队列"}); Check(![s drainEvents].count, @"unhook 清除已排队事件"); [s restore];
+    APPluginNativeSession *s = Session(view); Op(s, @"hook", HookForClass(fixtureClass, @"清队列", @"layoutSubviews", @"v", @"after")); [view layoutSubviews]; Op(s, @"unhook", @{@"id":@"清队列"}); Check(![s drainEvents].count, @"unhook 清除已排队事件"); [s restore];
 }
-int main(void) { @autoreleasepool { TestModes(); TestIsolationAndRollback(); TestExternalChange(); TestThreadAndPropertyConflict(); TestRegistryOrderingAndConcurrency(); printf("原生方法离屏回归通过：%lu 项检查。\n", (unsigned long)checks); return 0; } }
+int main(void) { @autoreleasepool { TestModes(); TestIsolationAndRollback(); TestInheritedSubclassHook(); TestInheritedSignaturesAndReinstall(); TestInheritedExternalChange(); TestExternalChange(); TestThreadAndPropertyConflict(); TestRegistryOrderingAndConcurrency(APNativeLabelFixture.class); TestRegistryOrderingAndConcurrency(APNativeHookChild.class); printf("原生方法离屏回归通过：%lu 项检查。\n", (unsigned long)checks); return 0; } }
