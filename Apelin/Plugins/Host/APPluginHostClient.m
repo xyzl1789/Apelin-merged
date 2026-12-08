@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <os/log.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
@@ -16,6 +17,12 @@
 #include <unistd.h>
 
 NSErrorDomain const APPluginHostErrorDomain = @"com.xyzl.apelin.plugin-host";
+static os_log_t APPluginHostClientLog(void) {
+    static os_log_t log;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ log = os_log_create("wiki.qaq.apelin", "PluginHost"); });
+    return log;
+}
 static BOOL Reject(NSError **error, APPluginHostError code) {
     if (error) {
         NSString *text = @"独立插件宿主通信失败，实例已撤销；没有在主应用中执行。";
@@ -176,7 +183,16 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
     if (!_owned || _pid <= 1) { _fault = APPluginHostExited; return NO; }
     int status; pid_t result;
     do { result = waitpid(_pid, &status, WNOHANG); } while (result < 0 && errno == EINTR);
-    if (result == _pid || (result < 0 && errno == ECHILD)) { _owned = NO; _pid = -1; _fault = APPluginHostExited; return NO; }
+    if (result == _pid) {
+        int exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        int signalNumber = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+        os_log_error(APPluginHostClientLog(), "phase=child-exit exit=%d signal=%d", exitCode, signalNumber);
+        _owned = NO; _pid = -1; _fault = APPluginHostExited; return NO;
+    }
+    if (result < 0 && errno == ECHILD) {
+        os_log_error(APPluginHostClientLog(), "phase=child-already-reaped");
+        _owned = NO; _pid = -1; _fault = APPluginHostExited; return NO;
+    }
     if (result < 0) { _fault = APPluginHostResourceLimit; return NO; }
     typedef int (*Usage)(pid_t, int, rusage_info_t *);
     Usage usage = dlsym(RTLD_DEFAULT, "proc_pid_rusage");
@@ -310,30 +326,57 @@ static bool Guard(void *context) { return [(__bridge APPluginHostClient *)contex
             !APProcessSnapshotHasTrustedExecutable(&own) || !APPluginMainRole(&own) || !bundle ||
             !realpath(bundle.fileSystemRepresentation, canonical) || strcmp(canonical, own.executable)) return Reject(error, APPluginHostIdentity);
         APListener listener;
-        if (!OpenListener(&listener)) { CloseListener(&listener); return Reject(error, APPluginHostTransport); }
+        if (!OpenListener(&listener)) {
+            int failure = errno;
+            os_log_error(APPluginHostClientLog(), "phase=listener-open errno=%d", failure);
+            CloseListener(&listener); return Reject(error, APPluginHostTransport);
+        }
         _started = APPluginMonotonicNS(); uint64_t deadline = _started + 4000000000ull;
         _pid = Spawn(listener.socket, &own); _owned = _pid > 1;
+        if (!_owned) os_log_error(APPluginHostClientLog(), "phase=spawn errno=%d", errno);
+        else os_log(APPluginHostClientLog(), "phase=spawned");
         while (_owned && APPluginMonotonicNS() < deadline && [self ap_guard]) {
             struct pollfd wait = {.fd = listener.socket, .events = POLLIN};
             int result = poll(&wait, 1, 20);
             if (result < 0 && errno == EINTR) continue;
-            if (result < 0) break;
+            if (result < 0) {
+                os_log_error(APPluginHostClientLog(), "phase=listener-poll errno=%d", errno);
+                break;
+            }
             if (!(wait.revents & POLLIN)) continue;
             int connection = accept(listener.socket, NULL, NULL);
-            if (connection < 0) continue;
+            if (connection < 0) {
+                if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+                    os_log_error(APPluginHostClientLog(), "phase=accept errno=%d", errno);
+                continue;
+            }
             APProcessSnapshot peer;
             // 先取内核对端、绑定本次 spawn 的直接子进程，再允许读任何帧。
             if (APProcessPeerRead(connection, &peer) && peer.pid == _pid && APPluginChildRole(&peer) &&
-                APPluginSameExecutable(&own, &peer)) { _child = peer; _fd = connection; break; }
+                APPluginSameExecutable(&own, &peer)) {
+                _child = peer; _fd = connection;
+                os_log(APPluginHostClientLog(), "phase=peer-authenticated");
+                break;
+            }
+            os_log_error(APPluginHostClientLog(), "phase=peer-rejected");
             close(connection);
         }
         CloseListener(&listener);
-        if (_fd < 0 || fcntl(_fd, F_SETFD, FD_CLOEXEC)) { [self ap_stop]; return Reject(error, _fault); }
+        if (_fd < 0) {
+            os_log_error(APPluginHostClientLog(), "phase=accept-timeout child_fault=%ld", (long)_fault);
+            [self ap_stop]; return Reject(error, _fault);
+        }
+        if (fcntl(_fd, F_SETFD, FD_CLOEXEC)) {
+            os_log_error(APPluginHostClientLog(), "phase=connection-cloexec errno=%d", errno);
+            [self ap_stop]; return Reject(error, _fault);
+        }
         NSData *ready = APPluginReceive(_fd, &_child, APPluginReady, 1, 1, deadline, Guard, (__bridge void *)self);
         if (ready.length != 1 || ((const uint8_t *)ready.bytes)[0] != 1) {
             APPluginHostError code = ready.length == 1 ? APPluginHostResourceLimit : _fault;
+            os_log_error(APPluginHostClientLog(), "phase=ready-receive length=%lu fault=%ld errno=%d", (unsigned long)ready.length, (long)code, errno);
             [self ap_stop]; return Reject(error, code);
         }
+        os_log(APPluginHostClientLog(), "phase=ready");
         // 握手期间可能被停用或换包；发出任何源码之前再次复核。
         NSData *bytes = [_store validateRecord:_record error:error] ? LoadBytes(prepared, _record) : nil;
         if (!bytes) { [self ap_stop]; if (!error || !*error) Reject(error, APPluginHostTransport); return NO; }

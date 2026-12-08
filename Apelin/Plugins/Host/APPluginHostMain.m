@@ -4,6 +4,7 @@
 #import "../Storage/APPluginArchive.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <os/log.h>
 #include <poll.h>
 #include <sys/resource.h>
 static BOOL RenewCPUAllowance(void) {
@@ -18,6 +19,13 @@ static BOOL RenewCPUAllowance(void) {
 #include <sys/un.h>
 #include <sysexits.h>
 #include <unistd.h>
+
+static os_log_t APPluginHostMainLog(void) {
+    static os_log_t log;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ log = os_log_create("wiki.qaq.apelin", "PluginHost"); });
+    return log;
+}
 
 static uint32_t ReadLength(const uint8_t *p) {
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
@@ -76,27 +84,47 @@ static bool ParentAlive(void *context) {
 }
 int APPluginHostMain(void) {
     @autoreleasepool {
+        os_log(APPluginHostMainLog(), "phase=entry");
         APProcessSnapshot own, parent;
         if (!APProcessSnapshotRead(getpid(), &own) || !APPluginChildRole(&own) ||
             !APProcessSnapshotRead(getppid(), &parent) || !APPluginMainRole(&parent) ||
-            !APPluginSameExecutable(&own, &parent)) return EX_NOPERM;
+            !APPluginSameExecutable(&own, &parent)) {
+            os_log_error(APPluginHostMainLog(), "phase=identity-rejected errno=%d", errno);
+            return EX_NOPERM;
+        }
+        os_log(APPluginHostMainLog(), "phase=identity-accepted");
         // FD 3 仅发现本次私有端点。socketpair 的内核 peer 可能仍是 spawn 前的父进程，不能用它冒充子角色。
         struct sockaddr_un address = {0}; socklen_t size = sizeof(address);
         int socketType = 0; socklen_t optionSize = sizeof(socketType);
         if (getsockname(3, (struct sockaddr *)&address, &size) || address.sun_family != AF_UNIX ||
             size > sizeof(address) || !memchr(address.sun_path, 0, sizeof(address.sun_path)) || !address.sun_path[0] ||
-            getsockopt(3, SOL_SOCKET, SO_TYPE, &socketType, &optionSize) || optionSize != sizeof(socketType) || socketType != SOCK_STREAM) return EX_NOPERM;
+            getsockopt(3, SOL_SOCKET, SO_TYPE, &socketType, &optionSize) || optionSize != sizeof(socketType) || socketType != SOCK_STREAM) {
+            os_log_error(APPluginHostMainLog(), "phase=listener-fd-invalid errno=%d", errno);
+            return EX_NOPERM;
+        }
         close(3);
         int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-        if (fd < 0) return EX_OSERR;
+        if (fd < 0) {
+            os_log_error(APPluginHostMainLog(), "phase=socket errno=%d", errno);
+            return EX_OSERR;
+        }
         if (fcntl(fd, F_SETFD, FD_CLOEXEC) || connect(fd, (struct sockaddr *)&address, size) ||
-            !APProcessPeerMatches(fd, &parent) || !ParentAlive(&parent)) { close(fd); return EX_NOPERM; }
+            !APProcessPeerMatches(fd, &parent) || !ParentAlive(&parent)) {
+            os_log_error(APPluginHostMainLog(), "phase=connect-or-peer errno=%d", errno);
+            close(fd); return EX_NOPERM;
+        }
+        os_log(APPluginHostMainLog(), "phase=peer-authenticated");
         // 先认证，再收紧可用的进程资源上限；此之前不接收一字节清单／源码。
         bool limited = APPluginApplyResourceLimits(&own);
         uint8_t ready = limited ? 1 : 0;
+        os_log(APPluginHostMainLog(), "phase=resource-limits ok=%d", limited);
         uint64_t deadline = APPluginMonotonicNS() + 4000000000ull;
         if (!APPluginSend(fd, &parent, APPluginReady, 1, [NSData dataWithBytes:&ready length:1], 1,
-                          deadline, ParentAlive, &parent) || !limited) { close(fd); return EX_UNAVAILABLE; }
+                          deadline, ParentAlive, &parent) || !limited) {
+            os_log_error(APPluginHostMainLog(), "phase=ready-send-failed errno=%d", errno);
+            close(fd); return EX_UNAVAILABLE;
+        }
+        os_log(APPluginHostMainLog(), "phase=ready-sent");
         __block uint64_t serviceSequence = 1, turnDeadline = deadline;
         const APProcessSnapshot *servicePeer = &parent;
         id (^service)(NSDictionary *) = ^id(NSDictionary *request) {
@@ -112,11 +140,14 @@ int APPluginHostMain(void) {
         };
         NSData *data = APPluginReceive(fd, &parent, APPluginLoad, 2, APPluginLoadLimit, deadline, ParentAlive, &parent);
         APPluginRuntime *runtime = data ? Load(data, service) : nil;
+        os_log(APPluginHostMainLog(), "phase=load completed=%d", runtime != nil);
         data = nil;
         NSData *loaded = runtime ? APPluginEncodeJSON(@{@"tools": runtime.toolDescriptors, @"hooks": runtime.hookEvents}) : nil;
         if (!loaded || !APPluginSend(fd, &parent, APPluginLoaded, 2, loaded, APPluginJSONLimit, deadline, ParentAlive, &parent)) {
+            os_log_error(APPluginHostMainLog(), "phase=loaded-send-failed errno=%d", errno);
             [runtime stop]; close(fd); return EX_DATAERR;
         }
+        os_log(APPluginHostMainLog(), "phase=loaded-sent");
         uint64_t sequence = 3;
         while (sequence < UINT64_MAX && runtime.isRunning) {
             @autoreleasepool {
