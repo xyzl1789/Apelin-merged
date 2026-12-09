@@ -1186,7 +1186,7 @@ final class ChatController: UIViewController {
             updateMessages(transcript.messages)
             composer.setBusy(isBusy)
             composer.queuePanel.show(transcript.pendingMessages, paused: transcript.pendingPaused,
-                                     held: transcript.pendingHeld, canSteer: summary.isWorking)
+                                     held: transcript.pendingHeld, canSteer: runtime.runsTurn(chat.id))
             // Agent 通过工具写入；先比较文件戳，避免每个流式批次都同步解码待办文件。
             if let sessionID = runtime.records[chat.id]?.sessionID {
                 let todoURL = DataFolder.app.root.appendingPathComponent("Todos.json")
@@ -1240,7 +1240,7 @@ final class ChatController: UIViewController {
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
             if summary.isWorking != chat.isWorking {
                 // the session stopped (or came back) with no event that redraws the request
-                showApproval(summary.isWorking ? messages.first { $0.role.needsApproval } : nil)
+                showApproval(runtime.runsTurn(chat.id) ? messages.first { $0.role.needsApproval } : nil)
                 // 一轮刚结束：这次用掉的额度已经发生，等 5 分钟的自动间隔太慢。
                 if !summary.isWorking {
                     refreshBalancesAfterRun()
@@ -1536,7 +1536,7 @@ final class ChatController: UIViewController {
         }
         updateMessageRuler(visible)
         // a request its stopped session left can no longer be answered
-        showApproval(chat?.isWorking == true ? items.first { $0.role.needsApproval } : nil)
+        showApproval(chat.map { runtime.runsTurn($0.id) } == true ? items.first { $0.role.needsApproval } : nil)
     }
 
     /// 内容变化在一次批次内逐行更新，增删或移动仍交给列表 diff。
@@ -2330,6 +2330,8 @@ extension ChatController: ComposerView.Delegate {
             defer { completion() }
             do {
                 try await sending.value
+            } catch is CancellationError {
+                // Stop 已把原消息撤回并恢复到 composer；无需报为发送失败。
             } catch {
                 presentNotice(title: "Unable to Send Message", message: error.readableMessage)
             }
