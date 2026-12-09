@@ -136,12 +136,12 @@ final class ComposerModelBar: ComposerSectionView {
             btn.removeFromSuperview()
         }
         pluginSlotButtons.removeAll()
-        let items = PluginUISlotManager.shared.snapshot.composerItems
+        let items = LurosPluginUISlotManager.shared.snapshot.composerItems
         for item in items.prefix(4) {
             let btn = PluginComposerSlotButton(item: item)
             btn.tapAction = { [item] in
                 Task { @MainActor in
-                    await PluginUISlotManager.shared.performSlotAction(
+                    await LurosPluginUISlotManager.shared.performSlotAction(
                         pluginID: item.pluginID,
                         surface: "composer",
                         targetID: item.itemID

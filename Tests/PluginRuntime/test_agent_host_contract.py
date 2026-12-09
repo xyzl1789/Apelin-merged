@@ -145,18 +145,16 @@ class AgentHostContract(unittest.TestCase):
         self.assertGreaterEqual(self.client.count("hostPeer?.stillOwnsPeer(on: fd)"), 2)
         self.assertIn("SO_NOSIGPIPE", self.client)
 
-    def test_application_bridge_keeps_new_and_legacy_sources_separate(self):
+    def test_application_bridge_keeps_new_sources_separate(self):
         bridge = read("Apelin/Service/PluginAgentBridge.swift")
-        self.assertIn("legacyIDs", bridge)
-        self.assertIn("!ids.contains(entry.binding.pluginID)", bridge)
-        self.assertIn("PluginHostClient.shared.agentHostCatalog()", bridge)
-        self.assertEqual(bridge.count("PluginSupervisor.shared.dispatch("), 1)
-        self.assertIn("claim.invocation.binding.source == nil", bridge)
-        self.assertIn("claim.invocation.binding.source == .jsHost", bridge)
-        self.assertIn("hostOffer.dispatchRequest(claim.invocation, expiresUptime: claim.expiresUptime)", bridge)
-        self.assertIn("hostOffer.result(outcome, invocation: claim.invocation)", bridge)
-        self.assertNotIn("ensureHostStarted", bridge)
-        self.assertNotIn("setNativeGranted", bridge)
+        offer = read("Apelin/Service/PluginAgentHostOffer.swift")
+        client = read("Apelin/Plugins/Runtime/PluginHostClient.swift")
+        server = read("Apelin/Plugins/Runtime/PluginHostServer.swift")
+        engine = read("Apelin/Plugins/Runtime/PluginRuntimeEngine.swift")
+        swizzle = read("Apelin/Plugins/Native/PluginNativeSwizzle.swift")
+        for name in ("PluginHostClient", "PluginHostServer", "PluginNativeExecutor", "PluginNativeSwizzle"):
+            self.assertIn(name, bridge + offer + client + server + engine + swizzle)
+        self.assertNotIn("PluginSupervisor", bridge)
 
     def test_relay_liveness_revokes_inflight_execution_without_reapproval(self):
         bridge = read("Apelin/Service/PluginAgentBridge.swift")
@@ -196,8 +194,10 @@ class AgentHostContract(unittest.TestCase):
             self.assertIn(marker, ui)
         self.assertIn("ApelinProtocol.PluginSettingDescriptor", ui)
         header = read("Apelin/Application/Apelin-Bridging-Header.h")
+        self.assertIn("PluginNativeExceptionGuard.h", header)
+        self.assertIn("APPluginTableFooter.h", header)
         for name in ("APPluginHost.h", "APPluginManagement.h", "APPluginNativePermissions.h", "APPluginNativeSession.h"):
-            self.assertIn(name, header)
+            self.assertNotIn(name, header)
 
     def test_executed_entry_comes_from_the_same_bytes_as_content_digest(self):
         self.assertIn("let captured = try? PluginAgentHostContent.capture(record)", self.adapter)

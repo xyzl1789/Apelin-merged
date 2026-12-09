@@ -212,38 +212,20 @@ bash "$root/Scripts/test-pet-pack-store.sh"
 bash "$root/Scripts/test-pet-store.sh"
 bash "$root/Scripts/test-pet-official-pack.sh"
 bash "$root/Scripts/test-pet-task-semantics.sh"
-# 新旧UI分别保留，先检查来源与类型隔离；旧安全契约仍完整运行。
+# 旧插件系统已移除；只运行新版宿主实例合同。
 python3 -I -B "$root/Tests/PluginRuntime/test_ui_coexistence_contract.py"
-# 仅封闭计算核心；不启动真实插件宿主或连接生产工具／审批。
-python3 -I -B "$root/Tests/PluginRuntime/test_contract.py"
-python3 -I -B "$root/Tests/PluginRuntime/test_agent_bridge_contract.py"
-# 新宿主精确实例 RPC；与上面的旧封闭核心契约并列，不能互相替代。
 python3 -I -B "$root/Tests/PluginRuntime/test_agent_host_contract.py"
 # 反向执行器：源码合同不冒充运行；下面两项直接编译生产连接与桥接对象。
 python3 -I -B "$root/Tests/PluginRuntime/test_executor_connection_contract.py"
 bash "$root/Scripts/test-plugin-executor-connection.sh"
 bash "$root/Scripts/test-plugin-reverse-bridge.sh" "$modules"
-# 直接编译生产JS目录映射器，原审核记录与新内容身份不能互相代换。
+# 直接编译生产JS目录映射器与新版Agent宿主桥。
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
     -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
     "$root/Apelin/Service/PluginAgentHostOffer.swift" \
     "$root/Tests/PluginRuntime/AgentHostOfferCheck.swift" -o "$work/plugin-agent-host-offer"
 "$work/plugin-agent-host-offer"
-bash "$root/Scripts/test-plugin-runtime-core.sh"
-bash "$root/Scripts/test-plugin-ui.sh"
 bash "$root/Scripts/test-plugin-table-footer.sh"
-bash "$root/Scripts/test-plugin-native-values.sh"
-bash "$root/Scripts/test-plugin-native-session.sh"
-bash "$root/Scripts/test-plugin-native-permissions.sh"
-bash "$root/Scripts/test-plugin-management-support.sh"
-bash "$root/Scripts/test-plugin-catalog-policy.sh"
-python3 -I -B "$root/Tests/PluginRuntime/test_ui_contract.py"
-python3 -I -B "$root/Tests/PluginRuntime/test_native_coordinator.py" --parse-swift
-# 只检查固定字节及授权事务，不执行插件或建立生产端点。
-bash "$root/Scripts/test-plugin-store.sh"
-bash "$root/Scripts/test-plugin-host.sh"
-# 人工管理不赋权启动；同时检查一次性确认桥接与跨暂停点维护模型。
-bash "$root/Scripts/test-plugin-management.sh"
 xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -std=c11 -O2 -Wall -Wextra -Werror \
     -c "$root/Shared/ProcessIdentity/ProcessIdentity.c" -o "$work/pet-process-identity.o"
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \

@@ -17,7 +17,6 @@ class AppExitRuleTests(unittest.TestCase):
         source = "\n".join(
             (
                 "exit(PetHUDHost.run(interactive: interactive, instance: instance))",
-                "exit(APPluginHostMain())",
                 "exit(EX_USAGE)",
             )
         )

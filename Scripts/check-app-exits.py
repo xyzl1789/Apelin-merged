@@ -20,7 +20,6 @@ APP_MAIN = "Apelin/main.swift"
 ALLOWED_CHILD_EXITS = frozenset(
     {
         "exit(PetHUDHost.run(interactive: interactive, instance: instance))",
-        "exit(APPluginHostMain())",
         "exit(EX_USAGE)",
     }
 )

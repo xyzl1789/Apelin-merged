@@ -24,6 +24,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         // before anything reads the data folder
         let recovered = DataFolder.container.flatMap { ContainerDataFolder.recover(from: $0, into: .app) }
+        LegacyPluginDataCleanup.remove()
         AppJournal.start()
         if let recovered {
             AppJournal.note(recovered)
@@ -32,8 +33,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         EnabledModels.forgetRetiredProviders()
         ForegroundBackground.start()
         Task { await PetHUDSupervisor.shared.start() }
-        PluginUISlotManager.shared.start()
-        Task { await PluginSupervisor.shared.startMonitoring() }
         LurosPluginUISlotManager.shared.start()
         Task { await PluginHostClient.shared.ensureHostStarted(forceStart: false) }
         Task { await PluginAgentBridge.shared.start() }

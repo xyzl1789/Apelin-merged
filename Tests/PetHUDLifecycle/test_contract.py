@@ -175,10 +175,10 @@ class PetBoundary(unittest.TestCase):
         self.assertEqual(main.count("UIApplicationMain("), 1)
         self.assertIn("exit(PetHUDHost.run(interactive: interactive, instance: instance))", main)
         self.assertIn("case .pluginHost:", main)
-        self.assertIn("exit(APPluginHostMain())", main)
+        self.assertIn("PluginHostServer().runForever()", main)
         plugin = main[main.index("case .pluginHost:"):main.index("case .invalid:")]
         self.assertNotIn("UIApplicationMain", plugin)
-        self.assertIn("APPluginApplyIsolation(&own)", read("Apelin/Plugins/Host/APPluginHostMain.m"))
+        self.assertNotIn("APPluginHostMain", main)
         self.assertNotIn('arguments.contains("--pet-', main)
 
     def test_hud_cold_entry_enters_main_actor_synchronously(self):
@@ -371,7 +371,8 @@ class PetBoundary(unittest.TestCase):
 
     def test_hud_headers_are_not_resources_and_bridge_is_app_only(self):
         project = read("Apelin.xcodeproj/project.pbxproj")
-        self.assertEqual(project.count('SWIFT_OBJC_BRIDGING_HEADER = "Apelin/PetHUD/ApelinPetHUD-Bridging-Header.h";'), 2)
+        self.assertEqual(project.count('SWIFT_OBJC_BRIDGING_HEADER = "Apelin/Application/Apelin-Bridging-Header.h";'), 2)
+        self.assertNotIn('SWIFT_OBJC_BRIDGING_HEADER = "Apelin/PetHUD/ApelinPetHUD-Bridging-Header.h";', project)
         for path in (ROOT / "Apelin/PetHUD").glob("*.h"):
             self.assertIn(f"PetHUD/{path.name},", project)
 

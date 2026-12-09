@@ -317,7 +317,6 @@ final class RootInterfaceController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        PluginNativeCoordinator.shared.registerRoot(view)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleCreatorPrompt(_:)),

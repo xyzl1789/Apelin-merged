@@ -28,31 +28,19 @@ actor PluginAgentBridge {
     }
     private init() {}
 
-    /// 旧运行实例不迁移、不被同 ID 新插件覆盖；新来源只读独立宿主，不启动或回退执行。
+    /// 新版来源只读独立 JS 宿主，不启动或回退旧插件实例。
     private func runningSnapshot() async -> RunningSnapshot {
-        let legacy = await PluginSupervisor.shared.runningInstances()
-        let legacyIDs = Set(legacy.map { $0.binding.pluginID })
         var offers: [AgentPluginBinding: PluginAgentHostOffer] = [:]
         if let catalog = try? await PluginHostClient.shared.agentHostCatalog() {
-            var ids = legacyIDs
             for entry in catalog {
-                guard !ids.contains(entry.binding.pluginID), let offer = try? PluginAgentHostOffer(entry) else { continue }
-                ids.insert(entry.binding.pluginID)
+                guard let offer = try? PluginAgentHostOffer(entry) else { continue }
                 offers[offer.instance.binding] = offer
             }
         }
-        // 不截取目录后把另一批插件静默代换成已批准实例；原四实例预算仍为硬门禁。
-        if legacy.count + offers.count > 4 { offers.removeAll() }
         let ordered = offers.values.sorted { $0.instance.binding.pluginID < $1.instance.binding.pluginID }
-        let instances = legacy + ordered.map(\.instance)
-        var actions: [AgentPluginPetAction] = []
-        for item in await PluginSupervisor.shared.petActions() {
-            let action = AgentPluginPetAction(binding: item.binding, identifier: item.identifier, title: item.title)
-            if instances.contains(where: { $0.binding == item.binding }), (try? action.validate()) != nil { actions.append(action) }
-        }
-        actions.append(contentsOf: ordered.flatMap(\.petActions))
-        if actions.count > 4 { actions.removeAll() }
-        return RunningSnapshot(instances: instances, offers: offers, actions: actions)
+        let instances = ordered.map(\.instance)
+        let actions = ordered.flatMap(\.petActions).prefix(4)
+        return RunningSnapshot(instances: instances, offers: offers, actions: Array(actions))
     }
 
     func start() {
@@ -199,21 +187,15 @@ actor PluginAgentBridge {
             try Task.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
             let text: String?
-            if let hostOffer {
-                guard claim.action.binding.source == .jsHost, hostOffers[claim.action.binding]?.entry == hostOffer.entry,
-                      hostOffer.petActions.contains(claim.action) else { throw AgentPluginWire.invalid }
-                let request = PluginAgentHostDispatchRequest(invocationID: claim.claimID, binding: hostOffer.entry.binding,
-                    kind: .petAction, member: claim.action.identifier, arguments: .object([:]), expiresUptime: claim.expiresUptime)
-                let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
-                guard hostOffers[claim.action.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
-                text = outcome.petText
-            } else {
-                guard claim.action.binding.source == nil,
-                      await PluginSupervisor.shared.petActions().contains(where: {
-                          $0.binding == claim.action.binding && $0.identifier == claim.action.identifier && $0.title == claim.action.title
-                      }) else { throw AgentPluginWire.invalid }
-                text = try await PluginSupervisor.shared.invokePetAction(claim.action.binding, identifier: claim.action.identifier)
-            }
+            guard let hostOffer,
+                  claim.action.binding.source == .jsHost,
+                  hostOffers[claim.action.binding]?.entry == hostOffer.entry,
+                  hostOffer.petActions.contains(claim.action) else { throw AgentPluginWire.invalid }
+            let request = PluginAgentHostDispatchRequest(invocationID: claim.claimID, binding: hostOffer.entry.binding,
+                kind: .petAction, member: claim.action.identifier, arguments: .object([:]), expiresUptime: claim.expiresUptime)
+            let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
+            guard hostOffers[claim.action.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+            text = outcome.petText
             try Task.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
             // 有文案时必须经过原认证气泡链；超出信封明确失败，不截断也不伪报已经显示。
@@ -231,18 +213,14 @@ actor PluginAgentBridge {
         do {
             try Task.checkCancellation()
             let result: String
-            if let hostOffer {
-                guard claim.invocation.binding.source == .jsHost,
-                      hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
-                let request = try hostOffer.dispatchRequest(claim.invocation, expiresUptime: claim.expiresUptime)
-                let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
-                try Task.checkCancellation()
-                guard hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
-                result = try hostOffer.result(outcome, invocation: claim.invocation)
-            } else {
-                guard claim.invocation.binding.source == nil else { throw AgentPluginWire.invalid }
-                result = try await PluginSupervisor.shared.dispatch(claim.invocation, expiresUptime: claim.expiresUptime)
-            }
+            guard let hostOffer,
+                  claim.invocation.binding.source == .jsHost,
+                  hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+            let request = try hostOffer.dispatchRequest(claim.invocation, expiresUptime: claim.expiresUptime)
+            let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
+            try Task.checkCancellation()
+            guard hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+            result = try hostOffer.result(outcome, invocation: claim.invocation)
             try Task.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
             response = .init(epoch: epoch, claim: claim, resultJSON: result, failure: nil)

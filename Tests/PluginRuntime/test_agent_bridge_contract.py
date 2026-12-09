@@ -20,7 +20,6 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
         cls.runner = read(P + "Tools/ToolRunner+Plugins.swift")
         cls.tools = read(P + "Tools/ToolRunner.swift")
         cls.session = read(P + "Session/AgentSession.swift")
-        cls.supervisor = read("Apelin/Service/PluginSupervisor.swift")
         cls.bridge = read("Apelin/Service/PluginAgentBridge.swift")
 
     def test_closed_four_operations_have_typed_routing(self):
@@ -88,24 +87,31 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
             self.assertIn(text, self.relay)
         self.assertGreaterEqual(read("Apelind/Dispatch/AgentHandler.swift").count("host.pluginRelay.cancel(sessionID:"), 2)
 
-    def test_only_manual_running_instances_are_exposed(self):
-        block = self.supervisor.split("func runningInstances()")[1].split("func dispatch(")[0]
-        self.assertIn("entry.phase == .running", block)
-        self.assertIn("!maintenance.contains(identifier)", block)
-        for text in ("readListing", "snapshot(identifier", "start(", "APPluginRuntime"):
-            self.assertNotIn(text, block)
+    def test_only_current_host_instances_are_exposed(self):
+        bridge = self.bridge
+        self.assertIn("PluginHostClient.shared.agentHostCatalog()", bridge)
+        self.assertIn("PluginAgentHostOffer", bridge)
+        self.assertIn("source == .jsHost", bridge)
+        for text in ("readListing", "snapshot(identifier", "PluginSupervisor", "APPluginRuntime"):
+            self.assertNotIn(text, bridge)
 
     def test_real_instance_ticket_and_expiry_are_checked_at_io(self):
-        for text in ("instanceID: ticket", "try snapshot.contains(invocation)", "ticket == invocation.binding.instanceID", "try invocation.result(result)"):
-            self.assertIn(text, self.supervisor)
-        self.assertGreaterEqual(self.supervisor.count("systemUptime < expiresUptime"), 2)
+        bridge = self.bridge
+        for text in ("hostOffers[claim.invocation.binding]?.entry == hostOffer.entry",
+                     "hostOffers[claim.action.binding]?.entry == hostOffer.entry",
+                     "ProcessInfo.processInfo.systemUptime < claim.expiresUptime",
+                     "dispatchAgentHost(request)"):
+            self.assertIn(text, bridge)
 
     def test_bridge_never_replays_history_or_retries_execution(self):
+        bridge = self.bridge
         for text in ("agentAttach", "events.jsonl", "readListing", "agentApprove", "agentAbort", ".start(record", "UserDefaults"):
-            self.assertNotIn(text, self.bridge)
-        self.assertEqual(self.bridge.count("PluginSupervisor.shared.dispatch("), 1)
-        self.assertIn("sequence += 1", self.bridge)
-        self.assertIn("expiresUptime: claim.expiresUptime", self.bridge)
+            self.assertNotIn(text, bridge)
+        self.assertIn("PluginHostClient.shared.agentHostCatalog()", bridge)
+        self.assertIn("PluginHostClient.shared.dispatchAgentHost", bridge)
+        self.assertIn("sequence += 1", bridge)
+        self.assertIn("expiresUptime: claim.expiresUptime", bridge)
+        self.assertNotIn("PluginSupervisor", bridge)
 
     def test_plan_cannot_run_plugins_or_hooks(self):
         self.assertGreaterEqual(self.runner.count("currentRunMode != .plan"), 4)

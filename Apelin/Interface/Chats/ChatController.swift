@@ -239,7 +239,7 @@ final class ChatController: UIViewController {
                     var payload: [String: JSONValue] = [:]
                     payload["chatID"] = .string(chat.id.uuidString)
                     if let project = chat.projectName { payload["project"] = .string(project) }
-                    items = PluginUISlotManager.shared.applyMenuMutations(
+                    items = LurosPluginUISlotManager.shared.applyMenuMutations(
                         slot: "chat.more", to: items, from: self, contextPayload: payload
                     )
                     completion(items)
@@ -390,7 +390,7 @@ final class ChatController: UIViewController {
         pluginBannerView.isHidden = true
         pluginBannerView.onAction = { [weak self] item in
             Task { @MainActor in
-                await PluginUISlotManager.shared.performSlotAction(
+                await LurosPluginUISlotManager.shared.performSlotAction(
                     pluginID: item.pluginID,
                     surface: "banner",
                     targetID: item.bannerID,
@@ -1372,7 +1372,7 @@ final class ChatController: UIViewController {
     }
 
     @objc private func refreshPluginBanners() {
-        let banner = PluginUISlotManager.shared.snapshot.banners.first
+        let banner = LurosPluginUISlotManager.shared.snapshot.banners.first
         pluginBannerView.configure(with: banner)
     }
 
@@ -2322,7 +2322,7 @@ extension ChatController: ComposerView.Delegate {
                     }
                 }
                 Task { @MainActor [weak self] in
-                    await PluginUISlotManager.shared.performSlotAction(
+                    await LurosPluginUISlotManager.shared.performSlotAction(
                         pluginID: item.pluginID,
                         surface: "command",
                         targetID: item.name,
@@ -2879,7 +2879,7 @@ extension ChatController {
                 destructive: true,
             ) { [weak self] in self?.confirmDelete(message, messageID: messageID, reply: reply) })
         }
-        actions.append(contentsOf: PluginUISlotManager.shared.messageSheetActions(for: message, from: self))
+        actions.append(contentsOf: LurosPluginUISlotManager.shared.messageSheetActions(for: message, from: self))
         guard !actions.isEmpty else { return }
         let sheet = MessageActionSheet(title: String(localized: "More"), preview: preview(of: message), actions: actions)
         MessageActionSheet.present(sheet, from: self)

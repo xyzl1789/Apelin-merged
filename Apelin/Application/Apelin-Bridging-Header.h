@@ -8,9 +8,3 @@
 #import "PetHUDProcessExecutor.h"
 #import "../Plugins/Native/PluginNativeExceptionGuard.h"
 #import "../Interface/Plugins/APPluginTableFooter.h"
-// 旧记录、授权及手动运行实例仍独立保留，不把其声明误删为隐式迁移。
-#import "../Plugins/Host/APPluginHost.h"
-#import "../Plugins/Management/APPluginManagement.h"
-#import "../Plugins/Native/APPluginNativePermissions.h"
-#import "../Plugins/Native/APPluginNativePolicy.h"
-#import "../Plugins/Native/APPluginNativeSession.h"

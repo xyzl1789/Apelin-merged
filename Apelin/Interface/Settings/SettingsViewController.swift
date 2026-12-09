@@ -53,9 +53,7 @@ final class SettingsViewController: TableController {
         case storage
         /// Settings ▸ Plugins: the WeChat ClawBot channel.
         case weChat
-        /// 本机 JS 计算插件，与微信渠道和开发扩展分开。
-        case jsPlugins
-        /// 固定上游插件管理入口，与旧人工审核插件分别管理。
+        /// 固定上游插件管理入口。
         case lurosPlugins
         case foregroundBackground
         case petHUD
@@ -76,7 +74,6 @@ final class SettingsViewController: TableController {
             case .checkIn: "checkIn"
             case .memories: "memories"
             case .skills: "skills"
-            case .jsPlugins: nil
             case .lurosPlugins: "plugins"
             case .toolchain: "toolchain"
             case .sdks: "sdks"
@@ -156,11 +153,6 @@ final class SettingsViewController: TableController {
     /// Whether the WeChat channel is on, as the background service has it.
     @objc private dynamic var channelSummary: String?
     private var loader: Task<Void, Never>?
-    private var legacyPluginFooter: UIView?
-    private var pluginSummary: String? {
-        let enabledCount = PluginStore.shared.installedPlugins().filter(\.enabled).count
-        return enabledCount > 0 ? enabledCount.formatted() : nil
-    }
 
     init() {
         super.init(style: .insetGrouped)
@@ -173,7 +165,6 @@ final class SettingsViewController: TableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        APPluginTableFooter.manage(tableView)
         title = String(localized: "Settings")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.rightBarButtonItem = UIBarButtonItem(
@@ -199,63 +190,15 @@ final class SettingsViewController: TableController {
         ).then { $0.accessibilityLabel = String(localized: "More") }
         updateRows()
         NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .apelinPluginUISlotsDidChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .apelinPluginsDidChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginFooter), name: .apelinPluginUIChanged, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginFooter), name: UIContentSizeCategory.didChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(updateRows),
-            name: .checkInChanged,
-            object: nil,
-        )
+        NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .checkInChanged, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        PluginGlobalUIEngine.shared.attach(self)
-        reloadPluginFooter()
         dataSource.beginLoad()
         updateRows()
         loadMemorySummary()
         loadChannelSummary()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        APPluginTableFooter.layout(in: tableView)
-    }
-
-    @objc(apelin_reloadPluginFooter) private dynamic func reloadPluginFooter() {
-        guard isViewLoaded else { return }
-        let items = PluginUISlotManager.shared.items("settings")
-        guard !items.isEmpty else {
-            legacyPluginFooter = nil
-            APPluginTableFooter.setLegacy(nil, in: tableView)
-            return
-        }
-        let footer = UIView()
-        let rows = UIStackView()
-        rows.axis = .vertical
-        rows.spacing = 10
-        rows.translatesAutoresizingMaskIntoConstraints = false
-        let title = UILabel()
-        title.text = "插件自述设置（不替代应用设置）"
-        title.font = .preferredFont(forTextStyle: .footnote)
-        title.adjustsFontForContentSizeCategory = true
-        title.numberOfLines = 0
-        rows.addArrangedSubview(title)
-        for (instance, item) in items {
-            rows.addArrangedSubview(PluginUIControlRow(instance: instance, item: item))
-        }
-        footer.addSubview(rows)
-        NSLayoutConstraint.activate([
-            rows.topAnchor.constraint(equalTo: footer.topAnchor, constant: 16),
-            rows.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -16),
-            rows.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16),
-            rows.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -16),
-        ])
-        legacyPluginFooter = footer
-        APPluginTableFooter.setLegacy(footer, in: tableView)
     }
 
     /// The channel's switch, read from the service that holds it: the page
@@ -272,7 +215,7 @@ final class SettingsViewController: TableController {
     private func rows(in section: Section) -> [Row] {
         let base: [Row] = switch section {
         case .chat: [.preferences]
-        case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills, .lurosPlugins, .jsPlugins]
+        case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills, .lurosPlugins]
         case .environment: [.toolchain, .sdks, .apps, .templates]
         case .other: [.storage, .git, .weChat, .foregroundBackground, .petHUD]
         case .about: [.about]
@@ -284,7 +227,6 @@ final class SettingsViewController: TableController {
                 .compactMap { $0.targetRow?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         )
         var filtered = base.filter { row in
-            if row == .jsPlugins || row == .lurosPlugins { return true }
             guard let key = row.slotKey?.lowercased() else { return true }
             return !hiddenKeys.contains(key)
         }
@@ -424,9 +366,6 @@ final class SettingsViewController: TableController {
         case .petHUD:
             content.text = String(localized: "桌宠", table: "PetHUD")
             content.leadingGlyph(.petHUD)
-        case .jsPlugins:
-            content.text = "旧版插件"
-            content.leadingGlyph(.plugins)
         case .lurosPlugins:
             content.text = String(localized: "Plugins")
             content.leadingGlyph(.plugins)
@@ -487,7 +426,6 @@ final class SettingsViewController: TableController {
         case .foregroundBackground: page = ForegroundBackgroundController()
         case .petHUD: page = PetHUDSettingsController()
         case .weChat: page = ChannelController()
-        case .jsPlugins: page = PluginManagerController()
         case .lurosPlugins: page = PluginsController()
         case .git: page = GitSettingsController()
         case .about: page = AboutController()
