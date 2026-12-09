@@ -78,6 +78,38 @@ func checkPendingQueuePresentation() {
     let unsent = ComposerDraft(text: "Not accepted", attachments: [file])
     record.submit(unsent)
     precondition(record.takeBack(unsent) && record.draft.attachments == [file])
+
+    // From Send, a message to an idle chat shows its working turn and
+    // Thinking… before the host opens or echoes it, for every input kind.
+    let optimisticDrafts = [
+        ComposerDraft(text: "Plain text"),
+        ComposerDraft(attachments: [ComposerAttachment(name: "photo.png", data: Data([1]), isImage: true)]),
+        ComposerDraft(attachments: [file]),
+    ]
+    for draft in optimisticDrafts {
+        let optimistic = ChatTranscript(events: [], sending: [draft]) { _ in nil }
+        precondition(optimistic.messages.first?.id == draft.id)
+        guard let header = optimistic.messages.first(where: { if case .turn = $0.role { return true }; return false }),
+              let thought = optimistic.messages.first(where: { $0.role.isThinking })
+        else { preconditionFailure("an idle chat shows a turn header and Thinking… at Send") }
+        precondition(header.turnMessageID == draft.id)
+        let rebuilt = ChatTranscript(events: [], sending: [draft]) { _ in nil }
+        precondition(rebuilt.messages.first(where: { $0.role.isThinking })?.id == thought.id,
+                     "the placeholder has a stable draft-derived id")
+        precondition(optimistic.messages.firstIndex(where: { $0.id == header.id })! > 0)
+    }
+
+    let plain = optimisticDrafts[0]
+    let echoedTurn = TaskEvent(seq: EventSeq(1), kind: "prompt", payload: .object([
+        "id": .string(plain.id.uuidString), "text": .string(plain.text),
+    ]))
+    let beforeEcho = ChatTranscript(events: [], sending: [plain]) { _ in nil }
+    let afterEcho = ChatTranscript(events: [echoedTurn], sending: [plain]) { _ in nil }
+    let optimisticHeaderID = beforeEcho.messages.first { if case .turn = $0.role { return true }; return false }?.id
+    let echoedHeaderID = afterEcho.messages.first { if case .turn = $0.role { return true }; return false }?.id
+    precondition(optimisticHeaderID == echoedHeaderID, "the host echo takes the optimistic turn header's id")
+    print("ok: text, image and file sends show a stable working turn before the host answers")
+
     let taken = TaskEvent(seq: EventSeq(9), kind: "prompt", payload: .object([
         "id": .string(a.uuidString), "text": .string("A")
     ]))

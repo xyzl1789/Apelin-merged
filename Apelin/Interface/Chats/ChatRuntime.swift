@@ -49,6 +49,8 @@ final class ChatRuntime {
     /// in front (`watchHostRuns`).
     private var runReconcile: Task<Void, Never>?
     private var opening: [UUID: Task<AgentOpenResponse, Error>] = [:]
+    /// 提交后、host 回执前仍在途的发送；Stop 可先撤回草稿，不必等网络请求返回。
+    private var pendingSends: [PendingSend] = []
     /// 由草稿触发、仍在进行的会话预热。它不创建第二个打开请求，
     /// 用户点击发送时会等待同一次打开完成。
     private var prewarming: Set<UUID> = []
@@ -355,10 +357,11 @@ final class ChatRuntime {
                 // nothing left to stop — is what not reading them leaves.
                 follow(record.summary.id, task: session.task)
                 if session.state.isTerminal {
+                    let sending = records[record.summary.id]?.isSending == true
                     if records[record.summary.id]?.run != .ended
-                        || records[record.summary.id]?.summary.isWorking == true
+                        || records[record.summary.id]?.summary.isWorking != sending
                     {
-                        records[record.summary.id]?.summary.isWorking = false
+                        records[record.summary.id]?.summary.isWorking = sending
                         records[record.summary.id]?.run = .ended
                         changedIDs.append(record.summary.id)
                     }
@@ -374,6 +377,16 @@ final class ChatRuntime {
                     // with nothing to stop.
                     records[record.summary.id]?.run = .running
                     records[record.summary.id]?.summary.isWorking = true
+                    changedIDs.append(record.summary.id)
+                }
+            } else if records[record.summary.id]?.isSending == true {
+                // 打开请求失败或旧 session 已消失时，新消息仍在独立发送事务中；
+                // 不能让对账把它提前清成空闲。
+                if records[record.summary.id]?.summary.isWorking != true
+                    || records[record.summary.id]?.run != .ended
+                {
+                    records[record.summary.id]?.summary.isWorking = true
+                    records[record.summary.id]?.run = .ended
                     changedIDs.append(record.summary.id)
                 }
             } else if record.summary.isWorking || record.run == .running || record.run == .stopping {
@@ -1163,20 +1176,31 @@ final class ChatRuntime {
         // 就不能在下次选择时被当成新候选切回来（A→B→A 来回切）。
         autoSwitchTried[id] = selection.map { [Self.candidateKey($0)] } ?? []
         records[id]?.submit(draft)
+        records[id]?.summary.isWorking = true
+        let pending = PendingSend(chat: id, draft: draft.id)
+        pendingSends.append(pending)
         changed(id)
-        return Task {
+        // 发送任务独立走到自己的边界；Stop 可立即撤回等待者。
+        Task {
             do {
-                try await send(draft, to: id, selection: selection)
-                // 请求已被收下，从这一刻起等对方开口：对端不回话也算一种失败。
-                watchForStall(in: id, draft: draft, selection: selection)
+                try await send(draft, to: id, selection: selection, pending: pending)
+                if !pending.isWithdrawn {
+                    // 请求已被收下，从这一刻起等对方开口：对端不回话也算一种失败。
+                    watchForStall(in: id, draft: draft, selection: selection)
+                }
+                pending.end(.success(()))
             } catch {
-                takeBack(draft, from: id)
-                // 发送本身失败（连不上、被拒、额度不足）：草稿已经退回输入框，
-                // 但仍然值得换一个模型再试一次，否则这条判据等于不存在。
-                recoverFromFailure(of: draft, in: id, error: error, selection: selection)
-                throw error
+                if !pending.isWithdrawn {
+                    takeBack(draft, from: id)
+                    // 发送本身失败（连不上、被拒、额度不足）：草稿已经退回输入框，
+                    // 但仍然值得换一个模型再试一次，否则这条判据等于不存在。
+                    recoverFromFailure(of: draft, in: id, error: error, selection: selection)
+                }
+                pending.end(.failure(error))
             }
+            pendingSends.removeAll { $0 === pending }
         }
+        return Task { try await pending.value() }
     }
 
     /// 发送直接抛错时的自动恢复。只对 `switchableReasons` 与超时起作用，且
@@ -1231,13 +1255,21 @@ final class ChatRuntime {
         guard let draft = records[id]?.draft, ids.contains(draft.id) else { return }
         guard !Task.isCancelled, records[id] != nil else { return }
         records[id]?.submit(draft)
+        records[id]?.summary.isWorking = true
+        let pending = PendingSend(chat: id, draft: draft.id)
+        pendingSends.append(pending)
         changed(id)
         do {
-            try await send(draft, to: id, selection: selection)
-            watchForStall(in: id, draft: draft, selection: selection)
+            try await send(draft, to: id, selection: selection, pending: pending)
+            if !pending.isWithdrawn {
+                watchForStall(in: id, draft: draft, selection: selection)
+            }
+            pending.end(.success(()))
         } catch {
-            takeBack(draft, from: id)
+            if !pending.isWithdrawn { takeBack(draft, from: id) }
+            pending.end(.failure(error))
         }
+        pendingSends.removeAll { $0 === pending }
     }
 
     /// 等对端开口的看门狗。请求收下后 `follow` 才开始读事件；如果一直没有
@@ -1283,14 +1315,37 @@ final class ChatRuntime {
     /// A send that failed: its row goes, and its draft returns to an empty
     /// composer (`ChatRecord.takeBack`).
     private func takeBack(_ draft: ComposerDraft, from id: UUID) {
-        guard let restored = records[id]?.takeBack(draft) else { return }
+        guard records[id] != nil else { return }
+        let restored = records[id]?.takeBack(draft) ?? false
+        records[id]?.summary.isWorking = works(id)
         changed(id)
         if restored {
             onDraftRestored?(id)
         }
     }
 
-    private func send(_ draft: ComposerDraft, to id: UUID, selection: ComposerModelSelection?) async throws {
+    /// 会话是否应显示工作中：发送在途，或当前跟随的任务仍在执行/压缩。
+    private func works(_ id: UUID) -> Bool {
+        guard let record = records[id] else { return false }
+        if record.isSending { return true }
+        guard readers[id] != nil else { return false }
+        let current = transcript(id)
+        return current.isWorking || current.isCompacting
+    }
+
+    /// 此会话是否真的已有运行中的 host turn（与尚未确认的发送区分）。
+    func runsTurn(_ id: UUID) -> Bool {
+        guard records[id]?.summary.isWorking == true, readers[id] != nil else { return false }
+        let current = transcript(id)
+        return current.isWorking || current.isCompacting
+    }
+
+    private func send(
+        _ draft: ComposerDraft,
+        to id: UUID,
+        selection: ComposerModelSelection?,
+        pending: PendingSend,
+    ) async throws {
         guard records[id] != nil else { return }
         // 新会话的首条纯文本可以随打开请求直接送入 worker，避免先等会话初始化
         // 再额外发起第二个请求。若草稿触发的预热已到达 host，则必须在打开完成后
@@ -1305,6 +1360,14 @@ final class ChatRuntime {
             messageID: inlinePrompt == nil ? nil : draft.id,
         )
         guard records[id] != nil else { return }
+        guard !pending.isWithdrawn else {
+            // 新会话的纯文本可能已随 open 一并发给 worker；Stop 在 open 期间发生时，
+            // 必须在拿到 sessionID 后补发 abort，其他请求则根本不再递交。
+            if inlinePrompt != nil {
+                try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
+            }
+            throw CancellationError()
+        }
         var descriptors: [OwnedDescriptor] = []
         var inputs: [AgentInputAttachment] = []
         // only attachments need the disk: text still goes out when it is full
@@ -1359,6 +1422,11 @@ final class ChatRuntime {
                 descriptors: descriptors,
             )
         }
+        guard !pending.isWithdrawn else {
+            // Stop 可能和 host 接收消息竞速；若消息已收下，确保该 turn 也被停掉。
+            try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
+            throw CancellationError()
+        }
         records[id]?.summary.nameAfterFirstMessage(text: draft.text, attachmentName: draft.attachments.first?.name)
         changed(id)
     }
@@ -1412,6 +1480,12 @@ final class ChatRuntime {
         // 都以此判断这一轮还有没有恢复资格。
         autoRecovered.insert(id)
         autoSwitchAttempts[id] = Self.maxAutoSwitches
+        for pending in pendingSends where pending.chat == id && !pending.isWithdrawn {
+            if let draft = records[id]?.sending?.first(where: { $0.id == pending.draft }) {
+                takeBack(draft, from: id)
+            }
+            pending.withdraw()
+        }
         guard let sessionID = records[id]?.sessionID else {
             // 没有会话且也没有正在提交的打开请求，旧的忙碌标记没有
             // 对应任务。打开仍在进行时则保留状态，等待其确定结果。
@@ -1444,7 +1518,7 @@ final class ChatRuntime {
             // quit, or the host restarted): there is no run left to stop, and
             // the row must not keep saying it is. Waiting on a host that has
             // nothing to stop is what made Stop look broken.
-            records[id]?.summary.isWorking = false
+            records[id]?.summary.isWorking = works(id)
             records[id]?.run = .ended
             changed(id, urgent: true)
             return
@@ -1569,7 +1643,7 @@ final class ChatRuntime {
     /// for an approval or on its way to the host.
     @objc dynamic func canCompact(_ id: UUID) -> Bool {
         guard let record = records[id] else { return false }
-        return record.sessionID != nil && !record.summary.isWorking && (record.sending ?? []).isEmpty
+        return record.sessionID != nil && !record.summary.isWorking && !record.isSending
             && opening[id] == nil && compactions[id] == nil
     }
 
@@ -1900,11 +1974,12 @@ final class ChatRuntime {
                         endCompaction(id, with: .success(Self.compactionResult(finished)))
                     }
                     let runEnded = records[id]?.run == .ended
-                    let isWorking = activity.isActive(runEnded: runEnded)
+                    let runsTurn = activity.isActive(runEnded: runEnded)
+                    let isWorking = runsTurn || records[id]?.isSending == true
                     let finishesRun = batch.finished && (!runEnded || records[id]?.replay != nil)
                     var recoveredEnd = false
                     if batch.finished {
-                        if let end = records[id]?.missedEnd(of: batch, isWorking: isWorking) {
+                        if let end = records[id]?.missedEnd(of: batch, isWorking: runsTurn) {
                             recoveredEnd = await takeMissedEnd(at: end, of: task, from: batch, in: id)
                             guard !Task.isCancelled, records[id]?.task == task else { return }
                         }
@@ -1913,7 +1988,7 @@ final class ChatRuntime {
                     }
                     // 状态更新不改变会话排序；空轮询不触碰页面。回放即使不显示，
                     // 也要保存新的游标，避免下次重复读。
-                    records[id]?.summary.isWorking = !batch.finished && isWorking
+                    records[id]?.summary.isWorking = isWorking
                     if let current = records[id]?.summary, current.isWorking != previous.isWorking {
                         ConversationJournal.stateChanged(
                             session: records[id]?.sessionID,
@@ -1944,10 +2019,11 @@ final class ChatRuntime {
                     guard !Task.isCancelled, records[id]?.task == task,
                           let previous = records[id]?.summary,
                           previous.isWorking || records[id]?.run != .ended else { return }
-                    records[id]?.summary.isWorking = false
+                    let sending = records[id]?.isSending == true
+                    records[id]?.summary.isWorking = sending
                     records[id]?.run = .ended
                     persist(id, urgent: true)
-                    onEventsChanged?(.init(id: id, summaryChanged: previous.isWorking, filesMayHaveChanged: true))
+                    onEventsChanged?(.init(id: id, summaryChanged: previous.isWorking != sending, filesMayHaveChanged: true))
                     return
                 } catch is CancellationError { return }
                 catch {

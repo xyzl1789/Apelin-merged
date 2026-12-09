@@ -629,12 +629,28 @@ struct ChatTranscript {
             completedSummaryTurnStarts: completedSummaryTurnStarts,
         )
         messages += queued
+        // 第一条发往空闲会话的消息从点击发送起就开启一轮：
+        // 先放入稳定 ID 的工作 header 和 Thinking… 摘要，host 回声会沿用同一组 ID。
+        var startsTurn = !isWorking
         for draft in sending where !messages.contains(where: { $0.id == draft.id })
             && !pendingMessages.contains(where: { $0.id == draft.id }) {
             var message = ChatMessage(id: draft.id, role: .user, text: draft.text, attachments: draft.attachments)
-            // A running turn takes it at its next step, as the host will say.
-            message.isQueued = isWorking
+            message.isQueued = !startsTurn
+            if startsTurn { message.turnMessageID = draft.id }
             messages.append(message)
+            if startsTurn {
+                var header = ChatMessage(
+                    id: Self.rowID("turn:\(draft.id)"),
+                    role: .turn(running: true, seconds: nil),
+                    text: "",
+                )
+                header.turnMessageID = draft.id
+                messages.append(header)
+                var thought = Self.standIn(after: draft.id)
+                thought.turnMessageID = draft.id
+                messages.append(thought)
+                startsTurn = false
+            }
         }
     }
 
