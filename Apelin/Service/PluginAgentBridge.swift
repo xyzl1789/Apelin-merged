@@ -17,7 +17,43 @@ actor PluginAgentBridge {
     private var pendingPetBinding: AgentPluginBinding?
     private var publishedBubbleID: UUID?
     private var synchronization: (id: UUID, task: Task<Bool, Never>)?
+    private var hostOffers: [AgentPluginBinding: PluginAgentHostOffer] = [:]
+    private var jobBindings: [UUID: AgentPluginBinding] = [:]
+    private var petJobBindings: [UUID: AgentPluginBinding] = [:]
+    private var seenClaims: Set<UUID> = []
+    private struct RunningSnapshot {
+        var instances: [AgentPluginInstance]
+        var offers: [AgentPluginBinding: PluginAgentHostOffer]
+        var actions: [AgentPluginPetAction]
+    }
     private init() {}
+
+    /// 旧运行实例不迁移、不被同 ID 新插件覆盖；新来源只读独立宿主，不启动或回退执行。
+    private func runningSnapshot() async -> RunningSnapshot {
+        let legacy = await PluginSupervisor.shared.runningInstances()
+        let legacyIDs = Set(legacy.map { $0.binding.pluginID })
+        var offers: [AgentPluginBinding: PluginAgentHostOffer] = [:]
+        if let catalog = try? await PluginHostClient.shared.agentHostCatalog() {
+            var ids = legacyIDs
+            for entry in catalog {
+                guard !ids.contains(entry.binding.pluginID), let offer = try? PluginAgentHostOffer(entry) else { continue }
+                ids.insert(entry.binding.pluginID)
+                offers[offer.instance.binding] = offer
+            }
+        }
+        // 不截取目录后把另一批插件静默代换成已批准实例；原四实例预算仍为硬门禁。
+        if legacy.count + offers.count > 4 { offers.removeAll() }
+        let ordered = offers.values.sorted { $0.instance.binding.pluginID < $1.instance.binding.pluginID }
+        let instances = legacy + ordered.map(\.instance)
+        var actions: [AgentPluginPetAction] = []
+        for item in await PluginSupervisor.shared.petActions() {
+            let action = AgentPluginPetAction(binding: item.binding, identifier: item.identifier, title: item.title)
+            if instances.contains(where: { $0.binding == item.binding }), (try? action.validate()) != nil { actions.append(action) }
+        }
+        actions.append(contentsOf: ordered.flatMap(\.petActions))
+        if actions.count > 4 { actions.removeAll() }
+        return RunningSnapshot(instances: instances, offers: offers, actions: actions)
+    }
 
     func start() {
         guard loop == nil else { return }
@@ -38,7 +74,7 @@ actor PluginAgentBridge {
         let revision = petRevision
         pendingPetBinding = binding
         defer { if petRevision == revision { pendingPetBinding = nil } }
-        let instances = await PluginSupervisor.shared.runningInstances()
+        let instances = await runningSnapshot().instances
         try Task.checkCancellation()
         guard revision == petRevision, instances.contains(where: { $0.binding == binding }) else { throw AgentPluginWire.invalid }
         let now = ProcessInfo.processInfo.systemUptime
@@ -84,7 +120,11 @@ actor PluginAgentBridge {
     }
 
     private func sendSnapshot() async -> Bool {
-        let instances = await PluginSupervisor.shared.runningInstances()
+        let snapshot = await runningSnapshot()
+        let instances = snapshot.instances
+        hostOffers = snapshot.offers
+        for (id, binding) in jobBindings where !instances.contains(where: { $0.binding == binding }) { jobs[id]?.cancel() }
+        for (id, binding) in petJobBindings where !instances.contains(where: { $0.binding == binding }) { petJobs[id]?.cancel() }
         let now = ProcessInfo.processInfo.systemUptime
         if let event = petBubble, now >= event.expiresUptime || !instances.contains(where: { $0.binding == event.binding }) {
             petBubble = nil; publishedBubbleID = nil
@@ -93,14 +133,7 @@ actor PluginAgentBridge {
         // 没有手动运行实例就不连接宿主；撤销旧快照只发一次空快照。
         guard !instances.isEmpty || announced || !jobs.isEmpty || !petJobs.isEmpty || !petReceipts.isEmpty || petBubble != nil,
               sequence < UInt64.max else { return false }
-        let candidates = await PluginSupervisor.shared.petActions()
-        var actions: [AgentPluginPetAction] = []
-        for item in candidates {
-            let action = AgentPluginPetAction(binding: item.binding, identifier: item.identifier, title: item.title)
-            guard actions.count < 4, instances.contains(where: { $0.binding == item.binding }),
-                  (try? action.validate()) != nil else { continue }
-            actions.append(action)
-        }
+        let actions = snapshot.actions
         let receipts = petReceipts
         petReceipts.removeAll() // 一次性回传；失联后未知，不能重执行或回放旧回执。
         let event = petBubble
@@ -108,13 +141,29 @@ actor PluginAgentBridge {
         do {
             let response = try await ApelinService.app.agentPluginSync(.init(epoch: epoch, sequence: sequence,
                 instances: instances, petBubble: event, petActions: actions, petReceipts: receipts))
+            let liveClaims = response.liveClaimIDs.map { Set($0) }
+            guard response.liveClaimIDs.map({ $0.count <= 16 && Set($0).count == $0.count }) ?? true else { throw AgentPluginWire.invalid }
+            for (id, binding) in jobBindings {
+                if let liveClaims {
+                    if !liveClaims.contains(id) { jobs[id]?.cancel() }
+                } else if binding.source == .jsHost {
+                    jobs[id]?.cancel()
+                }
+            }
             announced = !instances.isEmpty
             // 在途结果不能恢复后来撤销或替换的事件。
             if petBubble == event { publishedBubbleID = event?.id }
             for claim in response.claims {
-                guard jobs.count < 16, jobs[claim.claimID] == nil else { continue }
+                guard jobs.count < 16, jobs[claim.claimID] == nil, seenClaims.count < 4096,
+                      claim.expiresUptime.isFinite, claim.expiresUptime > ProcessInfo.processInfo.systemUptime,
+                      claim.expiresUptime <= ProcessInfo.processInfo.systemUptime + 8,
+                      (claim.invocation.binding.source == nil || liveClaims?.contains(claim.claimID) == true),
+                      instances.contains(where: { (try? $0.contains(claim.invocation)) == true }),
+                      seenClaims.insert(claim.claimID).inserted else { continue }
+                let offer = snapshot.offers[claim.invocation.binding]
+                jobBindings[claim.claimID] = claim.invocation.binding
                 jobs[claim.claimID] = Task { [weak self] in
-                    guard let self else { return }; await self.execute(claim)
+                    guard let self else { return }; await self.execute(claim, hostOffer: offer)
                 }
             }
             for claim in (response.petClaims ?? []).prefix(4) {
@@ -122,12 +171,17 @@ actor PluginAgentBridge {
                       claim.expiresUptime.isFinite, claim.expiresUptime > ProcessInfo.processInfo.systemUptime,
                       claim.expiresUptime <= ProcessInfo.processInfo.systemUptime + 6,
                       seenPetClaims.insert(claim.claimID).inserted else { continue }
+                let offer = snapshot.offers[claim.action.binding]
+                petJobBindings[claim.claimID] = claim.action.binding
                 petJobs[claim.claimID] = Task { [weak self] in
-                    guard let self else { return }; await self.executePetAction(claim)
+                    guard let self else { return }; await self.executePetAction(claim, hostOffer: offer)
                 }
             }
             return true
         } catch {
+            for task in jobs.values { task.cancel() }
+            for task in petJobs.values { task.cancel() }
+            hostOffers.removeAll()
             // 同事件绝不在恢复连接后重放；后台三秒租约也会主动撤下旧展示。
             if petBubble?.id == event?.id {
                 petBubble = nil; publishedBubbleID = nil
@@ -138,16 +192,28 @@ actor PluginAgentBridge {
         }
     }
 
-    private func executePetAction(_ claim: AgentPluginPetClaim) async {
-        defer { petJobs.removeValue(forKey: claim.claimID) }
+    private func executePetAction(_ claim: AgentPluginPetClaim, hostOffer: PluginAgentHostOffer?) async {
+        defer { petJobs.removeValue(forKey: claim.claimID); petJobBindings.removeValue(forKey: claim.claimID) }
         var confirmed = false
         do {
             try Task.checkCancellation()
-            guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime,
-                  await PluginSupervisor.shared.petActions().contains(where: {
-                      $0.binding == claim.action.binding && $0.identifier == claim.action.identifier && $0.title == claim.action.title
-                  }) else { throw AgentPluginWire.invalid }
-            let text = try await PluginSupervisor.shared.invokePetAction(claim.action.binding, identifier: claim.action.identifier)
+            guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
+            let text: String?
+            if let hostOffer {
+                guard claim.action.binding.source == .jsHost, hostOffers[claim.action.binding]?.entry == hostOffer.entry,
+                      hostOffer.petActions.contains(claim.action) else { throw AgentPluginWire.invalid }
+                let request = PluginAgentHostDispatchRequest(invocationID: claim.claimID, binding: hostOffer.entry.binding,
+                    kind: .petAction, member: claim.action.identifier, arguments: .object([:]), expiresUptime: claim.expiresUptime)
+                let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
+                guard hostOffers[claim.action.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+                text = outcome.petText
+            } else {
+                guard claim.action.binding.source == nil,
+                      await PluginSupervisor.shared.petActions().contains(where: {
+                          $0.binding == claim.action.binding && $0.identifier == claim.action.identifier && $0.title == claim.action.title
+                      }) else { throw AgentPluginWire.invalid }
+                text = try await PluginSupervisor.shared.invokePetAction(claim.action.binding, identifier: claim.action.identifier)
+            }
             try Task.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
             // 有文案时必须经过原认证气泡链；超出信封明确失败，不截断也不伪报已经显示。
@@ -159,11 +225,26 @@ actor PluginAgentBridge {
         }
     }
 
-    private func execute(_ claim: AgentPluginClaim) async {
-        defer { jobs.removeValue(forKey: claim.claimID) }
+    private func execute(_ claim: AgentPluginClaim, hostOffer: PluginAgentHostOffer?) async {
+        defer { jobs.removeValue(forKey: claim.claimID); jobBindings.removeValue(forKey: claim.claimID) }
         let response: AgentPluginReplyRequest
         do {
-            let result = try await PluginSupervisor.shared.dispatch(claim.invocation, expiresUptime: claim.expiresUptime)
+            try Task.checkCancellation()
+            let result: String
+            if let hostOffer {
+                guard claim.invocation.binding.source == .jsHost,
+                      hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+                let request = try hostOffer.dispatchRequest(claim.invocation, expiresUptime: claim.expiresUptime)
+                let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
+                try Task.checkCancellation()
+                guard hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+                result = try hostOffer.result(outcome, invocation: claim.invocation)
+            } else {
+                guard claim.invocation.binding.source == nil else { throw AgentPluginWire.invalid }
+                result = try await PluginSupervisor.shared.dispatch(claim.invocation, expiresUptime: claim.expiresUptime)
+            }
+            try Task.checkCancellation()
+            guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
             response = .init(epoch: epoch, claim: claim, resultJSON: result, failure: nil)
         } catch {
             // 失败正文有固定上限，不把底层路径／环境回送插件或模型。

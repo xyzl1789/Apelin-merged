@@ -7,19 +7,25 @@ public enum AgentPluginHook: String, Codable, Sendable, CaseIterable {
     case postToolUse = "PostToolUse", afterTurn = "AfterTurn"
 }
 
+/// nil 保留旧人工审核宿主；jsHost 只标记新 JS 运行时内容身份，不继承任何旧授权。
+public enum AgentPluginBindingSource: String, Codable, Sendable { case jsHost }
+
 public struct AgentPluginBinding: Codable, Sendable, Hashable {
     public let pluginID: String
     public let version: String
     public let reviewDigest: String
     public let instanceID: UUID
-    public init(pluginID: String, version: String, reviewDigest: String, instanceID: UUID) {
+    public let source: AgentPluginBindingSource?
+    public init(pluginID: String, version: String, reviewDigest: String, instanceID: UUID, source: AgentPluginBindingSource? = nil) {
         self.pluginID = pluginID; self.version = version
-        self.reviewDigest = reviewDigest; self.instanceID = instanceID
+        self.reviewDigest = reviewDigest; self.instanceID = instanceID; self.source = source
     }
     public func validate() throws {
-        guard (1 ... 64).contains(pluginID.utf8.count), pluginID.utf8.allSatisfy({
-            (97 ... 122).contains($0) || (48 ... 57).contains($0) || [45, 46].contains($0)
-        }), !version.isEmpty, version.utf8.count <= 128,
+        let validID = source == .jsHost ? PluginManifest.isValidID(pluginID) :
+            (1 ... 64).contains(pluginID.utf8.count) && pluginID.utf8.allSatisfy({
+                (97 ... 122).contains($0) || (48 ... 57).contains($0) || [45, 46].contains($0)
+            })
+        guard validID, !version.isEmpty, version.utf8.count <= 128,
         reviewDigest.utf8.count == 64, reviewDigest.utf8.allSatisfy({ (48 ... 57).contains($0) || (97 ... 102).contains($0) }) else {
             throw AgentPluginWire.invalid
         }
@@ -75,11 +81,16 @@ public struct AgentPluginInvocation: Codable, Sendable, Hashable {
     }
     public var approvalTool: String { hook.map { "plugin_hook_" + $0.rawValue } ?? member }
     public var approvalArguments: JSONValue {
-        .object(["requestID": .string(requestID.uuidString), "sessionID": .string(sessionID),
+        var fields: [String: JSONValue] = ["requestID": .string(requestID.uuidString), "sessionID": .string(sessionID),
                  "toolCallID": .string(toolCallID), "pluginID": .string(binding.pluginID),
                  "version": .string(binding.version), "reviewDigest": .string(binding.reviewDigest),
                  "instanceID": .string(binding.instanceID.uuidString), "member": .string(member),
-                 "kind": .string(hook == nil ? "tool" : "hook"), "argumentsJSON": .string(argumentsJSON)])
+                 "kind": .string(hook == nil ? "tool" : "hook"), "argumentsJSON": .string(argumentsJSON)]
+        if let source = binding.source {
+            fields["source"] = .string(source.rawValue)
+            fields["contentDigest"] = .string(binding.reviewDigest)
+        }
+        return .object(fields)
     }
     public func validate() throws {
         guard try JSONCoding.encode(approvalArguments).count <= 64 * 1024 else { throw AgentPluginWire.invalid }
@@ -91,8 +102,10 @@ public struct AgentPluginInvocation: Codable, Sendable, Hashable {
     public func result(_ json: String) throws -> JSONValue {
         let value = try AgentPluginWire.parse(json)
         guard case let .object(fields) = value else { throw AgentPluginWire.invalid }
+        let hostFields: Set<String> = binding.source == .jsHost ? ["source", "contentDigest", "upstream"] : []
+        if binding.source == .jsHost { try validateHostOutcome(value) }
         if let hook {
-            guard Set(fields.keys) == ["blocked", "annotations"], let blocked = value["blocked"]?.boolValue,
+            guard Set(fields.keys) == Set(["blocked", "annotations"]).union(hostFields), let blocked = value["blocked"]?.boolValue,
                   case let .array(annotations)? = value["annotations"], annotations.count <= 8 else { throw AgentPluginWire.invalid }
             var didBlock = false
             for annotation in annotations {
@@ -113,7 +126,7 @@ public struct AgentPluginInvocation: Codable, Sendable, Hashable {
             }
             guard blocked == didBlock, hook == .preToolUse || !blocked else { throw AgentPluginWire.invalid }
         } else {
-            guard Set(fields.keys) == ["pluginID", "reviewDigest", "text", "isError"],
+            guard Set(fields.keys) == Set(["pluginID", "reviewDigest", "text", "isError"]).union(hostFields),
                   value["pluginID"] == .string(binding.pluginID), value["reviewDigest"] == .string(binding.reviewDigest),
                   value["text"]?.stringValue != nil, value["isError"]?.boolValue != nil else { throw AgentPluginWire.invalid }
         }
@@ -221,8 +234,10 @@ public struct AgentPluginClaim: Codable, Sendable, Equatable {
 public struct AgentPluginSyncResponse: Codable, Sendable, Equatable {
     public let claims: [AgentPluginClaim]
     public let petClaims: [AgentPluginPetClaim]?
-    public init(claims: [AgentPluginClaim], petClaims: [AgentPluginPetClaim]? = nil) {
-        self.claims = claims; self.petClaims = petClaims
+    /// 只报告原邮箱仍在等待的claim，不授予批准；消失即撤销应用的在途执行。
+    public let liveClaimIDs: [UUID]?
+    public init(claims: [AgentPluginClaim], petClaims: [AgentPluginPetClaim]? = nil, liveClaimIDs: [UUID]? = nil) {
+        self.claims = claims; self.petClaims = petClaims; self.liveClaimIDs = liveClaimIDs
     }
 }
 public struct AgentPluginReplyRequest: OperationRequest {

@@ -67,7 +67,7 @@ final class ChatController: UIViewController {
     @objc dynamic private var openingQueueEditor = false
     private let composer = ComposerView()
     private let topBlur = ChatTopBlurView()
-    private let pluginOverlays = PluginOverlayHostView(frame: .zero)
+    private let pluginBannerView = PluginGlobalBannerView()
     private let liveActivityPinButton = UIBarButtonItem(
         image: UIImage(systemName: "pin"), style: .plain, target: nil, action: nil,
     )
@@ -236,7 +236,14 @@ final class ChatController: UIViewController {
                             self?.showTeam()
                         })
                     }
-                    items.append(contentsOf: PluginUISlotManager.shared.menuItems(slot: "chat.more", from: self))
+                    var payload: [String: JSONValue] = [:]
+                    if let chat {
+                        payload["chatID"] = .string(chat.id.uuidString)
+                        if let project = chat.projectName { payload["project"] = .string(project) }
+                    }
+                    items = PluginUISlotManager.shared.applyMenuMutations(
+                        slot: "chat.more", to: items, from: self, contextPayload: payload
+                    )
                     completion(items)
                 },
             )
@@ -382,9 +389,29 @@ final class ChatController: UIViewController {
         )
         updateModelSelection()
         view.addSubview(composer)
-        view.addSubview(pluginOverlays)
-        NotificationCenter.default.addObserver(self, selector: #selector(layoutPluginOverlays), name: .apelinPluginUIChanged, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshCommandRows), name: .apelinPluginUIChanged, object: nil)
+        pluginBannerView.isHidden = true
+        pluginBannerView.onAction = { [weak self] item in
+            Task { @MainActor in
+                await PluginUISlotManager.shared.performSlotAction(
+                    pluginID: item.pluginID,
+                    surface: "banner",
+                    targetID: item.bannerID,
+                    from: self
+                )
+            }
+        }
+        view.addSubview(pluginBannerView)
+        pluginBannerView.snp.makeConstraints { make in
+            make.top.equalTo(view.safeAreaLayoutGuide).offset(8)
+            make.centerX.equalTo(view.safeAreaLayoutGuide)
+            make.width.lessThanOrEqualTo(750)
+            make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).offset(16)
+            make.trailing.lessThanOrEqualTo(view.safeAreaLayoutGuide).offset(-16)
+            make.width.equalTo(view.safeAreaLayoutGuide).offset(-32).priority(.low)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshPluginBanners), name: .apelinPluginUISlotsDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshCommandRows), name: .apelinPluginUISlotsDidChange, object: nil)
+        refreshPluginBanners()
         composer.snp.makeConstraints { make in
             if #available(iOS 17.0, *) {
                 // Above a keyboard, the gap the bands keep between
@@ -669,15 +696,9 @@ final class ChatController: UIViewController {
         return view.bounds.inset(by: UIEdgeInsets(top: 0, left: insets.left, bottom: 0, right: insets.right))
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        PluginUISlotManager.shared.setInteractionBlocked(shownApproval != nil)
-        PluginGlobalUIEngine.shared.attach(self)
-    }
-
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        layoutPluginOverlays()
+        refreshPluginBanners()
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self
         withdrawNotifications()
@@ -701,7 +722,6 @@ final class ChatController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        pluginOverlays.isHidden = true
         ChatPerformance.stop()
         runReconcile?.cancel()
         runReconcile = nil
@@ -919,7 +939,7 @@ final class ChatController: UIViewController {
         }
         updateLatestMessageButton()
         layoutMessageRuler()
-        layoutPluginOverlays()
+        refreshPluginBanners()
         // 首次历史显示并完成布局后才撤销标记，超时退出后的下次启动
         // 才能避开同一个页面；这里只保存 UUID，不保存安装根目录。
         if let id = pendingOpeningChat, chat?.id == id,
@@ -1353,21 +1373,15 @@ final class ChatController: UIViewController {
         }
     }
 
-    @objc(apelin_layoutPluginOverlays) private dynamic func layoutPluginOverlays() {
-        guard isViewLoaded else { return }
-        let top = view.safeAreaInsets.top
-        let bottom = min(composer.frame.minY - 12, view.bounds.height - view.safeAreaInsets.bottom)
-        pluginOverlays.frame = CGRect(x: view.safeAreaInsets.left, y: top,
-            width: max(0, view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right), height: max(0, bottom - top))
-        pluginOverlays.show(screen: "ChatController", allowed: shownApproval == nil && view.window != nil &&
-            navigationController?.topViewController === self && presentedViewController == nil && navigationController?.presentedViewController == nil)
+    @objc private func refreshPluginBanners() {
+        let banner = PluginUISlotManager.shared.snapshot.banners.first
+        pluginBannerView.configure(with: banner)
     }
 
     private func showApproval(_ request: ChatMessage?) {
         guard request != shownApproval else { return }
         shownApproval = request
-        PluginUISlotManager.shared.setInteractionBlocked(request != nil)
-        layoutPluginOverlays()
+        refreshPluginBanners()
         composer.showApproval(request)
     }
 
@@ -2298,18 +2312,25 @@ extension ChatController: ComposerView.Delegate {
                 // 原始 /name 参数作为消息发送，智能体再按名称读取技能。
                 break
             case .plugin:
-                guard let command = named.plugin, let chatID = chat?.id else { completion(); return }
-                let accepted = PluginUISlotManager.shared.performCommand(command, arguments: named.arguments, from: self) { [weak self] succeeded in
-                    defer { completion() }
-                    guard !succeeded, let self else { return }
-                    // 失败只能恢复到原会话的空草稿，不能盖掉等待期间用户新输入的内容。
-                    if let latest = runtime.records[chatID]?.draft, latest.text.isEmpty, latest.attachments.isEmpty {
-                        runtime.saveDraft(draft, for: chatID)
-                        if chat?.id == chatID { composer.restore(draft: draft); composer.publishNewEditorStatus() }
+                guard let item = named.plugin else { completion(); return }
+                var payload: [String: JSONValue] = [
+                    "command": .string(item.name),
+                    "args": .string(named.arguments),
+                ]
+                if let chat {
+                    payload["chatID"] = .string(chat.id.uuidString)
+                    if let project = chat.projectName {
+                        payload["project"] = .string(project)
                     }
                 }
-                if !accepted {
-                    presentNotice(title: "插件命令暂不可用", message: "请确认插件仍已启用、当前页面可交互，且参数不超过 4096 字节。")
+                Task { @MainActor [weak self] in
+                    await PluginUISlotManager.shared.performSlotAction(
+                        pluginID: item.pluginID,
+                        surface: "command",
+                        targetID: item.name,
+                        payload: .object(payload),
+                        from: self
+                    )
                     completion()
                 }
                 return
@@ -2860,6 +2881,7 @@ extension ChatController {
                 destructive: true,
             ) { [weak self] in self?.confirmDelete(message, messageID: messageID, reply: reply) })
         }
+        actions.append(contentsOf: PluginUISlotManager.shared.messageSheetActions(for: message, from: self))
         guard !actions.isEmpty else { return }
         let sheet = MessageActionSheet(title: String(localized: "More"), preview: preview(of: message), actions: actions)
         MessageActionSheet.present(sheet, from: self)

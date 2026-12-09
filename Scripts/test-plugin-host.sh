@@ -50,7 +50,11 @@ for arch in arm64 arm64e; do
         "${directory:?}/isolation-fixture.o" "${directory:?}/APPluginChannel-production.o" "${directory:?}/identity.o" \
         Apelin/Plugins/Runtime/APPluginValidation.m Apelin/Plugins/Storage/APPluginArchive.m Tests/PluginRuntime/isolation_gate.m \
         -framework Foundation -lz -o "${directory:?}/plugin-resource-limits-probe"
+    "${compiler[@]}" -arch "$arch" -fobjc-arc -fmodules -g -O2 -Wall -Wextra -Werror \
+        Tests/PluginRuntime/project_layout.m -framework Foundation -o "${directory:?}/plugin-project-probe"
     if [[ "${1:-}" == --device ]]; then
+        ldid -STests/PetHUDLifecycle/Tool.entitlements "${directory:?}/plugin-project-probe"
+        python3 -I -B Tests/PluginRuntime/run_project_probe.py "${root:?}/${directory:?}/plugin-project-probe" "${root:?}/Apelin.xcodeproj/project.pbxproj"
         ldid -SPackaging/ApelinPluginHost.entitlements "${directory:?}/ApelinPluginHost"
         ldid -e "${directory:?}/ApelinPluginHost" >"${directory:?}/host-entitlements.plist"
         python3 -I -B -c 'import plistlib, sys; value = plistlib.load(open(sys.argv[1], "rb")); assert value == {"platform-application": True}, value' "${directory:?}/host-entitlements.plist"

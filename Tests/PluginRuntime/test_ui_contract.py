@@ -205,12 +205,28 @@ class PluginForegroundReconnectContract(unittest.TestCase):
         cls.supervisor = read("Apelin/Service/PluginSupervisor.swift")
         cls.chat = read("Apelin/Interface/Chats/ChatController.swift")
 
-    def test_chat_reinstalls_plugin_bar_items_before_appearance(self):
-        lifecycle = self.chat.split("override func viewWillAppear(_ animated: Bool)", 1)[1].split("override func viewDidAppear", 1)[0]
-        self.assertIn("PluginGlobalUIEngine.shared.attach(self)", lifecycle)
-        self.assertIn("setInteractionBlocked(shownApproval != nil)", lifecycle)
+    def test_chat_uses_global_luros_lifecycle_and_refreshes_banners_before_appearance(self):
+        # ChatController now uses the pinned global lifecycle hook; explicit
+        # legacy attach/overlay ownership was removed from this concurrently
+        # edited file and must not be reintroduced as a second UI owner.
+        self.assertNotIn("override func viewWillAppear(_ animated: Bool)", self.chat)
         appeared = self.chat.split("override func viewDidAppear(_ animated: Bool)", 1)[1].split("override func viewWillDisappear", 1)[0]
+        self.assertIn("refreshPluginBanners()", appeared)
         self.assertNotIn("PluginGlobalUIEngine.shared.attach", appeared)
+        view_loaded = self.chat.split("override func viewDidLoad()", 1)[1].split("    private static func latestButtonConfiguration", 1)[0]
+        for marker in ("pluginBannerView", ".apelinPluginUISlotsDidChange", "refreshPluginBanners()"):
+            self.assertIn(marker, view_loaded)
+        global_engine = read("Apelin/Interface/Plugins/LurosPluginGlobalUIEngine.swift")
+        for marker in ("installPluginGlobalLifecycleHooks()", "handleViewDidAppear", "applySlots(snapshot, to: controller)"):
+            self.assertIn(marker, global_engine)
+        self.assertNotIn("PluginUISlotManager.shared.attach", global_engine)
+
+    def test_chat_approval_keeps_composer_owner_without_legacy_overlay_mutation(self):
+        show = self.chat.split("private func showApproval", 1)[1].split("    /// A new user message", 1)[0]
+        self.assertIn("shownApproval = request", show)
+        self.assertIn("composer.showApproval(request)", show)
+        self.assertNotIn("PluginUISlotManager.shared.setInteractionBlocked", show)
+        self.assertNotIn("layoutPluginOverlays", show)
 
     def test_resume_refreshes_before_reenabling_plugin_interactions(self):
         resume = self.slots.split("private dynamic func resumeUI()", 1)[1].split("@objc dynamic func setInteractionBlocked", 1)[0]

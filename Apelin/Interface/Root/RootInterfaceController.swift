@@ -35,6 +35,8 @@ final class RootInterfaceController: UIViewController {
     private var notifiedShareBatches: Set<UUID> = []
     private var nextShareSync = false
     private var shareSnapshotTask: Task<Void, Never>?
+    private var pendingPluginAgentTriggers: [PluginAgentTriggerRequest] = []
+    private var isProcessingPluginAgentTriggers = false
 
     /// 系统分享收件箱在冷启动、回到前台时读取。
     @objc dynamic func checkShareInbox() {
@@ -316,12 +318,22 @@ final class RootInterfaceController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         PluginNativeCoordinator.shared.registerRoot(view)
-        PluginCreatorPresentation.openDraft = { [weak self] source, text in
-            self?.openPluginCreatorDraft(from: source, text: text) ?? false
-        }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleCreatorPrompt(_:)),
+            name: .apelinOpenPluginCreatorPrompt,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePluginAgentTrigger(_:)),
+            name: .apelinPluginAgentTrigger,
+            object: nil,
+        )
         view.backgroundColor = .panelBackground
         Task { @MainActor in
             await chatRuntime.load(keeping: Self.savedChatID)
+            processPendingPluginAgentTriggers()
             // 冷启动不会收到 willEnterForeground，会话加载完就按间隔试一次。
             MeasurementRunner.startAutomaticallyIfDue()
         }
@@ -827,50 +839,85 @@ final class RootInterfaceController: UIViewController {
         ])
     }
 
-    /// 创建插件只准备未发送草稿；不调用 sendPrompt，不覆盖原对话的文字或附件。
-    private func openPluginCreatorDraft(from source: UIViewController, text: String) -> Bool {
-        guard source.navigationController === navigator, navigator.topViewController === source,
-              viewIfLoaded?.window?.isKeyWindow == true, UIApplication.shared.applicationState == .active,
-              chatRuntime.isLoaded, !WelcomeFlow.shouldPresent, !text.isEmpty,
-              text.utf8.count <= 32_768, !text.contains("\0") else { return false }
-        let route = { [weak self, weak source] in
-            guard let self, let source, navigator.topViewController === source else { return }
-            let project = chatController.chat?.projectName
-            let draft = self.chatController.chat.flatMap { self.chatRuntime.records[$0.id]?.draft }
-            guard draft.map({ !$0.text.isEmpty || !$0.attachments.isEmpty }) == true else {
-                placePluginCreatorDraft(text, project: project)
-                return
-            }
-            let alert = UIAlertController(title: "保留现有草稿？", message: "当前对话已有未发送文字或附件。创建需求会放进同一项目的新对话草稿，原草稿完整保留；不会自动发送。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "保留原草稿并新建对话", style: .default) { [weak self] _ in
-                self?.placePluginCreatorDraft(text, project: project)
-            })
-            alert.loadViewIfNeeded()
-            APPluginNativeSetProtectedRoot(alert.view, true)
-            source.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-        }
-        // 创建页可能正在关闭刚刚填写需求的提示框；等它确实退下再显示草稿确认。
-        if let prompt = source.presentedViewController {
-            guard prompt is UIAlertController else { return false }
-            prompt.dismiss(animated: false, completion: route)
-        } else { route() }
-        return true
-    }
-
-    private func placePluginCreatorDraft(_ text: String, project: String?) {
-        guard chatRuntime.isLoaded, UIApplication.shared.applicationState == .active else { return }
-        let summary = chatRuntime.newChat(project: project, preferring: nil)
-        guard let existing = chatRuntime.records[summary.id]?.draft,
-              existing.text.isEmpty, existing.attachments.isEmpty else {
-            presentNotice(title: "未覆盖草稿", message: "目标对话已有草稿，创建需求没有写入。请返回创建插件页面重试。")
+    @objc private func handleCreatorPrompt(_ note: Notification) {
+        guard let prompt = note.object as? String, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
-        chatRuntime.saveDraft(ComposerDraft(text: text), for: summary.id)
-        restoredChat = true
-        open(summary, picked: true)
-        chatController.restoreDraft(for: summary.id)
-        chatController.beginTyping()
+        openChatAndSendPrompt(prompt, startNew: true)
+    }
+
+    @objc private func handlePluginAgentTrigger(_ note: Notification) {
+        guard chatRuntime.isLoaded,
+              let request = note.object as? PluginAgentTriggerRequest,
+              let pending = PluginAgentTriggerInbox.shared.take(request.id)
+        else { return }
+        pendingPluginAgentTriggers.append(pending)
+        processPendingPluginAgentTriggers()
+    }
+
+    private func processPendingPluginAgentTriggers() {
+        guard chatRuntime.isLoaded else { return }
+        pendingPluginAgentTriggers.append(contentsOf: PluginAgentTriggerInbox.shared.drain())
+        guard !isProcessingPluginAgentTriggers, !pendingPluginAgentTriggers.isEmpty else { return }
+        isProcessingPluginAgentTriggers = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !pendingPluginAgentTriggers.isEmpty {
+                let request = pendingPluginAgentTriggers.removeFirst()
+                await openPluginAgentTrigger(request)
+            }
+            isProcessingPluginAgentTriggers = false
+        }
+    }
+
+    private func openPluginAgentTrigger(_ request: PluginAgentTriggerRequest) async {
+        if presentedViewController != nil {
+            await withCheckedContinuation { continuation in
+                dismiss(animated: true) { continuation.resume() }
+            }
+        } else if sidebarNavigation.presentedViewController != nil {
+            await withCheckedContinuation { continuation in
+                sidebarNavigation.dismiss(animated: true) { continuation.resume() }
+            }
+        } else if sidebar.presentedViewController != nil {
+            await withCheckedContinuation { continuation in
+                sidebar.dismiss(animated: true) { continuation.resume() }
+            }
+        } else if navigator.presentedViewController != nil {
+            await withCheckedContinuation { continuation in
+                navigator.dismiss(animated: true) { continuation.resume() }
+            }
+        }
+        guard await sidebar.startNewChat(projectID: request.projectID) else {
+            NSLog("Luros plugin triggerAgent failed: project is unavailable")
+            return
+        }
+        navigator.popToRootViewController(animated: false)
+        chatController.sendPrompt(request.prompt)
+    }
+
+    private func openChatAndSendPrompt(_ text: String, startNew: Bool) {
+        let deliver = { [weak self] in
+            guard let self else { return }
+            if startNew || self.chatController.chat == nil {
+                self.sidebar.startNewChat(picked: true)
+            } else if self.isDrawer {
+                self.setDrawerOpen(false)
+            }
+            self.navigator.popToRootViewController(animated: false)
+            self.chatController.sendPrompt(text)
+        }
+        if presentedViewController != nil {
+            dismiss(animated: true, completion: deliver)
+        } else if sidebarNavigation.presentedViewController != nil {
+            sidebarNavigation.dismiss(animated: true, completion: deliver)
+        } else if sidebar.presentedViewController != nil {
+            sidebar.dismiss(animated: true, completion: deliver)
+        } else if navigator.presentedViewController != nil {
+            navigator.dismiss(animated: true, completion: deliver)
+        } else {
+            deliver()
+        }
     }
 
     /// 设置作为详情页里的一页压在对话之上，用导航栏的返回键退回。

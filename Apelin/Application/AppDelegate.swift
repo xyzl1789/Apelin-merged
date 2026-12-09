@@ -34,6 +34,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         Task { await PetHUDSupervisor.shared.start() }
         PluginUISlotManager.shared.start()
         Task { await PluginSupervisor.shared.startMonitoring() }
+        LurosPluginUISlotManager.shared.start()
+        Task { await PluginHostClient.shared.ensureHostStarted(forceStart: false) }
         Task { await PluginAgentBridge.shared.start() }
         ConversationNotices.start()
         // 偏好设置页改外观后，本进程所有 window 跟着变。

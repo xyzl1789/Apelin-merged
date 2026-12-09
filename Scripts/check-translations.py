@@ -48,11 +48,23 @@ def check_catalog(path):
 
 
 def strings_keys(path):
-    """The keys of a .strings file, read by plutil (old-style plists)."""
-    result = subprocess.run(["plutil", "-convert", "json", "-o", "-", path], capture_output=True, check=False)
-    if result.returncode != 0:
-        raise ValueError(f"{path}: {result.stderr.decode(errors='replace').strip()}")
-    return set(json.loads(result.stdout))
+    """读取旧式 .strings；兼容 Apple plutil 与设备端只提供 -showjson 的版本。"""
+    commands = (
+        ["plutil", "-convert", "json", "-o", "-", path],
+        ["plutil", "-showjson", path],
+    )
+    failures = []
+    for command in commands:
+        result = subprocess.run(command, capture_output=True, check=False)
+        try:
+            value = json.loads(result.stdout)
+            if isinstance(value, dict):
+                return set(value)
+            failures.append(f"{command[1]}: 输出不是字典")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            detail = result.stderr.decode(errors="replace").strip() or result.stdout.decode(errors="replace").strip()
+            failures.append(f"{command[1]}: {detail or f'退出码 {result.returncode}'}")
+    raise ValueError(f"{path}: {'; '.join(failures)}")
 
 
 def check_info_plist_strings(directory):

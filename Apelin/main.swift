@@ -36,8 +36,8 @@ case let .petHUD(interactive, instance):
         exit(PetHUDHost.run(interactive: interactive, instance: instance))
     }
 case .pluginHost:
-    // 入口内部先验证真实父应用与内核对端，再通过隔离门禁；不创建 UIKit 或特权连接。
-    exit(APPluginHostMain())
+    // 使用固定上游的同一可执行文件宿主入口；角色鉴权仍禁止它成为主应用对端。
+    PluginHostServer().runForever()
 case .invalid:
     exit(EX_USAGE)
 }

@@ -34,8 +34,14 @@ final class ComposerModelBar: ComposerSectionView {
     /// 当前模型供应商的实际余额，小胶囊纯文字；查不到余额时整个隐藏，
     /// 与推理强度图标的显隐规则一致。
     let balanceButton = ProviderBalanceButton()
-    private let pluginComposer = PluginUIStripView(surface: "composer")
-    private let pluginBanners = PluginUIStripView(surface: "banner")
+    private var pluginSlotButtons: [PluginComposerSlotButton] = []
+    private var pluginSlotsObserver: NSObjectProtocol?
+
+    deinit {
+        if let pluginSlotsObserver {
+            NotificationCenter.default.removeObserver(pluginSlotsObserver)
+        }
+    }
 
 
     /// Attachments: the plus that opens the camera, photos, files and the web,
@@ -78,14 +84,6 @@ final class ComposerModelBar: ComposerSectionView {
         for control in [modePill, modelButton, effortButton, tierButton, usageButton, balanceButton, addButton, sendButton] {
             addSubview(control)
         }
-        for strip in [pluginBanners, pluginComposer] {
-            addSubview(strip)
-            strip.onHeightChanged = { [weak self] in
-                guard let self else { return }
-                setNeedsLayout()
-                heightPublisher.send(isUserInteractionEnabled ? preferredHeight : 0)
-            }
-        }
 
         modePill.onChange = { [weak self] mode in
             self?.onModeChanged?(mode)
@@ -119,6 +117,41 @@ final class ComposerModelBar: ComposerSectionView {
 
         setEfforts([], selected: nil)
         setVisible(true)
+
+        reloadPluginSlotButtons()
+        pluginSlotsObserver = NotificationCenter.default.addObserver(
+            forName: .apelinPluginUISlotsDidChange,
+            object: nil,
+            queue: .main,
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reloadPluginSlotButtons()
+            }
+        }
+    }
+
+    @MainActor
+    private func reloadPluginSlotButtons() {
+        for btn in pluginSlotButtons {
+            btn.removeFromSuperview()
+        }
+        pluginSlotButtons.removeAll()
+        let items = PluginUISlotManager.shared.snapshot.composerItems
+        for item in items.prefix(4) {
+            let btn = PluginComposerSlotButton(item: item)
+            btn.tapAction = { [item] in
+                Task { @MainActor in
+                    await PluginUISlotManager.shared.performSlotAction(
+                        pluginID: item.pluginID,
+                        surface: "composer",
+                        targetID: item.itemID
+                    )
+                }
+            }
+            addSubview(btn)
+            pluginSlotButtons.append(btn)
+        }
+        setNeedsLayout()
     }
 
     // MARK: - State
@@ -253,10 +286,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     /// As tall as the tallest thing on the row.
     private var preferredHeight: CGFloat {
-        max(modePill.intrinsicContentSize.height, ComposerMetrics.Send.diameter) + pluginRowsHeight
-    }
-    private var pluginRowsHeight: CGFloat {
-        [pluginBanners, pluginComposer].reduce(0) { $0 + ($1.preferredHeight > 0 ? $1.preferredHeight + 6 : 0) }
+        max(modePill.intrinsicContentSize.height, ComposerMetrics.Send.diameter)
     }
 
     private func updateControls(_ changes: @escaping () -> Void) {
@@ -296,13 +326,8 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let height = preferredHeight - pluginRowsHeight
-        var stripY: CGFloat = 0
-        for strip in [pluginBanners, pluginComposer] {
-            strip.frame = CGRect(x: 0, y: stripY, width: bounds.width, height: strip.preferredHeight)
-            if strip.preferredHeight > 0 { stripY += strip.preferredHeight + 6 }
-        }
-        let rowMid = pluginRowsHeight + height / 2
+        let height = preferredHeight
+        let rowMid = height / 2
         let mid = rowMid - height / 2
         let spacing = ComposerMetrics.Spacing.xs
 
@@ -382,5 +407,27 @@ final class ComposerModelBar: ComposerSectionView {
             width: width,
             height: ProviderBalanceButton.height,
         )).offsetBy(dx: 3, dy: 0) // 相对固定的压缩按钮向右微调。
+        x += width + spacing + 3
+        let maxRight = addButton.frame.minX - spacing
+        for btn in pluginSlotButtons {
+            let size = btn.preferredSize
+            let available = max(0, maxRight - x)
+            if available >= size.width {
+                btn.alpha = 1
+                btn.isUserInteractionEnabled = true
+                btn.accessibilityElementsHidden = false
+                btn.frame = directionalFrame(CGRect(
+                    x: x,
+                    y: (bounds.height - size.height) / 2,
+                    width: size.width,
+                    height: size.height,
+                ))
+                x += size.width + spacing
+            } else {
+                btn.alpha = 0
+                btn.isUserInteractionEnabled = false
+                btn.accessibilityElementsHidden = true
+            }
+        }
     }
 }

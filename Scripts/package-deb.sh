@@ -63,6 +63,7 @@ widget_entitlements="$packaging_root/ApelinWidgets.entitlements"
 share_appex=ApelinShare.appex
 share_bundle_identifier=wiki.qaq.apelin.share
 share_entitlements="$packaging_root/ApelinShare.entitlements"
+# 新宿主仍运行同一应用子角色；旧授权实例继续使用最小权限的独立可执行文件。
 plugin_host_executable=ApelinPluginHost
 plugin_host_entitlements="$packaging_root/ApelinPluginHost.entitlements"
 app_group=group.wiki.qaq.apelin

@@ -1,0 +1,128 @@
+{
+  "Apelin/Plugins/Runtime/PluginRuntimeEngine.swift": [
+    {
+      "before": "    private var contexts: [String: PluginJSContext] = [:]\n",
+      "after": "    private var contexts: [String: PluginJSContext] = [:]\n    let agentHostCallLedger = PluginAgentHostCallLedger()\n\n    func agentHostContexts() -> [PluginJSContext] {\n        lock.lock()\n        defer { lock.unlock() }\n        return contexts.values.sorted { $0.pluginID < $1.pluginID }\n    }\n"
+    },
+    {
+      "before": "        publishPetBridgeSnapshot()\n        publishUISlotsSnapshot()\n        notify_post(PluginPaths.changedNotification)\n    }\n\n    func reloadAll() {\n",
+      "after": "        publishPetBridgeSnapshot()\n        publishUISlotsSnapshot()\n        // 此方法由changed观察者触发，不能再次向自身发送相同通知造成无穷同步。\n    }\n\n    func reloadAll() {\n"
+    },
+    {
+      "before": "                } else if existing.record.config != record.config {\n                    existing.updateConfig(record.config)\n",
+      "after": "                } else if !existing.agentHostIdentity.configurationMatches(record.config) {\n                    existing.updateConfig(record.config)\n"
+    }
+  ],
+  "Apelin/Plugins/Runtime/PluginJSContext.swift": [
+    {
+      "before": "                      let source = try? String(contentsOfFile: mainReal, encoding: .utf8)\n",
+      "after": "                      let source = agentHostIdentity.entrySource\n"
+    },
+    {
+      "before": "    let record: InstalledPluginRecord\n",
+      "after": "    let record: InstalledPluginRecord\n    let agentHostIdentity: PluginAgentHostIdentity\n"
+    },
+    {
+      "before": "        self.record = record\n",
+      "after": "        self.record = record\n        self.agentHostIdentity = PluginAgentHostIdentity(record: record)\n"
+    },
+    {
+      "before": "    func deactivate() {\n        queue.sync {\n",
+      "after": "    func deactivate() {\n        agentHostIdentity.retire()\n        queue.sync {\n"
+    },
+    {
+      "before": "    func updateConfig(_ config: [String: JSONValue]) {\n        queue.async { [self] in\n            guard !disposed, let ctx = context else { return }\n            configCache = config\n",
+      "after": "    func updateConfig(_ config: [String: JSONValue]) {\n        agentHostIdentity.invalidate()\n        queue.async { [self] in\n            guard !disposed, let ctx = context else { return }\n            configCache = config\n            agentHostIdentity.applyConfiguration(config)\n"
+    },
+    {
+      "before": "        timeoutSeconds: Double,\n        start: @escaping (JSContext, String) -> Void\n",
+      "after": "        timeoutSeconds: Double,\n        validation: (@Sendable () throws -> Void)? = nil,\n        start: @escaping (JSContext, String) -> Void\n"
+    },
+    {
+      "before": "        let callbackID = UUID().uuidString.lowercased()\n        return try await withCheckedThrowingContinuation { continuation in\n            queue.async { [self] in\n                guard !disposed, let ctx = context else {\n",
+      "after": "        try Task.checkCancellation()\n        try validation?()\n        let callbackID = UUID().uuidString.lowercased()\n        return try await withCheckedThrowingContinuation { continuation in\n            queue.async { [self] in\n                do { try validation?() } catch {\n                    continuation.resume(throwing: error)\n                    return\n                }\n                guard !disposed, let ctx = context else {\n"
+    },
+    {
+      "before": "                pendingCallbacks[callbackID] = { result in\n                    continuation.resume(with: result)\n                }\n",
+      "after": "                pendingCallbacks[callbackID] = { result in\n                    do {\n                        try validation?()\n                        continuation.resume(with: result)\n                    } catch {\n                        continuation.resume(throwing: error)\n                    }\n                }\n"
+    },
+    {
+      "before": "            self.tools[name] = RegisteredTool(descriptor: descriptor, handler: handler)\n",
+      "after": "            self.tools[name] = RegisteredTool(descriptor: descriptor, handler: handler)\n            self.agentHostIdentity.rotateMembers()\n"
+    },
+    {
+      "before": "            self.hooks[event, default: []].append(handler)\n",
+      "after": "            self.hooks[event, default: []].append(handler)\n            self.agentHostIdentity.rotateMembers()\n"
+    },
+    {
+      "before": "            self.petActions[actionID] = (action, handler)\n",
+      "after": "            self.petActions[actionID] = (action, handler)\n            self.agentHostIdentity.rotateMembers()\n"
+    },
+    {
+      "before": "    // MARK: - Async JS Bridge\n",
+      "after": "    // MARK: - 精确实例 Agent 宿主调用\n\n    func agentHostCatalog(binding: PluginAgentHostBinding) throws -> PluginAgentHostCatalogEntry {\n        try queue.sync {\n            guard !disposed, state == .running, agentHostIdentity.matches(binding) else { throw AgentPluginWire.invalid }\n            return PluginAgentHostCatalogEntry(binding: binding,\n                tools: tools.values.map(\\.descriptor).sorted { $0.name < $1.name },\n                hooks: hooks.keys.sorted { $0.rawValue < $1.rawValue },\n                petActions: petActions.values.map(\\.action).sorted { $0.actionID < $1.actionID })\n        }\n    }\n\n    func dispatchAgentHost(_ request: PluginAgentHostDispatchRequest,\n                           validate: @escaping @Sendable () throws -> Void) async throws -> PluginAgentHostDispatchResponse {\n        let binding = request.binding\n        let remaining = { max(0.001, request.expiresUptime - ProcessInfo.processInfo.systemUptime) }\n        switch request.kind {\n        case .tool:\n            let raw = try await invokeAsyncJS(timeoutSeconds: remaining(), validation: validate) { [self] ctx, callbackID in\n                guard state == .running, let entry = tools[request.member] else {\n                    completePendingOnQueue(callbackID, result: .failure(AgentPluginWire.invalid)); return\n                }\n                ctx.objectForKeyedSubscript(\"__lurosInvokeHandler\")?.call(withArguments: [entry.handler,\n                    [Self.jsonValueToJSObject(request.arguments), Self.jsonValueToJSObject(request.meta)], callbackID])\n            }\n            return PluginAgentHostDispatchResponse(invocationID: request.invocationID, binding: binding, kind: .tool, tool: parseToolOutcome(raw))\n        case .hook:\n            guard let event = PluginHookEvent(rawValue: request.member) else { throw AgentPluginWire.invalid }\n            let count = queue.sync { hooks[event]?.count ?? 0 }\n            guard count > 0 else { throw AgentPluginWire.invalid }\n            var aggregate = PluginHookOutcome()\n            var payload = request.arguments\n            for index in 0 ..< count {\n                try Task.checkCancellation()\n                try validate()\n                let argument = payload\n                let raw = try await invokeAsyncJS(timeoutSeconds: remaining(), validation: validate) { [self] ctx, callbackID in\n                    guard state == .running, let list = hooks[event], index < list.count else {\n                        completePendingOnQueue(callbackID, result: .failure(AgentPluginWire.invalid)); return\n                    }\n                    ctx.objectForKeyedSubscript(\"__lurosInvokeHandler\")?.call(withArguments: [list[index],\n                        [Self.jsonValueToJSObject(argument)], callbackID])\n                }\n                if let fields = raw.objectValue {\n                    if fields[\"block\"]?.boolValue == true {\n                        aggregate.blocked = true\n                        aggregate.reason = fields[\"reason\"]?.stringValue ?? \"Blocked by plugin \\(pluginName)\"\n                        break\n                    }\n                    if let args = fields[\"arguments\"] {\n                        aggregate.modifiedArguments = args\n                        if case var .object(object) = payload { object[\"arguments\"] = args; payload = .object(object) }\n                    }\n                    if let output = fields[\"output\"]?.stringValue {\n                        aggregate.modifiedOutput = output\n                        if case var .object(object) = payload { object[\"output\"] = .string(output); payload = .object(object) }\n                    }\n                    if let prompt = fields[\"prompt\"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {\n                        aggregate.promptSections.append(prompt)\n                    }\n                    for item in fields[\"prompts\"]?.arrayValue ?? [] {\n                        if let text = item.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {\n                            aggregate.promptSections.append(text)\n                        }\n                    }\n                    if let value = fields[\"card\"], let card = parseCard(value) { aggregate.card = card }\n                } else if let text = raw.stringValue, event == .beforePrompt, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {\n                    aggregate.promptSections.append(text)\n                }\n            }\n            return PluginAgentHostDispatchResponse(invocationID: request.invocationID, binding: binding, kind: .hook, hook: aggregate)\n        case .petAction:\n            let raw = try await invokeAsyncJS(timeoutSeconds: remaining(), validation: validate) { [self] ctx, callbackID in\n                guard state == .running, let item = petActions[request.member] else {\n                    completePendingOnQueue(callbackID, result: .failure(AgentPluginWire.invalid)); return\n                }\n                ctx.objectForKeyedSubscript(\"__lurosInvokeHandler\")?.call(withArguments: [item.handler, [], callbackID])\n            }\n            let text = raw.stringValue ?? raw.objectValue?[\"bubble\"]?.stringValue ?? raw.objectValue?[\"text\"]?.stringValue\n            return PluginAgentHostDispatchResponse(invocationID: request.invocationID, binding: binding, kind: .petAction, petText: text)\n        }\n    }\n\n    // MARK: - Async JS Bridge\n"
+    }
+  ],
+  "Apelin/Plugins/Runtime/PluginHostServer.swift": [
+    {
+      "before": "    private func handleConnection(fd: Int32) {\n        guard let reqData = Self.readFrame(fd: fd),",
+      "after": "    private func handleConnection(fd: Int32) {\n        // 内核身份先于读帧和解码捕获；新 Agent RPC 不接受同 UID 的其他进程。\n        let applicationPeer = PluginAgentHostPeer.application(on: fd)\n        guard let reqData = Self.readFrame(fd: fd),"
+    },
+    {
+      "before": "        if req.method == PluginNativeRPC.registerAppExecutor {\n",
+      "after": "        if (PluginAgentHostRPC.contains(req.method) || req.method == PluginNativeRPC.registerAppExecutor), applicationPeer?.stillOwnsPeer(on: fd) != true {\n            close(fd)\n            return\n        }\n        if req.method == PluginNativeRPC.registerAppExecutor {\n"
+    },
+    {
+      "before": "        if let outData = try? JSONEncoder().encode(response) {\n",
+      "after": "        if PluginAgentHostRPC.contains(req.method), applicationPeer?.stillOwnsPeer(on: fd) != true { return }\n        if let outData = try? JSONEncoder().encode(response) {\n"
+    },
+    {
+      "before": "            case \"listPlugins\":\n",
+      "after": "            case PluginAgentHostRPC.catalog:\n                return try encodeResult(request.id, PluginAgentHostAdapter.catalog(engine: engine))\n            case PluginAgentHostRPC.dispatch:\n                guard let params = request.params else { throw AgentPluginWire.invalid }\n                let invocation = try JSONDecoder().decode(PluginAgentHostDispatchRequest.self, from: JSONCoding.encode(params))\n                let outcome = try await PluginAgentHostAdapter.dispatch(invocation, engine: engine)\n                return try encodeResult(request.id, outcome)\n            case PluginAgentHostRPC.cancel:\n                guard let rawID = params[\"invocationID\"]?.stringValue, let invocationID = UUID(uuidString: rawID) else { throw AgentPluginWire.invalid }\n                try engine.agentHostCallLedger.cancel(invocationID)\n                return PluginRPCResponse(id: request.id, result: .object([\"ok\": .bool(true)]))\n            case \"listPlugins\":\n"
+    }
+  ],
+  "Apelin/Plugins/Runtime/PluginAppExecutorClient.swift": [
+    {
+      "before": "            let register = PluginRPCRequest(method: PluginNativeRPC.registerAppExecutor)\n",
+      "after": "            guard let hostPeer = PluginAgentHostPeer.host(on: connected) else {\n                close(connected)\n                lock.lock(); fd = -1; lock.unlock()\n                sleep(1)\n                continue\n            }\n            let register = PluginRPCRequest(method: PluginNativeRPC.registerAppExecutor)\n"
+    },
+    {
+      "before": "                readLoop(connected)\n",
+      "after": "                readLoop(connected, peer: hostPeer)\n"
+    },
+    {
+      "before": "        guard fd >= 0 else { return nil }\n        var addr = sockaddr_un()\n",
+      "after": "        guard fd >= 0 else { return nil }\n        var noSignal: Int32 = 1\n        guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else { close(fd); return nil }\n        var addr = sockaddr_un()\n"
+    },
+    {
+      "before": "    private func readLoop(_ fd: Int32) {\n",
+      "after": "    private func readLoop(_ fd: Int32, peer: AppProcessKernelSnapshot) {\n"
+    },
+    {
+      "before": "            guard let data = PluginHostServer.readFrame(fd: fd) else { return }\n            guard let json = try? JSONDecoder().decode(JSONValue.self, from: data),\n",
+      "after": "            guard peer.stillOwnsPeer(on: fd), let data = PluginHostServer.readFrame(fd: fd), peer.stillOwnsPeer(on: fd) else { return }\n            guard let json = try? JSONDecoder().decode(JSONValue.self, from: data),\n"
+    }
+  ],
+  "Apelin/Plugins/Runtime/PluginHostClient.swift": [
+    {
+      "before": "            defer { close(fd) }\n\n            var timeout = timeval(tv_sec: 15, tv_usec: 0)\n",
+      "after": "            defer { close(fd) }\n            var noSignal: Int32 = 1\n            guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else { throw AgentPluginWire.invalid }\n\n            var timeout = timeval(tv_sec: 15, tv_usec: 0)\n"
+    },
+    {
+      "before": "            let data = try JSONEncoder().encode(req)\n            guard PluginHostServer.writeFrame(fd: fd, payload: data),\n",
+      "after": "            let hostPeer = PluginAgentHostRPC.contains(method) ? PluginAgentHostPeer.host(on: fd) : nil\n            if PluginAgentHostRPC.contains(method), hostPeer?.stillOwnsPeer(on: fd) != true { throw AgentPluginWire.invalid }\n            let data = try JSONEncoder().encode(req)\n            guard PluginHostServer.writeFrame(fd: fd, payload: data),\n"
+    },
+    {
+      "before": "            let resp = try JSONDecoder().decode(PluginRPCResponse.self, from: replyData)\n",
+      "after": "            if PluginAgentHostRPC.contains(method), hostPeer?.stillOwnsPeer(on: fd) != true { throw AgentPluginWire.invalid }\n            let resp = try JSONDecoder().decode(PluginRPCResponse.self, from: replyData)\n"
+    },
+    {
+      "before": "    func currentMode() async -> PluginHostMode {\n",
+      "after": "    /// 不启动或回退到主应用；目录和执行必须来自同一个独立宿主身份。\n    func agentHostCatalog() async throws -> [PluginAgentHostCatalogEntry] {\n        try await callSocket(method: PluginAgentHostRPC.catalog, params: nil)\n    }\n\n    func dispatchAgentHost(_ invocation: PluginAgentHostDispatchRequest) async throws -> PluginAgentHostDispatchResponse {\n        try invocation.validate(now: ProcessInfo.processInfo.systemUptime)\n        let params = try JSONCoding.decode(JSONValue.self, from: JSONCoding.encode(invocation))\n        return try await withTaskCancellationHandler {\n            try Task.checkCancellation()\n            let response: PluginAgentHostDispatchResponse = try await callSocket(method: PluginAgentHostRPC.dispatch, params: params)\n            try Task.checkCancellation()\n            try response.validate(for: invocation, now: ProcessInfo.processInfo.systemUptime)\n            return response\n        } onCancel: { [weak self] in\n            Task {\n                _ = try? await self?.callSocketRaw(method: PluginAgentHostRPC.cancel,\n                    params: .object([\"invocationID\": .string(invocation.invocationID.uuidString)]))\n            }\n        }\n    }\n\n    func currentMode() async -> PluginHostMode {\n"
+    },
+    {
+      "before": "            let resp = try JSONDecoder().decode(PluginRPCResponse.self, from: replyData)\n            if let error = resp.error {\n",
+      "after": "            let resp = try JSONDecoder().decode(PluginRPCResponse.self, from: replyData)\n            guard resp.id == req.id else { throw AgentPluginWire.invalid }\n            if let error = resp.error {\n"
+    }
+  ]
+}

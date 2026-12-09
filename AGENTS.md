@@ -425,6 +425,9 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `distributionPublish`, `feedbackSend`, `feedbackRead`, `feedbackEdit`,
   `feedbackStarState`, `feedbackStar`; `channelStatus`, `channelSignIn`,
   `channelVerifyCode`, `channelConfigure`, `channelSignOut`;
+  `pluginHostEnsure`, `pluginHostRestart`, `pluginHostStatus`（仅主应用可调用，
+  固定启动同一应用的 `--plugin-host` mobile 子角色，无命令或路径参数；
+  不改变 `PeerAuthenticator`、`CallerPolicy` 或智能体插件审批桥）；
   `transferExport`, `transferInspect`, `transferImport`, `agentSetRunMode`. Every one is
 
   `distributionPublish`, `distributionRelease`, `feedbackSend`,

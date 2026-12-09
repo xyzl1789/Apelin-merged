@@ -461,6 +461,18 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: GitCheckpointRestoreResponse(backupBranch: nil, written: 0, removed: 0)) {
                 _ = try await $0.gitCheckpointRestore(projectID: "p", messageID: UUID())
             }
+        case .pluginHostEnsure:
+            return Row(reply: PluginHostStatusResponse(running: false, pid: nil, socketPath: PluginPaths.socketPath())) {
+                _ = try await $0.pluginHostEnsure(forceStart: false)
+            }
+        case .pluginHostRestart:
+            return Row(reply: PluginHostStatusResponse(running: false, pid: nil, socketPath: PluginPaths.socketPath())) {
+                _ = try await $0.pluginHostRestart()
+            }
+        case .pluginHostStatus:
+            return Row(reply: PluginHostStatusResponse(running: false, pid: nil, socketPath: PluginPaths.socketPath())) {
+                _ = try await $0.pluginHostStatus()
+            }
         case .petHUDConfigure:
             return Row(reply: PetHUDStatus(epoch: "测试宿主")) {
                 _ = try await $0.petHUDConfigure(.init(enabled: false, interactive: true, lifecycle: 0,

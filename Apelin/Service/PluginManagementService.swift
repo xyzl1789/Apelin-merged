@@ -114,7 +114,6 @@ struct PluginExportArtifact: @unchecked Sendable {
 
 extension Notification.Name {
     static let apelinPluginConfigurationChanged = Notification.Name("com.xyzl.apelin.plugin-configuration-changed")
-    static let apelinOpenPluginCreatorPrompt = Notification.Name("com.xyzl.apelin.plugin-creator-prompt")
 }
 
 extension PluginManagementService {

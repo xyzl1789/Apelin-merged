@@ -102,16 +102,36 @@ class PluginBoundary(unittest.TestCase):
             self.assertNotIn(forbidden, hook)
         self.assertIn('@"reviewDigest": _prepared.reviewDigest', hook)
 
-    def test_production_entry_uses_closed_host_and_daemon_refuses_subroles(self):
+    def test_two_production_entries_stay_separate_and_daemon_refuses_subroles(self):
+        # 旧封闭宿主现为独立工具，不能再要求同Mach-O的新宿主进入旧运行时。
+        # 保留并增强原安全要求：旧入口只调用闭合原生核心，新入口不能借旧授权降级。
+        tool = read("PluginHost/APPluginHostToolMain.m")
+        self.assertIn("int main(void)", tool)
+        self.assertIn("return APPluginHostMain();", tool)
+        for forbidden in ("PluginHostServer", "UIApplicationMain", "APPluginStore", "getenv(", "system("):
+            self.assertNotIn(forbidden, tool)
+        client = read("Apelin/Plugins/Host/APPluginHostClient.m")
+        executable = client[client.index("static bool APPluginHostExecutablePath"):client.index("@implementation APPluginHostClient")]
+        self.assertIn('stringByAppendingPathComponent:@"ApelinPluginHost"', executable)
+        self.assertIn("realpath(host.fileSystemRepresentation, output)", executable)
+        channel = read("Apelin/Plugins/Host/APPluginChannel.m")
+        self.assertIn('ExecutableBasenameIs(p, "ApelinPluginHost")', channel)
+        self.assertIn("left->executableInode != right->executableInode", channel)
         main = read("Apelin/main.swift")
         plugin = main[main.index("case .pluginHost:"):main.index("case .invalid:")]
-        self.assertIn("exit(APPluginHostMain())", plugin)
-        self.assertNotIn("APPluginRuntime", plugin)
-        self.assertNotIn("UIApplicationMain", plugin)
+        self.assertIn("PluginHostServer().runForever()", plugin)
+        for forbidden in ("APPluginHostMain", "APPluginRuntime", "UIApplicationMain", "AppDelegate", "PluginSupervisor"):
+            self.assertNotIn(forbidden, plugin)
+        self.assertIn("exit(EX_USAGE)", main[main.index("case .invalid:"):])
+        spawn = read("Apelind/Session/Plugin/PluginHostSupervisor.swift")
+        self.assertIn('let args = [executable, "--plugin-host"]', spawn)
+        self.assertIn("let identity = SpawnIdentity.mobile", spawn)
         peer = read("Apelind/PeerAuthenticator.swift")
         self.assertIn("process.identity.role == .application", peer)
-        self.assertNotIn("APPluginRuntime", read("Apelin/Application/AppDelegate.swift"))
-        self.assertIn("PluginSupervisor.shared.startMonitoring()", read("Apelin/Application/AppDelegate.swift"))
+        app = read("Apelin/Application/AppDelegate.swift")
+        self.assertNotIn("APPluginRuntime", app)
+        self.assertIn("PluginSupervisor.shared.startMonitoring()", app)
+        self.assertNotIn("PluginSupervisor.shared.start(", app)
 
     def test_native_runner_uses_production_signing_missing_symbols_and_watchdog(self):
         runner = read("Scripts/test-plugin-runtime-core.sh")

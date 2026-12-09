@@ -156,8 +156,8 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
         for text in ("pluginGeneration &+= 1", "pluginCallsAllowed = false", "generation == pluginGeneration", "try checkPluginGeneration(generation)"):
             self.assertIn(text, self.runner)
         self.assertGreaterEqual(self.runner.count("try checkPluginGeneration(generation)"), 5)
-        accept = self.session.split("public func acceptAbort()")[1].split("public func finishAbort(")[0]
-        finish = self.session.split("public func finishAbort(")[1].split("public func abort()")[0]
+        accept = self.session.split("public func acceptAbort(")[1].split("public func finishAbort(")[0]
+        finish = self.session.split("public func finishAbort(")[1].split("public func abort(")[0]
         self.assertIn("runner.cancelPluginCalls(for: stopped.generation)", accept)
         self.assertLess(finish.index("await pausePending()"), finish.index("await gate.cancelAll"))
         self.assertLess(finish.index("await gate.cancelAll"), finish.rindex("guard stopped.generation &+ 1 == stopGeneration"))

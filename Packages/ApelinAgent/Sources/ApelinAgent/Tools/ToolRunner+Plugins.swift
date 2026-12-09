@@ -59,9 +59,12 @@ extension ToolRunner {
             ((try? instance.tools()) ?? []).compactMap { definition -> AgentTool? in
                 guard let name = definition["name"]?.stringValue, let schema = definition["parameters"],
                       let parameters = try? JSONDecoder().decode(KWWKAI.JSONValue.self, from: JSONCoding.encode(schema)) else { return nil }
+                let scope = instance.binding.source == .jsHost
+                    ? "由当前已启用的独立 JS 宿主执行，可能使用插件自身已有能力；所有模式仍逐次批准本次输入。这不是内置工具或后续操作的批准。"
+                    : "纯计算；所有模式逐次批准，不授予内置工具、屏幕、文件或系统能力。"
                 return AgentTool(name: name, label: name,
                     description: (definition["description"]?.stringValue ?? "") + "\n\n来源：JS 插件 " + instance.binding.pluginID
-                        + " " + instance.binding.version + "。纯计算；所有模式逐次批准，不授予内置工具、屏幕、文件或系统能力。",
+                        + " " + instance.binding.version + "。" + scope,
                     parameters: ToolReason.adding(to: parameters)) { id, args, cancellation, _ in
                         try await Self.untilCancelled(cancellation) {
                             try await self.runPlugin(instance: instance, name: name, callID: id,
@@ -97,7 +100,9 @@ extension ToolRunner {
             tool: invocation.approvalTool, arguments: arguments.canonicalJSON, workingDirectory: ".", projectID: project.id,
             fingerprint: fingerprint,
             reason: "本次把完整输入交给插件 " + invocation.binding.pluginID + " " + invocation.binding.version
-                + "；仅批准本实例这一次纯计算，不批准原工具或任何后续操作。",
+                + (invocation.binding.source == .jsHost
+                    ? "；由当前独立 JS 宿主执行，可能使用插件自身已有能力。本次只批准所示实例与输入，不批准原工具、Native 新授权或任何后续操作。"
+                    : "；仅批准本实例这一次纯计算，不批准原工具或任何后续操作。"),
             detail: .none, allowsSessionScope: false)
         guard case .approve(.once) = await gate.request(
             request,

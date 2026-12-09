@@ -183,7 +183,7 @@ class ComposerView: ComposerSectionView {
         }
         commandMenu.onPick = { [weak self] command in self?.pick(command) }
         inputEditor.commandNameRange = { [weak self] text in self?.commands.leading(in: text)?.nameRange }
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshPluginCommands), name: .apelinPluginUIChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshPluginCommands), name: .apelinPluginUISlotsDidChange, object: nil)
         mentionMenu.onPick = { [weak self] path in self?.pick(path) }
 
         addSubview(rewriteBar)

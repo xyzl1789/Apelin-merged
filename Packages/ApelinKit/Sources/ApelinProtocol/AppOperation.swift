@@ -93,6 +93,10 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case agentPluginDispatch
     case agentPluginSync
     case agentPluginReply
+    // 原版插件宿主的固定生命周期操作，不接受可执行文件或命令参数。
+    case pluginHostEnsure
+    case pluginHostRestart
+    case pluginHostStatus
     case agentCredentialImport
     case agentAccountList
     /// Read-only live `tools/list` for one configured HTTP MCP server.
@@ -255,6 +259,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut:
             .channel
         case .petHUDConfigure, .petHUDStatus: .petHUD
+        case .pluginHostEnsure, .pluginHostRestart, .pluginHostStatus: .plugins
         case .storageUsage, .storagePurge: .storage
         }
     }
@@ -328,6 +333,9 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentPluginDispatch: AgentPluginDispatchRequest.self
         case .agentPluginSync: AgentPluginSyncRequest.self
         case .agentPluginReply: AgentPluginReplyRequest.self
+        case .pluginHostEnsure: PluginHostEnsureRequest.self
+        case .pluginHostRestart: PluginHostRestartRequest.self
+        case .pluginHostStatus: PluginHostStatusRequest.self
         case .agentRunCode: AgentRunCodeRequest.self
         case .agentCredentialImport: AgentCredentialImportRequest.self
         case .agentAccountList: AgentAccountListRequest.self
@@ -445,6 +453,7 @@ public enum OperationDomain: String, Codable, CaseIterable, Sendable {
     case transfer
     case distribution
     case channel
+    case plugins
     case petHUD
     case storage
 }

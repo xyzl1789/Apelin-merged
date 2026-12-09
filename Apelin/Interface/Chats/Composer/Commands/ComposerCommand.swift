@@ -40,7 +40,7 @@ final class ComposerCommandTable {
         let command: ComposerCommand
         let nameRange: NSRange
         let arguments: String
-        let plugin: PluginCommandItem?
+        let plugin: PluginSlashCommandItem?
     }
     private var actions: [String: ComposerActionCommand] = [:]
     private var skills: [String: AgentSkill] = [:]
@@ -69,8 +69,8 @@ final class ComposerCommandTable {
         for skill in skills.values.sorted(by: { $0.name < $1.name }) {
             add(skill.name, skill.description, .skill, true)
         }
-        for plugin in PluginUISlotManager.shared.commands {
-            add(plugin.item.id, plugin.item.title + " · " + plugin.binding.pluginID, .plugin, true)
+        for plugin in PluginUISlotManager.shared.snapshot.commands.sorted(by: { $0.name < $1.name }) {
+            add(plugin.name, plugin.description.isEmpty ? plugin.pluginID : plugin.description, .plugin, true)
         }
         return result
     }
@@ -80,7 +80,7 @@ final class ComposerCommandTable {
         guard let match = ComposerCommandParser.leading(in: text, names: rows.map(\.name)),
               let command = rows.first(where: { $0.name == match.name }) else { return nil }
         let plugin = command.kind == .plugin
-            ? PluginUISlotManager.shared.commands.first(where: { $0.item.id == match.name }) : nil
+            ? PluginUISlotManager.shared.snapshot.commands.first(where: { $0.name.lowercased() == match.name.lowercased() }) : nil
         guard command.kind != .plugin || plugin != nil else { return nil }
         return Named(command: command, nameRange: match.nameRange, arguments: match.arguments, plugin: plugin)
     }

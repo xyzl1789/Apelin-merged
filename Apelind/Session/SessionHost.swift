@@ -16,6 +16,8 @@ final class SessionHost: @unchecked Sendable {
     let registry: TaskRegistry
     /// 桌宠只保持自身监督与状态链，不申请主应用后台保活。
     let petHUD: PetHUDSessionSupervisor
+    /// 固定上游的 mobile 插件宿主监督；不占用主应用保活或会话任务。
+    let pluginHostSupervisor: PluginHostSupervisor
     let workers: WorkerSupervisor
     /// `~/Documents/wiki.qaq.apelin`, as mobile's home spells it.
     let dataFolder: DataFolder
@@ -76,6 +78,7 @@ final class SessionHost: @unchecked Sendable {
                                          state: stateDirectory, registry: registry)
         workers = WorkerSupervisor(installRoot: installRoot, home: home)
         dataFolder = DataFolder(home: home)
+        pluginHostSupervisor = PluginHostSupervisor(installRoot: installRoot, home: home, dataRoot: dataFolder.root)
         approvals = ApprovalLedger(directory: stateDirectory.appendingPathComponent("approvals", isDirectory: true))
         delegations = AgentDelegationStore(directory: stateDirectory.appendingPathComponent("agent-delegations", isDirectory: true))
         assignments = AgentAssignmentStore(directory: stateDirectory.appendingPathComponent("agent-assignments", isDirectory: true))
@@ -332,6 +335,7 @@ final class SessionHost: @unchecked Sendable {
                 elapsed(started, reconciled), elapsed(started, pruned), elapsed(pruned, resumed),
                 interrupted, elapsed(resumed, reconciled)
             )
+            pluginHostSupervisor.start()
             gate.open()
         }
 
@@ -369,6 +373,7 @@ final class SessionHost: @unchecked Sendable {
     @objc dynamic private func shutdown() {
         // Every event is on disk as it comes, and every record change the
         // events do not tell (TaskRegistry); nothing is left to flush.
+        pluginHostSupervisor.stopObserving()
         Task {
             await petHUD.shutdown()
             await terminals.stopAll()

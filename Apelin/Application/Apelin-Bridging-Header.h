@@ -1,0 +1,16 @@
+// 应用共用桥接头：保留既有桌宠声明，插件只接入固定上游的异常保护。
+#import "../PetHUD/LPPetHUD.h"
+#import "../PetHUD/LPSettings.h"
+#import "../PetHUD/LPControl.h"
+#import "../PetHUD/LPPetPackStore.h"
+#import "../PetHUD/LPOfficialPetPackStore.h"
+#import "../Service/PetStoreClient.h"
+#import "PetHUDProcessExecutor.h"
+#import "../Plugins/Native/PluginNativeExceptionGuard.h"
+#import "../Interface/Plugins/APPluginTableFooter.h"
+// 旧记录、授权及手动运行实例仍独立保留，不把其声明误删为隐式迁移。
+#import "../Plugins/Host/APPluginHost.h"
+#import "../Plugins/Management/APPluginManagement.h"
+#import "../Plugins/Native/APPluginNativePermissions.h"
+#import "../Plugins/Native/APPluginNativePolicy.h"
+#import "../Plugins/Native/APPluginNativeSession.h"

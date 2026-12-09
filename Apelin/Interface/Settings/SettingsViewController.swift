@@ -13,6 +13,16 @@ final class SettingsViewController: TableController {
         case environment
         case other
         case about
+
+        var slotKey: String {
+            switch self {
+            case .chat: "chat"
+            case .agent: "agent"
+            case .environment: "environment"
+            case .other: "other"
+            case .about: "about"
+            }
+        }
     }
 
     private enum Row: Hashable {
@@ -45,15 +55,50 @@ final class SettingsViewController: TableController {
         case weChat
         /// 本机 JS 计算插件，与微信渠道和开发扩展分开。
         case jsPlugins
+        /// 固定上游插件管理入口，与旧人工审核插件分别管理。
+        case lurosPlugins
         case foregroundBackground
         case petHUD
         case git
         case about
+        case pluginRow(pluginID: String, mutationID: String)
+
+        var slotKey: String? {
+            switch self {
+            case .preferences: "preferences"
+            case .modelProviders: "modelProviders"
+            case .defaultModels: "defaultModels"
+            case .permissionMode: "permissionMode"
+            case .promptInjection: "promptInjection"
+            case .mcpServers: "mcpServers"
+            case .autoAssistant: "autoAssistant"
+            case .usageStats: "usageStats"
+            case .checkIn: "checkIn"
+            case .memories: "memories"
+            case .skills: "skills"
+            case .jsPlugins: nil
+            case .lurosPlugins: "plugins"
+            case .toolchain: "toolchain"
+            case .sdks: "sdks"
+            case .apps: "apps"
+            case .templates: "templates"
+            case .storage: "storage"
+            case .weChat: "weChat"
+            case .foregroundBackground: "foregroundBackground"
+            case .petHUD: "desktopPet"
+            case .git: "git"
+            case .about: "about"
+            case .pluginRow: nil
+            }
+        }
     }
 
     private struct RowContent: Equatable {
         let row: Row
+        let titleOverride: String?
         let detail: String?
+        let symbol: String?
+        let toggleValue: Bool?
     }
 
     private lazy var dataSource = TableDataSource<Section, Row, RowContent>(
@@ -66,8 +111,24 @@ final class SettingsViewController: TableController {
     @objc private dynamic func updateRows() {
         dataSource.headerTitle = { [weak self] in self?.header(for: $0) }
         dataSource.footerTitle = { [weak self] in self?.footer(for: $0) }
+        let mutations = LurosPluginUISlotManager.shared.snapshot.settingsMutations
+        var overridesByTarget: [String: PluginSettingsSlotMutation] = [:]
+        var additionsByKey: [String: PluginSettingsSlotMutation] = [:]
+        for mut in mutations {
+            if mut.operation == "override", let target = mut.targetRow {
+                overridesByTarget[target.lowercased()] = mut
+            } else if mut.operation == "add" {
+                additionsByKey["\(mut.pluginID)::\(mut.mutationID)"] = mut
+            }
+        }
         dataSource.update(Section.allCases.map { section in
             (section, rows(in: section).map { row in
+                if case let .pluginRow(pluginID, mutationID) = row,
+                   let mut = additionsByKey["\(pluginID)::\(mutationID)"]
+                {
+                    return RowContent(row: row, titleOverride: mut.title, detail: mut.detail,
+                                      symbol: mut.symbol, toggleValue: mut.toggleValue)
+                }
                 let detail: String? = switch row {
                 case .defaultModels: Preferences.DefaultModels.summary
                 case .permissionMode: AgentPermissions.title(for: AgentPermissions.mode)
@@ -81,9 +142,12 @@ final class SettingsViewController: TableController {
                 case .petHUD: LPLoadEnabled() ? "已开启" : "已关闭"
                 case .weChat: channelSummary
                 case .memories: memorySummary
+                case .lurosPlugins: pluginSummary
                 default: nil
                 }
-                return RowContent(row: row, detail: detail)
+                let overrideMut = row.slotKey.flatMap { overridesByTarget[$0.lowercased()] }
+                return RowContent(row: row, titleOverride: overrideMut?.title,
+                                  detail: overrideMut?.detail ?? detail, symbol: overrideMut?.symbol, toggleValue: nil)
             })
         }, reconfigure: true)
     }
@@ -92,8 +156,11 @@ final class SettingsViewController: TableController {
     /// Whether the WeChat channel is on, as the background service has it.
     @objc private dynamic var channelSummary: String?
     private var loader: Task<Void, Never>?
-    private var pluginFooter: UIView?
-    private var originalPluginFooter: UIView?
+    private var legacyPluginFooter: UIView?
+    private var pluginSummary: String? {
+        let enabledCount = PluginStore.shared.installedPlugins().filter(\.enabled).count
+        return enabledCount > 0 ? enabledCount.formatted() : nil
+    }
 
     init() {
         super.init(style: .insetGrouped)
@@ -106,26 +173,35 @@ final class SettingsViewController: TableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        APPluginTableFooter.manage(tableView)
         title = String(localized: "Settings")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "ellipsis"),
             menu: UIMenu(children: [
-                UIAction(
-                    title: String(localized: "Open Onboarding"),
-                    image: UIImage(systemName: "hand.wave"),
-                ) { [weak self] _ in self?.openOnboarding() },
-                UIAction(
-                    title: String(localized: "Report a Problem"),
-                    image: UIImage(systemName: "exclamationmark.bubble"),
-                ) { _ in Self.reportProblem() },
                 UIDeferredMenuElement.uncached { [weak self] completion in
-                    completion(PluginUISlotManager.shared.menuItems(slot: "settings.more", from: self))
+                    let base: [UIMenuElement] = [
+                        UIAction(
+                            title: String(localized: "Open Onboarding"),
+                            image: UIImage(systemName: "hand.wave"),
+                        ) { [weak self] _ in self?.openOnboarding() },
+                        UIAction(
+                            title: String(localized: "Report a Problem"),
+                            image: UIImage(systemName: "exclamationmark.bubble"),
+                        ) { _ in Self.reportProblem() },
+                    ]
+                    let merged = LurosPluginUISlotManager.shared.applyMenuMutations(
+                        slot: "settings.more", to: base, from: self
+                    )
+                    completion(merged)
                 },
             ]),
         ).then { $0.accessibilityLabel = String(localized: "More") }
         updateRows()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .apelinPluginUISlotsDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .apelinPluginsDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginFooter), name: .apelinPluginUIChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadPluginFooter), name: UIContentSizeCategory.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(updateRows),
@@ -146,41 +222,40 @@ final class SettingsViewController: TableController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        sizePluginFooter()
+        APPluginTableFooter.layout(in: tableView)
     }
+
     @objc(apelin_reloadPluginFooter) private dynamic func reloadPluginFooter() {
         guard isViewLoaded else { return }
         let items = PluginUISlotManager.shared.items("settings")
         guard !items.isEmpty else {
-            if tableView.tableFooterView === pluginFooter { tableView.tableFooterView = originalPluginFooter }
-            pluginFooter = nil; originalPluginFooter = nil
+            legacyPluginFooter = nil
+            APPluginTableFooter.setLegacy(nil, in: tableView)
             return
         }
-        if pluginFooter == nil { originalPluginFooter = tableView.tableFooterView }
         let footer = UIView()
         let rows = UIStackView()
-        rows.axis = .vertical; rows.spacing = 10; rows.translatesAutoresizingMaskIntoConstraints = false
+        rows.axis = .vertical
+        rows.spacing = 10
+        rows.translatesAutoresizingMaskIntoConstraints = false
         let title = UILabel()
         title.text = "插件自述设置（不替代应用设置）"
         title.font = .preferredFont(forTextStyle: .footnote)
-        title.adjustsFontForContentSizeCategory = true; title.numberOfLines = 0
+        title.adjustsFontForContentSizeCategory = true
+        title.numberOfLines = 0
         rows.addArrangedSubview(title)
-        for (instance, item) in items { rows.addArrangedSubview(PluginUIControlRow(instance: instance, item: item)) }
+        for (instance, item) in items {
+            rows.addArrangedSubview(PluginUIControlRow(instance: instance, item: item))
+        }
         footer.addSubview(rows)
         NSLayoutConstraint.activate([
-            rows.topAnchor.constraint(equalTo: footer.topAnchor, constant: 16), rows.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -16),
-            rows.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16), rows.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -16)
+            rows.topAnchor.constraint(equalTo: footer.topAnchor, constant: 16),
+            rows.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -16),
+            rows.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16),
+            rows.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -16),
         ])
-        pluginFooter = footer
-        tableView.tableFooterView = footer
-        sizePluginFooter()
-    }
-    @objc(apelin_sizePluginFooter) private dynamic func sizePluginFooter() {
-        guard let footer = pluginFooter, tableView.tableFooterView === footer, tableView.bounds.width > 0 else { return }
-        let width = tableView.bounds.width
-        let size = footer.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        let frame = CGRect(x: 0, y: 0, width: width, height: ceil(size.height))
-        if footer.frame != frame { footer.frame = frame; tableView.tableFooterView = footer }
+        legacyPluginFooter = footer
+        APPluginTableFooter.setLegacy(footer, in: tableView)
     }
 
     /// The channel's switch, read from the service that holds it: the page
@@ -195,13 +270,31 @@ final class SettingsViewController: TableController {
     }
 
     private func rows(in section: Section) -> [Row] {
-        switch section {
+        let base: [Row] = switch section {
         case .chat: [.preferences]
-        case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills]
+        case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills, .lurosPlugins, .jsPlugins]
         case .environment: [.toolchain, .sdks, .apps, .templates]
-        case .other: [.storage, .git, .weChat, .jsPlugins, .foregroundBackground, .petHUD]
+        case .other: [.storage, .git, .weChat, .foregroundBackground, .petHUD]
         case .about: [.about]
         }
+        let mutations = LurosPluginUISlotManager.shared.snapshot.settingsMutations
+        let hiddenKeys = Set(
+            mutations
+                .filter { $0.operation == "hide" }
+                .compactMap { $0.targetRow?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        )
+        var filtered = base.filter { row in
+            if row == .jsPlugins || row == .lurosPlugins { return true }
+            guard let key = row.slotKey?.lowercased() else { return true }
+            return !hiddenKeys.contains(key)
+        }
+        let additions = mutations.filter {
+            $0.operation == "add" && $0.section?.lowercased() == section.slotKey
+        }
+        for add in additions {
+            filtered.append(.pluginRow(pluginID: add.pluginID, mutationID: add.mutationID))
+        }
+        return filtered
     }
 
     @objc private dynamic func loadMemorySummary() {
@@ -242,8 +335,40 @@ final class SettingsViewController: TableController {
             ?? UITableViewCell(style: .value1, reuseIdentifier: "setting")
         var content = UIListContentConfiguration.valueCell()
         content.secondaryText = value.detail
+        cell.accessoryView = nil
         cell.accessoryType = .disclosureIndicator
         cell.selectionStyle = .default
+        if case let .pluginRow(pluginID, mutationID) = value.row {
+            content.text = value.titleOverride ?? mutationID
+            content.image = PluginSafeSymbol.image(
+                named: value.symbol,
+                configuration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+            )
+            content.imageProperties.tintColor = .tintColor
+            if let toggleValue = value.toggleValue {
+                let toggle = UISwitch()
+                toggle.isOn = toggleValue
+                toggle.accessibilityLabel = content.text
+                toggle.addAction(UIAction { [weak self, weak toggle] _ in
+                    guard let toggle else { return }
+                    let isOn = toggle.isOn
+                    Task { @MainActor in
+                        await LurosPluginUISlotManager.shared.performSlotAction(
+                            pluginID: pluginID,
+                            surface: "settingsToggle",
+                            targetID: mutationID,
+                            payload: .object(["value": .bool(isOn)]),
+                            from: self
+                        )
+                    }
+                }, for: .valueChanged)
+                cell.accessoryView = toggle
+                cell.accessoryType = .none
+                cell.selectionStyle = .none
+            }
+            cell.contentConfiguration = content
+            return cell
+        }
         switch value.row {
         case .preferences:
             content.text = String(localized: "Preferences")
@@ -300,7 +425,10 @@ final class SettingsViewController: TableController {
             content.text = String(localized: "桌宠", table: "PetHUD")
             content.leadingGlyph(.petHUD)
         case .jsPlugins:
-            content.text = "JS 插件"
+            content.text = "旧版插件"
+            content.leadingGlyph(.plugins)
+        case .lurosPlugins:
+            content.text = String(localized: "Plugins")
             content.leadingGlyph(.plugins)
         case .weChat:
             content.text = String(localized: "WeChat ClawBot")
@@ -311,16 +439,35 @@ final class SettingsViewController: TableController {
         case .about:
             content.text = String(localized: "About")
             content.leadingGlyph(.info)
+        case .pluginRow: break
         }
+        if let title = value.titleOverride { content.text = title }
+        if let symbol = value.symbol { content.image = PluginSafeSymbol.image(named: symbol) }
         cell.contentConfiguration = content
         return cell
     }
 
+    override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
+        dataSource.value(at: indexPath)?.toggleValue == nil
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let row = dataSource.value(at: indexPath)?.row else { return }
+        guard let content = dataSource.value(at: indexPath) else { return }
+        if case let .pluginRow(pluginID, mutationID) = content.row {
+            guard content.toggleValue == nil else { return }
+            Task { @MainActor in
+                await LurosPluginUISlotManager.shared.performSlotAction(
+                    pluginID: pluginID,
+                    surface: "settings",
+                    targetID: mutationID,
+                    from: self
+                )
+            }
+            return
+        }
         let page: UIViewController
-        switch row {
+        switch content.row {
         case .preferences: page = ChatPreferencesController()
         case .modelProviders: page = ModelProvidersController()
         case .defaultModels: page = DefaultModelsController()
@@ -341,8 +488,10 @@ final class SettingsViewController: TableController {
         case .petHUD: page = PetHUDSettingsController()
         case .weChat: page = ChannelController()
         case .jsPlugins: page = PluginManagerController()
+        case .lurosPlugins: page = PluginsController()
         case .git: page = GitSettingsController()
         case .about: page = AboutController()
+        case .pluginRow: return
         }
         navigationController?.pushViewController(page, animated: true)
     }

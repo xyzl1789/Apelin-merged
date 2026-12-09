@@ -151,7 +151,11 @@ actor AgentPluginRelay {
                 claims.append(AgentPluginClaim(claimID: claim, invocation: item.invocation, expiresUptime: item.deadline))
             }
         }
-        return AgentPluginSyncResponse(claims: claims, petClaims: petClaims)
+        let liveClaimIDs = pending.values.compactMap { item -> UUID? in
+            guard item.result == nil, now() < item.deadline, !blockedSessions.contains(item.invocation.sessionID) else { return nil }
+            return item.claim
+        }.sorted { $0.uuidString < $1.uuidString }
+        return AgentPluginSyncResponse(claims: claims, petClaims: petClaims, liveClaimIDs: liveClaimIDs)
     }
 
     func dispatch(_ invocation: AgentPluginInvocation, taskID: String, approvalSequence: UInt64) async throws -> String {
