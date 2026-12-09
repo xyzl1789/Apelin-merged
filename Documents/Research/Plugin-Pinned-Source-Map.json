@@ -19,7 +19,7 @@
       "source": "Luros/Plugins/Runtime/PluginJSContext.swift",
       "destination": "Apelin/Plugins/Runtime/PluginJSContext.swift",
       "sourceSHA256": "cb242c9fb1a429cf2ffbd0f240dc364a188de4ec44aff770a56874f810bf4760",
-      "adaptedSHA256": "c65881cd28d5ab67396cb1b7dee0d1a0a123b68a797f6b13b57fdc045a1e0c0d",
+      "adaptedSHA256": "724b49d0a2c427a39aa6b8a6de8d22d6f27244877a5116cdf0bc14ed8fae4511",
       "matchesAdaptedUpstream": true
     },
     {

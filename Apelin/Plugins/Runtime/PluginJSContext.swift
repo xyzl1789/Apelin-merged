@@ -1943,10 +1943,10 @@ final class PluginJSContext: @unchecked Sendable {
         do {
             let response = try await ApelinService.app.agentProviderQuota(
                 provider: provider,
-                accountID: accountID,
                 mode: .manualRefresh,
                 foreground: true,
                 force: false,
+                accountID: accountID,
             )
             guard let snapshot = response.quotas.first else {
                 base["ok"] = .bool(false)
@@ -1958,7 +1958,7 @@ final class PluginJSContext: @unchecked Sendable {
             }
 
             let now = Date()
-            let outcome = snapshot.outcome ?? ((snapshot.status == .available || snapshot.status == .exhausted) ? .updated : .failed)
+            let outcome: AgentQuotaFetchOutcome = snapshot.outcome ?? ((snapshot.status == AgentQuotaStatus.available || snapshot.status == AgentQuotaStatus.exhausted) ? AgentQuotaFetchOutcome.updated : AgentQuotaFetchOutcome.failed)
             let isUpdated = outcome == .updated
             let isRateLimited = outcome == .rateLimited
 

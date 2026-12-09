@@ -17,6 +17,14 @@
     {
       "before": "\n    /// Executor callback (gesture / KVO / notification / displayLink / hook)\n    /// routed back to the JS subscription handler on the plugin queue.\n    func notifyNativeEvent(subID: String, payload: JSONValue) {\n        queue.async { [weak self] in\n            guard let self, !self.disposed else { return }\n            guard let handler = self.nativeEventHandlers[subID] else { return }\n            handler.call(withArguments: [Self.jsonValueToJSObject(payload)])\n        }\n",
       "after": "\n    /// Executor callback (gesture / KVO / notification / displayLink / hook)\n    /// routed back to the JS subscription handler on the plugin queue.\n    func notifyNativeEvent(subID: String, payload: JSONValue, source: PluginExecutorConnection? = nil) {\n        queue.async { [weak self] in\n            guard let self, !self.disposed, source?.isReady != false else { return }\n            guard let handler = self.nativeEventHandlers[subID] else { return }\n            handler.call(withArguments: [Self.jsonValueToJSObject(payload)])\n        }\n"
+    },
+    {
+      "before": "        do {\n            let response = try await ApelinService.app.agentProviderQuota(\n                provider: provider,\n                accountID: accountID,\n                mode: .manualRefresh,\n                foreground: true,\n                force: false,\n            )\n            guard let snapshot = response.quotas.first else {\n                base[\"ok\"] = .bool(false)\n",
+      "after": "        do {\n            let response = try await ApelinService.app.agentProviderQuota(\n                provider: provider,\n                mode: .manualRefresh,\n                foreground: true,\n                force: false,\n                accountID: accountID,\n            )\n            guard let snapshot = response.quotas.first else {\n                base[\"ok\"] = .bool(false)\n"
+    },
+    {
+      "before": "            }\n\n            let now = Date()\n            let outcome = snapshot.outcome ?? ((snapshot.status == .available || snapshot.status == .exhausted) ? .updated : .failed)\n            let isUpdated = outcome == .updated\n            let isRateLimited = outcome == .rateLimited\n\n",
+      "after": "            }\n\n            let now = Date()\n            let outcome: AgentQuotaFetchOutcome = snapshot.outcome ?? ((snapshot.status == AgentQuotaStatus.available || snapshot.status == AgentQuotaStatus.exhausted) ? AgentQuotaFetchOutcome.updated : AgentQuotaFetchOutcome.failed)\n            let isUpdated = outcome == .updated\n            let isRateLimited = outcome == .rateLimited\n\n"
     }
   ],
   "Apelin/Plugins/Runtime/PluginRuntimeEngine.swift": [
