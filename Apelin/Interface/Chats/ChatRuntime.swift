@@ -2285,7 +2285,7 @@ final class ChatRuntime {
                     if let midRunDraft {
                         // 消息已被主机收下，不能走 resend；保留原 id 重新
                         // prompt，主机对同一条消息再答一遍，不会重复入列。
-                        try? await self.send(midRunDraft, to: id, selection: next)
+                        await self.sendAgain(midRunDraft, to: id, selection: next)
                     } else {
                         await self.resend(draftIDs, in: id, selection: next)
                     }
@@ -2311,7 +2311,22 @@ final class ChatRuntime {
         let pending = records[id]?.sending?.filter { ids.contains($0.id) } ?? []
         for draft in pending {
             guard !Task.isCancelled, records[id] != nil else { return }
-            try? await send(draft, to: id, selection: selection)
+            await sendAgain(draft, to: id, selection: selection)
+        }
+    }
+
+    /// 自动恢复仍属于独立的在途发送；Stop 能撤销它，迟到回执沿用 send 的取消检查。
+    /// 不重新 submit 已被接收的消息，也不在失败时重复恢复已入历史的草稿。
+    private func sendAgain(_ draft: ComposerDraft, to id: UUID, selection: ComposerModelSelection?) async {
+        guard !Task.isCancelled, records[id] != nil else { return }
+        let pending = PendingSend(chat: id, draft: draft.id)
+        pendingSends.append(pending)
+        defer { pendingSends.removeAll { $0 === pending } }
+        do {
+            try await send(draft, to: id, selection: selection, pending: pending)
+            pending.end(.success(()))
+        } catch {
+            pending.end(.failure(error))
         }
     }
 
