@@ -237,10 +237,8 @@ final class ChatController: UIViewController {
                         })
                     }
                     var payload: [String: JSONValue] = [:]
-                    if let chat {
-                        payload["chatID"] = .string(chat.id.uuidString)
-                        if let project = chat.projectName { payload["project"] = .string(project) }
-                    }
+                    payload["chatID"] = .string(chat.id.uuidString)
+                    if let project = chat.projectName { payload["project"] = .string(project) }
                     items = PluginUISlotManager.shared.applyMenuMutations(
                         slot: "chat.more", to: items, from: self, contextPayload: payload
                     )
