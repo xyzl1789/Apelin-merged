@@ -1317,7 +1317,9 @@ final class ChatRuntime {
     private func takeBack(_ draft: ComposerDraft, from id: UUID) {
         guard records[id] != nil else { return }
         let restored = records[id]?.takeBack(draft) ?? false
-        records[id]?.summary.isWorking = works(id)
+        // 先结束工作态读取，再开始 records 的独占写访问。
+        let isWorking = works(id)
+        records[id]?.summary.isWorking = isWorking
         changed(id)
         if restored {
             onDraftRestored?(id)
@@ -1518,7 +1520,8 @@ final class ChatRuntime {
             // quit, or the host restarted): there is no run left to stop, and
             // the row must not keep saying it is. Waiting on a host that has
             // nothing to stop is what made Stop look broken.
-            records[id]?.summary.isWorking = works(id)
+            let isWorking = works(id)
+            records[id]?.summary.isWorking = isWorking
             records[id]?.run = .ended
             changed(id, urgent: true)
             return
