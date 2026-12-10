@@ -268,7 +268,7 @@ struct DeviceUnlock: Sendable {
     }
 
     /// Takes back the mark this use wrote, and only that: a passcode another
-    /// use dropped meanwhile (another luros-diagnostics, whose attempt was
+    /// use dropped meanwhile (another apelintest-diagnostics, whose attempt was
     /// rejected) stays dropped.
     private func clearMark(_ saved: SavedPasscode) {
         let marked = SavedPasscode(passcode: saved.passcode, stage: .attempting)

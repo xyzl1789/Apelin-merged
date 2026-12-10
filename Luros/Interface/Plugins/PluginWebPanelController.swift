@@ -112,7 +112,7 @@ private final class PluginPanelURLProtocol: URLProtocol {
 
 /// In-process `UIWebView` (`WebKitLegacy`) host for a plugin's standalone UI panel (`ui/index.html`).
 ///
-/// Luros keeps `com.apple.private.security.no-sandbox`, under which out-of-process `WKWebView`
+/// Apelin keeps `com.apple.private.security.no-sandbox`, under which out-of-process `WKWebView`
 /// `WebContent` XPC services cannot launch (`xpc_error=[159]`). `UIWebView` renders in-process,
 /// exposes the same `window.luros.invoke(method, payload)` Promise bridge over `luros-bridge://drain`,
 /// and injects theme CSS variables into `<head>`.

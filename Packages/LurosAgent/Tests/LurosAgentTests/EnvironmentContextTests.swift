@@ -16,12 +16,12 @@ struct EnvironmentContextTests {
     static let olderSDKID = "iphoneos17.0-5e6f7a8b"
 
     /// A registered toolchain and two SDKs in the home's data folder, the
-    /// way luros-environment writes them, and a project bound to them.
+    /// way apelintest-environment writes them, and a project bound to them.
     /// Answers the canonical tool and SDK folders.
     @discardableResult
     static func register(in home: TemporaryHome, deploymentTarget: String = "15.0") throws -> (bin: String, sdk: String) {
         let manager = FileManager.default
-        let toolchain = home.home.appendingPathComponent("jb/usr/lib/luros/toolchains/\(toolchainID)")
+        let toolchain = home.home.appendingPathComponent("jb/usr/lib/apelintest/toolchains/\(toolchainID)")
         try manager.createDirectory(at: toolchain.appendingPathComponent("usr/bin"), withIntermediateDirectories: true)
         let sdk = home.dataRoot.url.appendingPathComponent("SDKs/\(sdkID)")
         let older = home.dataRoot.url.appendingPathComponent("SDKs/\(olderSDKID)")
@@ -52,13 +52,13 @@ struct EnvironmentContextTests {
         try home.write("luros-project.json", """
         {"schemaVersion":1,"projectID":"\(home.project.id)","kind":"tweak","language":"objc",
         "deploymentTarget":"\(deploymentTarget)",
-        "template":{"extensionID":"com.fluoxetine.luros.dev.tweak","templateID":"tweak","version":"1.0.0","digest":"x"},
+        "template":{"extensionID":"com.xyzl.idetest.dev.tweak","templateID":"tweak","version":"1.0.0","digest":"x"},
         "environment":{"toolchain":{"id":"\(toolchainID)","digest":"sha256:abc"},
         "sdk":{"id":"\(sdkID)","digest":"sha256:1a2b"}},
         "architectures":{"rootless":["arm64","arm64e"],"roothide":["arm64e"]},
         "products":[{"id":"Tweak","type":"dylib","name":"Tweak","sources":["Sources/*.x"]}],
         "build":{"steps":[{"compile":{"product":"Tweak"}},{"link":{"product":"Tweak"}}]},
-        "package":{"id":"local.luros.hello","version":"0.0.1"}}
+        "package":{"id":"local.xyzl.hello","version":"0.0.1"}}
         """)
         return (canonical(toolchain.path + "/usr/bin"), canonical(sdk.path))
     }
@@ -203,9 +203,9 @@ struct EnvironmentContextTests {
         #expect(first.hasSuffix("</system-state>\n\nhello"), "the user's words follow both")
         #expect(first.contains("Project Hello (id \(home.project.id))"))
         #expect(first.contains("- Kind: tweak; Objective-C; deployment target 15.0; architectures roothide arm64e, rootless arm64 arm64e"))
-        #expect(first.contains("- Template: com.fluoxetine.luros.dev.tweak tweak 1.0.0"))
+        #expect(first.contains("- Template: com.xyzl.idetest.dev.tweak tweak 1.0.0"))
         #expect(first.contains("- Build: Luros's build tool, 2 steps; products Tweak (dylib)"))
-        #expect(first.contains("- Package: local.luros.hello 0.0.1"))
+        #expect(first.contains("- Package: local.xyzl.hello 0.0.1"))
         #expect(first.contains("- Git: on branch main at abc123; nothing to commit."), "as the host's git status answered")
         let tree = first.components(separatedBy: "\n")
         for line in ["Sources/", "  Tweak.x", "Resources/", "  Info.plist", "luros-project.json", ".gitignore", "keep.log", "outside@"] {

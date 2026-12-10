@@ -35,11 +35,11 @@ final class PermissionModeController: TableController {
         self?.cell(in: table, row: row)
     }
 
-    /// What luros-diagnostics last answered about the device's passcode; nil
+    /// What apelintest-diagnostics last answered about the device's passcode; nil
     /// until it has. Read when the page appears, and before the unlock switch
     /// is turned on for the first time.
     private var passcodeState: DevicePasscodeState?
-    /// Asking luros-diagnostics whether a passcode is saved, so the switch
+    /// Asking apelintest-diagnostics whether a passcode is saved, so the switch
     /// stays where the reader left it until the answer is in.
     private var isResolvingUnlock = false
 

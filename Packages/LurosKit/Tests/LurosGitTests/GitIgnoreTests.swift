@@ -9,7 +9,7 @@ import XCTest
 final class GitIgnoreTests: XCTestCase {
     private func repository() throws -> GitRepository {
         let base = URL(fileURLWithPath: CanonicalPath.resolve(NSTemporaryDirectory())!, isDirectory: true)
-        let url = base.appendingPathComponent("luros-ignore-\(UUID().uuidString)", isDirectory: true)
+        let url = base.appendingPathComponent("apelintest-ignore-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return try GitRepository.create(at: url)
     }

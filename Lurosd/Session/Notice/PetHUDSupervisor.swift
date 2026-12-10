@@ -5,18 +5,18 @@ import Foundation
 import LurosCore
 import LurosProtocol
 
-/// Supervises the standalone desktop pet HUD child process from `lurosd-session`.
+/// Supervises the standalone desktop pet HUD child process from `apelintestd-session`.
 ///
 /// Spawning `--pet-hud` / `--pet-hud-touch` here with `POSIX_SPAWN_SETSID` and
 /// `SpawnIdentity.mobile` places the HUD outside the foreground app's RunningBoard
 /// coalition so lock-screen transitions do not suspend or kill it. Does not add to
-/// `WorkReport.activeTasks`, allowing `lurosd` to idle-exit normally.
+/// `WorkReport.activeTasks`, allowing `apelintestd` to idle-exit normally.
 final class PetHUDSupervisor: @unchecked Sendable {
     private let installRoot: String
     private let home: String
     private let desiredStateURL: URL
     private let lockPath: String
-    private let queue = DispatchQueue(label: "com.fluoxetine.lurosd.pet-hud-supervisor")
+    private let queue = DispatchQueue(label: "com.xyzl.idetest.daemon.pet-hud-supervisor")
 
     private var controlToken: Int32 = 0
     private var lockToken: Int32 = 0
@@ -35,7 +35,7 @@ final class PetHUDSupervisor: @unchecked Sendable {
         self.installRoot = installRoot
         self.home = home
         self.desiredStateURL = dataRoot.appendingPathComponent(PetHUDPaths.desiredStateFileName)
-        self.lockPath = "/tmp/com.fluoxetine.luros.\(WorkerRole.mobileUID)/pet-hud.lock"
+        self.lockPath = "/tmp/com.xyzl.idetest.\(WorkerRole.mobileUID)/pet-hud.lock"
     }
 
     func start() {
@@ -147,7 +147,7 @@ final class PetHUDSupervisor: @unchecked Sendable {
     }
 
     private func resolveHUDExecutable() -> String? {
-        let base = installRoot == "/" ? "/Applications/Luros.app/Luros" : installRoot + "/Applications/Luros.app/Luros"
+        let base = installRoot == "/" ? "/Applications/ApelinTest.app/Luros" : installRoot + "/Applications/ApelinTest.app/Luros"
         guard let canonical = canonicalPath(base), isRootOwnedExecutable(canonical) else {
             return nil
         }
@@ -167,18 +167,18 @@ final class PetHUDSupervisor: @unchecked Sendable {
         lastSpawnAttempt = now
 
         guard let executable = resolveHUDExecutable() else {
-            NSLog("lurosd-session: pet-hud executable not trusted or missing")
+            NSLog("apelintestd-session: pet-hud executable not trusted or missing")
             return
         }
 
         do {
             let pid = try spawnHUDProcess(executable: executable, interactive: desired.interactive)
-            NSLog("lurosd-session: spawned pet-hud pid=%d interactive=%d reason=%@", pid, desired.interactive ? 1 : 0, reason)
+            NSLog("apelintestd-session: spawned pet-hud pid=%d interactive=%d reason=%@", pid, desired.interactive ? 1 : 0, reason)
             reapWhenExited(pid, queue: queue) { [weak self] status in
                 self?.handleChildExit(pid: pid, waitStatus: status)
             }
         } catch {
-            NSLog("lurosd-session: failed to spawn pet-hud (%@)", String(describing: error))
+            NSLog("apelintestd-session: failed to spawn pet-hud (%@)", String(describing: error))
         }
     }
 
@@ -192,14 +192,14 @@ final class PetHUDSupervisor: @unchecked Sendable {
             return
         }
 
-        NSLog("lurosd-session: pet-hud pid=%d exited abnormally (status=%d)", pid, waitStatus)
+        NSLog("apelintestd-session: pet-hud pid=%d exited abnormally (status=%d)", pid, waitStatus)
         guard !isLocked && !isBlanked else { return }
         guard let desired = readDesiredState(), desired.enabled else { return }
 
         let now = Date()
         recentRespawnDates = recentRespawnDates.filter { now.timeIntervalSince($0) < 30.0 }
         guard recentRespawnDates.count < 4 else {
-            NSLog("lurosd-session: pet-hud respawn throttled after 4 rapid exits")
+            NSLog("apelintestd-session: pet-hud respawn throttled after 4 rapid exits")
             return
         }
         recentRespawnDates.append(now)
@@ -257,7 +257,7 @@ final class PetHUDSupervisor: @unchecked Sendable {
             }
         }
         guard status == 0 else {
-            NSLog("lurosd-session: posix_spawn pet-hud failed: %d (%s)", status, strerror(status))
+            NSLog("apelintestd-session: posix_spawn pet-hud failed: %d (%s)", status, strerror(status))
             throw SpawnError.failed
         }
 

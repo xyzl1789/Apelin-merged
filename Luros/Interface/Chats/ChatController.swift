@@ -192,7 +192,7 @@ final class ChatController: UIViewController {
     private var modelLoader: Task<Void, Never>?
     private let modelAccounts = SharedModelLoad<[String: [String]], [AgentAccount]>()
     @objc private dynamic weak var modelSheet: ComposerChoiceSheet?
-    private static let modelLogger = Logger(subsystem: "com.fluoxetine.luros", category: "ModelPicker")
+    private static let modelLogger = Logger(subsystem: "com.xyzl.idetest", category: "ModelPicker")
     private var selectionCheck: Task<Void, Never>?
     private var attachmentImport: ComposerAttachmentImport?
     private var importingShareIDs = Set<UUID>()
@@ -1438,7 +1438,7 @@ final class ChatController: UIViewController {
     /// A refresh that held the main thread: worth a line in the log the first
     /// time a device reports that a conversation stutters.
     private static let slowRefresh: CFTimeInterval = 0.008
-    private static let transcriptLog = Logger(subsystem: "com.fluoxetine.luros", category: "ChatTranscript")
+    private static let transcriptLog = Logger(subsystem: "com.xyzl.idetest", category: "ChatTranscript")
 
     @objc dynamic private func logSlowRefresh(_ started: CFTimeInterval, rows: Int, mode: String) {
         let elapsed = CACurrentMediaTime() - started

@@ -286,7 +286,7 @@ public enum AgentQuotaFetchMode: String, Codable, Sendable, Equatable {
     case manualRefresh
 }
 
-/// App-only operation served by luros-agent's `credential-import` worker.
+/// App-only operation served by apelintest-agent's `credential-import` worker.
 public struct AgentProviderQuotaRequest: OperationRequest {
     public typealias Response = AgentProviderQuotaResponse
     public static let operation = AppOperation.agentProviderQuota

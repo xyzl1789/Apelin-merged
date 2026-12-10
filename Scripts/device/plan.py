@@ -221,7 +221,7 @@ MODULES = [
     Module("RunestoneThemeSupport", RUNESTONE + "RunestoneThemeSupport", deps=("Runestone",)),
     Module("CIrisinExternalXPC", "Lurosd/Vendor/IrisinExternalClient/CIrisinExternalXPC", kind="c", headers="."),
     Module("IrisinExternalClient", "Lurosd/Vendor/IrisinExternalClient", deps=("CIrisinExternalXPC",)),
-    # lurosd: the launchd job and its session host, one executable.
+    # apelintestd: the launchd job and its session host, one executable.
     Module(
         "Lurosd",
         "Lurosd",
@@ -263,9 +263,9 @@ class Product:
 
 PRODUCTS = [
     # The launchd job and its session host: one executable, started from
-    # <install root>/usr/libexec/lurosd.
+    # <install root>/usr/libexec/apelintestd.
     Product(
-        "lurosd",
+        "apelintestd",
         ("Lurosd",),
         frameworks=("Foundation", "XPC", "UserNotifications"),
         entitlements="Packaging/Lurosd.entitlements",

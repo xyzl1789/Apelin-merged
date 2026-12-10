@@ -6,7 +6,7 @@ import MachOReader
 
 /// The disassembler extension's tools: `disassemble` and `symbols`.
 public enum DisassemblerTools {
-    static let id = "com.fluoxetine.luros.agent-tools.disassembler"
+    static let id = "com.xyzl.idetest.agent-tools.disassembler"
     /// The package version. Packaging/disassembler/manifest.json says the
     /// same, and a test holds the two together.
     static let version = "1.1.0"
@@ -236,7 +236,7 @@ public enum DisassemblerTools {
         }
         for directory in [NSTemporaryDirectory(), "/var/tmp", "/tmp"] {
             let prefix = directory.hasSuffix("/") ? directory : directory + "/"
-            var template = Array((prefix + "luros-disassembler.XXXXXX").utf8CString)
+            var template = Array((prefix + "apelintest-disassembler.XXXXXX").utf8CString)
             let descriptor = template.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress!) }
             guard descriptor >= 0 else { continue }
             unlink(String(cString: template))

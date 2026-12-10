@@ -1,7 +1,7 @@
 import Foundation
 
 /// The identifiers `projectCreate` makes up for a project nobody gave them
-/// to, `local.luros.<the folder's slug>`, while the project still has
+/// to, `local.xyzl.<the folder's slug>`, while the project still has
 /// them: its package ID and its app's bundle ID. The distribution check
 /// names them only when a release is prepared; in one project the package
 /// ID was changed then, after a debug package was installed, and the user
@@ -12,8 +12,8 @@ import Foundation
 /// never a refusal.
 public enum PlaceholderIdentifiers {
     /// What `projectCreate` puts in front of an identifier nobody chose, as
-    /// luros-build's `DistributionCheck` reads it.
-    static let prefix = "local.luros."
+    /// apelintest-build's `DistributionCheck` reads it.
+    static let prefix = "local.xyzl."
 
     /// luros_project_create's, for the project it made at `root`: the
     /// conversation that made it has no file tools there.
@@ -26,13 +26,13 @@ public enum PlaceholderIdentifiers {
     /// the name its goal gave it.
     static func renameHint(in root: ScopedRoot) -> String? {
         guard let named = named(in: root) else { return nil }
-        return "This project's \(named.subject) Luros made up: ask the user for \(named.permanent) before the first install and keep \(named.them) the same for debug and release builds (file_grep for local.luros. finds every file that spells one). Once a package of this project is installed, a new identifier makes another package: agree a migration with the user first, as the luros-packaging-and-install skill says."
+        return "This project's \(named.subject) Luros made up: ask the user for \(named.permanent) before the first install and keep \(named.them) the same for debug and release builds (file_grep for local.xyzl. finds every file that spells one). Once a package of this project is installed, a new identifier makes another package: agree a migration with the user first, as the apelintest-packaging-and-install skill says."
     }
 
     /// A Debug build's, while nothing the project built is installed.
     static func buildHint(in root: ScopedRoot) -> String? {
         guard let named = named(in: root) else { return nil }
-        return "This project's \(named.subject) Luros made up, and nothing it built is installed now. Before installing, ask the user for \(named.permanent) or whether to keep \(named.them), the same for debug and release builds: changed after an install, an identifier makes another package (luros-packaging-and-install skill)."
+        return "This project's \(named.subject) Luros made up, and nothing it built is installed now. Before installing, ask the user for \(named.permanent) or whether to keep \(named.them), the same for debug and release builds: changed after an install, an identifier makes another package (apelintest-packaging-and-install skill)."
     }
 
     /// Each placeholder the project still carries, as the notes name it:

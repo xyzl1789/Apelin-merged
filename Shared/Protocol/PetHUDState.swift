@@ -101,8 +101,8 @@ enum PetHUDPaths {
     static let petsDirectoryName = "Pets"
     static let settingsFileName = "pet-settings.json"
     static let stopSessionFileName = "pet-stop-request.json"
-    static let stateChangedNotification = "com.fluoxetine.luros/pet-state-changed"
-    static let appearanceChangedNotification = "com.fluoxetine.luros/pet-appearance-changed"
-    static let controlNotification = "com.fluoxetine.luros/pet-hud-control"
-    static let stopSessionNotification = "com.fluoxetine.luros/pet-stop-session"
+    static let stateChangedNotification = "com.xyzl.idetest/pet-state-changed"
+    static let appearanceChangedNotification = "com.xyzl.idetest/pet-appearance-changed"
+    static let controlNotification = "com.xyzl.idetest/pet-hud-control"
+    static let stopSessionNotification = "com.xyzl.idetest/pet-stop-session"
 }

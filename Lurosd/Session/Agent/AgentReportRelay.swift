@@ -254,7 +254,7 @@ actor AgentReportRelay {
         guard let file = known.file, !file.blocked, file.ledger.retired != true else { return }
         do { try file.store.save(file.ledger) }
         catch {
-            NSLog("lurosd-session: could not stage account delivery: %@", error.localizedDescription)
+            NSLog("apelintestd-session: could not stage account delivery: %@", error.localizedDescription)
             return
         }
         schedule(opener)
@@ -440,7 +440,7 @@ actor AgentReportRelay {
         guard var file = outbox.file else { return false }
         let saved = file.commit(change)
         if !saved, let failure = file.failure {
-            NSLog("lurosd-session: could not write the report outbox of %@: %@", opener, failure)
+            NSLog("apelintestd-session: could not write the report outbox of %@: %@", opener, failure)
         }
         outbox.file = file
         outboxes[opener] = outbox
@@ -454,7 +454,7 @@ actor AgentReportRelay {
             made.file = AgentReportFile(store: store)
             if let refusal = made.file?.refusal {
                 NSLog(
-                    "lurosd-session: the report outbox of %@ does not read and is left as it is: %@",
+                    "apelintestd-session: the report outbox of %@ does not read and is left as it is: %@",
                     opener,
                     refusal
                 )
@@ -619,7 +619,7 @@ actor AgentReportRelay {
             // Check the final account even when the last child report left.
             schedule(opener)
         } catch {
-            NSLog("lurosd-session: account/report delivery held for %@: %@", opener, error.localizedDescription)
+            NSLog("apelintestd-session: account/report delivery held for %@: %@", opener, error.localizedDescription)
             retryLater(opener)
         }
     }

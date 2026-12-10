@@ -5,16 +5,16 @@ import Foundation
 /// the agent's `luros_feedback_send`; owner, 2026-10-29). It is a public
 /// issue under the user's GitHub account, so the repository is fixed here,
 /// never a request's, and the title and body are checked — by the agent
-/// before it asks, by luros-environment again before it posts, with this
+/// before it asks, by apelintest-environment again before it posts, with this
 /// device's own paths and name — for what would say which device sent it
 /// or let someone in: a home or install path, a local network address or
 /// name, a device identifier, a token or key. The check reads shapes; it
 /// cannot prove a text holds nothing private, which is why Strict shows the
-/// user the whole text first. luros-environment's refusal names the kind
+/// user the whole text first. apelintest-environment's refusal names the kind
 /// and never quotes it; the agent's, before it asks, also says what matched
 /// and where (`Refusal`), since its model wrote the text and has to find
 /// the words to change, but shows a token or key only by its first
-/// characters and its length. Below the body luros-environment writes
+/// characters and its length. Below the body apelintest-environment writes
 /// `footer`: Luros's version, the iOS version and the bootstrap, naming
 /// no device. An edit of an issue the account opened (`feedbackEdit`;
 /// owner, 2026-10-30) checks the title or body it puts in the same way,
@@ -25,7 +25,7 @@ public enum FeedbackRules {
     public static let maximumBodyBytes = 16 * 1024
 
     /// Nil when the title and body may be posted, else why not, naming the
-    /// kind of data and never quoting it: what luros-environment answers.
+    /// kind of data and never quoting it: what apelintest-environment answers.
     /// `paths` are this device's own (mobile's home, the install root) and
     /// `names` what it calls itself (its host name), beside the shapes
     /// every device's have.
@@ -86,14 +86,14 @@ public enum FeedbackRules {
         )
     }
 
-    /// The line luros-environment writes below the body: only what a report
+    /// The line apelintest-environment writes below the body: only what a report
     /// needs to be reproduced, never the device's name, model or identifier.
     public static func footer(appVersion: String?, appBuild: String?, osVersion: String, bootstrap: BuildBootstrap) -> String {
-        var luros = "Luros " + (appVersion ?? "(version unknown)")
+        var apelintest = "Luros " + (appVersion ?? "(version unknown)")
         if appVersion != nil, let appBuild {
-            luros += " (\(appBuild))"
+            apelintest += " (\(appBuild))"
         }
-        return "Sent with \(luros) · iOS \(osVersion) · \(bootstrap.rawValue)"
+        return "Sent with \(apelintest) · iOS \(osVersion) · \(bootstrap.rawValue)"
     }
 
     /// The issue's body: the text as given, then a rule and the footer.

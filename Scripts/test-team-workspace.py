@@ -25,7 +25,7 @@ run(["swiftc", "-swift-version", "5", "-target", "arm64e-apple-ios16.0", "-sdk",
      "-parse-as-library", "Lurosd/Session/Agent/AgentTeamStore.swift",
      "Tests/TeamCollaboration/TeamWorkspaceChecks.swift", "Builds/Device/objects/LurosCore.o",
      "Builds/Device/objects/LurosProtocol.o", "-o", "build/team-workspace-checks/check"])
-run(["ldid", "-SExtensions/Development/com.fluoxetine.luros.dev.cli/templates/c/Packaging/Tool.entitlements",
+run(["ldid", "-SExtensions/Development/com.xyzl.idetest.dev.cli/templates/c/Packaging/Tool.entitlements",
      "build/team-workspace-checks/check"])
 run(["build/team-workspace-checks/check", "build/team-workspace-checks"])
 run(["swiftc", "-swift-version", "5", "-target", "arm64e-apple-ios16.0", "-sdk", SDK,
@@ -33,6 +33,6 @@ run(["swiftc", "-swift-version", "5", "-target", "arm64e-apple-ios16.0", "-sdk",
      "-parse-as-library", "Lurosd/Session/Agent/AgentTeamStore.swift", "Lurosd/Dispatch/AgentTeamHandler.swift",
      "Tests/TeamCollaboration/TeamHostChecks.swift", "Builds/Device/objects/LurosCore.o",
      "Builds/Device/objects/LurosProtocol.o", "-o", "build/team-workspace-checks/host-check"])
-run(["ldid", "-SExtensions/Development/com.fluoxetine.luros.dev.cli/templates/c/Packaging/Tool.entitlements",
+run(["ldid", "-SExtensions/Development/com.xyzl.idetest.dev.cli/templates/c/Packaging/Tool.entitlements",
      "build/team-workspace-checks/host-check"])
 run(["build/team-workspace-checks/host-check", "build/team-workspace-checks"])

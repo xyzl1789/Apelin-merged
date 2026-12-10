@@ -12,7 +12,7 @@ final class SettingsViewController: TableController {
         case agent
         case environment
         /// Storage, Git and the channel, together under one word: the pages
-        /// that keep something — what Luros holds on the device, what it
+        /// that keep something — what Apelin holds on the device, what it
         /// commits as, and where a phone reaches it.
         case other
         case about
@@ -47,7 +47,7 @@ final class SettingsViewController: TableController {
         /// Settings ▸ Apps: the apps under the bootstrap's `Applications`.
         case apps
         case templates
-        /// Settings ▸ Storage: what Luros keeps on the device, and clearing it.
+        /// Settings ▸ Storage: what Apelin keeps on the device, and clearing it.
         case storage
         /// Settings ▸ Other: the WeChat ClawBot channel.
         case weChat
@@ -428,7 +428,7 @@ final class SettingsViewController: TableController {
         presenter.presentPageAsFormSheet(settings, openedAt: GitSettingsController())
     }
 
-    /// Opens Settings directly at the Desktop Pet page (`lurosdev://pet-settings`).
+    /// Opens Settings directly at the Desktop Pet page (`apelintest://pet-settings`).
     @objc dynamic static func presentDesktopPet(from presenter: UIViewController) {
         let settings = SettingsViewController()
         settings.loadViewIfNeeded()
@@ -505,7 +505,7 @@ final class ChatPreferencesController: TableController {
             section == .chat ? String(localized: "Chat") : nil
         }
         dataSource.footerTitle = { section in
-            section == .app ? String(localized: "The interface changes the next time Luros starts.") : nil
+            section == .app ? String(localized: "The interface changes the next time Apelin starts.") : nil
         }
         dataSource.update([
             (.app, [
@@ -620,7 +620,7 @@ final class ChatPreferencesController: TableController {
     private func offerRestart() {
         let alert = UIAlertController(
             title: String(localized: "Language"),
-            message: String(localized: "The interface changes the next time Luros starts."),
+            message: String(localized: "The interface changes the next time Apelin starts."),
             preferredStyle: .alert,
         )
         alert.addAction(UIAlertAction(title: String(localized: "Later"), style: .cancel))

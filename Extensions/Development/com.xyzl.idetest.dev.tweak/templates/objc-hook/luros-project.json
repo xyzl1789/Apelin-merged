@@ -29,7 +29,7 @@
       "objcARC": true,
       "frameworks": ["Foundation", "UIKit"],
       "libraries": ["substrate"],
-      "extensionSupport": [{ "extension": "com.fluoxetine.luros.dev.tweak", "component": "substrate" }]
+      "extensionSupport": [{ "extension": "com.xyzl.idetest.dev.tweak", "component": "substrate" }]
     }
   ],
   "build": {

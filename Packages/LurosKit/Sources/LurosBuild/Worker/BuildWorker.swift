@@ -3,7 +3,7 @@ import LurosProject
 import LurosProtocol
 import Foundation
 
-/// What luros-build serves (Workers/Build/main.swift is one call to this):
+/// What apelintest-build serves (Workers/Build/main.swift is one call to this):
 /// `extensionList`, `projectCreate`, `projectCheck`, `projectRename` and
 /// `projectDelete` answered directly;
 /// `buildStart` accepted, then run on its own thread as the task the host
@@ -14,7 +14,7 @@ import Foundation
 /// again after it restarted (`resumed`) keeps its build ID and starts over:
 /// the artifact record and folder the lost run left are removed first.
 public final class BuildWorker: @unchecked Sendable {
-    private static let emptyWorkspaceTemplateID = "com.fluoxetine.luros.workspace/empty"
+    private static let emptyWorkspaceTemplateID = "com.xyzl.idetest.workspace/empty"
 
     public let installRoot: String
     public let home: String
@@ -90,7 +90,7 @@ public final class BuildWorker: @unchecked Sendable {
                 return (
                     .failure(
                         request.request.requestID,
-                        LurosError(.badRequest, "buildStart reaches luros-build only as a task"),
+                        LurosError(.badRequest, "buildStart reaches apelintest-build only as a task"),
                     ),
                     [],
                 )
@@ -127,7 +127,7 @@ public final class BuildWorker: @unchecked Sendable {
         ExtensionListResponse(
             extensions: [
                 DevelopmentExtension(
-                    id: "com.fluoxetine.luros.workspace",
+                    id: "com.xyzl.idetest.workspace",
                     version: "1",
                     kind: .workspace,
                     displayName: "Workspace",
@@ -411,7 +411,7 @@ public final class BuildWorker: @unchecked Sendable {
                 ]))
             }
         }
-        thread.name = "luros-build \(taskID.rawValue)"
+        thread.name = "apelintest-build \(taskID.rawValue)"
         thread.stackSize = 8 << 20
         thread.start()
     }

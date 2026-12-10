@@ -10,7 +10,7 @@ import XCTest
 /// remote, made what a remote holds when the user asks, with its identity
 /// kept and what it loses shown first.
 final class GitResetServiceTests: XCTestCase {
-    private let author = GitSignature(name: "Luros Test", email: "test@luros.invalid")
+    private let author = GitSignature(name: "Luros Test", email: "test@apelintest.invalid")
     private let localID = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
     private let theirID = "5f0c2a8e-1b7d-4c39-9e46-0a1b2c3d4e5f"
 
@@ -100,7 +100,7 @@ final class GitResetServiceTests: XCTestCase {
         let result = try reset(git, shown)
         XCTAssertEqual(result["commit"]?.stringValue, shown.remoteCommit)
         XCTAssertEqual(result["projectFile"]?.stringValue, "repositoryWithProjectID")
-        XCTAssertTrue(result["backupBranch"]?.stringValue?.hasPrefix("luros-backup/") == true)
+        XCTAssertTrue(result["backupBranch"]?.stringValue?.hasPrefix("apelintest-backup/") == true)
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("luros-project.json"), encoding: .utf8), manifest(id: localID))
         XCTAssertEqual(try ProjectLocator(layout: home.layout).locate(localID).root.path, root.path, "the project is still itself")
         XCTAssertNil(FileManager.default.contents(atPath: root.appendingPathComponent("Mine.m").path))

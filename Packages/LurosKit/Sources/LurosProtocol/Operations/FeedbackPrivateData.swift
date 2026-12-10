@@ -2,7 +2,7 @@ import LurosCore
 import Foundation
 
 /// The private data `FeedbackRules` looks for in a public issue's title and
-/// body, and what it says when it finds some. luros-environment answers
+/// body, and what it says when it finds some. apelintest-environment answers
 /// with `Refusal.reason`, which names the kind and quotes nothing; the
 /// agent's tools answer their model with `Refusal.explanation`, which says
 /// what matched and where (issue #79: "holds what looks like a device

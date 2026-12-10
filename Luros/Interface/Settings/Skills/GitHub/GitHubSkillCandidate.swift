@@ -75,7 +75,7 @@ struct GitHubSkillCandidate: Equatable, Sendable {
         /// `disable-model-invocation: true`: for typing as a command, which
         /// Luros's chats do not take, so its catalogue leaves it out.
         case userInvokedOnly
-        /// A skill built into Luros has the name.
+        /// A skill built into Apelin has the name.
         case builtIn
     }
 

@@ -39,11 +39,11 @@ func check() throws {
     // bootstrap hosting this test (which may itself be roothide).
     let rootless = ApplicationInstall.Layout(installRoot: "/var/jb")
     try require(rootless.ldid == "/var/jb/usr/bin/ldid", "rootless ldid location")
-    for path in ["/var/jb/Applications/Hello World.app/Hello World", "/var/jb/var/lib/luros/staging/test.plist"] {
+    for path in ["/var/jb/Applications/Hello World.app/Hello World", "/var/jb/var/lib/apelintest/staging/test.plist"] {
         try require(ApplicationInstall.toolPath(path, installRoot: rootless.installRoot) == path, "rootless path stays absolute")
     }
     let hiddenRoot = "/private/var/containers/Bundle/Application/.jbroot-0102030405060700"
-    try require(ApplicationInstall.toolPath(hiddenRoot + "/var/lib/luros/staging/test.plist", installRoot: hiddenRoot) == "/var/lib/luros/staging/test.plist", "roothide strips bootstrap root")
+    try require(ApplicationInstall.toolPath(hiddenRoot + "/var/lib/apelintest/staging/test.plist", installRoot: hiddenRoot) == "/var/lib/apelintest/staging/test.plist", "roothide strips bootstrap root")
 
     // Synthetic trees, never installed. The runner must read -S's file while it
     // is called. '/' selects the same identity mapping rootless uses, even when
@@ -51,7 +51,7 @@ func check() throws {
     for flavor in ["roothide", "rootless"] {
         let root = base.appendingPathComponent(flavor == "roothide" ? ".jbroot-0102030405060700" : "var/jb")
         let bundle = root.appendingPathComponent("Applications/Hello World.app")
-        let scratch = root.appendingPathComponent("var/lib/luros/staging/test")
+        let scratch = root.appendingPathComponent("var/lib/apelintest/staging/test")
         try fm.createDirectory(at: bundle, withIntermediateDirectories: true)
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         for name in ["Hello World", "Helper"] {
@@ -119,10 +119,10 @@ func check() throws {
         try fm.createDirectory(at: apps, withIntermediateDirectories: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         let destination = apps.appendingPathComponent("Swap.app")
-        try writeApp(at: destination, bundleID: "local.luros.swap", version: "1.0", executable: "Swap")
+        try writeApp(at: destination, bundleID: "local.xyzl.swap", version: "1.0", executable: "Swap")
         let incoming = staging.appendingPathComponent("Swap.app")
-        try writeApp(at: incoming, bundleID: "local.luros.swap", version: "2.0", executable: "Swap")
-        try ApplicationInstall.validate(incoming, expecting: "local.luros.swap")
+        try writeApp(at: incoming, bundleID: "local.xyzl.swap", version: "2.0", executable: "Swap")
+        try ApplicationInstall.validate(incoming, expecting: "local.xyzl.swap")
         try require(AppBundle.describe(bundleAt: incoming.path)?.name == "Swap", "the incoming app describes itself")
 
         let placed = try ApplicationInstall.place(incoming, at: destination)
@@ -137,7 +137,7 @@ func check() throws {
 
         // An install that finishes keeps the new bundle and drops the old one.
         let second = staging.appendingPathComponent("Swap.app")
-        try writeApp(at: second, bundleID: "local.luros.swap", version: "3.0", executable: "Swap")
+        try writeApp(at: second, bundleID: "local.xyzl.swap", version: "3.0", executable: "Swap")
         let kept = try ApplicationInstall.place(second, at: destination)
         for entry in kept.displaced { try fm.removeItem(at: entry.aside) }
         try require(AppBundle.describe(bundleAt: destination.path)?.version == "3.0", "the third version stays")
@@ -147,7 +147,7 @@ func check() throws {
         // What a host that stopped mid-install left: the next install of the
         // same app takes it away.
         try fm.createDirectory(
-            at: apps.appendingPathComponent("Swap.app.luros-outgoing-1234"),
+            at: apps.appendingPathComponent("Swap.app.apelintest-outgoing-1234"),
             withIntermediateDirectories: true
         )
         ApplicationInstall.removeLeftovers(beside: destination)
@@ -156,12 +156,12 @@ func check() throws {
 
         // A bundle that is not the app it claims never goes in place.
         let wrong = staging.appendingPathComponent("Wrong.app")
-        try writeApp(at: wrong, bundleID: "local.luros.other", version: "1.0", executable: "Wrong")
+        try writeApp(at: wrong, bundleID: "local.xyzl.other", version: "1.0", executable: "Wrong")
         do {
-            try ApplicationInstall.validate(wrong, expecting: "local.luros.swap")
+            try ApplicationInstall.validate(wrong, expecting: "local.xyzl.swap")
             try require(false, "a bundle claiming another ID is refused")
         } catch let failure as ApplicationInstall.Failure {
-            try require(failure.description.contains("local.luros.other"), "the refusal names the ID (\(failure))")
+            try require(failure.description.contains("local.xyzl.other"), "the refusal names the ID (\(failure))")
         }
         print("ok: placement replaces in place and rolls back")
     }
@@ -174,9 +174,9 @@ func check() throws {
         try fm.createDirectory(at: apps, withIntermediateDirectories: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         let destination = apps.appendingPathComponent("Copy.app")
-        try writeApp(at: destination, bundleID: "local.luros.copy", version: "1.0", executable: "Copy")
+        try writeApp(at: destination, bundleID: "local.xyzl.copy", version: "1.0", executable: "Copy")
         let incoming = staging.appendingPathComponent("Copy.app")
-        try writeApp(at: incoming, bundleID: "local.luros.copy", version: "2.0", executable: "Copy")
+        try writeApp(at: incoming, bundleID: "local.xyzl.copy", version: "2.0", executable: "Copy")
         try require(ApplicationInstall.sameVolume(destination.path, apps.path), "one folder is one volume")
 
         let placed = try ApplicationInstall.place(incoming, at: destination, copying: true)
@@ -239,7 +239,7 @@ func check() throws {
         let root = base.appendingPathComponent("Registrar/.jbroot-0123456789ABCDEF")
         let bundle = root.appendingPathComponent("Applications/Probe.app")
         let record = base.appendingPathComponent("Registrar/arguments.txt")
-        let icli = root.appendingPathComponent("Applications/Luros.app/Vendor/bin/icli")
+        let icli = root.appendingPathComponent("Applications/ApelinTest.app/Vendor/bin/icli")
         try fm.createDirectory(at: icli.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.createDirectory(at: bundle, withIntermediateDirectories: true)
         let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + record.path.replacingOccurrences(of: "'", with: "'\\''") + "\n"

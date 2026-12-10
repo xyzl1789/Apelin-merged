@@ -31,7 +31,7 @@ struct AccountDeskQuotaTests {
     @Test
     func `AccountDesk deduplicates shared API keys and cleans cache on sign out`() async throws {
         let home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("luros-account-quota-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("apelintest-account-quota-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         let root = LurosDataRoot(home: home)

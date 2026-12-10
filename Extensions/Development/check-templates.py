@@ -10,7 +10,7 @@ For each Extensions/Development/<id>/manifest.json:
   4. build each generated project on the Mac with Xcode's iPhoneOS SDK,
      following its typed steps for every bootstrap it names (compile, link,
      bundle-resources, lipo, dsym, strip, sign), with the extension's support
-     headers, stubs and rpaths. This is a stand-in for luros-build, to prove
+     headers, stubs and rpaths. This is a stand-in for apelintest-build, to prove
      the templates and stubs compile and link; it is not the device build.
 
 --write-digests rewrites each template's digest in its manifest first.
@@ -63,7 +63,7 @@ def sample_values(manifest: dict, template: dict) -> dict:
     product = next((p["default"] for p in template["parameters"] if p["name"] == "productName"), "Sample")
     return {
         "projectName": f"{product} Project",
-        "projectID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"luros:{manifest['id']}:{template['id']}")),
+        "projectID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"apelintest:{manifest['id']}:{template['id']}")),
         "bundleID": f"com.example.{product.lower()}",
         "packageID": f"com.example.{product.lower()}",
         "deploymentTarget": "16.0",
@@ -325,7 +325,7 @@ def main() -> int:
     if failures:
         return 1
 
-    with tempfile.TemporaryDirectory(prefix="luros-w6a-templates.", dir="/private/tmp") as scratch:
+    with tempfile.TemporaryDirectory(prefix="apelintest-w6a-templates.", dir=tempfile.gettempdir()) as scratch:
         for extension, manifest in extensions.values():
             for template in manifest["templates"]:
                 destination = Path(scratch) / manifest["id"] / template["id"]
@@ -334,7 +334,8 @@ def main() -> int:
                 digests = schema.project_digests(destination)
                 project = schema.load_json(destination / "luros-project.json")
                 # A package manager shows the extension's own icon, one Pages serves.
-                icon = f"icons/{manifest['id']}.png"
+                upstream_id = manifest["id"].replace("com.xyzl.idetest", "com.fluoxetine.luros", 1)
+                icon = f"icons/{upstream_id}.png"
                 if project["package"].get("icon") != PAGES + icon or not (SITE / icon).is_file():
                     failures += 1
                     print(f"FAIL {manifest['id']}/{template['id']}: package.icon is not {PAGES}{icon}, a file in Documents/Site")

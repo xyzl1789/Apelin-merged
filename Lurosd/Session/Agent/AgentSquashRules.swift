@@ -11,7 +11,7 @@ import Foundation
 /// published}): the request's base, expected head and message must be the
 /// card's. Once, never for the session; Relaxed and Full run it as they
 /// commit. A preview changes nothing and passes in every mode.
-/// luros-environment refuses a head that moved since (`headChanged`).
+/// apelintest-environment refuses a head that moved since (`headChanged`).
 enum AgentSquashRules {
     static let detailKey = "squash"
 

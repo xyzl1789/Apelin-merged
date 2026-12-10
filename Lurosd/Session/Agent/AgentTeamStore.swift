@@ -582,7 +582,7 @@ actor AgentTeamStore {
             } catch {
                 unreadableProjects.insert(project)
                 if strict { throw error }
-                NSLog("lurosd-session: unreadable team record preserved at %@: %@", file.lastPathComponent, String(describing: error))
+                NSLog("apelintestd-session: unreadable team record preserved at %@: %@", file.lastPathComponent, String(describing: error))
             }
         }
         return records

@@ -15,8 +15,8 @@ final class AboutViewController: UITableViewController {
         case logs
     }
 
-    /// Luros · A loom in your palm — the hand makes the thing.
-    private static let slogan = String(localized: "Luros · A loom in your palm")
+    /// Apelin · A loom in your palm — the hand makes the thing.
+    private static let slogan = String(localized: "Apelin · A loom in your palm")
 
     private lazy var header: UIView = {
         let view = UIView()

@@ -1,6 +1,6 @@
 import LurosProtocol
 
-/// Toolchain setup and removal, served by luros-environment. An agent's
+/// Toolchain setup and removal, served by apelintest-environment. An agent's
 /// setup passes the host's own check first (`AgentEnvironmentRules`).
 enum ToolchainHandler: DomainHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {

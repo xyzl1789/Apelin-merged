@@ -10,7 +10,7 @@ import Foundation
 func checkFileBrowserPolicy() throws {
     let work = try temporaryFolder("policy")
     defer { try? FileManager.default.removeItem(at: work) }
-    let data = work.appendingPathComponent("Documents/com.fluoxetine.luros", isDirectory: true)
+    let data = work.appendingPathComponent("Documents/com.xyzl.idetest", isDirectory: true)
     let projects = data.appendingPathComponent("Projects", isDirectory: true)
     let project = projects.appendingPathComponent("Demo", isDirectory: true)
     let sources = project.appendingPathComponent("Sources", isDirectory: true)
@@ -38,8 +38,8 @@ func checkFileBrowserPolicy() throws {
     // A bootstrap wearing the shape the app installs into: the toolchains'
     // payload is here, not in the data folder, whose folder is only a record.
     let bootstrap = work.appendingPathComponent("jbroot", isDirectory: true)
-    let toolchainPayload = bootstrap.appendingPathComponent("usr/lib/luros/toolchains/clt-15.3", isDirectory: true)
-    let sharePayload = bootstrap.appendingPathComponent("usr/share/luros", isDirectory: true)
+    let toolchainPayload = bootstrap.appendingPathComponent("usr/lib/apelintest/toolchains/clt-15.3", isDirectory: true)
+    let sharePayload = bootstrap.appendingPathComponent("usr/share/apelintest", isDirectory: true)
     for folder in [toolchainPayload, sharePayload] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }

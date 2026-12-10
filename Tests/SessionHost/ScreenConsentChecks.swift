@@ -69,7 +69,7 @@ func screenConsentChecks(scratch: URL, scratchPath: String) async {
     func json(_ text: String) -> JSONValue {
         (try? JSONCoding.decode(JSONValue.self, from: Data(text.utf8))) ?? .null
     }
-    // luros-agent's `detail` for each screen card, as ScreenRequestWireTests
+    // apelintest-agent's `detail` for each screen card, as ScreenRequestWireTests
     // pins it.
     let treeDetail = json(#"{"screenControl":{"operation":"readUITree","request":{}}}"#)
     let settingsTreeDetail = json(#"{"screenControl":{"operation":"readUITree","request":{"targetID":"com.apple.Preferences"}}}"#)

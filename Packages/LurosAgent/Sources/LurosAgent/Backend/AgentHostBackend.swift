@@ -3,9 +3,9 @@ import Foundation
 
 /// Everything the agent asks of the session host.
 ///
-/// `luros-agent` runs as mobile and holds no privilege of its own: every
+/// `apelintest-agent` runs as mobile and holds no privilege of its own: every
 /// system capability in §7's table is one method here, with a typed request
-/// and a typed response, carried to `lurosd-session` over the inherited
+/// and a typed response, carried to `apelintestd-session` over the inherited
 /// internal channel. Nothing here is `exec(path, argv)` — `runCode` carries a
 /// classified invocation the host re-checks, not a command line it trusts.
 ///
@@ -186,7 +186,7 @@ public protocol AgentHostBackend: Sendable {
     /// One call in that session; `notFound` once the extension has exited.
     func callToolExtension(_ request: ToolExtensionCallRequest) async throws -> ToolExtensionCallResponse
     func closeToolExtension(sessionID: String) async throws
-    /// Asks lurosd-session to ensure the standalone mobile plugin host is running.
+    /// Asks apelintestd-session to ensure the standalone mobile plugin host is running.
     func ensurePluginHost(forceStart: Bool) async
     /// The linked package repository, the GitHub sign-in and each build's
     /// package record, read before luros_package_publish asks.

@@ -92,7 +92,7 @@ final class PluginJSContext: @unchecked Sendable {
         self.record = record
         self.pluginID = record.manifest.id
         self.pluginName = record.manifest.localizedName()
-        self.queue = DispatchQueue(label: "com.fluoxetine.luros.plugin.\(record.manifest.id)")
+        self.queue = DispatchQueue(label: "com.xyzl.idetest.plugin.\(record.manifest.id)")
         self.vm = JSVirtualMachine()
         self.storageURL = record.directory.appendingPathComponent(".storage.json")
         self.logURL = record.directory.appendingPathComponent(".plugin.log")
@@ -1774,7 +1774,7 @@ final class PluginJSContext: @unchecked Sendable {
     }
 
     private static func resolveCurrentChatSelection() -> (chatID: String?, provider: AgentProvider, accountID: String?, model: String?)? {
-        let defaults = UserDefaults(suiteName: "com.fluoxetine.luros") ?? .standard
+        let defaults = UserDefaults(suiteName: "com.xyzl.idetest") ?? .standard
         let chatID = defaults.string(forKey: "chat.selectedID")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let decoder = JSONDecoder()
         var decoded: StoredModelSelection?

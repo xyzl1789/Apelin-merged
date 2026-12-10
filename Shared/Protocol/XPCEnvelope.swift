@@ -30,14 +30,14 @@ enum XPCEnvelope {
         }
         let version = xpc_dictionary_get_int64(message, Wire.protocolVersionKey)
         guard version == Wire.protocolVersion else {
-            NSLog("lurosd: refused protocol version %lld; this build speaks %lld", version, Wire.protocolVersion)
+            NSLog("apelintestd: refused protocol version %lld; this build speaks %lld", version, Wire.protocolVersion)
             return .failure(LurosError(.unsupportedVersion, ""))
         }
         guard let name = string(Wire.operationKey, in: message) else {
             return .failure(LurosError(.badRequest, "no operation"))
         }
         guard let operation = AppOperation(rawValue: name) else {
-            NSLog("lurosd: refused unknown operation %@", name)
+            NSLog("apelintestd: refused unknown operation %@", name)
             return .failure(LurosError(.unknownOperation, ""))
         }
         let request = WireRequest(

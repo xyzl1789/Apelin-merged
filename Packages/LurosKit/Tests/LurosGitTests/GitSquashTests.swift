@@ -9,11 +9,11 @@ import XCTest
 /// saw it, the base is an ancestor, there are two or more commits, and
 /// nothing tracked is uncommitted.
 final class GitSquashTests: XCTestCase {
-    private let author = GitSignature(name: "Luros Test", email: "test@luros.invalid")
+    private let author = GitSignature(name: "Luros Test", email: "test@apelintest.invalid")
 
     private func scratch() -> URL {
         let base = URL(fileURLWithPath: CanonicalPath.resolve(NSTemporaryDirectory())!, isDirectory: true)
-        let url = base.appendingPathComponent("luros-squash-\(UUID().uuidString)", isDirectory: true)
+        let url = base.appendingPathComponent("apelintest-squash-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }

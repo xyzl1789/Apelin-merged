@@ -2,7 +2,7 @@ import LurosProtocol
 import Foundation
 import SPIndicator
 
-/// Where an `lurosdev://` link leads among the conversations the app has.
+/// Where an `apelintest://` link leads among the conversations the app has.
 @MainActor
 enum ChatLinkTarget {
     enum Destination {

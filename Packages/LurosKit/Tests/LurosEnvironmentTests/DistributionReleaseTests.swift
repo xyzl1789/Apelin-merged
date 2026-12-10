@@ -482,7 +482,7 @@ final class DistributionReleaseTests: XCTestCase {
         // the check fetched the repository's history and wrote nothing else
         XCTAssertEqual(try fixture.repository.remotes().map(\.name), ["origin"], "no remote added")
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.project.path + "/.git/FETCH_HEAD"))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.project.path + "/.git/refs/luros"), "no reference written")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.project.path + "/.git/refs/apelintest"), "no reference written")
 
         try fixture.push()
         let result = try await fixture.release(fixture.request(files))

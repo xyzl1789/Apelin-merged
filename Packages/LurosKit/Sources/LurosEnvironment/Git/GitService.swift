@@ -116,7 +116,7 @@ public struct GitService: Sendable {
     /// What a resumed clone answers when the clone it repeats had already
     /// ended — its marker cleared — before the host heard the task's final
     /// `state`: the project folder is there, a repository of the request's
-    /// URL with its branch checked out, whose `luros.cloneTask` is this
+    /// URL with its branch checked out, whose `apelintest.cloneTask` is this
     /// task's ID. Nil otherwise, and the clone runs as a new one. Only a
     /// resumed task asks, after the worker's start swept every folder a
     /// cut-off clone left, so a repository still there is a complete one;
@@ -135,7 +135,7 @@ public struct GitService: Sendable {
     /// The clone itself, run as a task. With a task ID, the folder it makes
     /// is named in `Environment/clones/<taskID>` until the clone ends, so a
     /// worker that starts after one was cut off knows the folder is its own;
-    /// one that ended keeps the task ID as `luros.cloneTask` in its
+    /// one that ended keeps the task ID as `apelintest.cloneTask` in its
     /// `.git/config` and is answered by `finishedClone` if the host resumes
     /// it.
     public func clone(
@@ -195,7 +195,7 @@ public struct GitService: Sendable {
     /// through `.git/info/exclude`: the description and the icon beside it,
     /// and what every repository Luros makes keeps out
     /// (`ProjectExcludes.lurosFiles`).
-    static let lurosFiles = ["/luros-project.json", "/luros-icon.png"] + ProjectExcludes.lurosFiles
+    static let lurosFiles = ["/luros-project.json", "/apelintest-icon.png"] + ProjectExcludes.lurosFiles
 
     /// Validates a clone-into request before the task is accepted: the
     /// project is an empty workspace's kind, has no repository yet, or only
@@ -671,7 +671,7 @@ public struct GitService: Sendable {
     }
 
     /// The configuration key a finished clone keeps its task ID under.
-    static let cloneTaskKey = "luros.cloneTask"
+    static let cloneTaskKey = "apelintest.cloneTask"
 
     /// `Projects/<name>` when `name` is a valid project name and that entry
     /// is a real folder, not a link; nil otherwise. What a resumed clone and

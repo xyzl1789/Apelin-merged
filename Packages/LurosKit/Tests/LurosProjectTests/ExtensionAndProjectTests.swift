@@ -13,23 +13,23 @@ final class ExtensionAndProjectTests: XCTestCase {
         // The repository folder also holds Packaging/, which no package
         // installs; the scanner sets it aside like any folder without a manifest.
         XCTAssertEqual(catalog.extensions.map(\.folderName).sorted(), [
-            "Packaging", "com.fluoxetine.luros.dev.app", "com.fluoxetine.luros.dev.cli", "com.fluoxetine.luros.dev.preferences", "com.fluoxetine.luros.dev.tweak",
+            "Packaging", "com.xyzl.idetest.dev.app", "com.xyzl.idetest.dev.cli", "com.xyzl.idetest.dev.preferences", "com.xyzl.idetest.dev.tweak",
         ])
         XCTAssertFalse(try XCTUnwrap(catalog.extensions.first { $0.folderName == "Packaging" }?.isUsable))
         for item in catalog.extensions where item.folderName != "Packaging" {
             XCTAssertEqual(item.problems, [], item.folderName)
         }
-        XCTAssertNotNil(catalog.template("com.fluoxetine.luros.dev.tweak/objc-hook"))
-        XCTAssertNil(catalog.template("com.fluoxetine.luros.dev.tweak/nope"))
+        XCTAssertNotNil(catalog.template("com.xyzl.idetest.dev.tweak/objc-hook"))
+        XCTAssertNil(catalog.template("com.xyzl.idetest.dev.tweak/nope"))
     }
 
     /// A bad manifest isolates only itself; a duplicate id isolates both.
     func testIsolation() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let tweak = Repository.extensions.appendingPathComponent("com.fluoxetine.luros.dev.tweak")
-        try FileManager.default.copyItem(at: tweak, to: scratch.appendingPathComponent("com.fluoxetine.luros.dev.tweak"))
-        try FileManager.default.copyItem(at: Repository.extensions.appendingPathComponent("com.fluoxetine.luros.dev.cli"), to: scratch.appendingPathComponent("com.fluoxetine.luros.dev.cli"))
+        let tweak = Repository.extensions.appendingPathComponent("com.xyzl.idetest.dev.tweak")
+        try FileManager.default.copyItem(at: tweak, to: scratch.appendingPathComponent("com.xyzl.idetest.dev.tweak"))
+        try FileManager.default.copyItem(at: Repository.extensions.appendingPathComponent("com.xyzl.idetest.dev.cli"), to: scratch.appendingPathComponent("com.xyzl.idetest.dev.cli"))
         // a copy under another folder name claims the same id
         try FileManager.default.copyItem(at: tweak, to: scratch.appendingPathComponent("com.example.copy"))
         // broken JSON
@@ -37,14 +37,14 @@ final class ExtensionAndProjectTests: XCTestCase {
         try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
         try Data("{".utf8).write(to: broken.appendingPathComponent("manifest.json"))
         // an undeclared template file
-        let cli = scratch.appendingPathComponent("com.fluoxetine.luros.dev.cli")
+        let cli = scratch.appendingPathComponent("com.xyzl.idetest.dev.cli")
         try Data("x".utf8).write(to: cli.appendingPathComponent("templates/c/Sources/extra.c"))
 
         let catalog = ExtensionCatalog(directory: scratch)
         let byName = Dictionary(uniqueKeysWithValues: catalog.extensions.map { ($0.folderName, $0) })
         XCTAssertFalse(try XCTUnwrap(byName["com.example.broken"]?.isUsable))
-        XCTAssertTrue(try XCTUnwrap(byName["com.fluoxetine.luros.dev.cli"]?.problems.contains { $0.contains("extra.c is not listed") }))
-        XCTAssertTrue(try XCTUnwrap(byName["com.fluoxetine.luros.dev.tweak"]?.problems.contains { $0.contains("both are set aside") }))
+        XCTAssertTrue(try XCTUnwrap(byName["com.xyzl.idetest.dev.cli"]?.problems.contains { $0.contains("extra.c is not listed") }))
+        XCTAssertTrue(try XCTUnwrap(byName["com.xyzl.idetest.dev.tweak"]?.problems.contains { $0.contains("both are set aside") }))
         XCTAssertTrue(try XCTUnwrap(byName["com.example.copy"]?.problems.contains { $0.contains("differs from the folder name") }))
         XCTAssertTrue(catalog.usable.isEmpty)
     }
@@ -58,39 +58,39 @@ final class ExtensionAndProjectTests: XCTestCase {
             try? FileManager.default.removeItem(at: installed)
             try? FileManager.default.removeItem(at: bundled)
         }
-        let tweak = Repository.extensions.appendingPathComponent("com.fluoxetine.luros.dev.tweak")
-        let cli = Repository.extensions.appendingPathComponent("com.fluoxetine.luros.dev.cli")
-        try FileManager.default.copyItem(at: tweak, to: bundled.appendingPathComponent("com.fluoxetine.luros.dev.tweak"))
-        try FileManager.default.copyItem(at: cli, to: bundled.appendingPathComponent("com.fluoxetine.luros.dev.cli"))
+        let tweak = Repository.extensions.appendingPathComponent("com.xyzl.idetest.dev.tweak")
+        let cli = Repository.extensions.appendingPathComponent("com.xyzl.idetest.dev.cli")
+        try FileManager.default.copyItem(at: tweak, to: bundled.appendingPathComponent("com.xyzl.idetest.dev.tweak"))
+        try FileManager.default.copyItem(at: cli, to: bundled.appendingPathComponent("com.xyzl.idetest.dev.cli"))
 
         // Nothing installed: both come from the copy, and a template of one is
         // found through it.
         let carried = ExtensionCatalog(directory: installed, bundled: bundled)
-        XCTAssertEqual(carried.usable.compactMap { $0.manifest?.id }.sorted(), ["com.fluoxetine.luros.dev.cli", "com.fluoxetine.luros.dev.tweak"])
+        XCTAssertEqual(carried.usable.compactMap { $0.manifest?.id }.sorted(), ["com.xyzl.idetest.dev.cli", "com.xyzl.idetest.dev.tweak"])
         for item in carried.usable {
             XCTAssertEqual(item.root.deletingLastPathComponent().standardizedFileURL, bundled.standardizedFileURL)
         }
-        XCTAssertNotNil(carried.template("com.fluoxetine.luros.dev.tweak/objc-hook"))
+        XCTAssertNotNil(carried.template("com.xyzl.idetest.dev.tweak/objc-hook"))
 
         // An installed tweak wins over the copy; the cli still comes from it.
-        try FileManager.default.copyItem(at: tweak, to: installed.appendingPathComponent("com.fluoxetine.luros.dev.tweak"))
+        try FileManager.default.copyItem(at: tweak, to: installed.appendingPathComponent("com.xyzl.idetest.dev.tweak"))
         let both = ExtensionCatalog(directory: installed, bundled: bundled)
         XCTAssertEqual(both.usable.count, 2)
         XCTAssertEqual(
-            try XCTUnwrap(both.usableExtension("com.fluoxetine.luros.dev.tweak")).root.standardizedFileURL,
-            installed.appendingPathComponent("com.fluoxetine.luros.dev.tweak").standardizedFileURL,
+            try XCTUnwrap(both.usableExtension("com.xyzl.idetest.dev.tweak")).root.standardizedFileURL,
+            installed.appendingPathComponent("com.xyzl.idetest.dev.tweak").standardizedFileURL,
         )
         XCTAssertEqual(
-            try XCTUnwrap(both.usableExtension("com.fluoxetine.luros.dev.cli")).root.standardizedFileURL,
-            bundled.appendingPathComponent("com.fluoxetine.luros.dev.cli").standardizedFileURL,
+            try XCTUnwrap(both.usableExtension("com.xyzl.idetest.dev.cli")).root.standardizedFileURL,
+            bundled.appendingPathComponent("com.xyzl.idetest.dev.cli").standardizedFileURL,
         )
     }
 
     func testStaleDigestAndSymlinkIsolate() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let root = scratch.appendingPathComponent("com.fluoxetine.luros.dev.tweak")
-        try FileManager.default.copyItem(at: Repository.extensions.appendingPathComponent("com.fluoxetine.luros.dev.tweak"), to: root)
+        let root = scratch.appendingPathComponent("com.xyzl.idetest.dev.tweak")
+        try FileManager.default.copyItem(at: Repository.extensions.appendingPathComponent("com.xyzl.idetest.dev.tweak"), to: root)
         let source = root.appendingPathComponent("templates/objc-hook/Sources/Tweak.m")
         try (String(contentsOf: source, encoding: .utf8) + "\n// edited\n").write(to: source, atomically: true, encoding: .utf8)
         XCTAssertTrue(ExtensionCatalog(directory: scratch).extensions[0].problems.contains { $0.contains("digest is") })
@@ -109,7 +109,7 @@ final class ExtensionAndProjectTests: XCTestCase {
                 let scratch = try scratchDirectory()
                 defer { try? FileManager.default.removeItem(at: scratch) }
                 let home = scratch.appendingPathComponent("home")
-                try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
                 let store = ProjectStore(dataFolder: DataFolder(home: home.path))
                 let projectID = "00000000-0000-4000-8000-000000000001"
                 let name = "Sample \(template.id)"
@@ -162,7 +162,7 @@ final class ExtensionAndProjectTests: XCTestCase {
                 // and keeps Luros's own files out of it
                 XCTAssertEqual(
                     try String(contentsOf: created.root.appendingPathComponent(".git/info/exclude"), encoding: .utf8),
-                    "/Attachments/\n/.luros-metadata-*\n.*.luros-*\n",
+                    "/Attachments/\n/.apelintest-metadata-*\n.*.apelintest-*\n",
                     template.id,
                 )
             }
@@ -199,10 +199,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testCreationRules() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let template = "com.fluoxetine.luros.dev.tweak/objc-hook"
+        let template = "com.xyzl.idetest.dev.tweak/objc-hook"
         for name in ["", ".", "..", ".hidden", "a/b", "a\u{0}b"] {
             XCTAssertThrowsError(try store.create(templateID: template, name: name, values: [:], catalog: catalog, registry: sampleRegistry()), name)
         }
@@ -214,7 +214,7 @@ final class ExtensionAndProjectTests: XCTestCase {
         let created = try store.create(templateID: template, name: "Hello", values: ["displayName": .string(#"Quote " and \ back"#)], catalog: catalog, registry: sampleRegistry())
         let project = try ProjectStore(dataFolder: store.dataFolder).locate(created.projectID)
         XCTAssertEqual(project.project.package.name, #"Quote " and \ back"#)
-        XCTAssertEqual(project.project.package.id, "local.luros.hello")
+        XCTAssertEqual(project.project.package.id, "local.xyzl.hello")
         XCTAssertThrowsError(try store.create(templateID: template, name: "Hello", values: [:], catalog: catalog, registry: sampleRegistry())) { error in
             XCTAssertTrue(String(describing: error).contains("already exists"))
         }
@@ -230,10 +230,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testAnAppTemplateMakesAnIPA() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let template = "com.fluoxetine.luros.dev.app/uikit-swift"
+        let template = "com.xyzl.idetest.dev.app/uikit-swift"
 
         let ordinary = try store.locate(store.create(templateID: template, name: "Ordinary App", values: [:], catalog: catalog, registry: sampleRegistry()).projectID).project
         XCTAssertEqual(ordinary.package.effectiveFormat, .deb)
@@ -262,7 +262,7 @@ final class ExtensionAndProjectTests: XCTestCase {
         XCTAssertFalse(entitlements.contains("platform-application"), entitlements)
         XCTAssertFalse(entitlements.contains("no-sandbox"), entitlements)
 
-        XCTAssertThrowsError(try store.create(templateID: "com.fluoxetine.luros.dev.tweak/objc-hook", name: "Not An App", values: [:], catalog: catalog, registry: sampleRegistry(), outputFormat: .ipa)) { error in
+        XCTAssertThrowsError(try store.create(templateID: "com.xyzl.idetest.dev.tweak/objc-hook", name: "Not An App", values: [:], catalog: catalog, registry: sampleRegistry(), outputFormat: .ipa)) { error in
             XCTAssertTrue(String(describing: error).contains("only an app template builds an .ipa"), "\(error)")
         }
     }
@@ -273,10 +273,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testTheDeploymentTargetGoesDownTo15() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let template = "com.fluoxetine.luros.dev.tweak/objc-hook"
+        let template = "com.xyzl.idetest.dev.tweak/objc-hook"
         func target(_ name: String, _ values: [String: JSONDocument]) throws -> String {
             let created = try store.create(templateID: template, name: name, values: values, catalog: catalog, registry: sampleRegistry())
             return try store.locate(created.projectID).project.deploymentTarget
@@ -308,7 +308,7 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testSwiftProjectsTargetIOS16OrLater() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let check = ProjectCheck(store: store, catalog: catalog, registry: sampleRegistry())
@@ -316,7 +316,7 @@ final class ExtensionAndProjectTests: XCTestCase {
             let created = try store.create(templateID: template, name: name, values: ["deploymentTarget": .string(target)], catalog: catalog, registry: sampleRegistry())
             return check.run(projectID: created.projectID).diagnostics.filter { $0.code == "project.swift.deploymentTarget" }
         }
-        let below = try floorDiagnostics("com.fluoxetine.luros.dev.app/uikit-swift", "Swift Fifteen", "15.4")
+        let below = try floorDiagnostics("com.xyzl.idetest.dev.app/uikit-swift", "Swift Fifteen", "15.4")
         XCTAssertEqual(below.map(\.severity), [.error])
         XCTAssertEqual(below.first?.field, "/deploymentTarget")
         XCTAssertEqual(
@@ -325,8 +325,8 @@ final class ExtensionAndProjectTests: XCTestCase {
                 + "the Xcode libraries Swift needs on iOS 15; raise the deployment target to 16.0, or use Objective-C "
                 + "or C for iOS 15",
         )
-        XCTAssertEqual(try floorDiagnostics("com.fluoxetine.luros.dev.app/uikit-swift", "Swift Sixteen", "16.0"), [])
-        XCTAssertEqual(try floorDiagnostics("com.fluoxetine.luros.dev.app/uikit-objc", "ObjC Fifteen", "15.0"), [])
+        XCTAssertEqual(try floorDiagnostics("com.xyzl.idetest.dev.app/uikit-swift", "Swift Sixteen", "16.0"), [])
+        XCTAssertEqual(try floorDiagnostics("com.xyzl.idetest.dev.app/uikit-objc", "ObjC Fifteen", "15.0"), [])
     }
 
     /// Two tweak projects made with the template's defaults installed the
@@ -336,10 +336,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testTheProductIsNamedAfterTheProject() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let template = "com.fluoxetine.luros.dev.tweak/objc-hook"
+        let template = "com.xyzl.idetest.dev.tweak/objc-hook"
         func productName(_ name: String, _ values: [String: JSONDocument] = [:]) throws -> String? {
             let created = try store.create(templateID: template, name: name, values: values, catalog: catalog, registry: sampleRegistry())
             return try store.locate(created.projectID).project.products.first?.name
@@ -357,10 +357,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testAnOlderToolchainBindsAnSDKItReads() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let template = "com.fluoxetine.luros.dev.tweak/objc-hook"
+        let template = "com.xyzl.idetest.dev.tweak/objc-hook"
         let toolchain = RegisteredToolchain(id: "clt-16.4", digest: "sha256:" + String(repeating: "1", count: 64), version: "16.4", path: "/nonexistent", components: ["c-family"], newestSDK: "18.5")
         func sdk(_ version: String) -> RegisteredSDK {
             RegisteredSDK(id: "iPhoneOS\(version)-00000000", digest: "sha256:" + String(repeating: "2", count: 64), version: version, path: "/nonexistent")
@@ -398,7 +398,7 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testACandidateBindingIsCheckedBeforeASwitch() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let toolchain = RegisteredToolchain(id: "clt-16.4", digest: "sha256:" + String(repeating: "1", count: 64), version: "16.4", path: "/nonexistent", components: ["c-family"], newestSDK: "18.5")
@@ -406,7 +406,7 @@ final class ExtensionAndProjectTests: XCTestCase {
             RegisteredSDK(id: "iPhoneOS\(version)-00000000", digest: "sha256:" + String(repeating: fill, count: 64), version: version, path: "/nonexistent")
         }
         let registry = StaticEnvironmentRegistry(toolchains: [toolchain], sdks: [sdk("27.0", "3"), sdk("18.2", "2")])
-        let created = try store.create(templateID: "com.fluoxetine.luros.dev.tweak/objc-hook", name: "Switching", values: [:], catalog: catalog, registry: registry)
+        let created = try store.create(templateID: "com.xyzl.idetest.dev.tweak/objc-hook", name: "Switching", values: [:], catalog: catalog, registry: registry)
         let check = ProjectCheck(store: store, catalog: catalog, registry: registry)
         let current = try store.locate(created.projectID).project.environment
         XCTAssertEqual(current.sdk.id, "iPhoneOS18.2-00000000")
@@ -430,7 +430,7 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testSwiftProjectsAreWarnedAboutTheirSDK() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let sdkRoot = scratch.appendingPathComponent("iPhoneOS18.5.sdk")
@@ -440,7 +440,7 @@ final class ExtensionAndProjectTests: XCTestCase {
         let toolchain = RegisteredToolchain(id: "clt-27.0-swift", digest: "sha256:" + String(repeating: "1", count: 64), version: "27.0", path: "/nonexistent", components: ["c-family", "swift"], newestSDK: "27.0")
         let sdk = RegisteredSDK(id: "iPhoneOS18.5-00000000", digest: "sha256:" + String(repeating: "2", count: 64), version: "18.5", path: sdkRoot.path)
         let registry = StaticEnvironmentRegistry(toolchains: [toolchain], sdks: [sdk])
-        let created = try store.create(templateID: "com.fluoxetine.luros.dev.app/uikit-swift", name: "Swifty", values: [:], catalog: catalog, registry: registry)
+        let created = try store.create(templateID: "com.xyzl.idetest.dev.app/uikit-swift", name: "Swifty", values: [:], catalog: catalog, registry: registry)
         let diagnostics = ProjectCheck(store: store, catalog: catalog, registry: registry).run(projectID: created.projectID).diagnostics
         XCTAssertTrue(diagnostics.contains { $0.code == "environment.sdk.swiftMacros" && $0.severity == .warning }, "\(diagnostics)")
         let architectures = diagnostics.filter { $0.code == "environment.sdk.noSwiftArchitecture" }
@@ -453,10 +453,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testTheCheckSaysWhyNothingBuildsOnRoothideBootstrap() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let created = try store.create(templateID: "com.fluoxetine.luros.dev.tweak/objc-hook", name: "Signed", values: [:], catalog: catalog, registry: sampleRegistry())
+        let created = try store.create(templateID: "com.xyzl.idetest.dev.tweak/objc-hook", name: "Signed", values: [:], catalog: catalog, registry: sampleRegistry())
         let root = scratch.appendingPathComponent(".jbroot-F1E6FD3C82204430", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
@@ -476,10 +476,10 @@ final class ExtensionAndProjectTests: XCTestCase {
     func testProjectCheck() throws {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
-        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
-        let created = try store.create(templateID: "com.fluoxetine.luros.dev.tweak/objc-hook", name: "Checked", values: [:], catalog: catalog, registry: sampleRegistry())
+        let created = try store.create(templateID: "com.xyzl.idetest.dev.tweak/objc-hook", name: "Checked", values: [:], catalog: catalog, registry: sampleRegistry())
         // The sample registry's toolchain path does not exist: the check says so.
         var result = ProjectCheck(store: store, catalog: catalog, registry: sampleRegistry()).run(projectID: created.projectID)
         XCTAssertFalse(result.passed)
@@ -488,7 +488,7 @@ final class ExtensionAndProjectTests: XCTestCase {
 
         // A real toolchain and SDK (the Mac's), and the check passes.
         if let registry = try? macRegistry() {
-            let rebound = try store.create(templateID: "com.fluoxetine.luros.dev.tweak/objc-hook", name: "Bound", values: [:], catalog: catalog, registry: registry)
+            let rebound = try store.create(templateID: "com.xyzl.idetest.dev.tweak/objc-hook", name: "Bound", values: [:], catalog: catalog, registry: registry)
             result = ProjectCheck(store: store, catalog: catalog, registry: registry).run(projectID: rebound.projectID)
             XCTAssertTrue(result.passed, "\(result.diagnostics)")
         }

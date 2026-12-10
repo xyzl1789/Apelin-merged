@@ -27,7 +27,7 @@ let package = Package(
         // served over the worker channel.
         .library(name: "LurosDiagnosticsWorker", targets: ["LurosDiagnosticsWorker"]),
         // What Workers/LogReader/main.swift calls. System code only, like
-        // everything luros-log-reader links: LurosLogReader, LurosCore,
+        // everything apelintest-log-reader links: LurosLogReader, LurosCore,
         // LurosProtocol. `Scripts/check-system-only.py` holds it to that.
         .library(name: "LurosLogReaderWorker", targets: ["LurosLogReaderWorker"]),
     ],
@@ -65,7 +65,7 @@ let package = Package(
 
         .target(name: "ConfirmLoaded", dependencies: ["LurosDiagnosticsCore"]),
 
-        // luros-diagnostics (mobile): logStream, crashList, crashSymbolicate,
+        // apelintest-diagnostics (mobile): logStream, crashList, crashSymbolicate,
         // confirmLoaded, captureScreen, readUITree, uiAction.
         .target(
             name: "LurosDiagnosticsWorker",
@@ -78,7 +78,7 @@ let package = Package(
             ],
             swiftSettings: [.enableUpcomingFeature("ConciseMagicFile")],
         ),
-        // luros-log-reader (root): logStream through the root live stream.
+        // apelintest-log-reader (root): logStream through the root live stream.
         .target(
             name: "LurosLogReaderWorker",
             dependencies: [

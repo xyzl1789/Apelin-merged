@@ -51,8 +51,8 @@ final class ProjectNameTests: XCTestCase {
 
     func testProjectDirectory() {
         let folder = DataFolder(home: "/var/mobile")
-        XCTAssertEqual(folder.root.path, "/var/mobile/Documents/com.fluoxetine.luros")
-        XCTAssertEqual(folder.project(named: "Hello")?.path, "/var/mobile/Documents/com.fluoxetine.luros/Projects/Hello")
+        XCTAssertEqual(folder.root.path, "/var/mobile/Documents/com.xyzl.idetest")
+        XCTAssertEqual(folder.project(named: "Hello")?.path, "/var/mobile/Documents/com.xyzl.idetest/Projects/Hello")
         XCTAssertNil(folder.project(named: "../x"))
     }
 
@@ -115,7 +115,7 @@ final class JSONValueTests: XCTestCase {
 
 func temporaryDirectory() throws -> URL {
     let url = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        .appendingPathComponent("luros-tests-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("apelintest-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return URL(fileURLWithPath: CanonicalPath.resolve(url.path)!, isDirectory: true)
 }

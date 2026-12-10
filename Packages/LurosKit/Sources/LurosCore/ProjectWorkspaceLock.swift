@@ -18,7 +18,7 @@ public enum ProjectWorkspaceLock {
     public static func acquire(root: URL, exclusive: Bool, resource: String? = nil) throws -> Lease {
         guard let real = CanonicalPath.resolve(root.path) else { throw Failure.unavailable }
         let parent = URL(fileURLWithPath: real).deletingLastPathComponent()
-        let directory = parent.appendingPathComponent(".luros-coordination", isDirectory: true)
+        let directory = parent.appendingPathComponent(".apelintest-coordination", isDirectory: true)
         let created = mkdir(directory.path, 0o755) == 0
         if !created, errno != EEXIST { throw Failure.unavailable }
         let directoryFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)

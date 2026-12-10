@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	luros-agent, started by lurosd's session host as mobile.
+	apelintest-agent, started by apelintestd's session host as mobile.
 	One agent session. It reads the bundle and container of the app a tweak
 	targets, as the app does, so it carries the same storage pair.
 
 	keychain-access-groups: the provider credentials, Luros's own items
-	(service com.fluoxetine.luros.agent) in its own group, this device only and
+	(service com.xyzl.idetest.agent) in its own group, this device only and
 	never synchronised. Nothing else shares the group; the credential inbox
 	is read by this executable, so the item is written and read by the same
 	signing identity. Unverified on a device (A2's keychain spike).
@@ -14,8 +14,8 @@
 	Every system capability goes to the session host as a request; no UI,
 	IOKit, logging or task-port key here.
 
-	Never `com.fluoxetine.luros.client` and never the Mach-lookup of
-	`com.fluoxetine.luros.service`: a worker reaches the session host only
+	Never `com.xyzl.idetest.client` and never the Mach-lookup of
+	`com.xyzl.idetest.service`: a worker reaches the session host only
 	through the socketpair it was spawned with, and the packager refuses
 	either key here. Add what the domain needs, with the reason, in this
 	file only.
@@ -42,7 +42,7 @@
 	<true/>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>com.fluoxetine.luros.agent</string>
+		<string>com.xyzl.idetest.agent</string>
 	</array>
 </dict>
 </plist>

@@ -4,13 +4,13 @@ import Dispatch
 import Foundation
 @preconcurrency import XPC
 
-/// lurosd's launchd job: a thin, authenticated proxy. It authenticates each
+/// apelintestd's launchd job: a thin, authenticated proxy. It authenticates each
 /// peer before reading anything it sends, answers `hello` itself, and
 /// forwards every other operation, unread, to the session host. It links
 /// nothing third-party and holds no work of its own.
 final class Proxy {
     private let installRoot: String
-    private let queue = DispatchQueue(label: "com.fluoxetine.lurosd")
+    private let queue = DispatchQueue(label: "com.xyzl.idetest.daemon")
     private let authenticator: PeerAuthenticator
     private lazy var ledger = WorkLedger(queue: queue) { [weak self] in self?.exitIdle() }
     private lazy var session = SessionLink(executable: ownExecutable, queue: queue, ledger: ledger)
@@ -99,7 +99,7 @@ final class Proxy {
     }
 
     @objc dynamic private func exitIdle() {
-        NSLog("lurosd: idle, exiting until launchd starts it again")
+        NSLog("apelintestd: idle, exiting until launchd starts it again")
         session.shutdown()
         exit(0)
     }

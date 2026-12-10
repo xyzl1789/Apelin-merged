@@ -33,7 +33,7 @@ struct GitHubSkillScan: Equatable, Sendable {
 
 /// GitHub as Settings ▸ Skills ▸ From GitHub reads it: public repositories,
 /// without a sign-in, from the app, which has the network (the github.com
-/// token is luros-environment's and never the app's).
+/// token is apelintest-environment's and never the app's).
 ///
 /// The REST API (version `2026-03-10`) answers what the link names, in three
 /// to five requests of the sixty an hour GitHub allows a device that has not
