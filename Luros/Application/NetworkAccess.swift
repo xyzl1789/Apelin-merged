@@ -5,10 +5,10 @@ import Foundation
 /// Settings calls Wireless Data (WLAN & Cellular on a device sold in
 /// China). An app a package manager installed is never asked about it,
 /// and where the system holds it denied, every request the app makes fails
-/// "The Internet connection appears to be offline" while lurosd and the
+/// "The Internet connection appears to be offline" while apelintestd and the
 /// workers, which are not apps, reach the network: Sign In with GitHub,
 /// which runs in the app, failed so while a model provider's sign-in, run
-/// by luros-agent, went through. Once a launch, off the main thread, the
+/// by apelintest-agent, went through. Once a launch, off the main thread, the
 /// app allows itself Wi-Fi and cellular data, as Irisin does at every
 /// launch (`CellularPolicy`), read first as icli's `app network repair` is
 /// (`icli_app_network_policy_json`), so a policy already open is not

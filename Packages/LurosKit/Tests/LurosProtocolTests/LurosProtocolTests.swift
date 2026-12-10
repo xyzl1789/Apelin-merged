@@ -268,9 +268,9 @@ final class ServiceTests: XCTestCase {
         XCTAssertThrowsError(try ConfirmLoadedResponse.from(finalState: interrupted)) { error in
             XCTAssertEqual((error as? LurosError)?.code, .unavailable)
         }
-        let failed = TaskEvent(seq: EventSeq(1), kind: TaskEvent.stateKind, payload: .object(["state": .string("failed"), "message": .string("luros-diagnostics exited")]))
+        let failed = TaskEvent(seq: EventSeq(1), kind: TaskEvent.stateKind, payload: .object(["state": .string("failed"), "message": .string("apelintest-diagnostics exited")]))
         XCTAssertThrowsError(try ConfirmLoadedResponse.from(finalState: failed)) { error in
-            XCTAssertEqual((error as? LurosError)?.message, "luros-diagnostics exited")
+            XCTAssertEqual((error as? LurosError)?.message, "apelintest-diagnostics exited")
         }
     }
 }

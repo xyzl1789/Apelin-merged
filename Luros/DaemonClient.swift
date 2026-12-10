@@ -11,7 +11,7 @@ private func appCreateMachServiceConnection(
     _ flags: UInt64,
 ) -> xpc_connection_t?
 
-/// The app's connection to lurosd, and the `LurosTransport` under
+/// The app's connection to apelintestd, and the `LurosTransport` under
 /// `LurosService.app`.
 ///
 /// Hello first. A miss means launchd has not started the daemon yet, so it is
@@ -21,7 +21,7 @@ private func appCreateMachServiceConnection(
 /// error, and each attempt's reply and timeout share a one-shot claim.
 ///
 /// After a hello answers, the connection stays open: a connected app is work
-/// that keeps lurosd up. If it drops (lurosd restarted, idle exit), the
+/// that keeps apelintestd up. If it drops (apelintestd restarted, idle exit), the
 /// next call says hello again on a new connection. Calls made while the app
 /// runs without the backend fail with `.backendUnavailable`; each one first
 /// tries a single hello, so a daemon started later is found.
@@ -48,7 +48,7 @@ final class DaemonClient: LurosTransport, @unchecked Sendable {
         case unprivileged
     }
 
-    private let queue = DispatchQueue(label: "com.fluoxetine.luros.client")
+    private let queue = DispatchQueue(label: "com.xyzl.idetest.client")
     @objc private dynamic var firstMiss: Date?
     private var state = State.unknown
     private var helloWaiters: [(xpc_connection_t?) -> Void] = []

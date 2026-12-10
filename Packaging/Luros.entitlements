@@ -5,15 +5,15 @@
 	Scripts/package-deb.sh signs with this file and reads every key below back
 	out of the signed binary.
 
-	`com.fluoxetine.luros.client` is the private key the daemon's authenticator
+	`com.xyzl.idetest.client` is the private key the daemon's authenticator
 	looks for on a peer. It is Luros's alone; never grant it to anything you
 	would not hand a root descriptor to.
 
-	Mach-lookup of `com.fluoxetine.luros.service` is not optional: without it the app
+	Mach-lookup of `com.xyzl.idetest.service` is not optional: without it the app
 	cannot find the daemon.
 
 	`com.apple.security.application-groups` names the one App Group the
-	widget extension shares (`group.com.fluoxetine.luros`): the app writes the
+	widget extension shares (`group.com.xyzl.idetest`): the app writes the
 	widgets' snapshot there, because the sandboxed extension cannot read
 	mobile's Documents (Packaging/LurosWidgets.entitlements). Nothing else
 	goes in it.
@@ -73,7 +73,7 @@
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>com.fluoxetine.luros</string>
+	<string>com.xyzl.idetest</string>
 	<key>com.apple.CommCenter.fine-grained</key>
 	<array>
 		<string>spi</string>
@@ -81,7 +81,7 @@
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.fluoxetine.luros</string>
+		<string>group.com.xyzl.idetest</string>
 	</array>
 	<key>com.apple.security.iokit-user-client-class</key>
 	<array>
@@ -137,11 +137,11 @@
 		<string>IOHIDLibUserClient</string>
 		<string>IOHIDEventServiceFastPathUserClient</string>
 	</array>
-	<key>com.fluoxetine.luros.client</key>
+	<key>com.xyzl.idetest.client</key>
 	<true/>
 	<key>com.apple.security.exception.mach-lookup.global-name</key>
 	<array>
-		<string>com.fluoxetine.luros.service</string>
+		<string>com.xyzl.idetest.service</string>
 	</array>
 	<key>com.apple.private.security.no-sandbox</key>
 	<true/>
@@ -151,7 +151,7 @@
 	<true/>
 	<key>com.apple.private.usernotifications.bundle-identifiers</key>
 	<array>
-		<string>com.fluoxetine.luros</string>
+		<string>com.xyzl.idetest</string>
 	</array>
 	<key>platform-application</key>
 	<true/>

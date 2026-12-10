@@ -31,7 +31,7 @@ struct ToolNameReferenceTests {
             device: .current,
         ))
         var prompts: [String] = []
-        for (project, buildSystem) in [(home.project, ProjectBuildSystem.luros), (home.project, .external), (temporary, .luros)] {
+        for (project, buildSystem) in [(home.project, ProjectBuildSystem.apelintest), (home.project, .external), (temporary, .apelintest)] {
             prompts.append(SystemPrompt.make(
                 project: project,
                 projectRoot: home.projectURL.path,

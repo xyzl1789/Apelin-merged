@@ -39,8 +39,8 @@ public struct ExtensionTool: Sendable, Hashable {
 }
 
 /// What a session offers of the agent tool extensions, read from
-/// `<install root>/usr/share/luros/agent-tools/` and from the copies the app
-/// carries under `Applications/Luros.app/AgentTools/`, as the host reads them.
+/// `<install root>/usr/share/apelintest/agent-tools/` and from the copies the app
+/// carries under `Applications/ApelinTest.app/AgentTools/`, as the host reads them.
 ///
 /// A tool keeps its manifest's name when that name is one every provider
 /// takes (`AgentToolName`'s rule), is no built-in's, today's or an earlier
@@ -147,7 +147,7 @@ struct ToolExtensionOffer: Sendable, Equatable {
     /// Writes what is left out to the device log.
     func logLeftOut() {
         for line in leftOut {
-            NSLog("luros-agent: agent tool extension not offered: %@", line)
+            NSLog("apelintest-agent: agent tool extension not offered: %@", line)
         }
     }
 }

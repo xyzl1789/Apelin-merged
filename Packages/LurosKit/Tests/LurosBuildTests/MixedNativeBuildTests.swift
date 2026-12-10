@@ -17,12 +17,12 @@ import XCTest
 final class MixedNativeBuildTests: XCTestCase {
     func testOneExecutableOfEveryNativeLanguageBuildsForBothBootstraps() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-mixed-native")
+        let scratch = try scratchDirectory("apelintest-mixed-native")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "MixedNative",
             values: [:],
             catalog: catalog,

@@ -72,14 +72,14 @@ import Foundation
         print("ok: onboarding pairing and project naming behavior")
 
         // Distribute… and the distribution page's targets need a build
-        // description luros-build can package, or a workspace's own script.
+        // description apelintest-build can package, or a workspace's own script.
         let build: JSONValue = .object(["steps": .array([.object(["type": .string("compile")])])])
         let tweak: JSONValue = .object(["projectID": .string("p"), "kind": .string("tweak"), "build": build])
         precondition(ProjectBuildMethod(manifest: tweak) == .description, "A template project has one")
         for kind in ["app", "cli", "preferences"] {
             precondition(ProjectBuildMethod(manifest: .object(["kind": .string(kind), "build": build])) == .description)
         }
-        let script: JSONValue = .object(["script": .string("luros/build.sh")])
+        let script: JSONValue = .object(["script": .string("apelintest/build.sh")])
         let workspace: JSONValue = .object([
             "projectID": .string("w"), "kind": .string("workspace"), "buildSystem": .string("external"),
         ])
@@ -96,7 +96,7 @@ import Foundation
         ])) == .missingScript, "A workspace is built by its own tools, whatever it holds")
         precondition(ProjectBuildMethod(manifest: .object([
             "kind": .string("tweak"), "buildSystem": .string("external"), "build": build,
-        ])) == .missingScript, "An external build system is not luros-build's")
+        ])) == .missingScript, "An external build system is not apelintest-build's")
         precondition(ProjectBuildMethod(manifest: .object([
             "kind": .string("workspace"), "external": .object(["script": .string("")]),
         ])) == .missingScript, "An empty script names nothing")

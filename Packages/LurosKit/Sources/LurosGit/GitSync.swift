@@ -181,7 +181,7 @@ public extension GitRepository {
         // the refspec names what to ask for; its destination is never
         // written, since the tips are not updated after the download
         let code = withExtendedLifetime(callbacks) {
-            Self.withStrings(["+refs/heads/*:refs/luros/unwritten/*"]) { refspecs in
+            Self.withStrings(["+refs/heads/*:refs/apelintest/unwritten/*"]) { refspecs in
                 var refspecs = refspecs
                 return git_remote_download(remote, &refspecs, &options)
             }

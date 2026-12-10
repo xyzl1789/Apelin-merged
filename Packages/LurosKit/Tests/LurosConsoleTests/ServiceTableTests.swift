@@ -60,7 +60,7 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ExtensionListResponse()) { _ = try await $0.extensionList() }
         case .projectCreate:
             return Row(reply: ProjectCreateResponse(projectID: "p", name: "Hello", path: "/p")) {
-                _ = try await $0.projectCreate(ProjectCreateRequest(templateID: "com.fluoxetine.luros.dev.tweak/objc-hook", name: "Hello"))
+                _ = try await $0.projectCreate(ProjectCreateRequest(templateID: "com.xyzl.idetest.dev.tweak/objc-hook", name: "Hello"))
             }
         case .projectCheck:
             return Row(reply: ProjectCheckResponse(passed: true)) { _ = try await $0.projectCheck(projectID: "p") }
@@ -80,12 +80,12 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: handle) { _ = try await $0.removePackage(installationID: "i") }
         case .installationList:
             return Row(reply: InstallationListResponse(installations: [])) {
-                _ = try await $0.installationList(packageID: "local.luros.hello")
+                _ = try await $0.installationList(packageID: "local.xyzl.hello")
             }
         case .applicationList:
             return Row(reply: ApplicationListResponse(applications: [])) { _ = try await $0.applicationList() }
         case .applicationRemove:
-            return Row(reply: ack) { try await $0.applicationRemove(bundleID: "local.luros.hello", path: nil) }
+            return Row(reply: ack) { try await $0.applicationRemove(bundleID: "local.xyzl.hello", path: nil) }
         case .respring:
             return Row(reply: ack) { try await $0.respring() }
         case .approvalDigestState:
@@ -293,7 +293,7 @@ final class ServiceTableTests: XCTestCase {
                 _ = try await $0.transferImport(TransferImportRequest(source: .file(Self.slot), fileName: "x.apesdk"), descriptors: [OwnedDescriptor(adopting: open("/dev/null", O_RDONLY))])
             }, descriptors: 1)
         case .toolHostOpen:
-            return Row(reply: ToolHostOpenResponse(sessionID: "s")) { _ = try await $0.toolHostOpen(id: "com.fluoxetine.luros.tools.disassembler") }
+            return Row(reply: ToolHostOpenResponse(sessionID: "s")) { _ = try await $0.toolHostOpen(id: "com.xyzl.idetest.tools.disassembler") }
         case .toolHostClose:
             return Row(reply: ack) { try await $0.toolHostClose(sessionID: "s") }
         case .toolHostCall:

@@ -2,7 +2,7 @@ import AlertController
 import SPIndicator
 import UIKit
 
-/// Open in Luros for a Git repository (`lurosdev://import`): the link's
+/// Open in Apelin for a Git repository (`apelintest://import`): the link's
 /// confirmation (`RepositoryImportController`), one at a time whatever
 /// number of links come in. A link for the repository already shown or
 /// importing starts nothing again; a link for another says an import is
@@ -37,12 +37,12 @@ enum RepositoryImportFlow {
         }
     }
 
-    /// Says that a link named no repository Luros can import; what was
+    /// Says that a link named no repository Apelin can import; what was
     /// shown stays.
     static func reportUnreadableLink() {
         SPIndicator.present(
             title: String(localized: "Unable to Import"),
-            message: String(localized: "This link names no HTTPS repository Luros can import."),
+            message: String(localized: "This link names no HTTPS repository Apelin can import."),
             preset: .error,
             haptic: .error,
         )

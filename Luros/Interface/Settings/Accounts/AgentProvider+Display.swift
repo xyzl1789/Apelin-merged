@@ -10,7 +10,7 @@ import UIKit
 /// https://antigravity.google/assets/image/antigravity-logo.png, scaled
 /// onto the white plate Google AI Studio's mark sits on.
 /// Which providers there are, and in
-/// what order, is luros-agent's answer, not this file's. Every
+/// what order, is apelintest-agent's answer, not this file's. Every
 /// OpenAI-compatible endpoint has the first one's name and mark: the list
 /// tells them apart by the host each was signed in to.
 extension AgentProvider {

@@ -1,6 +1,6 @@
 "NSFaceIDUsageDescription" = "Xác nhận đó là bạn trước khi tác nhân chạy một lệnh với quyền root.";
 "NSCameraUsageDescription" = "Chụp ảnh để đính kèm vào cuộc trò chuyện.";
 "NSPhotoLibraryAddUsageDescription" = "Lưu thẻ bạn tạo vào Ảnh.";
-"Luros Toolchain" = "Chuỗi công cụ Luros";
-"Luros SDK" = "SDK Luros";
-"Luros Project" = "Dự án Luros";
+"Apelin Toolchain" = "Chuỗi công cụ Luros";
+"Apelin SDK" = "SDK Luros";
+"Apelin Project" = "Dự án Luros";

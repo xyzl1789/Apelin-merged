@@ -28,7 +28,7 @@ public struct SignInReporter: Sendable {
     }
 }
 
-/// luros-agent's accounts: the `credential-import` instance signs in,
+/// apelintest-agent's accounts: the `credential-import` instance signs in,
 /// lists and signs out here, against the keychain the sessions read.
 ///
 /// A sign-in is kwwk's own flow (`SignInLogin`), run in this process with
@@ -82,7 +82,7 @@ public actor AccountDesk {
     /// Says in the device log what an account list cost, per account and in
     /// all. Store ids, counts and milliseconds only: never a credential, never
     /// an endpoint's key.
-    private static let log = Logger(subsystem: "com.fluoxetine.luros", category: "Accounts")
+    private static let log = Logger(subsystem: "com.xyzl.idetest", category: "Accounts")
 
     /// Whole milliseconds since a `DispatchTime.now().uptimeNanoseconds` stamp.
     static func milliseconds(since start: UInt64) -> Int {

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Luros</string>
+	<string>Apelin 测试版</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -18,38 +18,38 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Luros Toolchain</string>
+			<string>Apelin Toolchain</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.fluoxetine.luros.toolchain-package</string>
+				<string>com.xyzl.idetest.toolchain-package</string>
 			</array>
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Luros SDK</string>
+			<string>Apelin SDK</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.fluoxetine.luros.sdk-package</string>
+				<string>com.xyzl.idetest.sdk-package</string>
 			</array>
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Luros Project</string>
+			<string>Apelin Project</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.fluoxetine.luros.project-package</string>
+				<string>com.xyzl.idetest.project-package</string>
 			</array>
 		</dict>
 	</array>
@@ -59,10 +59,10 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>com.fluoxetine.luros.link</string>
+			<string>com.xyzl.idetest.link</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>lurosdev</string>
+				<string>apelintest</string>
 			</array>
 		</dict>
 	</array>
@@ -87,9 +87,9 @@
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Luros Toolchain</string>
+			<string>Apelin Toolchain</string>
 			<key>UTTypeIdentifier</key>
-			<string>com.fluoxetine.luros.toolchain-package</string>
+			<string>com.xyzl.idetest.toolchain-package</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
@@ -105,9 +105,9 @@
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Luros SDK</string>
+			<string>Apelin SDK</string>
 			<key>UTTypeIdentifier</key>
-			<string>com.fluoxetine.luros.sdk-package</string>
+			<string>com.xyzl.idetest.sdk-package</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
@@ -123,9 +123,9 @@
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Luros Project</string>
+			<string>Apelin Project</string>
 			<key>UTTypeIdentifier</key>
-			<string>com.fluoxetine.luros.project-package</string>
+			<string>com.xyzl.idetest.project-package</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>

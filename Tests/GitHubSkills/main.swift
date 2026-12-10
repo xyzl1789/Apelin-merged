@@ -158,7 +158,7 @@ let tree: [[String: Any]] = [
     folder("skills/folded"),
     file("skills/folded/SKILL.md", "---\nname: folded\ndescription: >\n  Written over\n  several lines.\n---\nBody"),
     folder("skills/icli"),
-    file("skills/icli/SKILL.md", skill("luros-icli", "Shadows a built-in.")),
+    file("skills/icli/SKILL.md", skill("apelintest-icli", "Shadows a built-in.")),
     folder("skills/empty"),
     file("skills/empty/SKILL.md", "---\n---\nNo frontmatter at all."),
     folder("skills/long"),
@@ -186,7 +186,7 @@ for (path, text) in repositoryFiles {
     github.answer(rawBase + path, text: text)
 }
 
-let builtIns: Set<String> = ["luros-icli", "luros-git-workflow"]
+let builtIns: Set<String> = ["apelintest-icli", "apelintest-git-workflow"]
 let scan = try await github.scanner.scan(link("https://github.com/mattpocock/skills/tree/main/skills")!, builtInNames: builtIns)
 require(scan.place == GitHubSkillPlace(owner: "mattpocock", repository: "skills", ref: "main", commit: commit, path: "skills", single: false), "the place")
 require(github.api == [
@@ -231,7 +231,7 @@ require(GitHubSkillImportPlan.all(of: scan.candidates) == [".claude/skills/hidde
 // MARK: - Importing
 
 let manager = FileManager.default
-let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("luros-github-skills-\(UUID().uuidString)", isDirectory: true)
+let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("apelintest-github-skills-\(UUID().uuidString)", isDirectory: true)
 try manager.createDirectory(at: base, withIntermediateDirectories: false)
 defer { try? manager.removeItem(at: base) }
 

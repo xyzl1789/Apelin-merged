@@ -2,7 +2,7 @@ import LurosProtocol
 import Foundation
 
 extension Notification.Name {
-    static let enabledModelsChanged = Notification.Name("com.fluoxetine.luros.enabledModelsChanged")
+    static let enabledModelsChanged = Notification.Name("com.xyzl.idetest.enabledModelsChanged")
 }
 
 /// A device preference, separate from the provider's credentials and catalog.

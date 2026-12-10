@@ -4,7 +4,7 @@
 import Foundation
 
 extension Notification.Name {
-    static let composerBehaviorChanged = Notification.Name("com.fluoxetine.luros.composerBehaviorChanged")
+    static let composerBehaviorChanged = Notification.Name("com.xyzl.idetest.composerBehaviorChanged")
 }
 
 /// How the composer treats return and a long paste. Every composer follows

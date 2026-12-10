@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.dev.tweak",
+  "id": "com.xyzl.idetest.dev.tweak",
   "version": "0.1.1",
   "kind": "tweak",
   "displayName": "Tweak Development",
@@ -102,7 +102,7 @@
         { "path": "luros-project.json", "format": "json" },
         { "path": "Sources/Tweak.m", "format": "objc" }
       ],
-      "digest": "sha256:c0147c86ca56c095604d4d32061b787daa5385286e64b87011fd417026d566ae"
+      "digest": "sha256:8eef4f06793ed7de60a9793c1e7a5f278226b806bd65e9356cf12c3a1fada808"
     }
   ],
   "provenance": [
@@ -113,7 +113,7 @@
       "commit": "26910cd8c524165a085232d72559b66ae0cc298c",
       "paths": ["template/src/tweak.m", "template/packaging/TWEAK.plist", "template/configuration/depends.env", "template/scripts/build-ios.sh"],
       "adaptations": [
-        "Kept: one constructor, identity check before any hook, os_log subsystem equal to the package id, the filter scoped to SpringBoard, mobilesubstrate as the provider dependency, the compile flags (-fvisibility=hidden, -Werror=unguarded-availability-new, -ffile-prefix-map) and the dSYM-before-strip order, now luros-build's fixed baseline.",
+        "Kept: one constructor, identity check before any hook, os_log subsystem equal to the package id, the filter scoped to SpringBoard, mobilesubstrate as the provider dependency, the compile flags (-fvisibility=hidden, -Werror=unguarded-availability-new, -ffile-prefix-map) and the dSYM-before-strip order, now apelintest-build's fixed baseline.",
         "Changed: the runtime-only TW_HOOK table is replaced by one MSHookMessageEx call through the extension's substrate support, so the template exercises the declared hook API; the filter plist becomes package.tweakFilter; build.env/version.txt become luros-project.json; the badge example becomes a SpringBoard launch hook.",
         "Added: the LurosLoaded <build id> and LurosHooked markers confirm_loaded reads.",
         "Added: package.icon, this extension's icon on Luros's Pages, written as the control's Icon so a package manager shows it beside the package.",

@@ -1,9 +1,9 @@
 import LurosEnvironment
 import LurosProtocol
 
-// luros-environment: toolchain setup and removal, the SDK manager and the git service.
+// apelintest-environment: toolchain setup and removal, the SDK manager and the git service.
 //
-// Runs as mobile, spawned by lurosd's session host with its socketpair as
+// Runs as mobile, spawned by apelintestd's session host with its socketpair as
 // descriptor 3; WorkerMain does the assignment and the privilege check.
 // Links LurosCore, LurosProtocol, LurosEnvironment, LurosGit — see AGENTS.md ▸ Decisions ▸ Process layout.
 //

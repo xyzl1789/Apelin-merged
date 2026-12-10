@@ -1,23 +1,23 @@
 import Foundation
 
-/// An `lurosdev://` link: what a widget, the Live Activity, a link in a
+/// An `apelintest://` link: what a widget, the Live Activity, a link in a
 /// conversation or another app opens.
 ///
-/// - `lurosdev://conversation/<id>` opens a conversation: `<id>` is its agent
+/// - `apelintest://conversation/<id>` opens a conversation: `<id>` is its agent
 ///   session ID (what the agent's conversation tools return), or the app's
 ///   own chat ID.
-/// - `lurosdev://project/<id>` opens a project, by its manifest `projectID` or
+/// - `apelintest://project/<id>` opens a project, by its manifest `projectID` or
 ///   its folder name, on its most recent conversation.
-/// - `lurosdev://chat?prompt=<text>` opens a new General Chat with `<text>`
+/// - `apelintest://chat?prompt=<text>` opens a new General Chat with `<text>`
 ///   in the composer and the keyboard up. Nothing is sent: the reader reads
 ///   it and taps Send. Without `prompt` the composer is empty.
-/// - `lurosdev://import?url=<address>&branch=<name>` asks whether to import a
+/// - `apelintest://import?url=<address>&branch=<name>` asks whether to import a
 ///   Git repository into a new project: Open in Luros on a README, through
 ///   the page at `https://1103945342.github.io/Luros/open/`. It carries
 ///   the repository's HTTPS address and, optionally, a branch, each named
 ///   once, and nothing else: any other parameter is ignored. One whose
 ///   address or branch Luros would not take is `invalidImport`.
-/// - `lurosdev://` opens the app as it is.
+/// - `apelintest://` opens the app as it is.
 ///
 /// Anything else with the scheme is `unknown`: the app opens and nothing it
 /// shows changes. The format is fixed — the agent writes these links too.
@@ -35,7 +35,7 @@ enum LurosLink: Hashable, Sendable {
     case invalidImport
     case unknown
 
-    static let scheme = "lurosdev"
+    static let scheme = "apelintest"
 
     /// The longest prompt a link may carry, in UTF-8 bytes.
     static let maximumPromptLength = 32768
@@ -44,12 +44,12 @@ enum LurosLink: Hashable, Sendable {
     /// The longest branch name an import link may carry, in UTF-8 bytes.
     static let maximumBranchLength = 255
 
-    /// The link `url` spells, or nil when it is not an `luros:` URL.
+    /// The link `url` spells, or nil when it is not an `apelintest:` URL.
     init?(url: URL) {
         guard let scheme = url.scheme?.lowercased(), scheme == Self.scheme
         else { return nil }
-        // `lurosdev://conversation/x` names the kind as the host; a lenient
-        // `luros:conversation/x` has it as the first path component.
+        // `apelintest://conversation/x` names the kind as the host; a lenient
+        // `apelintest:conversation/x` has it as the first path component.
         var components = url.pathComponents.filter { $0 != "/" }
         if let host = url.host, !host.isEmpty {
             components.insert(host, at: 0)

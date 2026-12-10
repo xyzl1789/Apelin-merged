@@ -1,12 +1,12 @@
 import UIKit
 
-/// Hands an `lurosdev://` link (`LurosLink`) to the window that shows the
+/// Hands an `apelintest://` link (`LurosLink`) to the window that shows the
 /// conversations: from the scene's URL contexts (a widget, the Live
 /// Activity, another app, `uiopen`), and from a link tapped in a
 /// conversation, which opens in place rather than through the system.
 @MainActor
 enum LurosLinkRouter {
-    /// Opens `url` when it is an `luros:` link and says so; any other URL
+    /// Opens `url` when it is an `apelintest:` link and says so; any other URL
     /// is left to its caller.
     @discardableResult
     static func open(_ url: URL, in scene: UIWindowScene?) -> Bool {

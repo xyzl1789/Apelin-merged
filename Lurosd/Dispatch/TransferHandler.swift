@@ -1,6 +1,6 @@
 import LurosProtocol
 
-/// Transfer files (.apetc, .apesdk, .apeproj), served by luros-environment.
+/// Transfer files (.apetc, .apesdk, .apeproj), served by apelintest-environment.
 /// The app's alone: no worker may call these (CallerPolicy).
 enum TransferHandler: DomainHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {

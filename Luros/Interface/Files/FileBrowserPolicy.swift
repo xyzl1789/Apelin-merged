@@ -65,7 +65,7 @@ enum FileBrowserProtectedRecord: Equatable {
     /// `Environment/`, and the `inbox` the environment tasks stage into.
     case environment
     /// Luros's own installed parts: the extensions and agent tools under
-    /// `usr/share/luros`, the runtime under `usr/libexec/luros`.
+    /// `usr/share/apelintest`, the runtime under `usr/libexec/apelintest`.
     case applicationPayload
     case chats
     case sessions
@@ -89,7 +89,7 @@ enum FileBrowserProtectedRecord: Equatable {
         case .sdks: return String(localized: "SDKs are managed in Settings ▸ SDKs.")
         case .toolchains: return String(localized: "Toolchains are managed in Settings ▸ Toolchains.")
         case .environment: return String(localized: "The environment’s records are managed in Settings ▸ Toolchains.")
-        case .applicationPayload: return String(localized: "This is part of Luros itself; it is installed and removed with the app.")
+        case .applicationPayload: return String(localized: "This is part of Apelin itself; it is installed and removed with the app.")
         case .chats: return String(localized: "Conversations are managed in their own chats.")
         case .sessions: return String(localized: "Session records are kept by the agent host.")
         case .terminals: return String(localized: "Terminal sessions are listed in the terminal; the app keeps this record.")
@@ -124,7 +124,7 @@ struct FileBrowserPolicy: Equatable {
     /// A project's description, at the root of every project folder.
     static let projectManifestName = "luros-project.json"
 
-    /// `~/Documents/com.fluoxetine.luros`, as `DataFolder.app` answers it.
+    /// `~/Documents/com.xyzl.idetest`, as `DataFolder.app` answers it.
     let dataFolder: URL?
     /// `Projects/` inside it.
     let projects: URL?
@@ -160,17 +160,17 @@ struct FileBrowserPolicy: Equatable {
         self.roots = roots
     }
 
-    /// The folders Luros installed inside the bootstrap, each named by the
+    /// The folders Apelin installed inside the bootstrap, each named by the
     /// page that manages it. Read at run time off the root the app's own path
-    /// carries: the toolchains' payload is under `usr/lib/luros/toolchains`
+    /// carries: the toolchains' payload is under `usr/lib/apelintest/toolchains`
     /// (the catalog under the data folder is only the record), and the app's
-    /// own parts under `usr/share/luros` and `usr/libexec/luros`.
+    /// own parts under `usr/share/apelintest` and `usr/libexec/apelintest`.
     private static func installedRoots(bootstrapRoot: String?) -> [FileBrowserRoot] {
         guard let bootstrapRoot else { return [] }
         let spelled = [
-            (bootstrapRoot + "/usr/lib/luros/toolchains", FileBrowserProtectedRecord.toolchains),
-            (bootstrapRoot + "/usr/share/luros", .applicationPayload),
-            (bootstrapRoot + "/usr/libexec/luros", .applicationPayload)
+            (bootstrapRoot + "/usr/lib/apelintest/toolchains", FileBrowserProtectedRecord.toolchains),
+            (bootstrapRoot + "/usr/share/apelintest", .applicationPayload),
+            (bootstrapRoot + "/usr/libexec/apelintest", .applicationPayload)
         ]
         return spelled.compactMap { path, record in
             var metadata = stat()

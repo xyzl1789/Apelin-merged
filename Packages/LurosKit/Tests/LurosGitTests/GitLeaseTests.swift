@@ -11,7 +11,7 @@ import XCTest
 /// and once through `git daemon` on the loopback, whose receive-pack holds
 /// an update to the old value the push sends.
 final class GitLeaseTests: XCTestCase {
-    private let author = GitSignature(name: "Luros Test", email: "test@luros.invalid")
+    private let author = GitSignature(name: "Luros Test", email: "test@apelintest.invalid")
 
     private struct Remote {
         let base: URL
@@ -30,7 +30,7 @@ final class GitLeaseTests: XCTestCase {
 
     private func scratch() -> URL {
         let base = URL(fileURLWithPath: CanonicalPath.resolve(NSTemporaryDirectory())!, isDirectory: true)
-        let url = base.appendingPathComponent("luros-lease-\(UUID().uuidString)", isDirectory: true)
+        let url = base.appendingPathComponent("apelintest-lease-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }

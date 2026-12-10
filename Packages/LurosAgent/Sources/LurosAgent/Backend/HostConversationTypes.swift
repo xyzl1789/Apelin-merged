@@ -42,7 +42,7 @@ public struct ConversationCreateToolRequest: Sendable, Hashable, Codable {
 public struct ConversationCreateToolResponse: Sendable, Hashable, Codable {
     public var sessionID: String
     public var taskID: String
-    /// `lurosdev://conversation/<session id>`, which opens it in the app.
+    /// `apelintest://conversation/<session id>`, which opens it in the app.
     public var link: String
     /// The project it opened in, by folder, its projectID and its link.
     public var project: String
@@ -117,7 +117,7 @@ public struct ConversationActionToolResponse: Sendable, Hashable, Codable {
 
 public struct ConversationSummary: Sendable, Hashable, Codable {
     public var sessionID: String
-    /// `lurosdev://conversation/<session id>`.
+    /// `apelintest://conversation/<session id>`.
     public var link: String
     public var title: String?
     /// The project's folder, when not the session's own.
@@ -227,7 +227,7 @@ public struct ConversationApproval: Sendable, Hashable, Codable {
 
 public struct ConversationReadToolResponse: Sendable, Hashable, Codable {
     public var sessionID: String
-    /// `lurosdev://conversation/<session id>`.
+    /// `apelintest://conversation/<session id>`.
     public var link: String
     public var title: String?
     public var state: ConversationState

@@ -15,7 +15,7 @@ The sources are staged first (Scripts/device/stage.py), because the
 repository is written for Swift 6 and this toolchain's compiler is
 5.10. See that file for what is rewritten and why.
 
-Run it through luros_project_build (luros/build.sh does); a bare
+Run it through luros_project_build (apelintest/build.sh does); a bare
 shell_run sets none of the variables a build needs.
 """
 

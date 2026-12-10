@@ -11,7 +11,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     ) -> Bool {
         ExecutableWatch.start {
             let alert = UIAlertController(
-                title: String(localized: "Luros Updated or Removed"),
+                title: String(localized: "Apelin Updated or Removed"),
                 message: String(localized: "Quit to apply the change, or keep using this version for now."),
                 preferredStyle: .alert,
             )
@@ -115,13 +115,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = root
         window.makeKeyAndVisible()
         self.window = window
-        // A cold launch by Open in Luros or an `lurosdev://` link: the URL
+        // A cold launch by Open in Apelin or an `apelintest://` link: the URL
         // comes with the scene. Opened on the next turn, once the root is on
         // screen to present from.
         DispatchQueue.main.async { [weak self] in self?.openSpecialURL(in: urls, scene: scene) }
     }
 
-    /// Open in Luros, or an `lurosdev://` link, while the app runs.
+    /// Open in Luros, or an `apelintest://` link, while the app runs.
     @objc dynamic func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         guard let scene = scene as? UIWindowScene else { return }
         let urls = contexts.map(\.url).sorted { $0.absoluteString < $1.absoluteString }

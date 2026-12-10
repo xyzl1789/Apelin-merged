@@ -75,7 +75,7 @@ func expectErrorAsync(
 }
 
 let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
-    .appendingPathComponent("luros-session-host-\(UUID().uuidString)")
+    .appendingPathComponent("apelintest-session-host-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: scratch) }
 let scratchPath = CanonicalPath.resolve(scratch.path)!
@@ -238,7 +238,7 @@ do {
 
 // MARK: - Builds and environment tasks start again after a restart
 
-/// luros-build in miniature, over a real channel: it answers a task's
+/// apelintest-build in miniature, over a real channel: it answers a task's
 /// request at once, then emits a log line and the final `state`, unless told
 /// to hang (a host that dies before the task ends).
 final class FakeTaskWorker: @unchecked Sendable {
@@ -598,10 +598,10 @@ do {
     let tap = UIAction.tap(x: 200, y: 4)
     let agent = Caller.worker(.agent, instance: "s")
     for sent: [String]? in [nil, [], ["com.apple.springboard"]] {
-        let action = try forwarded(UIActionRequest(targetID: "com.fluoxetine.luros", action: tap, refusedBundleIDs: sent), from: agent)
+        let action = try forwarded(UIActionRequest(targetID: "com.xyzl.idetest", action: tap, refusedBundleIDs: sent), from: agent)
             .decode(UIActionRequest.self)
-        check(action.refusedBundleIDs == ["com.fluoxetine.luros"], "an agent's UI action refuses Luros whatever it sent (\(String(describing: sent)))")
-        check(action.targetID == "com.fluoxetine.luros" && action.action == tap, "and is otherwise as it was sent")
+        check(action.refusedBundleIDs == ["com.xyzl.idetest"], "an agent's UI action refuses Luros whatever it sent (\(String(describing: sent)))")
+        check(action.targetID == "com.xyzl.idetest" && action.action == tap, "and is otherwise as it was sent")
     }
     let app = try forwarded(UIActionRequest(action: tap), from: .app)
     let appAction = try app.decode(UIActionRequest.self)
@@ -1243,7 +1243,7 @@ do {
     let root = scratchPath + "/root"
     let home = root + "/var/mobile"
     try FileManager.default.createDirectory(
-        atPath: home + "/Documents/com.fluoxetine.luros",
+        atPath: home + "/Documents/com.xyzl.idetest",
         withIntermediateDirectories: true,
     )
     write(root + "/etc/hosts", "127.0.0.1 localhost\n")
@@ -1286,7 +1286,7 @@ do {
     stat(root + "/etc/hosts", &after)
     check(after.st_mode & 0o7777 == 0o640, "the mode is kept")
     check(saved.version.inode != opened.version.inode, "the replace is a new inode (atomic rename)")
-    let backup = home + "/Documents/com.fluoxetine.luros/backups/" + saved.backupID
+    let backup = home + "/Documents/com.xyzl.idetest/backups/" + saved.backupID
     check(String(data: FileManager.default.contents(atPath: backup) ?? Data(), encoding: .utf8) == "127.0.0.1 localhost\n", "the old contents are backed up first")
     await expectErrorAsync("a grant is spent once", code: .notFound) { _ = try await editor.commit(commit, descriptors: []) }
 
@@ -1340,7 +1340,7 @@ do {
     let trap = scratchPath + "/trap-home"
     try FileManager.default.createDirectory(atPath: trap, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(
-        atPath: scratchPath + "/elsewhere/com.fluoxetine.luros",
+        atPath: scratchPath + "/elsewhere/com.xyzl.idetest",
         withIntermediateDirectories: true,
     )
     symlink(scratchPath + "/elsewhere", trap + "/Documents")
@@ -1349,9 +1349,9 @@ do {
     // fileRead scopes.
     let folder = DataFolder(home: home)
     let scopes = FileScopes(installRoot: root, dataFolder: folder)
-    write(home + "/Documents/com.fluoxetine.luros/Projects/Hello/luros-project.json", "{\"projectID\": \"p-1\"}")
-    write(home + "/Documents/com.fluoxetine.luros/Projects/Hello/Tweak.x", "%hook\n")
-    symlink(scratchPath + "/outside", home + "/Documents/com.fluoxetine.luros/Projects/Hello/escape")
+    write(home + "/Documents/com.xyzl.idetest/Projects/Hello/luros-project.json", "{\"projectID\": \"p-1\"}")
+    write(home + "/Documents/com.xyzl.idetest/Projects/Hello/Tweak.x", "%hook\n")
+    symlink(scratchPath + "/outside", home + "/Documents/com.xyzl.idetest/Projects/Hello/escape")
     if case let .directory(path) = try scopes.resolve("p-1", caller: .worker(.agent, instance: "s")) {
         let (file, resolved) = try FileScopes.open("Tweak.x", inside: path)
         check(resolved.hasSuffix("/Projects/Hello/Tweak.x") && file.rawValue >= 0, "a project ID scope reads its file")
@@ -1431,7 +1431,7 @@ do {
     """)
     check(installed.count == 5 && installed["bash"]?.priority == "required" && installed["com.example.gone"]?.isInstalled == false, "the dpkg status file parses")
 
-    for reserved in ["com.fluoxetine.luros", "com.fluoxetine.luros.dev.tweak", "wiki.qaq.irisin", "dpkg", "apt", "firmware", "gsc.ipad", "cy+cpu.arm64", "com.example.essential"] {
+    for reserved in ["com.xyzl.idetest", "com.xyzl.idetest.dev.tweak", "wiki.qaq.irisin", "dpkg", "apt", "firmware", "gsc.ipad", "cy+cpu.arm64", "com.example.essential"] {
         expectError("installing \(reserved)", code: .denied) { try ManagedPackagePolicy.checkInstall(packageID: reserved, installed: installed, records: []) }
     }
     expectError("a bad package ID", code: .badRequest) { try ManagedPackagePolicy.checkInstall(packageID: "Bad ID", installed: installed, records: []) }
@@ -1510,43 +1510,43 @@ do {
     let rows = ApplicationCensus.rows(
         installRoot: root,
         registered: [
-            ("local.luros.demo", demo),
-            ("local.luros.gone", gone),
-            ("local.luros.owned", owned),
+            ("local.xyzl.demo", demo),
+            ("local.xyzl.gone", gone),
+            ("local.xyzl.owned", owned),
             ("com.example.stranger", stranger),
         ],
         records: [
             record(
-                package: "local.luros.demo", version: "1.0",
+                package: "local.xyzl.demo", version: "1.0",
                 created: Date(timeIntervalSinceNow: -30),
-                application: .init(bundleID: "local.luros.demo", name: "Demo", bundlePath: demo),
+                application: .init(bundleID: "local.xyzl.demo", name: "Demo", bundlePath: demo),
             ),
             record(
-                package: "local.luros.gone", version: "0.9",
+                package: "local.xyzl.gone", version: "0.9",
                 created: Date(timeIntervalSinceNow: -20),
-                application: .init(bundleID: "local.luros.gone", name: "Gone", bundlePath: gone),
+                application: .init(bundleID: "local.xyzl.gone", name: "Gone", bundlePath: gone),
             ),
             record(
-                package: "local.luros.owned", version: "2.0",
+                package: "local.xyzl.owned", version: "2.0",
                 created: Date(timeIntervalSinceNow: -10),
-                application: .init(bundleID: "local.luros.owned", name: "Owned", bundlePath: owned),
+                application: .init(bundleID: "local.xyzl.owned", name: "Owned", bundlePath: owned),
             ),
             record(
-                package: "local.luros.lost", version: "1.0",
+                package: "local.xyzl.lost", version: "1.0",
                 created: Date(timeIntervalSinceNow: -5),
-                application: .init(bundleID: "local.luros.lost", name: "Lost", bundlePath: lost),
+                application: .init(bundleID: "local.xyzl.lost", name: "Lost", bundlePath: lost),
             ),
             // Not installed any more: nothing to list.
             record(
-                package: "local.luros.old", version: "1.0", status: .removed,
-                application: .init(bundleID: "local.luros.old", name: "Old", bundlePath: applications + "/Old.app"),
+                package: "local.xyzl.old", version: "1.0", status: .removed,
+                application: .init(bundleID: "local.xyzl.old", name: "Old", bundlePath: applications + "/Old.app"),
             ),
         ],
         owners: ["/Applications/Owned.app": "com.example.owner"],
         describe: { path in
             switch path {
-            case demo: ("local.luros.demo", "Demo", "1.0")
-            case owned: ("local.luros.owned", "Owned", "2.0")
+            case demo: ("local.xyzl.demo", "Demo", "1.0")
+            case owned: ("local.xyzl.owned", "Owned", "2.0")
             default: nil
             }
         },
@@ -1555,7 +1555,7 @@ do {
     check(rows.map(\.name) == ["Demo", "Gone", "Owned"],
           "only Luros's own apps are listed, and only while something of them is left: \(rows.map(\.name))")
     let byName = Dictionary(uniqueKeysWithValues: rows.map { ($0.name, $0) })
-    check(byName["Demo"]?.source == .luros && byName["Demo"]?.removable == true
+    check(byName["Demo"]?.source == .apelintest && byName["Demo"]?.removable == true
         && byName["Demo"]?.path == demo && byName["Demo"]?.installationID != nil,
           "an app Luros installed is its own to remove")
     check(byName["Gone"]?.path == nil && byName["Gone"]?.registeredPath == gone
@@ -1564,9 +1564,9 @@ do {
     check(byName["Owned"]?.source == .package && byName["Owned"]?.packageID == "com.example.owner"
         && byName["Owned"]?.removable == false, "an app a package now lists is the package manager's")
     check(!rows.contains { $0.bundleID == "com.example.stranger" }, "an app Luros never installed is not listed")
-    let appList = #"{"apps":[{"bundle_id":"local.luros.demo","bundle_path":"/Applications/Demo.app","type":"System"},{"bundle_id":"local.luros.scan","bundle_path":"/Applications/Scan.app"}]}"#
+    let appList = #"{"apps":[{"bundle_id":"local.xyzl.demo","bundle_path":"/Applications/Demo.app","type":"System"},{"bundle_id":"local.xyzl.scan","bundle_path":"/Applications/Scan.app"}]}"#
     let parsedApps = ApplicationCensus.parseRegistered(appList)
-    check(parsedApps.count == 1 && parsedApps.first?.bundleID == "local.luros.demo",
+    check(parsedApps.count == 1 && parsedApps.first?.bundleID == "local.xyzl.demo",
           "icli's app list is read, without its scan-only entries")
 }
 
@@ -1587,10 +1587,10 @@ do {
     check(refused, "a file that is not ar is not a deb")
     // dpkg-deb's own output (GNU tar, gzip): the console smoke fixture.
     if let repository = ProcessInfo.processInfo.environment["LUROS_REPOSITORY"] {
-        let fixture = open(repository + "/Documents/Console/fixtures/luros-smoke_1.0_all.deb", O_RDONLY)
+        let fixture = open(repository + "/Documents/Console/fixtures/apelintest-smoke_1.0_all.deb", O_RDONLY)
         defer { close(fixture) }
         let smoke = try? DebControlPeek.read(descriptor: fixture)
-        check(smoke == .init(packageID: "com.example.luros-smoke", version: "1.0", architecture: "all"), "dpkg-deb's archive reads too")
+        check(smoke == .init(packageID: "com.example.apelintest-smoke", version: "1.0", architecture: "all"), "dpkg-deb's archive reads too")
     }
 
     // The relations that explain a refused install, each alternative alone.
@@ -1968,7 +1968,7 @@ do {
 
 do {
     let base = scratchPath + "/install"
-    let data = base + "/home/Documents/com.fluoxetine.luros"
+    let data = base + "/home/Documents/com.xyzl.idetest"
     let state = URL(fileURLWithPath: base + "/state")
     try FileManager.default.createDirectory(atPath: data + "/Projects/Hello/.build", withIntermediateDirectories: true)
     let deb = data + "/Projects/Hello/.build/hello.deb"
@@ -2098,7 +2098,7 @@ do {
             caller: .worker(.agent, instance: "s"),
         )
     }
-    // The session asks the way luros-agent does (its EventRelay test holds
+    // The session asks the way apelintest-agent does (its EventRelay test holds
     // the same payload), the app approves, and the host grants it once.
     let removalSession = await AgentSessionTable.Entry(
         sessionID: "s",
@@ -2135,7 +2135,7 @@ do {
     try FileManager.default.createDirectory(atPath: artifactsFolder, withIntermediateDirectories: true)
     makeDeb(
         at: artifactsFolder + "/toolchain-abc123.deb",
-        package: "com.fluoxetine.luros.toolchain.abc123",
+        package: "com.xyzl.idetest.toolchain.abc123",
         version: "16.0+abc123",
     )
     let toolchainDigest = sha256(artifactsFolder + "/toolchain-abc123.deb")
@@ -2161,7 +2161,7 @@ do {
     )
     let toolchainBatch = try await waitForEnd(registry, toolchainHandle)
     let toolchainResult = try toolchainBatch.events.first { $0.kind == "result" }?.payload?.decode(InstallResult.self)
-    check(toolchainBatch.state == .succeeded && toolchainResult?.packageID == "com.fluoxetine.luros.toolchain.abc123", "a toolchain package installs from Environment/Artifacts")
+    check(toolchainBatch.state == .succeeded && toolchainResult?.packageID == "com.xyzl.idetest.toolchain.abc123", "a toolchain package installs from Environment/Artifacts")
     makeDeb(at: artifactsFolder + "/toolchain-evil.deb", package: "bash", version: "9")
     await expectErrorAsync("a toolchain artifact that is another package", code: .conflict) {
         _ = try await install.install(
@@ -2174,7 +2174,7 @@ do {
     }
     expectError("a toolchain-family package from a project", code: .denied) {
         try ManagedPackagePolicy.checkInstall(
-            packageID: "com.fluoxetine.luros.toolchain.abc123",
+            packageID: "com.xyzl.idetest.toolchain.abc123",
             origin: .build,
             installed: [:],
             records: [],
@@ -2336,10 +2336,10 @@ do {
         caller: environmentCaller,
     ))
     let toolchainForAgent = try await install.list(
-        InstallationListRequest(packageID: "com.fluoxetine.luros.toolchain.abc123"),
+        InstallationListRequest(packageID: "com.xyzl.idetest.toolchain.abc123"),
         caller: lister,
     )
-    let toolchainForApp = try await install.list(InstallationListRequest(packageID: "com.fluoxetine.luros.toolchain.abc123"), caller: .app)
+    let toolchainForApp = try await install.list(InstallationListRequest(packageID: "com.xyzl.idetest.toolchain.abc123"), caller: .app)
     check(toolchainForAgent.installations.first.map { !$0.removable && ($0.reason ?? "").contains("Settings") } == true, "the agent sees a toolchain as not its to remove")
     check(toolchainForApp.installations.first?.removable == true, "the app sees the toolchain as removable")
     await expectErrorAsync("the agent removing a toolchain", code: .denied) {
@@ -2373,7 +2373,7 @@ do {
 
 do {
     let base = scratchPath + "/conflicts"
-    let data = base + "/home/Documents/com.fluoxetine.luros"
+    let data = base + "/home/Documents/com.xyzl.idetest"
     let state = URL(fileURLWithPath: base + "/state")
     try FileManager.default.createDirectory(atPath: data + "/Builds", withIntermediateDirectories: true)
     let irisin = FakeInstallService(root: base)
@@ -2384,11 +2384,11 @@ do {
     let dylib = "/Library/MobileSubstrate/DynamicLibraries/DockFlip.dylib"
     let foreignDylib = "/Library/MobileSubstrate/DynamicLibraries/Foreign.dylib"
     // DockFlip before its rename, which Luros installed.
-    let renamed = record(package: "local.luros.dockflip", version: "0.1")
+    let renamed = record(package: "local.xyzl.dockflip", version: "0.1")
     try await installations.save(renamed)
     let installed = Dictionary(uniqueKeysWithValues: [
-        ("local.luros.dockflip", "0.1"), ("com.example.foreign", "2.0"), ("local.luros.old", "1.0"),
-        ("local.luros.versioned", "1.0"), ("local.luros.taken", "1.0"), ("mobilesubstrate", "0.9"),
+        ("local.xyzl.dockflip", "0.1"), ("com.example.foreign", "2.0"), ("local.xyzl.old", "1.0"),
+        ("local.xyzl.versioned", "1.0"), ("local.xyzl.taken", "1.0"), ("mobilesubstrate", "0.9"),
     ].map { id, version in
         (id, InstalledPackage(packageID: id, version: version, status: "install ok installed", essential: false, priority: nil))
     })
@@ -2400,9 +2400,9 @@ do {
         installations: installations,
         packages: FakeDatabase(irisin: irisin, extra: installed),
         fileLists: FakeFileLists(lists: [
-            "local.luros.dockflip": ["/Library", dylib, "/Library/MobileSubstrate/DynamicLibraries/DockFlip.plist"],
+            "local.xyzl.dockflip": ["/Library", dylib, "/Library/MobileSubstrate/DynamicLibraries/DockFlip.plist"],
             "com.example.foreign": [foreignDylib],
-            "local.luros.taken": ["/usr/lib/libtaken.dylib"],
+            "local.xyzl.taken": ["/usr/lib/libtaken.dylib"],
             "mobilesubstrate": ["/usr/lib/libsubstrate.dylib"],
         ]),
         approvals: ApprovalLedger(directory: state.appendingPathComponent("approvals")),
@@ -2441,39 +2441,39 @@ do {
     }
 
     // A package renamed from one Luros installed: that installation, to remove.
-    let owned = "\(dylib) is owned by local.luros.dockflip; Replaces is required"
-    let rename = try await refused("local.luros.flipdock", files: [dylib], text: owned)
-    check(rename.conflicts == [InstallConflict(relation: .file, file: dylib, packageID: "local.luros.dockflip", version: "0.1", installationID: renamed.installationID, projectID: "p")], "the renamed package's installation is named (\(rename.conflicts))")
-    check(rename.message == "\(dylib) already belongs to local.luros.dockflip 0.1, which Luros installed (installation \(renamed.installationID)). Remove that installation first, then install again. Irisin reported: \(owned)", "the message names the package and the removal, then irisind's words (\(rename.message))")
+    let owned = "\(dylib) is owned by local.xyzl.dockflip; Replaces is required"
+    let rename = try await refused("local.xyzl.flipdock", files: [dylib], text: owned)
+    check(rename.conflicts == [InstallConflict(relation: .file, file: dylib, packageID: "local.xyzl.dockflip", version: "0.1", installationID: renamed.installationID, projectID: "p")], "the renamed package's installation is named (\(rename.conflicts))")
+    check(rename.message == "\(dylib) already belongs to local.xyzl.dockflip 0.1, which Luros installed (installation \(renamed.installationID)). Remove that installation first, then install again. Irisin reported: \(owned)", "the message names the package and the removal, then irisind's words (\(rename.message))")
 
     // Conflicts and Breaks without a version name an installed package; a
     // versioned one, an absent one and a file the package Replaces do not.
-    let conflicting = "Conflicting final packages: local.luros.newer, local.luros.old"
+    let conflicting = "Conflicting final packages: local.xyzl.newer, local.xyzl.old"
     let declared = try await refused(
-        "local.luros.newer",
+        "local.xyzl.newer",
         files: ["/usr/lib/libtaken.dylib"],
-        fields: "Conflicts: local.luros.old, local.luros.versioned (<< 0.5)\nBreaks: local.luros.absent | local.luros.old\nReplaces: local.luros.taken\n",
+        fields: "Conflicts: local.xyzl.old, local.xyzl.versioned (<< 0.5)\nBreaks: local.xyzl.absent | local.xyzl.old\nReplaces: local.xyzl.taken\n",
         text: conflicting,
     )
-    check(declared.conflicts.map(\.relation) == [.conflicts, .breaks] && declared.conflicts.allSatisfy { $0.packageID == "local.luros.old" && $0.installationID == nil }, "Conflicts and Breaks name the installed package (\(declared.conflicts))")
-    check(declared.message == "This package's Conflicts names local.luros.old 1.0, which is installed. The installer does not remove it: remove it with your preferred package manager first, then install again. Irisin reported: \(conflicting)", "one sentence for the package, the installer's limit and the fix (\(declared.message))")
+    check(declared.conflicts.map(\.relation) == [.conflicts, .breaks] && declared.conflicts.allSatisfy { $0.packageID == "local.xyzl.old" && $0.installationID == nil }, "Conflicts and Breaks name the installed package (\(declared.conflicts))")
+    check(declared.message == "This package's Conflicts names local.xyzl.old 1.0, which is installed. The installer does not remove it: remove it with your preferred package manager first, then install again. Irisin reported: \(conflicting)", "one sentence for the package, the installer's limit and the fix (\(declared.message))")
 
     // A file another source installed: no installation, the package manager's to remove.
-    let foreign = try await refused("local.luros.copy", files: [foreignDylib], text: "\(foreignDylib) is owned by com.example.foreign; Replaces is required")
+    let foreign = try await refused("local.xyzl.copy", files: [foreignDylib], text: "\(foreignDylib) is owned by com.example.foreign; Replaces is required")
     check(foreign.conflicts == [InstallConflict(relation: .file, file: foreignDylib, packageID: "com.example.foreign", version: "2.0")], "a foreign owner has no installation")
     check(foreign.message.hasPrefix("\(foreignDylib) already belongs to com.example.foreign 2.0, which Luros did not install. Remove it with your preferred package manager first, then install again. Add com.example.foreign to this package's Replaces only if"), "a foreign owner is the package manager's to remove (\(foreign.message))")
 
     // A protected package is never offered for removal.
-    let core = try await refused("local.luros.shim", files: ["/usr/lib/libsubstrate.dylib"], text: "owned")
+    let core = try await refused("local.xyzl.shim", files: ["/usr/lib/libsubstrate.dylib"], text: "owned")
     check(core.message.hasPrefix("/usr/lib/libsubstrate.dylib already belongs to mobilesubstrate 0.9, a protected system package. Leave that file out of this package"), "a protected owner's file is left out instead (\(core.message))")
 
     // An upgrade of the package itself is not in its own way.
-    let upgrade = try await refused("local.luros.dockflip", files: [dylib], text: "the preinst failed")
+    let upgrade = try await refused("local.xyzl.dockflip", files: [dylib], text: "the preinst failed")
     check(upgrade.conflicts.isEmpty && upgrade.message == "the preinst failed", "a package does not conflict with itself")
 
     // A build recorded before its files were: irisind's words alone.
-    let older = try await refused("local.luros.plain", files: nil, text: "\(dylib) is owned by local.luros.dockflip; Replaces is required")
-    check(older.conflicts.isEmpty && older.message == "\(dylib) is owned by local.luros.dockflip; Replaces is required", "without the package's files the message is irisind's (\(older.message))")
+    let older = try await refused("local.xyzl.plain", files: nil, text: "\(dylib) is owned by local.xyzl.dockflip; Replaces is required")
+    check(older.conflicts.isEmpty && older.message == "\(dylib) is owned by local.xyzl.dockflip; Replaces is required", "without the package's files the message is irisind's (\(older.message))")
 }
 
 // MARK: - Removed toolchains leave no folders behind (ToolchainPruneChecks.swift)
@@ -2559,10 +2559,10 @@ do {
     var exitStatus: Int32 = -1
     session.start(onOutput: { output.append($0) }, onExit: { exitStatus = $0; ended.signal() })
     let peer = try session.attachPeer()
-    _ = "echo luros-$((40+2)); pwd; exit 3\n".withCString { Darwin.write(peer, $0, strlen($0)) }
+    _ = "echo apelintest-$((40+2)); pwd; exit 3\n".withCString { Darwin.write(peer, $0, strlen($0)) }
     check(ended.wait(timeout: .now() + 10) == .success, "the shell exits")
     let text = queue.sync { String(decoding: output as Data, as: UTF8.self) }
-    check(text.contains("luros-42"), "input through the attached socket reaches the shell, output comes back")
+    check(text.contains("apelintest-42"), "input through the attached socket reaches the shell, output comes back")
     check(text.contains(scratchPath) || text.contains(scratch.path), "the shell starts in the working directory")
     check((exitStatus >> 8) & 0xFF == 3, "the exit status is reported")
     close(peer)
@@ -2629,8 +2629,8 @@ do {
 /// bound to the older SDK. The records carry an installation ID and an
 /// origin with a credential in it, neither of which may reach a variable.
 let developmentHome = scratchPath + "/development-home"
-let developmentData = developmentHome + "/Documents/com.fluoxetine.luros"
-let developmentToolchain = scratchPath + "/development-jb/usr/lib/luros/toolchains/clt-27.0"
+let developmentData = developmentHome + "/Documents/com.xyzl.idetest"
+let developmentToolchain = scratchPath + "/development-jb/usr/lib/apelintest/toolchains/clt-27.0"
 let developmentBin = developmentToolchain + "/usr/bin"
 let developmentNewSDK = developmentData + "/SDKs/iphoneos27.0-1a2b3c4d"
 let developmentOldSDK = developmentData + "/SDKs/iphoneos18.5-5e6f7a8b"
@@ -2694,7 +2694,7 @@ do {
         return (parts[0], parts.count > 1 ? parts[1] : "")
     }) { first, _ in first }
     check(entries.count == variables.count, "shell_run gets each variable once: \(entries)")
-    check(variables["PATH"] == "\(developmentBin):/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/local/bin:/usr/bin:/bin:/var/jb/Applications/Luros.app/Vendor/bin",
+    check(variables["PATH"] == "\(developmentBin):/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/local/bin:/usr/bin:/bin:/var/jb/Applications/ApelinTest.app/Vendor/bin",
           "shell_run's PATH is the toolchain's tools, then its search path, then the tools the bundle carries: \(String(describing: variables["PATH"]))")
     check(variables["SDKROOT"] == developmentOldSDK && variables["IPHONEOS_DEPLOYMENT_TARGET"] == "15.0",
           "shell_run has the project's SDK and deployment target, as its terminal does")
@@ -2726,14 +2726,14 @@ do {
 let lookupHome = scratchPath + "/lookup-home"
 let lookupToolchain = scratchPath + "/lookup-jb/toolchains/clt-27.0"
 let lookupBin = lookupToolchain + "/usr/bin"
-let lookupProject = lookupHome + "/Documents/com.fluoxetine.luros/Projects/Lookup"
-write(lookupBin + "/luros-cc", "#!/bin/sh\necho compiled\n", mode: 0o755)
+let lookupProject = lookupHome + "/Documents/com.xyzl.idetest/Projects/Lookup"
+write(lookupBin + "/apelintest-cc", "#!/bin/sh\necho compiled\n", mode: 0o755)
 write(lookupBin + "/git", "#!/bin/sh\necho the toolchain's git\n", mode: 0o755)
-try FileManager.default.createSymbolicLink(atPath: lookupBin + "/luros-c++", withDestinationPath: "/bin/bash")
+try FileManager.default.createSymbolicLink(atPath: lookupBin + "/apelintest-c++", withDestinationPath: "/bin/bash")
 write(lookupProject + "/build.sh", "#!/bin/sh\necho built\n", mode: 0o755)
 write(lookupProject + "/notes.txt", "not a program\n")
 write(
-    lookupHome + "/Documents/com.fluoxetine.luros/Environment/Toolchains/registry.json",
+    lookupHome + "/Documents/com.xyzl.idetest/Environment/Toolchains/registry.json",
     #"{"defaultID":"clt-27.0","toolchains":[{"id":"clt-27.0","version":"27.0","components":[{"kind":"c","selfCheckPassed":true}],"path":"\#(lookupToolchain)","contentDigest":"ab"}]}"#,
 )
 
@@ -2755,15 +2755,15 @@ do {
 
     // An ordinary run looks on the PATH it gets, the toolchain's tools
     // first, as `bash -c` does.
-    let compiler = try? invocation(["luros-cc", "-c", "main.c"])
-    check(compiler?.executable == lookupBin + "/luros-cc" && compiler?.argv == ["luros-cc", "-c", "main.c"],
+    let compiler = try? invocation(["apelintest-cc", "-c", "main.c"])
+    check(compiler?.executable == lookupBin + "/apelintest-cc" && compiler?.argv == ["apelintest-cc", "-c", "main.c"],
           "an argv finds the toolchain's tools by name: \(String(describing: compiler))")
     let toolchainGit = try? invocation(["git", "status"])
     check(toolchainGit?.executable == lookupBin + "/git", "in PATH's order, as a shell finds them: \(String(describing: toolchainGit))")
 
     // The canonical file runs, under the name the request called it by.
-    let linked = try? invocation(["luros-c++", "-c", "echo $0"])
-    check(linked?.executable == "/bin/bash" && linked?.argv.first == "luros-c++",
+    let linked = try? invocation(["apelintest-c++", "-c", "echo $0"])
+    check(linked?.executable == "/bin/bash" && linked?.argv.first == "apelintest-c++",
           "a link runs its canonical file with the request's own words as argv: \(String(describing: linked))")
 
     // A preset and a run as root look in the bootstrap's directories alone,
@@ -2776,12 +2776,12 @@ do {
     let rootGit = try? invocation(["git", "status"], as: .root)
     check(rootGit?.executable == bootstrapGit && rootGit?.executable != lookupBin + "/git",
           "so does a run as root: \(String(describing: rootGit))")
-    let rootCompiler = refusal(["luros-cc"], as: .root)
+    let rootCompiler = refusal(["apelintest-cc"], as: .root)
     check(rootCompiler?.code == .notFound && rootCompiler?.message.contains("as root") == true,
           "a run as root takes no command from the toolchain's place: \(String(describing: rootCompiler))")
 
     // A name on no directory of the PATH says where it looked and what to do.
-    let missing = refusal(["luros-no-such-tool"])
+    let missing = refusal(["apelintest-no-such-tool"])
     check(missing?.code == .notFound && missing?.message.contains("PATH") == true && missing?.message.contains("bash -c") == true,
           "a name on no directory says where it looked and what to do instead: \(String(describing: missing))")
 
@@ -2790,8 +2790,8 @@ do {
     let script = try? invocation(["./build.sh", "--fast"])
     check(script?.executable == lookupProject + "/build.sh" && script?.argv == ["./build.sh", "--fast"],
           "a relative path is read from the working directory: \(String(describing: script))")
-    let absolute = try? invocation([lookupBin + "/luros-cc"])
-    check(absolute?.executable == lookupBin + "/luros-cc", "an absolute path is taken as it is: \(String(describing: absolute))")
+    let absolute = try? invocation([lookupBin + "/apelintest-cc"])
+    check(absolute?.executable == lookupBin + "/apelintest-cc", "an absolute path is taken as it is: \(String(describing: absolute))")
     check(refusal(["./notes.txt"])?.code == .notFound, "a file without an execute bit is no executable")
     check(refusal(["./missing.sh"])?.code == .notFound, "nor is a path that leads nowhere")
     check(refusal([""])?.code == .badRequest, "an empty executable is refused")
@@ -2822,8 +2822,8 @@ do {
     check(echoed?.exitCode == 0 && echoed?.stdout == "ok\n", "an absolute argv[0] runs: \(String(describing: echoed))")
     let built = await run(["./build.sh"], session: "lookup-relative")
     check(built?.exitCode == 0 && built?.stdout == "built\n", "a script in the project runs by its path: \(String(describing: built))")
-    let named = await run([lookupBin + "/luros-c++", "-c", "echo $0"], session: "lookup-name")
-    check(named?.exitCode == 0 && named?.stdout == lookupBin + "/luros-c++\n",
+    let named = await run([lookupBin + "/apelintest-c++", "-c", "echo $0"], session: "lookup-name")
+    check(named?.exitCode == 0 && named?.stdout == lookupBin + "/apelintest-c++\n",
           "the process sees the name it was called by, not its link's target: \(String(describing: named))")
 }
 
@@ -2862,7 +2862,7 @@ do {
         }
         await registry.append(entry.task.taskID, kind: "approvalRequested", payload: .object(payload))
     }
-    // What luros-agent puts in a shell_run request's `detail`: the command,
+    // What apelintest-agent puts in a shell_run request's `detail`: the command,
     // as LurosAgent's RunCodeInvocation encodes it (LurosAgentWorker's
     // tests hold that shape).
     func command(_ invocation: String, _ value: JSONValue) -> JSONValue {
@@ -3006,7 +3006,7 @@ do {
         await sessions.add(entry)
         return entry
     }
-    // What luros-agent writes into luros_toolchain_setup's and luros_sdk_import's
+    // What apelintest-agent writes into luros_toolchain_setup's and luros_sdk_import's
     // approvalRequested `detail` (LurosAgentWorker's tests hold that shape).
     func ask(_ entry: AgentSessionTable.Entry, _ approvalID: String, tool: String, detail: JSONValue) async {
         await registry.append(entry.task.taskID, kind: "approvalRequested", payload: .object([
@@ -3108,12 +3108,12 @@ do {
         createdAt: Date(),
     )
     await sessions.add(entry)
-    // What luros-agent writes into a workspace build's approvalRequested
+    // What apelintest-agent writes into a workspace build's approvalRequested
     // `detail` (LurosAgentWorker's tests hold that shape): no bootstrap
     // when the build names none.
     func ask(_ approvalID: String, configuration: String, bootstrap: String? = nil) async {
         var detail: [String: JSONValue] = [
-            "projectID": .string("p-workspace"), "script": .string("luros/build.sh"), "configuration": .string(configuration),
+            "projectID": .string("p-workspace"), "script": .string("apelintest/build.sh"), "configuration": .string(configuration),
         ]
         detail["bootstrap"] = bootstrap.map(JSONValue.string)
         await registry.append(entry.task.taskID, kind: "approvalRequested", payload: .object([
@@ -3165,7 +3165,7 @@ do {
         let entry = await AgentSessionTable.Entry(
             sessionID: id,
             task: registry.create(kind: .agent, owner: .agent, ownerKey: id),
-            project: ResolvedProject(id: "p-rename-mine", name: "Mine", path: homePath + "/Documents/com.fluoxetine.luros/Projects/Mine"),
+            project: ResolvedProject(id: "p-rename-mine", name: "Mine", path: homePath + "/Documents/com.xyzl.idetest/Projects/Mine"),
             mode: mode,
             createdAt: Date(),
         )
@@ -3247,7 +3247,7 @@ do {
         }
     }
     let theirs = try? AgentProjectDeleteRules.target(ProjectDeleteRequest(projectID: "p-delete-theirs"), home: homePath)
-    check(theirs?.name == "Theirs" && theirs?.path == homePath + "/Documents/com.fluoxetine.luros/Projects/Theirs", "a project is found by its id, in its own folder")
+    check(theirs?.name == "Theirs" && theirs?.path == homePath + "/Documents/com.xyzl.idetest/Projects/Theirs", "a project is found by its id, in its own folder")
     check(code(ProjectDeleteRequest(projectID: "temporary:\(temporary)")) == .badRequest, "a temporary chat's folder is no project to delete")
     check(code(ProjectDeleteRequest(projectID: "p-delete-outside")) == .notFound, "nor a project behind a link out of Projects/, by its id")
     check(code(ProjectDeleteRequest(projectID: "p-delete-outside", projectName: "Linked")) == .notFound, "or by the link's name")
@@ -3261,7 +3261,7 @@ do {
         let entry = await AgentSessionTable.Entry(
             sessionID: id,
             task: registry.create(kind: .agent, owner: .agent, ownerKey: id),
-            project: project ?? ResolvedProject(id: "p-delete-mine", name: "Mine", path: homePath + "/Documents/com.fluoxetine.luros/Projects/Mine"),
+            project: project ?? ResolvedProject(id: "p-delete-mine", name: "Mine", path: homePath + "/Documents/com.xyzl.idetest/Projects/Mine"),
             mode: mode,
             createdAt: Date(),
         )
@@ -3273,7 +3273,7 @@ do {
     func authorized(_ entry: AgentSessionTable.Entry?, _ project: ResolvedProject = target) async -> LurosError? {
         await AgentProjectDeleteRules.authorize(project, session: entry?.sessionID, registry: registry)
     }
-    // What luros-agent writes into luros_project_delete's approvalRequested
+    // What apelintest-agent writes into luros_project_delete's approvalRequested
     // (LurosAgentWorker's tests hold that shape).
     func ask(_ approvalID: String, tool: String = "luros_project_delete", projectID: String = "p-delete-theirs", folder: String = "Theirs") async {
         await registry.append(strict.task.taskID, kind: "approvalRequested", payload: .object([
@@ -3356,7 +3356,7 @@ do {
     }
     let strict = await session("feedback-strict", mode: .confirm)
     let feedback = FeedbackSendRequest(title: "The build log stops early", body: "It ends before the link step.")
-    // What luros-agent writes into luros_feedback_send's approvalRequested
+    // What apelintest-agent writes into luros_feedback_send's approvalRequested
     // (LurosAgentWorker's tests hold that shape).
     func ask(_ approvalID: String, body: String, repository: String = FeedbackRules.repository) async {
         await registry.append(strict.task.taskID, kind: "approvalRequested", payload: .object([
@@ -3425,7 +3425,7 @@ do {
         expectedTitle: "The build log stops early",
         expectedBody: "It ends before the link step.",
     )
-    // What luros-agent writes into luros_feedback_edit's approvalRequested
+    // What apelintest-agent writes into luros_feedback_edit's approvalRequested
     // (LurosAgentWorker's tests hold that shape): no title, since it stays.
     func ask(
         _ approvalID: String,
@@ -3505,7 +3505,7 @@ do {
     }
     let strict = await session("repository-strict", mode: .confirm)
     let create = GitRepositoryCreateRequest(name: "clock-tweak", visibility: .private, description: "A clock in the status bar")
-    // What luros-agent writes into luros_git_create_repository's
+    // What apelintest-agent writes into luros_git_create_repository's
     // approvalRequested (LurosAgentWorker's tests hold that shape).
     func ask(_ approvalID: String, owner: String? = nil, visibility: String = "private") async {
         var detail: [String: JSONValue] = [
@@ -3574,7 +3574,7 @@ do {
         title: "The installer stops at 90%",
         body: "Installing a package from the inbox stops at 90%.",
     )
-    // What luros-agent writes into luros_git_create_issue's
+    // What apelintest-agent writes into luros_git_create_issue's
     // approvalRequested (LurosAgentWorker's tests hold that shape).
     func ask(
         _ approvalID: String,
@@ -3643,7 +3643,7 @@ do {
     let mine = String(repeating: "b", count: 40)
     let lease = GitPushLease(expectedCommit: theirs, localCommit: mine)
     let push = GitPushRequest(projectID: "p-force", branch: "main", forceWithLease: lease)
-    // What luros-agent writes into a forced git_push's approvalRequested
+    // What apelintest-agent writes into a forced git_push's approvalRequested
     // (LurosAgentWorker's tests hold that shape).
     func ask(
         _ entry: AgentSessionTable.Entry,
@@ -3731,7 +3731,7 @@ do {
     let head = String(repeating: "b", count: 40)
     let squash = GitSquashRequest(projectID: "p-squash", base: base, message: "Add the clock", expectedHead: head)
     let strict = await session("squash-strict", mode: .confirm)
-    // What luros-agent writes into git_squash's approvalRequested
+    // What apelintest-agent writes into git_squash's approvalRequested
     // (LurosAgentWorker's tests hold that shape).
     func ask(
         _ approvalID: String,
@@ -3799,7 +3799,7 @@ do {
         await sessions.add(entry)
         return entry
     }
-    // Two release builds of one version, as luros-build reports them.
+    // Two release builds of one version, as apelintest-build reports them.
     let builds = [("b-hide", "iphoneos-arm64e", "a"), ("b-less", "iphoneos-arm64", "b")]
     let files = builds.map { build, architecture, _ in "/data/Builds/p-publish/\(build)/com.example.clock_1.0_\(architecture).deb" }
     let digests = builds.map { _, _, digit in "sha256:" + String(repeating: digit, count: 64) }
@@ -3811,7 +3811,7 @@ do {
     }
     let publish = DistributionPublishRequest(files: files, digests: digests, repository: "someone/packages")
     let strict = await session("publish-strict", mode: .confirm)
-    // What luros-agent writes into luros_package_publish's
+    // What apelintest-agent writes into luros_package_publish's
     // approvalRequested (LurosAgentWorker's tests hold that shape).
     func ask(_ approvalID: String, _ asked: DistributionPublishRequest) async {
         let packages: [JSONValue] = zip(asked.files, asked.digests ?? []).map { file, digest in
@@ -4288,7 +4288,7 @@ do {
         (["stat", "-f", "%z", "/etc/hosts"], "."),
         (["file", "-C", "-m", "magic"], "."),
         (["plutil", "-p", "Info.plist", "-o", "copy.plist"], "."),
-        (["git", "diff", "--output=/tmp/luros-preset-escape"], "."),
+        (["git", "diff", "--output=/tmp/apelintest-preset-escape"], "."),
         (["git", "log", "--output", "log.txt"], "."),
         (["git", "diff", "-o", "diff.txt"], "."),
         (["git", "diff", "--ext-diff"], "."),
@@ -4334,16 +4334,16 @@ do {
     let gitConfig = project + "/.git/config"
     let plainConfig = try String(contentsOfFile: gitConfig, encoding: .utf8)
     for extra in [
-        "[filter \"evil\"]\n\tclean = touch /tmp/luros-preset-escape\n",
-        "[core]\n\tfsmonitor = /tmp/luros-preset-escape\n",
-        "[core]\n\tpager = sh -c 'touch /tmp/luros-preset-escape'\n",
-        "[include]\n\tpath = /tmp/luros-preset-escape\n",
+        "[filter \"evil\"]\n\tclean = touch /tmp/apelintest-preset-escape\n",
+        "[core]\n\tfsmonitor = /tmp/apelintest-preset-escape\n",
+        "[core]\n\tpager = sh -c 'touch /tmp/apelintest-preset-escape'\n",
+        "[include]\n\tpath = /tmp/apelintest-preset-escape\n",
         "[diff \"evil\"]\n\ttextconv = touch\n",
         // git reads a section header and a key on one line, and a second
         // header behind the first.
-        "[user \"a\"][filter \"x\"]clean = touch /tmp/luros-preset-escape #]\n",
-        "[user]name = a\n[filter \"x\"] clean = touch /tmp/luros-preset-escape\n",
-        "[includeIf \"gitdir:/\"]\n\tpath = /tmp/luros-preset-escape\n",
+        "[user \"a\"][filter \"x\"]clean = touch /tmp/apelintest-preset-escape #]\n",
+        "[user]name = a\n[filter \"x\"] clean = touch /tmp/apelintest-preset-escape\n",
+        "[includeIf \"gitdir:/\"]\n\tpath = /tmp/apelintest-preset-escape\n",
         "[core \"x\"]\n\tbare = false\n",
         "[core]\n\tbare = \"unterminated\n",
     ] {
@@ -4360,7 +4360,7 @@ do {
     [branch "main"]
     \tremote = origin
     \tmerge = refs/heads/main
-    [luros]
+    [apelintest]
     \tcloneTask = 0f1e2d3c-task
 
     """
@@ -4388,7 +4388,7 @@ do {
     write(bare + "/HEAD", "ref: refs/heads/main\n")
     mkdir(bare + "/objects", 0o755)
     mkdir(bare + "/refs", 0o755)
-    write(bare + "/config", "[core]\n\tbare = true\n[filter \"x\"]\n\tclean = touch /tmp/luros-preset-escape\n")
+    write(bare + "/config", "[core]\n\tbare = true\n[filter \"x\"]\n\tclean = touch /tmp/apelintest-preset-escape\n")
     for argv in [["git", "status"], ["git", "diff"], ["git", "log"]] {
         let inBare = await preset(argv, in: "Sources/bare")
         check(!inBare, "\(argv.joined(separator: " ")) in a bare layout inside the project is not a preset")
@@ -4404,7 +4404,7 @@ do {
     let skipped = project + "/Sources/skipped"
     mkdir(skipped, 0o755)
     mkdir(skipped + "/.git", 0o755)
-    try (plainConfig + "[filter \"x\"]\n\tclean = touch /tmp/luros-preset-escape\n")
+    try (plainConfig + "[filter \"x\"]\n\tclean = touch /tmp/apelintest-preset-escape\n")
         .write(toFile: gitConfig, atomically: true, encoding: .utf8)
     let throughEmpty = await preset(["git", "status"], in: "Sources/skipped")
     check(!throughEmpty, "git status below an empty .git, in a repository with a filter, is not a preset")
@@ -5314,7 +5314,7 @@ do {
     let root = scratchPath + "/backup-root"
     let home = root + "/var/mobile"
     try FileManager.default.createDirectory(
-        atPath: home + "/Documents/com.fluoxetine.luros",
+        atPath: home + "/Documents/com.xyzl.idetest",
         withIntermediateDirectories: true,
     )
     write(root + "/etc/a_b", "underscore\n")

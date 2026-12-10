@@ -3,10 +3,10 @@ import LurosProtocol
 import Darwin
 import Foundation
 
-/// `lurosd-session`: lurosd started again in session mode, as a child the
+/// `apelintestd-session`: apelintestd started again in session mode, as a child the
 /// launchd job's memory limit does not cover. It owns the task registry and
-/// the workers; lurosd forwards it every request but `hello`, and it
-/// reports to lurosd whether it has work, so lurosd stays up while it does.
+/// the workers; apelintestd forwards it every request but `hello`, and it
+/// reports to apelintestd whether it has work, so apelintestd stays up while it does.
 final class SessionHost: @unchecked Sendable {
     let installRoot: String
     /// Mobile's home, which every mobile worker gets as HOME.
@@ -15,7 +15,7 @@ final class SessionHost: @unchecked Sendable {
     let stateDirectory: URL
     let registry: TaskRegistry
     let workers: WorkerSupervisor
-    /// `~/Documents/com.fluoxetine.luros`, as mobile's home spells it.
+    /// `~/Documents/com.xyzl.idetest`, as mobile's home spells it.
     let dataFolder: DataFolder
     /// Confirm-mode digests and agent session modes (host-private).
     let approvals: ApprovalLedger
@@ -64,7 +64,7 @@ final class SessionHost: @unchecked Sendable {
         // system's. The app reckons it the same way, off its own bundle.
         home = RoothideRoot.mobileHome(for: ownPath)
         stateDirectory = URL(
-            fileURLWithPath: installRoot == "/" ? "/var/lib/luros" : installRoot + "/var/lib/luros",
+            fileURLWithPath: installRoot == "/" ? "/var/lib/apelintest" : installRoot + "/var/lib/apelintest",
             isDirectory: true
         )
         registry = TaskRegistry(directory: stateDirectory.appendingPathComponent("tasks", isDirectory: true))
@@ -136,7 +136,7 @@ final class SessionHost: @unchecked Sendable {
         signal(SIGPIPE, SIG_IGN)
         var metadata = stat()
         guard fstat(WorkerMain.channelDescriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFSOCK else {
-            NSLog("lurosd-session: start this through lurosd")
+            NSLog("apelintestd-session: start this through apelintestd")
             exit(EX_USAGE)
         }
         try? FileManager.default.createDirectory(
@@ -144,7 +144,7 @@ final class SessionHost: @unchecked Sendable {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        // The host's process name is lurosd's, as the kernel takes it from
+        // The host's process name is apelintestd's, as the kernel takes it from
         // the executable, so `killall` cannot tell the two apart; this file
         // names the one to kill when testing a restart (Documents/Console.md).
         try? Data("\(getpid())\n".utf8).write(to: pidFile, options: .atomic)
@@ -312,15 +312,15 @@ final class SessionHost: @unchecked Sendable {
                 Int(to.timeIntervalSince(from) * 1000)
             }
             NSLog(
-                "lurosd-session: start took %d ms (prune %d, tasks %d with %d interrupted, reconcile %d)",
+                "apelintestd-session: start took %d ms (prune %d, tasks %d with %d interrupted, reconcile %d)",
                 elapsed(started, reconciled), elapsed(started, pruned), elapsed(pruned, resumed),
                 interrupted, elapsed(resumed, reconciled)
             )
             gate.open()
         }
 
-        // Report work to lurosd as it changes, and stop idle workers.
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "com.fluoxetine.lurosd.session.report"))
+        // Report work to apelintestd as it changes, and stop idle workers.
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "com.xyzl.idetest.daemon.session.report"))
         timer.schedule(deadline: .now(), repeating: .seconds(2))
         timer.setEventHandler { [self] in
             Task { await reportWork() }
@@ -393,7 +393,7 @@ final class SessionHost: @unchecked Sendable {
                 .parentSessionID
             guard parent == opener else {
                 NSLog(
-                    "lurosd-session: the report of %@ is not a child of %@, so it is not delivered",
+                    "apelintestd-session: the report of %@ is not a child of %@, so it is not delivered",
                     report.childSessionID,
                     opener
                 )
@@ -551,7 +551,7 @@ final class ReadyGate: @unchecked Sendable {
             defer { waiters.removeAll() }
             return waiters
         }
-        NSLog("lurosd-session: ready, %d request(s) waited for the start", freed.count)
+        NSLog("apelintestd-session: ready, %d request(s) waited for the start", freed.count)
         freed.forEach { $0.resume() }
     }
 }

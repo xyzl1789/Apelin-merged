@@ -85,7 +85,7 @@ struct ProviderQuotaTests {
 
     private func makeTempRoot() throws -> LurosDataRoot {
         let home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("luros-quota-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("apelintest-quota-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         return LurosDataRoot(home: home)
     }

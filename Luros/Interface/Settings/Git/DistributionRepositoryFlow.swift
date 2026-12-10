@@ -106,7 +106,7 @@ final class DistributionRepositoryFlow {
     private func confirmLink(_ candidate: DistributionRepositoryCandidate) {
         presenter?.presentConfirmation(
             title: "Link \(candidate.fullName)?",
-            message: "Luros clones it as a project, adds the package index’s files it lacks — a GitHub Pages workflow and an index script — without changing any it has, pushes them, and turns on GitHub Pages.",
+            message: "Apelin clones it as a project, adds the package index’s files it lacks — a GitHub Pages workflow and an index script — without changing any it has, pushes them, and turns on GitHub Pages.",
             confirmTitle: "Link",
         ) { [weak self] in
             self?.start(

@@ -12,7 +12,7 @@ import Foundation
 /// the user name the credential is saved under.
 ///
 /// It runs in the app, which has the network; the token then goes to
-/// luros-environment's keychain through `gitCredentialSet`, as a typed one
+/// apelintest-environment's keychain through `gitCredentialSet`, as a typed one
 /// does, and nowhere else. The client is GitHub CLI's OAuth app — gh ships
 /// its ID in the open and the device flow needs no secret — so GitHub's page
 /// asks the user to authorize GitHub CLI, which the page says first.

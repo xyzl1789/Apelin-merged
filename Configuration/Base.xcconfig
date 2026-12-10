@@ -33,8 +33,8 @@ OTHER_CFLAGS = $(inherited) -ffile-prefix-map=$(SRCROOT)=. -ffile-prefix-map=$(O
 // linker takes their code into the worker, and there is nothing to embed.
 // Xcode 26's build system copies a package's framework into a command-line
 // tool anyway, to `$(TARGET_BUILD_DIR)/Frameworks`, one directory every tool
-// shares, so two workers linking libarchive (luros-environment and, through
-// icli, luros-diagnostics) fail with "Multiple commands produce". Xcode 27
+// shares, so two workers linking libarchive (apelintest-environment and, through
+// icli, apelintest-diagnostics) fail with "Multiple commands produce". Xcode 27
 // no longer does this for tools; this keeps the older one from trying.
 PACKAGE_SKIP_AUTO_EMBEDDING_STATIC_BINARY_FRAMEWORKS = YES
 

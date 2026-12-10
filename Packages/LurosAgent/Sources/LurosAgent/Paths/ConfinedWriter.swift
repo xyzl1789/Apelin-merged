@@ -126,7 +126,7 @@ public struct ConfinedWriter: Sendable {
             }
         }
 
-        let temporary = ".\(name).luros-\(UUID().uuidString)"
+        let temporary = ".\(name).apelintest-\(UUID().uuidString)"
         let fd = openat(
             directoryFD,
             temporary,

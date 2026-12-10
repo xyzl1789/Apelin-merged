@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 import os
 
 /// Settings ▸ Preferences ▸ Theme: the app's own background, one of
-/// the papers Luros draws, or a picture of the reader's that the chat shows
+/// the papers Apelin draws, or a picture of the reader's that the chat shows
 /// through by the opacity they pick.
 ///
 /// A paper is drawn, so it is shown in full and has no opacity of its own;
@@ -425,4 +425,4 @@ private final class OpacityCell: UITableViewCell {
 
 /// One place for what the picker and ImageIO say, so a picture that will not
 /// load can be read back out of the device log.
-private let log = Logger(subsystem: "com.fluoxetine.luros", category: "ChatBackground")
+private let log = Logger(subsystem: "com.xyzl.idetest", category: "ChatBackground")

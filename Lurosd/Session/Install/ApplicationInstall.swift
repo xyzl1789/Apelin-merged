@@ -27,7 +27,7 @@ enum ApplicationInstall {
             let root = installRoot == "/" ? "" : installRoot
             applications = root + "/Applications"
             ldid = root + "/usr/bin/ldid"
-            icli = applications + "/Luros.app/Vendor/bin/icli"
+            icli = applications + "/ApelinTest.app/Vendor/bin/icli"
         }
     }
 
@@ -150,7 +150,7 @@ enum ApplicationInstall {
     ) throws -> (bundle: URL, copied: Bool) {
         let parent = destination.deletingLastPathComponent()
         guard copying ?? !sameVolume(incoming.path, parent.path) else { return (incoming, false) }
-        let staging = URL(fileURLWithPath: destination.path + ".luros-incoming-" + UUID().uuidString.lowercased())
+        let staging = URL(fileURLWithPath: destination.path + ".apelintest-incoming-" + UUID().uuidString.lowercased())
         do {
             try FileManager.default.copyItem(at: incoming, to: staging)
         } catch {
@@ -195,7 +195,7 @@ enum ApplicationInstall {
         for original in [destination] + others
             where isPresent(original) && !displaced.contains(where: { $0.original.path == original.path })
         {
-            let aside = URL(fileURLWithPath: original.path + ".luros-outgoing-" + UUID().uuidString.lowercased())
+            let aside = URL(fileURLWithPath: original.path + ".apelintest-outgoing-" + UUID().uuidString.lowercased())
             guard rename(original.path, aside.path) == 0 else {
                 let reason = String(cString: strerror(errno))
                 putBack()
@@ -217,7 +217,7 @@ enum ApplicationInstall {
     /// task's last words.
     static func withdraw(_ placed: Placed, layout: Layout) -> [String] {
         var problems: [String] = []
-        let failed = URL(fileURLWithPath: placed.destination.path + ".luros-failed-" + UUID().uuidString.lowercased())
+        let failed = URL(fileURLWithPath: placed.destination.path + ".apelintest-failed-" + UUID().uuidString.lowercased())
         if rename(placed.destination.path, failed.path) != 0 {
             problems.append(
                 "\(placed.destination.lastPathComponent) could not be moved away (\(String(cString: strerror(errno))))"
@@ -240,12 +240,12 @@ enum ApplicationInstall {
         return problems
     }
 
-    /// `<name>.app.luros-outgoing-…` and `…-failed-…` folders a host that
+    /// `<name>.app.apelintest-outgoing-…` and `…-failed-…` folders a host that
     /// stopped mid-install left beside the bundle: the next install of this
     /// app takes them away first.
     static func removeLeftovers(beside destination: URL) {
         let parent = destination.deletingLastPathComponent()
-        let stem = destination.lastPathComponent + ".luros-"
+        let stem = destination.lastPathComponent + ".apelintest-"
         let children = (try? FileManager.default.contentsOfDirectory(
             at: parent,
             includingPropertiesForKeys: nil

@@ -14,12 +14,12 @@ final class NativeBuildFlagTests: XCTestCase {
     /// configuration's `cxxFlags` reach every C++ file.
     func testAPureCxxProductLinksWithClangTheStandardAndTheRuntime() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-native")
+        let scratch = try scratchDirectory("apelintest-cxx-native")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "PureCXX",
             values: [:],
             catalog: catalog,
@@ -92,12 +92,12 @@ final class NativeBuildFlagTests: XCTestCase {
     /// Each keeps its own object, and both symbols reach the link.
     func testSourcesInDifferentFoldersKeepDifferentObjects() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-native-collision")
+        let scratch = try scratchDirectory("apelintest-native-collision")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "Collision",
             values: [:],
             catalog: catalog,
@@ -140,12 +140,12 @@ final class NativeBuildFlagTests: XCTestCase {
     /// A file no compiler mode claims stops the build before any tool runs.
     func testASourceWithNoKnownLanguageStopsTheBuild() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-native-unsupported")
+        let scratch = try scratchDirectory("apelintest-native-unsupported")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "UnsupportedSource",
             values: [:],
             catalog: catalog,
@@ -179,12 +179,12 @@ final class NativeBuildFlagTests: XCTestCase {
     /// without compiling Swift is refused with a reason.
     func testABridgingHeaderReachesSwiftAndIsRefusedWithoutSwift() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-native-bridge")
+        let scratch = try scratchDirectory("apelintest-native-bridge")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "Bridged",
             values: [:],
             catalog: catalog,

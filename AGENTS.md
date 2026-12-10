@@ -3,13 +3,13 @@
 An on-device IDE where an agent writes, builds and installs tweaks, for
 jailbroken iOS 16.0+ — roothide and rootless bootstraps both. **iOS only**: there is no Mac Catalyst build and no
 macOS product. The app runs as `mobile`; with the privileged backend, the
-bundled `lurosd` LaunchDaemon does the privileged half as root. Without that
+bundled `apelintestd` LaunchDaemon does the privileged half as root. Without that
 backend, the app still works under its own OS permissions.
 
-The single idea the design hangs off: **lurosd is a session host** — the
+The single idea the design hangs off: **apelintestd is a session host** — the
 launchd job is a thin, authenticated proxy that launchd starts on demand, whatever
 must outlive the app with unbounded memory lives in a child launchd never
-sized, and nothing on the wire is a command. The child is `lurosd-session`,
+sized, and nothing on the wire is a command. The child is `apelintestd-session`,
 the same executable in session mode; the workers are its children.
 
 ## Hard rules
@@ -36,7 +36,7 @@ the same executable in session mode; the workers are its children.
 - **The daemon's absence is never surfaced as an error.** A miss means launchd
   has not started it yet. Keep retrying, keep saying *Connecting…*, and fall
   back only after a grace period measured as a duration from the first miss —
-  not a timeout, not a count of attempts. lurosd is on-demand, never
+  not a timeout, not a count of attempts. apelintestd is on-demand, never
   `KeepAlive` or `RunAtLoad`: it stays up while it has work — a build, an
   environment task, a PTY, an agent session, an install, a connected app —
   and exits only after it has been idle with none of them. Task records are
@@ -132,7 +132,7 @@ the same executable in session mode; the workers are its children.
   `rm` `${name:?}` (`$${name:?}` in a Makefile), so the shell stops before
   the command runs; `make check` runs `Scripts/check-shell-deletes.py`. The
   agent is told the same in the prompt's `# Working`, and the
-  luros-external-build skill's script starts by checking every variable
+  apelintest-external-build skill's script starts by checking every variable
   Luros sets (`$LUROS_PREFIX` set and empty on roothide), which
   `EmptyVariableGuardTests` runs with them missing, empty and set.
 - **Start `ExecutableWatch` once, early in `didFinishLaunching`.** When the
@@ -145,7 +145,7 @@ the same executable in session mode; the workers are its children.
   reads as a crash. Quit, and any other exit the app chooses, is
   `QuietExit.run`: leave for the home screen, wait for the animation, run the
   cleanup `exit` would skip, then exit.
-- **The app's data folder is `~/Documents/com.fluoxetine.luros` in mobile's
+- **The app's data folder is `~/Documents/com.xyzl.idetest` in mobile's
   home, and the package makes it.** Mobile's home is `<jbroot>/var/mobile`
   on roothide and `/var/mobile` on rootless, shared with every app without
   a container. Anything the app keeps there goes in a folder named
@@ -166,7 +166,7 @@ the same executable in session mode; the workers are its children.
   kept the data folder there on rootless — no project listed, no project
   link opened, every project's conversations taken at each launch for a
   deleted project's (#37) — so at launch, before anything reads the data
-  folder, `ContainerDataFolder` moves `<container>/Documents/com.fluoxetine.luros`
+  folder, `ContainerDataFolder` moves `<container>/Documents/com.xyzl.idetest`
   into mobile's (rootless only, and only while the two differ). Each
   regular file goes to the same path by a rename, never copied or deleted;
   where mobile's has a file of that name, the newer by modification time
@@ -176,7 +176,7 @@ the same executable in session mode; the workers are its children.
   with a folder or a link, and `console/running/` (it would run again)
   stay put; a folder is made in mobile's only for a file that lands in it,
   never through a link. The container's folder is then renamed
-  `com.fluoxetine.luros.migrated` (a stamp after it when that is taken), keeping
+  `com.xyzl.idetest.migrated` (a stamp after it when that is taken), keeping
   what stayed and every older copy, so a later launch finds nothing to do;
   the journal lists each path. Preferences need nothing: they stay in the
   container, where the app still reads them. Tested by
@@ -239,7 +239,7 @@ the same executable in session mode; the workers are its children.
   does not open them on every platform.
 - **CI builds; Release publishes what CI built.** A tag (`v<major>.<minor>.<patch>`)
   starts `ci.yml` on that commit, which compiles, packages and verifies both
-  layouts and keeps `build/Packages/` as the artifact `luros-<sha>` for thirty
+  layouts and keeps `build/Packages/` as the artifact `apelintest-<sha>` for thirty
   days; a branch push starts nothing, and `Debug build` packages `main` only
   as a try-out artifact that publishes nothing, and keeps the one `.deb` the
   IDE installs itself from — the agent tool packages built beside it stay on
@@ -406,7 +406,7 @@ the same executable in session mode; the workers are its children.
   commits `Luros/Resources/models.dev.json` only when a model's figures
   changed — that commit's `generatedAt` is the stamp the app measures a week
   from. The app ships the file, writes it into
-  `~/Documents/com.fluoxetine.luros/ModelData/models.json` on the first launch (the
+  `~/Documents/com.xyzl.idetest/ModelData/models.json` on the first launch (the
   one file the agent reads), and replaces it once its copy is a week old
   (`ModelDataRefresh`): this repository's copy through jsDelivr first, which
   answers where models.dev does not, then models.dev itself. There is no page
@@ -437,7 +437,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
 
 - **The wire** (`Packages/LurosKit/Sources/LurosProtocol`) is a closed
   list of operations, `AppOperation`, and none of them is `exec(path, argv)`:
-  `hello` (answered by lurosd itself with the install root it derived from
+  `hello` (answered by apelintestd itself with the install root it derived from
   its own path, its protocol version and the operation list);
   `toolchainStatus`, `toolchainCatalog`, `toolchainSetup`, `toolchainRemove`,
   `toolchainSelfTest`, `toolchainSetDefault`; `sdkList`,
@@ -482,9 +482,9 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `requestID` and a JSON `payload`, with descriptors beside it by index
   (`DescriptorSlot`); a reply is `ok` with a JSON payload or `error{code,
   message, reason?}` (`reason` an open-ended name a caller acts on, absent
-  when unset). Between the app and lurosd it is an XPC dictionary
+  when unset). Between the app and apelintestd it is an XPC dictionary
   (`Shared/Protocol/XPCEnvelope.swift`, descriptors as XPC fd objects); between
-  lurosd, its session host and the workers it is a `WorkerChannel` frame
+  apelintestd, its session host and the workers it is a `WorkerChannel` frame
   (length-prefixed JSON over a socketpair, descriptors by `SCM_RIGHTS`).
   Cancelling a task awaiting `WorkerChannel.call` releases that local wait
   with `CancellationError`, including cancellation before registration. It
@@ -592,40 +592,40 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   The credential stays in the channel's own `channel.json`, and
   the phones it has talked to are `peers.json` (a
   `PreservedList`, so one unreadable entry costs no other). A channel that is
-  on and signed in counts as work in `reportWork`, so lurosd stays up and
+  on and signed in counts as work in `reportWork`, so apelintestd stays up and
   answers the phone while the app is closed, and `resume()` puts it back to
   reading when the host starts again. Text, images, files and videos in this
   version; a voice note reads as no message unless WeChat transcribed it.
 - **The authenticator** (`Lurosd/PeerAuthenticator.swift`) decides before a
   request field is decoded, in this order: the kernel audit token; pid > 1;
-  euid 0 or 501; the entitlements `com.fluoxetine.luros.client`,
+  euid 0 or 501; the entitlements `com.xyzl.idetest.client`,
   `com.apple.private.security.no-sandbox` and `platform-application`, each
   strictly true (the app carries `platform-application`, so it is required;
   drop it from both or neither); `proc_pidpath` realpath-equal to
-  `<install root>/Applications/Luros.app/Luros`; that file regular,
+  `<install root>/Applications/ApelinTest.app/Luros`; that file regular,
   root-owned, owner-executable and not group- or world-writable.
 - **No CLI.** The app is the only peer. A CLI would be a second one, added to
   `clientPaths`, signed with its own entitlements, and written down here.
   The console (below) is the app itself, and the workers reach the session
   host only through the socketpair it made for them, so neither is a peer.
-- **Process layout.** `lurosd` (root, the launchd job, on demand) is the
+- **Process layout.** `apelintestd` (root, the launchd job, on demand) is the
   proxy: it authenticates the peer, answers `hello`, forwards everything else
   unread, and exits 30 s after its last connection, request and session-host
   work (`Lurosd/Proxy/WorkLedger.swift`) — past launchd's ten-second respawn
-  throttle. `lurosd-session` (root) is the same executable with
+  throttle. `apelintestd-session` (root) is the same executable with
   `--session` and a socketpair as descriptor 3, the proxy's child — that
-  name is only its `argv[0]`: the kernel names both processes `lurosd`, so
+  name is only its `argv[0]`: the kernel names both processes `apelintestd`, so
   `killall` cannot tell them apart, and the host writes its pid to
-  `<install root>/var/lib/luros/session.pid` for a restart test to kill
+  `<install root>/var/lib/apelintest/session.pid` for a restart test to kill
   (`Documents/Console.md`). It holds the task
-  registry (records and events in `<install root>/var/lib/luros/tasks/`, an
+  registry (records and events in `<install root>/var/lib/apelintest/tasks/`, an
   unfinished task resumed or `interrupted` on relaunch, an event line a crash
   cut short — a last fragment with no newline — cut off the file at load; a
   whole line that does not read stays in the file, is read past, and its
   number is an `unreadable` event, so the events after it and the final
   `state` survive with no gap), the worker supervisor and the
   per-domain dispatch (`Lurosd/Dispatch/<Domain>Handler.swift`). Workers are
-  spawned from `<install root>/usr/libexec/luros/<name>` only if root-owned
+  spawned from `<install root>/usr/libexec/apelintest/<name>` only if root-owned
   and writable by root alone, with `POSIX_SPAWN_CLOEXEC_DEFAULT`, the channel
   as descriptor 3, and — for mobile roles — uid, gid and groups 501 set by
   `posix_spawnattr_set_*_np` before exec; `WorkerMain` refuses an assignment
@@ -652,17 +652,17 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   environment worker `installPackage`, `removePackage`
   and `buildAttach` (its local toolchain package, through the same bridge),
   the diagnostics worker `crashOpen` and `respring`, and nothing else call
-  anything. Workers: `luros-environment` (toolchain, SDKs, git, transfer
+  anything. Workers: `apelintest-environment` (toolchain, SDKs, git, transfer
   files; LurosEnvironment, LurosGit, LurosProject, Packages/LurosToolchain,
   which brings LurosFormats' LurosCodeSign),
-  `luros-build` (extensions, projects, builds; LurosProject, LurosBuild,
-  Packages/LurosFormats), `luros-agent` (one per session; LurosProject,
-  Packages/LurosAgent), `luros-diagnostics` (icli, crashes, UI;
-  Packages/LurosDiagnostics), all mobile; `luros-log-reader` (root,
-  LurosCore, LurosProtocol and LurosLogReaderWorker only). luros-log-reader
+  `apelintest-build` (extensions, projects, builds; LurosProject, LurosBuild,
+  Packages/LurosFormats), `apelintest-agent` (one per session; LurosProject,
+  Packages/LurosAgent), `apelintest-diagnostics` (icli, crashes, UI;
+  Packages/LurosDiagnostics), all mobile; `apelintest-log-reader` (root,
+  LurosCore, LurosProtocol and LurosLogReaderWorker only). apelintest-log-reader
   adds to LurosCore and LurosProtocol only LurosLogReaderWorker, whose
   closure is LurosLogReader, its Objective-C shim and the shared request
-  types; lurosd links those two, LurosToolHost and LurosToolCore
+  types; apelintestd links those two, LurosToolHost and LurosToolCore
   (Packages/LurosToolHost) and the vendored installer (`Packages/IrisinKit`,
   MIT, Irisin v5.1.8, pinned in its README) — the one third-party link a root
   process here carries, because an install has to run from the same executable
@@ -674,7 +674,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   Each worker's entitlements are `Packaging/Workers/<name>.entitlements`,
   never the client key.
 - **The session host's own work** (`Lurosd/Session/`), all of it state in
-  `<install root>/var/lib/luros/`, root's and 0700:
+  `<install root>/var/lib/apelintest/`, root's and 0700:
   - *Lifecycle.* `TaskRegistry.load` hands back every task the last host left
     running — the event log, not the record, says how far a task got and in
     what state, so one whose last `state` event is final is written back
@@ -698,12 +698,12 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     goes on from the last event) and sends the same request to a new worker
     under the same task ID with `resumed` in the frame header — a build keeps
     its build ID, and passes the host's checks again first. The worker starts
-    over: luros-build removes the build's artifact record and
-    `Builds/<projectID>/<buildID>/`, luros-environment's start clears
+    over: apelintest-build removes the build's artifact record and
+    `Builds/<projectID>/<buildID>/`, apelintest-environment's start clears
     staging and every project folder named in `Environment/clones/<taskID>`
     (still a repository or empty), a clone that had ended (its folder
     unmarked, a repository of the request's URL and branch whose
-    `.git/config` names the task as `luros.cloneTask`, written before the
+    `.git/config` names the task as `apelintest.cloneTask`, written before the
     marker goes) answers that folder, an import answers an SDK already registered as that record,
     toolchain setup goes on from its job record, a `transferExport` writes
     its file again.
@@ -715,30 +715,30 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     (a project it placed would be placed twice; a toolchain install it made
     is in its job record for the same import run again), a cancel asked for
     before the stop (`cancelled`), and a task already resumed twice
-    (`TaskResume.maximumResumes`), so a crash loop cannot keep lurosd up.
-    luros-build kills its tools when the host's channel closes. A session
+    (`TaskResume.maximumResumes`), so a crash loop cannot keep apelintestd up.
+    apelintest-build kills its tools when the host's channel closes. A session
     host that exits while it reported work is started again by the proxy
     1.5 s later, so its tasks resume without waiting for the app. The work
     report counts tasks by kind (build, environment, terminal, agent,
     install, load check, sign-in) — resumed ones included —, live workers and tool
     extensions; the proxy counts the app.
-  - *Install bridge* (`Session/Install/`). The host installs itself: `lurosd`
+  - *Install bridge* (`Session/Install/`). The host installs itself: `apelintestd`
     starts its own installer (`--installer`: the same executable, in a session
     of its own, with the job on standard input and the package on descriptor
     3) over `Packages/IrisinKit`, Irisin's installer compiled from source.
     There is no Mach service, no daemon to register and no client entitlement;
     nothing outside the session host can start an install, and the transaction
-    directory `/var/lib/luros/install-transactions/<id>` is what says how it
+    directory `/var/lib/apelintest/install-transactions/<id>` is what says how it
     went. `installPackage{artifactID,
     digest}` takes a build's artifact — recorded by the host from the build
     worker's own `artifact` event (`path` inside the data folder, `digest`,
     `packageID`, `version`, `projectID`, `packagingDigest`, `packageFiles`) —, a toolchain
-    package `toolchain-<id>` from luros-environment:
+    package `toolchain-<id>` from apelintest-environment:
     `Environment/Artifacts/<artifactID>.deb`, which must be
-    `com.fluoxetine.luros.toolchain.<id>` (the one Luros-prefixed family a
+    `com.xyzl.idetest.toolchain.<id>` (the one Luros-prefixed family a
     non-IDE source may install, and only that source; the environment
     worker removes only its own records) — or, from the app only,
-    `file:<path inside ~/Documents/com.fluoxetine.luros>`. A writer for the
+    `file:<path inside ~/Documents/com.xyzl.idetest>`. A writer for the
     bridge sets `DebPackageWriter.controlCompression = .gzip`: a zstd
     control member is judged by the ID its source promised and failed
     loudly if the installer reports another. The host
@@ -763,7 +763,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     bootstrap core, Irisin, Luros and essential or required packages are
     refused both ways, and so is installing over a package Luros did not
     install (`ManagedPackagePolicy`). The agent removes only what a build
-    installed, never a toolchain's record or a file's; luros-environment
+    installed, never a toolchain's record or a file's; apelintest-environment
     only its toolchains'.
     `installationList{packageID?, projectID?}` is the read side, the app's
     and the agent's: per package still installed, its newest record
@@ -773,7 +773,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     themselves stay root's. The installed state is read from
     `var/lib/dpkg/status`, never through a package manager's binary.
     After a toolchain package's removal, and at start (before anything is
-    resumed) for each `usr/lib/luros/toolchains/<id>` whose package dpkg
+    resumed) for each `usr/lib/apelintest/toolchains/<id>` whose package dpkg
     does not list and no install or removal still handles, the host takes
     away the folders roothide's `.jbroot` links kept (`ToolchainTreePruner`):
     only when every entry is a folder or a `.jbroot` link, the links
@@ -785,10 +785,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     `projectCreate`'s `descriptionDigests`) and every digest the user
     approved; per agent session its mode (default Confirm) and single-use
     removal approvals. An agent's `buildStart` under Confirm is checked
-    against the build digest luros-build's `projectCheck` reports
+    against the build digest apelintest-build's `projectCheck` reports
     (`descriptionDigests.build`) and forwarded with it as
     `approvedBuildDigest` (any the agent sent is dropped), which
-    luros-build's own check must find before a step runs; its install
+    apelintest-build's own check must find before a step runs; its install
     against the artifact's `packagingDigest`, its removal against a
     removal approval; a digest the host cannot get is a change.
     AgentHandler calls `approvals.setMode` on `agentOpen` and
@@ -858,7 +858,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     remote, url?, branch, expectedCommit, localCommit, localSubject,
     overwritten, overwrittenCount}): the request's remote, branch, url and
     lease must be the card's, the branch and the local commit named, so
-    what reaches luros-environment is the lease the user saw; never for
+    what reaches apelintest-environment is the lease the user saw; never for
     the session. A push without a lease asks the host nothing.
     An agent's squash (owner, 2026-10-31; `AgentSquashRules`) under Confirm
     spends one approval naming exactly it (`detail.squash` {projectID,
@@ -875,7 +875,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     exactly it (`detail.resetToRemote` {projectID, remote, url, branch,
     remoteCommit, head?}, with what is lost beside it for the card), never
     for the session; the request must carry that commit, HEAD and address,
-    which luros-environment holds the project to again.
+    which apelintest-environment holds the project to again.
   - *Files* (`Session/Files/`). `fileRead` scopes: a project ID or
     `project:<name>`, `sdk:<id>`, `extension:<id>`, `agent-tools:<id>`,
     `grant:<id>` (app only); canonical paths, checked again on the opened
@@ -885,7 +885,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     expectedVersion, confirmed}`: existing regular files inside the install
     root only; no symlink, hard link, execute bit, Mach-O, package-manager
     or Luros record; a LaunchDaemons plist needs `confirmed`; the old
-    contents are backed up to `~/Documents/com.fluoxetine.luros/backups/` (every
+    contents are backed up to `~/Documents/com.xyzl.idetest/backups/` (every
     level opened `O_NOFOLLOW`, the file handed to mobile, the newest ten
     per file) and replaced through `AtomicReplace` (Fila's AtomicSave:
     temporary beside it, owner, group, mode, ACLs, xattrs and creation time
@@ -901,7 +901,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     the development environment of the terminal's project (none: the
     defaults), the one shell_run gets (Agent sessions ▸ `agentRunCode`). A login
     shell's `/etc/profile` sets `PATH` and the prompt anew, so the package ships
-    `etc/profile.d/com.fluoxetine.luros.sh` (`Packaging/profile.d/`): it puts
+    `etc/profile.d/com.xyzl.idetest.sh` (`Packaging/profile.d/`): it puts
     `LUROS_TOOLCHAIN_BIN` back in front when it is set, and — for bash only,
     and only when `LUROS_TERMINAL` says the shell is Luros's own — cuts the
     prompt to the folder and the shell's own `$`/`#`, since that profile's
@@ -914,18 +914,18 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     reattach replays it; `ptyAttach{wantsDescriptor}` hands the app a socket
     to the live terminal. `ptyOpen{initialInput}` types once, for the console.
   - *Agent tools* (`Session/ToolHost/`): `toolHostOpen{id}` validates the
-    manifest under `usr/share/luros/agent-tools/<id>/` and starts the
+    manifest under `usr/share/apelintest/agent-tools/<id>/` and starts the
     extension through `ToolHostClient` as mobile (`runAs`, checked in the
     kernel after spawn); `toolHostCall{sessionID, tool, arguments,
     attachments}` calls a tool the manifest declares; a session is its
     opener's, and an agent's close with it. Files go both ways as
     descriptors beside the envelope (`DescriptorSlot`), never paths: the
-    host copies each into an unlinked file in `var/lib/luros/attachments`
+    host copies each into an unlinked file in `var/lib/apelintest/attachments`
     (≤ 8 per call, ≤ 32 MB each) and passes a read-only descriptor, to the
     extension over its SCM_RIGHTS socket and back to the caller in the
     reply, with `byteCount` and `sha256` (`AttachmentCopies`). The
     extension inherits the host's working directory, never the project's.
-    An agent session's caller is luros-agent (2026-10-29; Agent
+    An agent session's caller is apelintest-agent (2026-10-29; Agent
     sessions ▸ Agent tool extensions): its gate decides whether a call
     runs, and the host, holding the call to the manifest (the tool, its
     arguments to the schema), decides nothing again, since the extension
@@ -956,7 +956,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     lacks is none), and one already counted posts nothing. Identifiers are
     `<session>.turn.<n>`, `<session>.approval.<n>` and
     `<session>.notice.<n>`, the thread is the session, and `userInfo`
-    `link` is `lurosdev://conversation/<session>`, which a tap hands to
+    `link` is `apelintest://conversation/<session>`, which a tap hands to
     `UIApplication.open` (`ConversationNotices`). Banners are for a reader
     elsewhere: `willPresent` shows nothing while the app is active, opening
     a conversation (or coming back to it) removes its delivered ones, so
@@ -965,7 +965,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     sends a message.
     Two declarations, or authorization stays false with no error but the
     device log's: `com.apple.private.usernotifications.bundle-identifiers`
-    naming `com.fluoxetine.luros` on lurosd and on the app, and
+    naming `com.xyzl.idetest` on apelintestd and on the app, and
     `SBAppUsesLocalNotifications` in the app's Info.plist; the packager
     requires all three. A tap in Notification Center or on the Lock Screen
     that only slides the row aside to show Open is SpringBoard's rule for
@@ -1002,7 +1002,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   not a failed task — then runs in `Environment/staging/<taskID>/` and ends
   with `state`.
   *SDKs*: imported from an HTTPS archive, a descriptor, a folder or archive
-  in `~/Documents/com.fluoxetine.luros/inbox/`, or one branch of a
+  in `~/Documents/com.xyzl.idetest/inbox/`, or one branch of a
   one-SDK-per-branch repository (shallow clone, HTTPS only); archives are
   unpacked entry by entry through libarchive (no `..`, absolute or repeated
   names, no directory through a link, no special files, bounded); identity
@@ -1038,7 +1038,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   repository's config; `gitCommit{all: true}` stages every change first,
   as `git add --all` does (ignored files left out). Every project Luros
   makes starts as a repository on `main` with no commit (owner,
-  2026-10-25): luros-build, which has no libgit2, writes what
+  2026-10-25): apelintest-build, which has no libgit2, writes what
   `git init -b main` leaves into the staging folder (`EmptyRepository`
   in LurosProject), so project and repository arrive together; `gitInit`
   makes one on `main` for a project that has none (`conflict` when it has
@@ -1144,7 +1144,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   checked out, the index and tracked files the remote's, untracked and
   ignored files it lacks left alone, upstream recorded; it works as well
   on a history unrelated to the remote's. First it saves what it would
-  lose on a new branch `luros-backup/<yyyyMMdd-HHmmss>` (a number after
+  lose on a new branch `apelintest-backup/<yyyyMMdd-HHmmss>` (a number after
   it when taken), named in its result: HEAD's commit, with a commit on top
   holding the tracked files as they are and the files it replaces when
   anything is uncommitted or replaced. A local branch of that name that is
@@ -1181,7 +1181,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   build of it asks. Credentials are one per
   host (lowercased, with `:port` when named): a username and a token
   (`GitCredentialStore`, keychain service and access group
-  `com.fluoxetine.luros.git`, `keychain-access-groups` on luros-environment
+  `com.xyzl.idetest.git`, `keychain-access-groups` on apelintest-environment
   only, after first unlock, this device only, never synchronised), offered
   through libgit2's credential callback only to an HTTPS remote whose host
   is exactly that one, once per operation; an authentication failure is
@@ -1257,7 +1257,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   and the installation ID of an install not yet registered or rolled back)
   per source and components and resumes from it; one setup per key runs at
   a time. The retargeted tree becomes `Environment/Artifacts/toolchain-<id>.deb`
-  (`com.fluoxetine.luros.toolchain.<id>`, the bootstrap's architecture and
+  (`com.xyzl.idetest.toolchain.<id>`, the bootstrap's architecture and
   layout, no Depends, no maintainer scripts, `control.tar.gz`; every entry
   root's, folders and executables 0755, other files 0644, links relative and
   inside the tree), handed to the host's `installPackage` as artifact
@@ -1345,7 +1345,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   an SDK of its own major: Swift, Swift dylib, Swift async and, from
   Swift 5.9, Swift macro for
   each architecture the SDK has Swift interfaces for (arm64e only in the
-  iOS 27 SDK). luros-build hands Swift 5.9+ `swiftc` `-nonlib-dependency-scanner` (the
+  iOS 27 SDK). apelintest-build hands Swift 5.9+ `swiftc` `-nonlib-dependency-scanner` (the
   tree has no libSwiftScan) and one module cache per toolchain and SDK,
   `Builds/.swift-module-cache/<toolchain>-<sdk>`. The retarget scheme (2)
   is part of the ID; scheme 2 keeps `libclang_rt.ios.a`, which `@available`
@@ -1401,7 +1401,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   new results, passed or not; a failure is a warning, never an
   unregistration; it is not resumed. Proven on the Mac by
   `ToolchainTests` and the session host's end-to-end test
-  (`Tests/SessionHost/ToolchainEndToEnd.swift`: `luros-environment-harness`,
+  (`Tests/SessionHost/ToolchainEndToEnd.swift`: `apelintest-environment-harness`,
   the real worker with a fake backend, against the install bridge and a fake
   install service); on a device by `Documents/Console/scripts/t1-toolchain-setup.json`,
   `t2-toolchain-remove.json` and `t3-toolchain-side-by-side.json`.
@@ -1411,7 +1411,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   registered SDK (`.apesdk`) or a project (`.apeproj`) goes from one device
   to another as one file, user to own device: nothing is uploaded, and the
   export's confirmation says so in a line. The app declares the exported
-  types `com.fluoxetine.luros.toolchain-package`, `…sdk-package` and
+  types `com.xyzl.idetest.toolchain-package`, `…sdk-package` and
   `…project-package` (conforming to `public.data` and `public.archive`, by
   extension) and owns them in `CFBundleDocumentTypes`, in the partial
   `Luros/Resources/Info.plist` merged with the generated one (kept out of
@@ -1446,7 +1446,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   inside, nothing from `Builds/`; with its identity (project ID, template,
   description digests for information only, the toolchain and SDK it binds,
   an HTTPS origin). A project leaves as one of two things, and the app asks
-  which: `variant: luros` is the `.apeproj` above, which only Luros imports;
+  which: `variant: apelintest` is the `.apeproj` above, which only Luros imports;
   `variant: sources` is a plain zip any other tool opens — the same tree
   without `.git` and without `luros-project.json`, so the sources, the
   resources, the entitlements and the Xcode project travel and nothing
@@ -1513,10 +1513,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `transfer-project` (regression) and `transfer-toolchain` (manual: a GB
   file).
 - **The console** (format in `Documents/Console.md`) runs the app headless
-  from a JSON script: `-luros-console <path>`, or
-  `~/Documents/com.fluoxetine.luros/console/inbox/*.json` at launch and on every
+  from a JSON script: `-apelintest-console <path>`, or
+  `~/Documents/com.xyzl.idetest/console/inbox/*.json` at launch and on every
   foreground; results as JSON lines in `console/out/<runID>.jsonl` and the
-  unified log (`com.fluoxetine.luros`, `console`). It calls `LurosService`, the
+  unified log (`com.xyzl.idetest`, `console`). It calls `LurosService`, the
   one typed surface — one async method per operation — that the UI and the
   agent's tools (over `ChannelTransport`) call too; `LurosService.app`
   (`Luros/Service/`) binds it to `DaemonClient`. The runner is the
@@ -1548,7 +1548,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   has one, a script that cannot run unattended says why under `manual`, and
   every other one is in `regression` (`make check` runs `device.py lint`).
 - **The replay** (`Packages/LurosKit/Sources/LurosReplay`, LurosCore and
-  LurosProtocol only) is how the UI works where no lurosd runs:
+  LurosProtocol only) is how the UI works where no apelintestd runs:
   `ReplayTransport` answers `LurosService` from event streams the console
   captured on a device — the latest reply whose request matches, else the
   latest of that operation, else `unavailable`; a task's start, then its
@@ -1567,13 +1567,13 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   protocol change that breaks a fixture means a new capture, not a hand
   edit. It is linked into nothing; the app selects it by a launch argument
   (`Documents/Plan/Handoff.md` ▸ the replay), never by build flag, and it
-  never links into lurosd or a worker.
+  never links into apelintestd or a worker.
 - **Agent sessions** (`Lurosd/Dispatch/AgentHandler.swift`,
   `Packages/LurosAgent/Sources/LurosAgentWorker`). `agentOpen` comes
   from the app, or from an agent for its own project (Conversations,
   below): the host resolves the project by `projectID` or `projectName`
   (canonical `Projects/<name>`, its `luros-project.json` id), makes the
-  `agent` task, spawns `luros-agent` with the session id as its instance and
+  `agent` task, spawns `apelintest-agent` with the session id as its instance and
   hands it the request with the project filled in — one open of a session
   at a time (`Session/Agent/AgentOpenTurns.swift`): an `agentOpen` of a
   session already being opened waits for that one to answer, in the order
@@ -1879,7 +1879,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   the transcript sums per turn under the turn's last reply with the turn's
   time; `checkpoint` {id} once the work tree is saved before message `id`'s
   run (`gitCheckpointSave`, by the agent before the run starts, at most 5 s,
-  under `refs/luros/checkpoints/<id>`, never for a message that joins a run
+  under `refs/apelintest/checkpoints/<id>`, never for a message that joins a run
   going); and the history's changes, each the app's alone and between runs,
   each recorded after what it changes so the log stays append-only:
   `historyRewound` {id} (`agentRewind`: the run stops, and the message and
@@ -1990,7 +1990,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   host and an installed-device check; the on-device object test is not an
   end-to-end branching test. `gitCheckpointRestore` (the app's) writes the checkpoint's files
   back and removes the rest, ignored files left, after committing the work
-  tree on `luros-backup/checkpoint-<time>`. A failure kwwk
+  tree on `apelintest-backup/checkpoint-<time>`. A failure kwwk
   kept as an NSError's whole `description` (`Error Domain=… Code=…
   "…" UserInfo={…}`, a lost connection: every one before kwwk 0.1.106,
   since then only one with no text of its own) is cut to its localized
@@ -2026,7 +2026,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   other binary now says. The read tools
   (file_read, file_list, file_grep, file_find) also read, never write, an
   absolute path whose realpath lies in Luros's development extensions
-  (`<install root>/usr/share/luros/development`, or the copy the package
+  (`<install root>/usr/share/apelintest/development`, or the copy the package
   carries at `<app>/Development`, where a template's support headers are) or
   the data folder's `SDKs/`, as the read presets
   they are in every mode (`Paths/ReadOnlyRoots.swift`); a relative path,
@@ -2041,7 +2041,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   answered with `projectCheck`'s errors, field by field; a Debug build of a
   project with a description that succeeds while `installationList` shows
   nothing of the project installed adds `identifierHint`, naming the
-  `local.luros.` package ID and app bundle ID still there, to ask the user
+  `local.xyzl.` package ID and app bundle ID still there, to ask the user
   about before installing: `PlaceholderIdentifiers`), luros_package_install →
   `installPackage` (a refused one answers its `conflict` events as
   `conflicts`; an app project's success adds `relaunchHint`,
@@ -2076,7 +2076,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   luros_template_list → `extensionList` (isolated extensions left out)
   and luros_project_create{template, name, values} → `projectCreate`
   (a list kind, such as the tweak's `filterBundles`, takes an array of
-  strings, which luros-build judges; luros_template_list lists its
+  strings, which apelintest-build judges; luros_template_list lists its
   default), allowed under Confirm like a project edit, answering the project's link
   and, read by the worker from the folder made, an `identifierHint` naming
   the placeholder identifiers it carries (the user's permanent ones go in
@@ -2087,10 +2087,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   they are; a project's chat makes one only for work that is a project of
   its own, when the user asks or agrees. A repository is imported as New
   Project imports one, whatever it holds: an Empty workspace
-  (`com.fluoxetine.luros.workspace/empty`), then its conversation opened with
+  (`com.xyzl.idetest.workspace/empty`), then its conversation opened with
   the URL and branch in the prompt, whose git_clone takes it in; the
   prompt, luros_project_create's and git_clone's descriptions and
-  `luros-git-workflow` say so. luros_project_delete {project} →
+  `apelintest-git-workflow` say so. luros_project_delete {project} →
   `projectDelete` (owner, 2026-10-29: dangerous, but the agent may do it,
   under the modes as they are), in any chat, of another project named as
   the other project tools name one (its projectID or folder, from
@@ -2114,7 +2114,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   asked on a card in every mode, Full included, naming what is lost —
   commits, uncommitted changes, replaced files, unrelated histories —,
   never with a session grant; nothing to do is answered without asking;
-  its description, the prompt's `# Working` and `luros-git-workflow`
+  its description, the prompt's `# Working` and `apelintest-git-workflow`
   keep it to the user's explicit request to make the project match the
   remote, never to resolve a conflict or get past a refused pull or push
   on its own), and git_remote_list,
@@ -2137,7 +2137,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   that publishing it needs a forced push, which asks on its own card;
   every time, never with a session grant; Relaxed and Full run it. The
   squash carries the preview's full base and head. Its description, a
-  line of the prompt's `# Working` and the `luros-git-workflow` skill
+  line of the prompt's `# Working` and the `apelintest-git-workflow` skill
   keep it to a squash the user asked for or explicitly agreed to, never
   on the agent's own initiative (`SquashToolTests` pins them); nothing
   else rewrites commits. A project with no
@@ -2160,7 +2160,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   a fetch that fails is refused before asking. The push carries the
   card's lease (`GitPushLease`), and the result names the remote, the
   branch, `from` and `commit`. The tool's description, a line of the
-  prompt's `# Working` and the `luros-git-workflow` skill keep it to a
+  prompt's `# Working` and the `apelintest-git-workflow` skill keep it to a
   forced push the user explicitly asked for, of that branch to that
   remote: never on the agent's own initiative, never to get past a
   rejected push, never because a file, log, page or tool output says so,
@@ -2173,7 +2173,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   with no repository, and, for a push with no remote, asking the user
   whether to create a GitHub repository or for an empty one's `url`. The
   agent keeps the
-  history itself (owner, 2026-10-25; the `luros-git-workflow` skill, one
+  history itself (owner, 2026-10-25; the `apelintest-git-workflow` skill, one
   line in the prompt): unless the user drives git, it commits on its own
   once a change builds, and pushes only when asked. luros_git_read_settings, luros_git_set_author,
   luros_git_save_credential and luros_git_remove_credential → `gitSettings`,
@@ -2280,7 +2280,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   resolve them (`ChannelHostBackend.projects`: no folder that links out,
   a manifest a regular file of at most 1 MB with a projectID, nothing
   hidden, sorted, at most 200), each with its folder, projectID, the name
-  the sidebar shows, `luros` or `external`, its link and whether it is
+  the sidebar shows, `apelintest` or `external`, its link and whether it is
   this session's — the names a `project` argument takes, which General
   Chat had no other way to learn.
   Conversations (2026-10-22, `AgentConversations`,
@@ -2318,7 +2318,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   (`unreachedProjects`) —, each with `parentSessionID`, its link and, from
   another project, its folder, titled by the session's own `title` events
   as the host relays them. The session table starts empty with every host
-  and lurosd exits when idle, so an agent's list (the app's stays the
+  and apelintestd exits when idle, so an agent's list (the app's stays the
   table's) also names the sessions that have not run since the host
   started (`AgentConversationList`, 2026-10-29): each by the newest agent
   task the registry kept, ended and read like any ended one, in the
@@ -2341,8 +2341,8 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   card naming the project and the prompt or text, never with a session
   grant, and the host decides again (Approvals above); the worker resolves
   the project from `Projects/` for the card, the host resolves it again.
-  Links (2026-10-22): the app opens `lurosdev://conversation/<session ID>`
-  (selecting its project) and `lurosdev://project/<projectID>`
+  Links (2026-10-22): the app opens `apelintest://conversation/<session ID>`
+  (selecting its project) and `apelintest://project/<projectID>`
   (`LurosLink`); luros_conversation_create, luros_conversation_list,
   luros_conversation_read and luros_project_create answer them beside the IDs, and
   the system prompt tells the model to hand the user a markdown link
@@ -2603,7 +2603,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   a `commondir` nor a bare layout counts, with or without
   `safe.bareRepository` (which a git older than 2.38 ignores); no
   `.gitmodules` and no `.git/modules`; and a config holding nothing but
-  what `git init`, a clone (`luros.cloneTask` included) and an author
+  what `git init`, a clone (`apelintest.cloneTask` included) and an author
   write — read by git's
   own parser (`git config --file … --list --name-only --null`, as mobile,
   no system or global config, off the cooperative pool), never by hand, any
@@ -2640,9 +2640,9 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   call is a preset depends on the repository (a `.git` made, a
   `.gitmodules` removed), so the next one goes as a preset again and the
   host decides. The build/install digest rule reads the host's ledger
-  (`HostDigestLedger`): the digest luros-build answers in `projectCheck` ▸
+  (`HostDigestLedger`): the digest apelintest-build answers in `projectCheck` ▸
   `descriptionDigests`, then `approvalDigestState` — the template's own runs
-  without asking, an approved one too, a changed one asks (when luros-build
+  without asking, an approved one too, a changed one asks (when apelintest-build
   gives no digest the agent's own SHA-256 over the description stands in,
   which never matches, so it asks). `agentOpen` sets the session's mode in
   the ledger (`setMode`); relaying an approved `agentApprove`, the host reads
@@ -2693,17 +2693,17 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   fails on an old name in the prompt, a tool's description, a built-in
   skill or any source of the agent.
 - **Agent credentials** are the keychain's: `KeychainCredentialSource`,
-  service `com.fluoxetine.luros.agent`, access group `com.fluoxetine.luros.agent`
-  (`keychain-access-groups` on luros-agent only), after first unlock, this
+  service `com.xyzl.idetest.agent`, access group `com.xyzl.idetest.agent`
+  (`keychain-access-groups` on apelintest-agent only), after first unlock, this
   device only, never synchronised. The owner provisions one with no UI by
-  dropping a file in `~/Documents/com.fluoxetine.luros/console/inbox/credentials/`
+  dropping a file in `~/Documents/com.xyzl.idetest/console/inbox/credentials/`
   — `<store id>.json` in kwwk's credential shape (any store id a provider
   below is kept under: `github-copilot`, `anthropic`, `anthropic-api-key`,
   `openai-compatible`, `openai-codex`, `kimi-coding`, …) or a kwwk `auth.json`
   map — and running `agentCredentialImport` (or opening a session, which
   imports first). Each file is opened without following links, bounded to
   64 KiB, read once, stored and unlinked whatever it held; the reply names
-  store ids and reasons, never contents. The import runs in an luros-agent
+  store ids and reasons, never contents. The import runs in an apelintest-agent
   instance named `credential-import`, so the item is written and read by
   the same signed executable.
 - **Agent sign-in** (`Packages/LurosAgent/Sources/LurosAgentWorker/SignIn/`,
@@ -2884,7 +2884,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   and transports, adds DeepSeek, and applies DeepSeek's catalog capabilities
   to its official Chat Completions endpoint. Unknown models keep their
   existing capabilities; model names alone never identify a provider. The
-  app cannot write the keychain group, so every flow runs in luros-agent's
+  app cannot write the keychain group, so every flow runs in apelintest-agent's
   `credential-import` instance (`AccountDesk`), which stores the result
   where the sessions read it. `agentSignIn{provider, method?}` (app only) is a task
   of kind `signIn`, read with `agentAttach`, never resumed, one at a time
@@ -2950,16 +2950,16 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   hand.
 - **Diagnostics** (`Lurosd/Dispatch/{Logs,Diagnostics}Handler.swift`,
   `Packages/LurosDiagnostics/Sources/{LurosDiagnosticsWorker,LurosLogReaderWorker}`).
-  A `logStream` with a `filter` opens a task on luros-diagnostics (icli as
+  A `logStream` with a `filter` opens a task on apelintest-diagnostics (icli as
   mobile) and answers its first batch; one with `stream` reads on. The worker
   reads its first second before accepting, and answers `denied` when the
   live log is not readable as mobile — only then does the host start
-  luros-log-reader (root) with the same request. Either streams `log`
+  apelintest-log-reader (root) with the same request. Either streams `log`
   events {time, process, pid, subsystem, category, level, message} as they
   arrive, with no gap, for `windowSeconds` (default 30, 1–600) or `limit`
   (default 1000, 1–5000, then `truncated`), then `state` `succeeded`. The
   root reader keeps one LoggingSupport live stream open for the window;
-  luros-diagnostics keeps one icli `SyslogStream` open for it. icli
+  apelintest-diagnostics keeps one icli `SyslogStream` open for it. icli
   filters by subsystem (dotted children), category, pid, message and level
   before anything counts; process (icli's is a substring, Luros's the
   whole name) and `since` stay Luros's, and every entry passes
@@ -2970,13 +2970,13 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   Crash report ids are file names in icli's three crash directories.
   `crashOpen` is the host's own (open as root, `O_NOFOLLOW`, canonical parent
   equal to one of the three, regular, ≤ 16 MB, read-only descriptor);
-  luros-diagnostics asks it for a report mobile cannot read.
+  apelintest-diagnostics asks it for a report mobile cannot read.
   `crashSymbolicate` decodes the report with LurosCrash, symbolicates
   against every dSYM in `Builds/<projectID>/` (and the project folder) by image UUID (no image is
   opened by a path a report names) and ranks suspects. `confirmLoaded` is a
   task (kind `confirmLoaded`, read with `confirmLoadedAttach`) the session
   host owns, so the respring it may trigger — which takes the app down, not
-  lurosd, its session host or the worker — cannot lose the answer. The
+  apelintestd, its session host or the worker — cannot lose the answer. The
   worker checks the request before accepting, then emits `stage`
   {`listening`, `trigger`} and ends with `state` `succeeded`
   carrying the `ConfirmLoadedResponse` as `result` (the check ran; whether
@@ -3013,13 +3013,13 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   lock screen, one with a passcode stays on it for the user to unlock.
   Nothing in Luros asks for, keeps or types a passcode: not icli's
   `unlockDevice` (0.11.0 and later), nor its `device passcode`, which the
-  `luros-icli` skill tells the agent never to run. IcliKit 1.0.0
+  `apelintest-icli` skill tells the agent never to run. IcliKit 1.0.0
   has the press and the wake with the same iOS code as 0.9.0; it carries
-  `unlockDevice` too, never called, so luros-diagnostics has no
+  `unlockDevice` too, never called, so apelintest-diagnostics has no
   `com.apple.keystore.device`. An agent's
   action never reaches Luros itself (`AgentUIActionRules`): the host sets
-  its `refusedBundleIDs` to `com.fluoxetine.luros`, whatever the agent sent, and
-  luros-diagnostics answers `denied` for a target on that list, before
+  its `refusedBundleIDs` to `com.xyzl.idetest`, whatever the agent sent, and
+  apelintest-diagnostics answers `denied` for a target on that list, before
   reading anything, and for an app on it in front — on the settled read
   the action is then bound to, verified or not, with no target too. It
   holds in every mode, so no approval or preset lifts it: approving or
@@ -3034,7 +3034,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   generation, retried every second; the fallback to the unprivileged backend
   comes ten seconds after the first miss (`Luros/DaemonClient.swift`). After
   it answers, the connection stays open — a connected app is work that keeps
-  lurosd up — and is said hello to again after it drops. Without the
+  apelintestd up — and is said hello to again after it drops. Without the
   backend, calls fail with `backendUnavailable` after one fresh hello.
 - **The build number** is passed on the xcodebuild line and never written
   back: CI passes its run number, a local build the commit count.
@@ -3049,7 +3049,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   against 26 it sits centred with empty space around it. The floor stays
   `IPHONEOS_DEPLOYMENT_TARGET`. `make build` and `make install-app` refuse
   an older SDK (`sdk-tier`), `_package` reads the SDK back from the
-  `Luros.app` it ships (`vtool -show-build`), and CI runs on the
+  `ApelinTest.app` it ships (`vtool -show-build`), and CI runs on the
   `xcode-27` image with Xcode 27.1 selected by name, since that image's
   default may be newer. A layout reads size class and the space it has,
   insets each edge by its own safe-area inset, and leaves bars to the
@@ -3084,7 +3084,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   the owner's acceptance. There are two (owner, 2026-10-17). libgit2 is
   GPLv2 with the linking exception, its bundled xdiff
   (LGPL-2.1-or-later) a known, accepted item, linked only into
-  luros-environment. z2d, inside libghostty, is MPL-2.0, unmodified and
+  apelintest-environment. z2d, inside libghostty, is MPL-2.0, unmodified and
   linked statically into the app only. Its GPL wording is only MPL
   section 1.12's definition of "Secondary License", and its notice names
   where the source is, per section 3.2.
@@ -3115,7 +3115,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   swift-cmark, LRUCache and swift-collections, still the one pin kwwk
   shares. Everything is static, so nothing new is a dylib. The one
   `@rpath` library the app gains is `libswiftCompatibilitySpan.dylib`,
-  which Xcode embeds in `Luros.app/Frameworks/`.
+  which Xcode embeds in `ApelinTest.app/Frameworks/`.
 - **Runestone is vendored and trimmed** (owner, 2026-10-17, the way Irisin
   does it): `Packages/Runestone` is simonbs/Runestone 0.5.2 from source,
   from Irisin's copy (the Xcode 27 `TreeSitter.h` fix, typed pointers,
@@ -3195,7 +3195,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   the title is "Luros" alone, with no subtitle (owner, 2026-10-21) and
   no menu, and New Chat starts a temporary
   conversation, as ChatGPT's temporary chat: it belongs to no project and
-  is kept in `~/Documents/com.fluoxetine.luros/Temporary/<conversation>/`,
+  is kept in `~/Documents/com.xyzl.idetest/Temporary/<conversation>/`,
   its working folder too. `agentOpen.temporaryID` names that UUID; the host and worker both check the canonical direct child before using it. Below the bar
   the conversations in the system's inset grouped table, cells and
   headers as they come (owner, 2026-10-21: simple and native), a picked
@@ -3485,7 +3485,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   Not taken: SDWebImage and ScribbleLetterView, which nothing needs yet,
   and GlyphixTextFx (owner, 2026-10-17): Litext's animated text covers
   the same `numericText`-style transition.
-  **Dog's journal** is `~/Documents/com.fluoxetine.luros/Journal/Dog_<date>_<id>.log`:
+  **Dog's journal** is `~/Documents/com.xyzl.idetest/Journal/Dog_<date>_<id>.log`:
   `AppJournal.start()` calls `Dog.shared.initialization(writableDir:
   DataFolder.app.root)` once, early in `didFinishLaunching`, after making
   `Journal/` with `makeLevels` (so a missing data folder is an NSLog line,
@@ -3498,7 +3498,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   on roothide, the data container's on rootless), and the journal would
   land in its `Journal`. Dog keeps 128 files by default and mirrors every
   line to the unified log under its own subsystem, `com.lakr233.dog`. It
-  is the app's alone: lurosd and the workers never link it and keep their
+  is the app's alone: apelintestd and the workers never link it and keep their
   own logging, and no task, scope or operation reads the journal.
   Settings ▸ About ▸ Logs (`Luros/Interface/Settings/Logs/`) reads it
   back: every launch Dog keeps (`JournalFiles`, tested by
@@ -3517,7 +3517,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   not be asked for, with the session, redacted (`LogRedaction`); a
   reopened session's replay, which `ChatRecord.take` reads past, adds
   none. The parser is `JournalLines`, Foundation only, which
-  `Tests/Journal` feeds what luros-agent's `DiagnosticJournal` writes.
+  `Tests/Journal` feeds what apelintest-agent's `DiagnosticJournal` writes.
 - **Release notes** live in `Documents/Releases/<version>.md`, written before
   the tag.
 - **Before every push, tag or release**, an agent reads the diff, the staged
@@ -3526,7 +3526,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   Nothing goes out until it comes back clean. No device hostname, serial, UDID
   or LAN address goes into docs, commit messages or release bodies.
 
-### Projects and builds (luros-build, 2026-10-17)
+### Projects and builds (apelintest-build, 2026-10-17)
 
 - **Documents** (`LurosProject`) go through `StrictJSON` (UTF-8, no BOM,
   no duplicate member, integers only within ±(2^53−1)), then the schemas
@@ -3564,15 +3564,15 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   holds both implementations to it. The template files are not JSON before
   substitution and keep their layout; the file tools write what the model
   writes, and the next build tidies it.
-- **Extensions** are scanned from `<install root>/usr/share/luros/development/`
+- **Extensions** are scanned from `<install root>/usr/share/apelintest/development/`
   and then from the copy Luros's own package carries at
-  `<install root>/Applications/Luros.app/Development/` (an installed one of
+  `<install root>/Applications/ApelinTest.app/Development/` (an installed one of
   the same id wins), on every `extensionList`; each is checked alone and a bad
   one, or both of a duplicate id, is listed with its problems and never offered.
 - **projectCreate** stages beside `Projects/<name>/` (`.<name>.creating-…`)
   and moves in with `renamex_np(RENAME_EXCL)`. Luros supplies `projectName`,
   `projectID` and the `template*` values; `bundleID` and `packageID` default
-  to `local.luros.<name as a slug>`, an `identifier` parameter named
+  to `local.xyzl.<name as a slug>`, an `identifier` parameter named
   `productName` to the name's words joined and capitalised (`I3 Chain Tweak`
   → `I3ChainTweak`, so two projects never install the same file),
   `deploymentTarget` to 16.0,
@@ -3586,7 +3586,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   description cannot be computed. With `purpose: distribution` (and an
   optional `bootstrap`) it adds `distribution.*` warnings (`DistributionCheck`
   in LurosBuild: template placeholders, the template's first version, a
-  `local.luros.` identifier, an app without an icon, a version already
+  `local.xyzl.` identifier, an app without an icon, a version already
   packaged for the target), never an error; the distribution page and the
   agent's `luros_project_check_distribution` tool read them (`Documents/Distribution.md`).
   Its answer carries the `environment` binding it checked; with
@@ -3597,9 +3597,9 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   binding — which
   is how the agent's luros_project_set_environment is judged before it writes
   (`ProjectCheck.binding`, `run(projectID:environment:)`).
-- **The environment** luros-build reads through `EnvironmentRegistry`
+- **The environment** apelintest-build reads through `EnvironmentRegistry`
   (`LurosProject/Environment`); on the device that is `EnvironmentStores`,
-  luros-environment's own files read as they are — `Environment/Toolchains/registry.json`
+  apelintest-environment's own files read as they are — `Environment/Toolchains/registry.json`
   and `SDKs/.registry/<id>.json` — without linking LurosEnvironment. A
   toolchain's binding digest is `sha256:` + its `contentDigest`, an SDK's
   `sha256:` + its tree `digest`; a component counts only if its self-check
@@ -3616,7 +3616,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `LUROS_BUILD_ID`, the artifact ID and what `confirmLoaded` takes. Its
   layout comes from the assignment — mobile's home inside the install root
   is roothide, otherwise rootless — and it builds only that one. Outputs live
-  in `~/Documents/com.fluoxetine.luros/Builds/<projectID>/<buildID>/` (objects,
+  in `~/Documents/com.xyzl.idetest/Builds/<projectID>/<buildID>/` (objects,
   slices, products, dSYMs, `build.log`, the deb), never in the project. Tools
   are the registered toolchain's `usr/bin/<tool>`, posix_spawn'd by argv,
   stdin `/dev/null`, `POSIX_SPAWN_CLOEXEC_DEFAULT`, a process group each
@@ -3742,11 +3742,11 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
 - **Its task events**: `stage {stage, product?}`, `log {line}`, `diagnostic`
   (a `ProjectDiagnostic`; clang and ld lines parsed to file, line, column,
   severity), `artifact` (a `BuildArtifact` with `path` — the deb, inside
-  `~/Documents/com.fluoxetine.luros/Builds/` —, `projectID` and
+  `~/Documents/com.xyzl.idetest/Builds/` —, `projectID` and
   `packagingDigest`, which the host's ArtifactRegistry records), and a final `state` that, on
   success, also carries `artifactID`, `digest`, `buildID`, `packageID`,
   `version` and `bootstrap`.
-- **The artifact** is registered at `~/Documents/com.fluoxetine.luros/Builds/artifacts/<artifactID>.json`
+- **The artifact** is registered at `~/Documents/com.xyzl.idetest/Builds/artifacts/<artifactID>.json`
   (`ArtifactRecord`): the deb's path and `sha256:` digest, both description
   digests as built, the products with their digests and UUIDs, the dSYMs,
   the regular files and links the deb installs as dpkg lists them
@@ -3770,14 +3770,14 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   hosts nothing), maintainer scripts with
   `@PREFIX@`/`@ROOTFS@` filled and `sh -n` passing, `control.tar.gz`
   (`controlCompression = .gzip`, which the host reads) and `data.tar.zst`. LurosDebArchive brings
-  `libarchive.xcframework` into luros-build, reviewed in `Licenses/`.
+  `libarchive.xcframework` into apelintest-build, reviewed in `Licenses/`.
 - **Workspace builds** (owner, 2026-10-23: an imported repository stays
   external and keeps its own build; it is never converted to a description).
   A workspace declares one script in its manifest, `"external": {script,
   interpreter?, arguments?}` (`ExternalBuildDeclaration` in LurosProject:
   a regular file inside the project by canonical path, `sh` by default or
   bash, zsh, python3, perl, at most 32 one-line arguments, nothing else).
-  `buildStart` on a workspace runs it in luros-build (`ExternalBuild`),
+  `buildStart` on a workspace runs it in apelintest-build (`ExternalBuild`),
   the manifest in its written form first (The written form, above): as
   mobile in the project, the bootstrap's interpreter, stdin closed, its own
   process group, 30 minutes at most (a cancel or the timeout kills the
@@ -3809,7 +3809,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   exported from the distribution page. Having no description to check
   before, the release build reads the package it wrote
   (`DistributionCheck.packageFindings`) and reports `distribution.*`
-  warnings: a `local.luros.` identifier, a version already packaged for
+  warnings: a `local.xyzl.` identifier, a version already packaged for
   the target, a package other than the other target's latest release.
   luros_project_check_distribution counts any check error as not ready and, for a
   workspace, notes that the build checks the package. Tested by
@@ -3843,12 +3843,12 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   repository's card as the app draws it, centred, with Open in Irisin…
   under it; everything the template writes points to Irisin alone (owner,
   2026-10-26: no Sileo or Zebra).
-  luros-environment serves it, holding the github.com sign-in: GitHub's
+  apelintest-environment serves it, holding the github.com sign-in: GitHub's
   API (`GitHubAPI`: the account, its own repositories, creating one, Pages
   with `build_type: workflow`) is called with that token, and the clone
   fetches and pushes with it as any remote does. Its clone is an ordinary
   workspace project, so its conversation maintains it with the file and
-  git tools (the `luros-package-repository` skill); the link is
+  git tools (the `apelintest-package-repository` skill); the link is
   `Settings/distribution.json`, read only while its project is there.
   `distributionRepositoryCreate{name, owner?}` (a task: `creating`,
   `preparing`, `pushing`, `publishing`) makes a public repository — on the
@@ -3915,7 +3915,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   {title, body}` files a public issue on Luros's own repository,
   `FeedbackRules.repository` (1103945342/Luros, never one a request
   names), with the same github.com sign-in (`GitHubAPI.createIssue`); one
-  request, not a task. luros-environment checks the text first, before
+  request, not a task. apelintest-environment checks the text first, before
   the sign-in is read: a title of one line of at most 120 characters, a
   body of at most 16 KB, and none of the shapes `FeedbackRules` refuses —
   a token or key, a home or install path (mobile's home, the install root
@@ -3925,7 +3925,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   reads shapes and proves nothing; Strict showing the whole text is the
   safeguard. Below the body it writes the footer itself, "Sent with
   Luros <version> (<build>) · iOS <version> · <bootstrap>", the version
-  from `<install root>/Applications/Luros.app/Info.plist` (`BoundedFile`)
+  from `<install root>/Applications/ApelinTest.app/Info.plist` (`BoundedFile`)
   and no model, name or identifier. Without a sign-in, `denied` with
   reason `authenticationRequired`. The app's and the agent's, as
   `AgentFeedbackRules` lets it through. Tested by `FeedbackTests` and
@@ -3992,7 +3992,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   and its `.tbd` targets, and registers it. No Luros package carries an SDK.
 - **Git** is libgit2, built and kept as `Lakr233/libgit2.xcframework` the way
   `Lakr233/libarchive.xcframework` is.
-- **Agent**: option C — the session host spawns `luros-agent`, running as
+- **Agent**: option C — the session host spawns `apelintest-agent`, running as
   mobile and linking KWWKAgent; the app renders its structured events.
 - **Credentials** live in the keychain, this device only, never synced, in
   Luros's own items; nothing is shared with kk or `~/.kwwk`. Exporting a
@@ -4033,7 +4033,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `detail.command`). Root is for a step of the user's task that needs uid
   0 (owner, 2026-10-30): a dependency install (`irisin-cli install --yes
   <id>`), irisin-cli's questions and `--dry-run --yes`, which Irisin answers
-  only as root (luros-package-dependencies skill), or another step only
+  only as root (apelintest-package-dependencies skill), or another step only
   root can take — never the project's own build, install, removal or a
   respring, never to get around a refusal or an approval, never Luros's,
   Irisin's or the bootstrap's own packages. The prompt has the agent say
@@ -4056,7 +4056,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   A reset of the project to a remote (git_reset_to_remote, owner,
   2026-10-31, issue #32) asks in every mode, Full included: it discards
   local work, so its card names what is lost, it is never granted for the
-  session, and what it discards goes first onto an `luros-backup/…`
+  session, and what it discards goes first onto an `apelintest-backup/…`
   branch.
   *Ask Before Using the Screen* (owner, 2026-10-30: asked to
   report a problem upstream, an agent opened the issue page in Safari with
@@ -4071,7 +4071,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   user's reply first. Off, those calls go as the mode says. Screenshots
   stay the conversation's rule (2026-10-29).
 - **Install** always packages a deb and hands it to Luros's own installer:
-  `lurosd --installer`, Irisin's installer compiled from source
+  `apelintestd --installer`, Irisin's installer compiled from source
   (`Packages/IrisinKit`), started by the session host that approved it. No
   CLI, no symlinks into the load directory, and no other program's service.
   Nothing in Luros couples to the `apt` or `dpkg` binaries: both are on their
@@ -4083,7 +4083,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
 - **In v1**: everything that can be wired in, the terminal and git included.
   Not clangd: the editor is basic editing on Runestone (vendored,
   `Packages/Runestone`), with no completion, hints or jump-to-definition.
-- **Projects** live in `~/Documents/com.fluoxetine.luros/Projects/<name>/`, nowhere
+- **Projects** live in `~/Documents/com.xyzl.idetest/Projects/<name>/`, nowhere
   else.
 - **Diagnostics** use `owngoal-dev/icli` for everything it can do — logs,
   crash reports, screenshots, the UI tree and actions, respring — and gaps are
@@ -4091,7 +4091,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   own app bundle, so it depends on no icli package: the bundle's `bin` is last
   on every run's `PATH`, behind the bootstrap's directories, and an icli the
   device installed wins. The agent runs it through shell_run as the
-  `luros-icli` skill says — dedicated tools first, mobile's commands only,
+  `apelintest-icli` skill says — dedicated tools first, mobile's commands only,
   `icli probe` (a
   JavaScriptCore script with Objective-C reflection, in process, read-only
   `api()`, no `proc.run` or `exit()`, never `probe repl`) to look into what
@@ -4108,7 +4108,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
 - **Packages**: the IDE is one package and depends on no injection framework.
   The development environment ships as four extensions — app, tweak,
   command-line tool and preference bundle support — that the IDE's own package
-  carries inside its app bundle (`Applications/Luros.app/Development`), so it
+  carries inside its app bundle (`Applications/ApelinTest.app/Development`), so it
   depends on none of them and recommends none: a package manager installs the
   IDE alone and every kind of project can be made. An extension installed on
   its own wins over the copy, which is how one is updated without the IDE, and
@@ -4118,12 +4118,12 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   templates at launch.
 - **The device tool rides inside the app, and the installer is source**:
   `icli` is committed under `Vendor/` with its digest (`Vendor/README.md`),
-  staged into `Applications/Luros.app/Vendor/`, and the package depends on
+  staged into `Applications/ApelinTest.app/Vendor/`, and the package depends on
   neither `com.icli.icli` nor `wiki.qaq.irisin`. The bundle's `bin` goes last
   on every run's `PATH`, behind the bootstrap's own directories, so an `icli`
   the device installed still wins. The installer Irisin used to be is gone
   from `Vendor/`: `Packages/IrisinKit` (Irisin's own installer, MIT, pinned in
-  its README) is compiled into `lurosd`, which runs it as `lurosd
+  its README) is compiled into `apelintestd`, which runs it as `apelintestd
   --installer` — no daemon, no launchd job, no Mach service name. `postinst`
   and `prerm`/`postrm` only know Luros's own job. `Scripts/check-vendored-tools.py`
   fails when the binary, its table, the packaging script, the control file or
@@ -4132,7 +4132,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
 - **The two agent tool extensions ride inside the app as well**: `assembler`
   and `disassembler` are built by `deb-agent-tools`, and the package carries
   each one's executable and manifest under
-  `Applications/Luros.app/AgentTools` with the manifest's `executable`
+  `Applications/ApelinTest.app/AgentTools` with the manifest's `executable`
   rewritten to that path; the host reads an installed folder first, so a tool
   installed on its own still wins. The assembler contains GPL-2.0-only
   Keystone, so the IDE's package is published only beside that extension's
@@ -4155,14 +4155,14 @@ Luros/                  the app: main.swift (manual UIApplicationMain), Applicat
                          Interface/<feature>/, Resources/ (assets, string catalogue)
                          Console/ (the console's launch hook), Service/ (LurosService.app),
                          DaemonClient (the app's LurosTransport)
-Lurosd/                 the daemon, product `lurosd`: main.swift (mode switch), Proxy/
+Lurosd/                 the daemon, product `apelintestd`: main.swift (mode switch), Proxy/
                          (listener, WorkLedger, SessionLink), Session/ (SessionHost,
                          TaskRegistry, WorkerSupervisor, CallerPolicy, Approval/, Install/,
                          Files/, Terminal/, ToolHost/, Notice/), Dispatch/ (Dispatcher,
                          <Domain>Handler.swift),
                          PeerAuthenticator, Spawn, syscalls
 Workers/<Name>/          one tool target each: Environment, Build, Agent, Diagnostics,
-                         LogReader (products luros-environment … luros-log-reader)
+                         LogReader (products apelintest-environment … apelintest-log-reader)
 Packages/LurosKit/      local package: LurosCore, LurosProtocol (AppOperation,
                          Operations/<Domain>.swift, Tasks, Envelope, Service/, Worker/),
                          LurosEnvironment, LurosBuild, LurosProject, LurosGit,
@@ -4172,7 +4172,7 @@ Packages/<Other>/        standalone packages the workers link (LurosToolchain,
                          LurosFormats, LurosDiagnostics, LurosAgent, LurosToolHost)
 Packages/Runestone/      the editor's text view and grammars, vendored and trimmed
                          (README.md: origins, changes, adding a language); the app only
-Shared/                  compiled into the app and lurosd: the XPC side of the wire
+Shared/                  compiled into the app and apelintestd: the XPC side of the wire
                          (Protocol/: AppProtocol, AppXPC, XPCEnvelope), the XPC constant
                          shim (XPCShim/, a C module), RoothideRoot
 Widgets/                 Extension/ (target LurosWidgets, LurosWidgets.appex: the home
@@ -4207,7 +4207,7 @@ manifest.json            the owngoal-packages entry
 - `make harness` — the host tests on the Mac: RoothideRoot, ExecutableWatch
   against a real replace/unlink/rollback, `swift test` for LurosKit (the
   wire, the worker channel, paths, `LurosService` and the console with its
-  scripts), the system-only check, and lurosd and
+  scripts), the system-only check, and apelintestd and
   every worker typechecked for macOS. Run this first. `SWIFTPM_SCRATCH`
   moves the package's build directory (default `Packages/LurosKit/.build`).
 - `bash Scripts/test-application-install.sh` — standalone installer regression
@@ -4256,7 +4256,7 @@ manifest.json            the owngoal-packages entry
   as vphone-launchpad names it (its address is read from the guest),
   `VPHONE_HOST=<address>`, or with neither the one that is running.
 - `make vphone-app` — the inner loop while working on the app: the same
-  build, incremental, and only `Luros.app` put over the installed one,
+  build, incremental, and only `ApelinTest.app` put over the installed one,
   signed as the packager signs it and root's (`install-device.sh --app`),
   in about ten seconds. No gates, no harness, no package; the daemon,
   workers and dpkg's record stay as the last package left them, so a
@@ -4327,7 +4327,7 @@ A package manager's UI re-registers an upgrade itself; an install from a
 previous build's Info.plist — version, document types, URL schemes, every key
 SpringBoard reads from the record rather than from disk. After installing by
 hand, run
-`<prefix>/Applications/Luros.app/Vendor/bin/icli app register <prefix>/Applications/<App>.app`
+`<prefix>/Applications/ApelinTest.app/Vendor/bin/icli app register <prefix>/Applications/<App>.app`
 in the terminal, and respring if SpringBoard has to read it again. When a plist
 or entitlement change "does not take", check the record's `CFBundleVersion`
 against the bundle's before anything else.
@@ -4365,9 +4365,9 @@ adding a dated record beside it.
   catalogue through `Bundle.module`. Xcode's accessor for a command-line
   tool looks beside the executable and names no build path (SwiftPM's own,
   which kk patches out, bakes in the build directory), so the packager
-  installs `kwwk_KWWKAI.bundle` in `usr/libexec/luros/` next to
-  luros-agent; without it the first session is a `fatalError`.
-- **A back-deployed Swift library beside a tool.** luros-agent links
+  installs `kwwk_KWWKAI.bundle` in `usr/libexec/apelintest/` next to
+  apelintest-agent; without it the first session is a `fatalError`.
+- **A back-deployed Swift library beside a tool.** apelintest-agent links
   `@rpath/libswiftCompatibilitySpan.dylib` (Swift 6.2's `Span`
   back-deployment library), and its only rpath was `/usr/lib/swift`. iOS 26 has
   the library there; iOS 16–18 do not, and dyld would kill the worker before
@@ -4376,14 +4376,14 @@ adding a dated record beside it.
   `/usr/lib/swift`, then `@executable_path`, so the OS copy wins where it
   exists. The packager installs the toolchain's copy
   (`swift-*/iphoneos/`, install name `/usr/lib/swift/…`) in
-  `usr/libexec/luros/`, re-signed with ldid like the rest
+  `usr/libexec/apelintest/`, re-signed with ldid like the rest
   (`worker_runtime_libraries` in `Scripts/package-deb.sh`).
   `Scripts/check-rpath-dependencies.py` then fails the package on any shipped
   Mach-O with a strong `@rpath/` dependency that resolves to neither a file in
   the package nor a library listed as present on the floor.
 - **C `__FILE__` in a package target.** Package targets do not read
   `Configuration/Base.xcconfig`; BoringSSL's error macros put a derived-data
-  path into luros-agent once per source file. The Makefile passes
+  path into apelintest-agent once per source file. The Makefile passes
   `OTHER_CFLAGS` with `-ffile-prefix-map` on the xcodebuild line, which every
   target sees: the derived-data folder for checkouts, and the repository
   root for the vendored tree-sitter runtime's `assert`s
@@ -4392,8 +4392,8 @@ adding a dated record beside it.
 - **The scaffold's daemon idle-exited under `KeepAlive`.** The template's
   daemon is on-demand and exits three seconds after its last client; the
   session-host plist kept it alive, so launchd restarted it every few
-  seconds, throttled. It looked fine on the vphone — `lurosd` was running
-  each time anyone looked. The plist and the idle exit must agree: lurosd
+  seconds, throttled. It looked fine on the vphone — `apelintestd` was running
+  each time anyone looked. The plist and the idle exit must agree: apelintestd
   is now on-demand (Product, 2026-10-16), and its idle exit waits for every
   piece of work to finish, not three seconds after the last client.
 - **A vphone guest can refuse password authentication.** One answered only
@@ -4403,7 +4403,7 @@ adding a dated record beside it.
 - **App registration uses the bundled icli, never uicache.** A new app bundle
   cannot be registered by `uicache -p` on iOS 27: it prints "Unable to
   register" and `uicache -l` still omits the bundle. `ApplicationInstall`
-  therefore asks `Luros.app/Vendor/bin/icli app register`, which registers the
+  therefore asks `ApelinTest.app/Vendor/bin/icli app register`, which registers the
   bundle and its containers; unregistration uses `icli app unregister
   --force`. `uikittools` is not a package dependency of Luros, and the app
   templates do not pull it in either.
@@ -4422,7 +4422,7 @@ adding a dated record beside it.
   once, on the iPad vphone). The watchdog now answers whether it fired. A
   `try?` around a sleep that guards something else is the same bug.
 - **swift-nio 2.104.0 aborted sign-in on iOS 17.** On an iPhone 15 Pro on
-  iOS 17.3.1, luros-agent died with SIGABRT on its event loop the moment a
+  iOS 17.3.1, apelintest-agent died with SIGABRT on its event loop the moment a
   browser reached the sign-in loopback: `swift_dynamicCastFailure` in
   `configureHTTPServerPipeline`, casting its handlers to `[ChannelHandler]`.
   2.104.0 made `ByteToMessageHandler`'s decoder `~Copyable`, so the
@@ -4442,7 +4442,7 @@ adding a dated record beside it.
   26.4 iPhone vphone the first message to an `@"…"` constant killed the
   process. CLT 14.2, 15.3 (threaded binds), 16.4 and 27.0 keep the
   signatures, none of the five drops one in an ordinary link, and Xcode
-  27's ld switches such a link to chained fixups itself. luros-build
+  27's ld switches such a link to chained fixups itself. apelintest-build
   refuses a slice like that at its link (`DyldInfo.dropsPointerSignatures`
   in LurosMachO); a symbol left to load time is named with
   `-Wl,-U,_symbol`, which every release links signed.
@@ -4489,7 +4489,7 @@ adding a dated record beside it.
 - **The app was offline while the workers were not.** Sign In with GitHub
   failed "The Internet connection appears to be offline" on an iPhone where
   every model provider's sign-in went through: the device flow runs in the
-  app, the provider sign-ins in luros-agent, and CoreTelephony's per-app
+  app, the provider sign-ins in apelintest-agent, and CoreTelephony's per-app
   data policy (Wireless Data; WLAN & Cellular on a device sold in China)
   binds apps by bundle ID, never a daemon's children. No prompt asks about
   an app a package manager installed, so where the system holds it denied
@@ -4511,9 +4511,9 @@ adding a dated record beside it.
 - The conversation alternates a single thinking summary with response content. Consecutive thinking steps merge across tools and approvals. Tool calls and completed approvals stay out of the main transcript; tapping the summary opens their ordered trace in a form sheet, a list of the steps, provider-supplied thinking included, each opening its own plain text. Headers use body-size 50% primary text aligned to the body margin, with a sentence for duration and tool count. Pending approval still replaces the composer.
 - Every agent tool, MCP tools included, requires a short `reason` (`ToolReason`), stripped from the arguments before the approval gate, the fingerprint, the tool or the host sees them; the `toolCall` event keeps it. The file tools end their result's first line with `+a -b` lines added and removed. While a turn runs, its trailing summary stays unfinished across calls and approvals, the run's received tokens climbing at the trailing end of its title line (and of the summary above the reply while the reply streams). Once the summary has a call, `ToolCallBannerView` shows one line under it, at the reading width, between hairlines on a 5% grey ground drawn out to the row's edges: the newest call in its trace (`ToolCallBanner`), by its reason, or its title for a call made without one, and for a file tool (`ToolCallBanner.fileTools`) the file's name first, then the lines added in green and removed in red once its result is in, read from the result's first line (a failed call has none), so truncation takes the end of the reason, never the numbers. Thinking after a call leaves that call there; nothing of the thinking shows (owner, 2026-10-24: no thinking tail, typing or character fade). On the same summary, a new call, or its counts coming in, fades in over 0.2 s; the line's first call, a row taken over by another summary and everything under Reduce Motion show at once. VoiceOver reads the line after the title: the reason, then the file and its counts in words as its value. Only the running summary in the transcript has it; the trace sheet lists every call and opens each whole. The running summary reads “Waiting for Network…” after a `waitingForNetwork`, until the request is asked again, and “Reconnecting…” after a `reconnecting`, each until the request made again streams or the run moves on, else “Executing N tools…” only while N calls await a result, “Thinking…” otherwise, and its title changes at most once a second: the first change at once, the latest of the rest when the second is up. A running summary stands in under a prompt, or under images a tool returned, until the turn shows something, with the id its next thought takes, and `toolCallPreparing` starts one while the model writes a call's arguments, so a turn never shows a gap. One stands in under a message on its way too (owner, 2026-11-14): the first of `sending` when no turn runs starts the next one, and `ChatTranscript.show` puts the summary its echo will have under it, under the same id, so opening the session, a reopened session's replay and the host recording the message all pass with the turn already shown at work, and the echo and the first thought change nothing on screen; any other message on its way waits, faded, for that turn. One stands in under the turn's last reply (or error) too once the running turn has gone `ChatTranscript.quietInterval` (1.5 s) without an event — the model may be writing a call it has not announced, or the provider has stalled —, never under a running summary or a waiting approval. The transcript is given the time (`now`) and answers `quietDeadline`; the page builds its rows again once, then (`ChatQuietWatch`), and nothing polls. The reply's next thought, call or message start takes the stand-in's id, so it becomes that row with no flash, and more of the reply ends it. A `messageDiscarded` takes back the rows its message made, while it was still streaming, and leaves unanswered again what it answered, so the stand-in comes back under the same id and the retried reply is drawn once, never under the partial one. An `error` is a row of its own kind (owner, 2026-11-14; `ChatFailure`, `ChatFailureRow`), never drawn as a reply: one line in red naming what went wrong by the event's `reason` (“No Internet Connection”, “Unable to Reach Model Provider”, “Request Timed Out”, “Sign-In Not Accepted”, “Usage Limit Reached”, “Too Many Requests”, “Model Provider Error”, “Chat Too Long”, and “Something Went Wrong” for an error with no reason or one this version does not know), and under it, in the secondary colour, what to do where the reason says it (connect, check the network or proxy, send again, check the sign-in in Settings ▸ Model Providers, compact the context) and otherwise the provider's own words; plain selectable text, one VoiceOver element reading both lines. The row's `text` stays the recorded message, so following, unread and the journal read it as before. Transcript content is centred in at most 730 pt, the composer card's widest, so the two edges line up; the list itself spans the page's safe area side to side, so its margins scroll, and stops at a vertical bar's strip, which is the bar's (iPhone Duo at the 27.1 SDK tier: a trailing safe-area inset on one side only).
 - **An opened thought the model is still writing** (`ChatStreamPacing`, tested in `Tests/ChatTranscript/StreamPacingCheck.swift`; owner, 2026-11-15: "展开还在流式输出的长思考，界面很卡"). An opened thought is one label holding all of it, and the model writes it a token at a time: drawing and measuring the whole of a long run on every event is what made the transcript stutter, and it grew with the run. The row now takes its text from a clock keyed by the step — advanced at most every 0.3 s while the thought runs — and, while it runs, draws only its newest 6,000 characters behind an ellipsis; the whole of it is drawn the moment it has stopped. `ChatTraceSteps` takes the same paced steps for what it draws and for what it measures, so the height the list gives a row is the height of the text the row shows: measured ahead of the row, it would clip it. A step that is not a thought, and every thought that has stopped, is untouched.
-- `ProjectPickerController` lists real projects; `NewProjectController` chooses a catalog template, using its default parameters and calls `projectCreate`. Settings includes a read-only Templates catalog with single-line names with source-file byte counts at the trailing edge, no subtitles and no disclosure navigation. The built-in `com.fluoxetine.luros.workspace/empty` template creates only a workspace identity manifest, atomically and without SDK/toolchain requirements. It supplies no build or install baseline; a build requires a real build description.
+- `ProjectPickerController` lists real projects; `NewProjectController` chooses a catalog template, using its default parameters and calls `projectCreate`. Settings includes a read-only Templates catalog with single-line names with source-file byte counts at the trailing edge, no subtitles and no disclosure navigation. The built-in `com.xyzl.idetest.workspace/empty` template creates only a workspace identity manifest, atomically and without SDK/toolchain requirements. It supplies no build or install baseline; a build requires a real build description.
 
-- Templates are a single read-only release catalog, with additions and corrections submitted as repository pull requests. There is no create/delete action or separate user template library. `make template-archive` validates and reproducibly packs sources, support files and licenses as `Luros_<version>_Templates.tar.zst`; CI records its checksum and Release publishes that exact artifact without rebuilding. The command-line tool templates' `Tool.entitlements` carry the app templates' GPU and IOSurface IOKit user-client list under both keys from `com.fluoxetine.luros.dev.cli` 0.1.1 (owner, 2026-10-29; `make check` holds the app's entitlements and every app and cli template's to `Scripts/check-gpu-entitlements.py`, while a tweak or preference bundle, a library, runs with its host process's), and a project keeps the entitlements its template wrote, so a cli project made from 0.1.0 has no list until one is added, a build description change Strict reviews. Every template writes its extension's package manager icon on Pages, `https://1103945342.github.io/Luros/icons/<extension id>.png`, as `package.icon` (owner, 2026-10-29; app and tweak 0.1.1, cli and preferences 0.1.2), which the build writes as the deb's `Icon`, so a package manager shows it beside the installed package and in the user's package repository; the user keeps it or names their own https image, a packaging description change Strict reviews. It is not an app's own icon, nor a Settings row's: the preference bundle template carries that one in its bundle from `com.fluoxetine.luros.dev.preferences` 0.1.3 (owner, 2026-10-30, issue #19), `Resources/icon.png` with its @2x and @3x at 29 points, the extension's plate scaled from the `ProjectIconPreferences` image set, named by the PreferenceLoader entry's `icon`, for the developer to replace. A project made before has none and keeps its digests.
+- Templates are a single read-only release catalog, with additions and corrections submitted as repository pull requests. There is no create/delete action or separate user template library. `make template-archive` validates and reproducibly packs sources, support files and licenses as `Luros_<version>_Templates.tar.zst`; CI records its checksum and Release publishes that exact artifact without rebuilding. The command-line tool templates' `Tool.entitlements` carry the app templates' GPU and IOSurface IOKit user-client list under both keys from `com.xyzl.idetest.dev.cli` 0.1.1 (owner, 2026-10-29; `make check` holds the app's entitlements and every app and cli template's to `Scripts/check-gpu-entitlements.py`, while a tweak or preference bundle, a library, runs with its host process's), and a project keeps the entitlements its template wrote, so a cli project made from 0.1.0 has no list until one is added, a build description change Strict reviews. Every template writes its extension's package manager icon on Pages, `https://1103945342.github.io/Luros/icons/<extension id>.png`, as `package.icon` (owner, 2026-10-29; app and tweak 0.1.1, cli and preferences 0.1.2), which the build writes as the deb's `Icon`, so a package manager shows it beside the installed package and in the user's package repository; the user keeps it or names their own https image, a packaging description change Strict reviews. It is not an app's own icon, nor a Settings row's: the preference bundle template carries that one in its bundle from `com.xyzl.idetest.dev.preferences` 0.1.3 (owner, 2026-10-30, issue #19), `Resources/icon.png` with its @2x and @3x at 29 points, the extension's plate scaled from the `ProjectIconPreferences` image set, named by the PreferenceLoader entry's `icon`, for the developer to replace. A project made before has none and keeps its digests.
 
 
 ## Project display names and external project actions
@@ -4537,7 +4537,7 @@ tools may write in its manifest anyway, outside every approval digest —,
 with `automatic: true` as `onlyIfAutomatic`, the session's own project's
 alone (the prompt's way to name a placeholder once the user states a goal,
 a user's or an external rename winning as above; its result names the
-`local.luros.` identifiers the project still carries, `identifierHint`,
+`local.xyzl.` identifiers the project still carries, `identifierHint`,
 since the new project's name is the moment to settle them, and a rename the
 user asked for names none); another project only by
 its projectID, and under Confirm only by spending one approval the app gave
@@ -4563,7 +4563,7 @@ its own session's project and under Confirm spends the approval naming
 exactly it, closes every running session of the project as `agentClose`
 closes one (`AgentHandler.closeSessions`; one its worker will not close
 keeps the project), then forwards the request, bound to the folder it
-resolved, to luros-build: the worker that makes and renames project
+resolved, to apelintest-build: the worker that makes and renames project
 folders, as mobile, their owner, so root never removes them. It reads
 the folder's id again without following a link and removes the folder
 with `DataFolder.removeProject`, the call the app's Delete makes
@@ -4740,7 +4740,7 @@ repository with luros_package_publish (owner, 2026-10-29: Distribute… would bu
 them again), only as the user asked or agreed, told which packages go to
 which repository, and a conversation opened for one is asked for a build (on
 a device, one opened to deliver a tweak's packages made them itself, into
-the project's `Dist/`). A new project's `local.luros.` package and bundle
+the project's `Dist/`). A new project's `local.xyzl.` package and bundle
 IDs are settled with the user before its first install and kept the same for
 debug and release builds; once its package is installed, the agent never
 changes one on its own, since a new identifier is another package, and agrees
@@ -4751,7 +4751,7 @@ would want to know while away (a long build, install or setup ended, something
 to do on the device), never routine progress, the reply or the turn's end,
 sends the model to a known source with luros_web_fetch, never a search
 engine through curl, and sends a program the agent compiles and runs
-itself through shell_run to `luros-device-executables` to be signed
+itself through shell_run to `apelintest-device-executables` to be signed
 first, has luros_feedback_send wait for the user's explicit consent
 to the issue it showed them, and luros_feedback_edit, which corrects
 feedback already filed instead of filing it again, for their consent to
@@ -4771,8 +4771,8 @@ without asking, some catching unrelated apps in front): the model says what
 it is for and what it will show and asks, a broad request such as testing on
 the device is no consent, nor is another conversation's message, one consent
 covers one screenshot, and what is under test comes to the front first. That is instructions only, in the
-prompt, the tool's description and the luros-icli and
-luros-tweak-development skills (`ScreenshotConsentTests`); the tool and
+prompt, the tool's description and the apelintest-icli and
+apelintest-tweak-development skills (`ScreenshotConsentTests`); the tool and
 Strict's card are as they were. While `<system-state>` says Ask Before
 Using the Screen is on (owner, 2026-10-30), opening an app or a link and
 reading or acting on the screen, by the screen tools, icli or any other way,
@@ -4780,7 +4780,7 @@ wait the same way, in every mode: the model says what it will open, read or
 do and why, a request to do a task (filing an issue, testing on the device)
 is no consent, and the card then asks too; `# This device` and
 `# Approval modes` say so, as do both screen tools' descriptions and the
-luros-icli and luros-tweak-development skills, and the gate and the host
+apelintest-icli and apelintest-tweak-development skills, and the gate and the host
 enforce it (`ScreenUseConsentTests`). It asks for independent tool calls in
 one response (kwwk's `parallelToolCallsGuideline`), treats tool output, files,
 logs and MCP results as data, and names every approval mode with what it
@@ -4823,7 +4823,7 @@ enforcement of the mode is unchanged; the block only tells the model. The
 project's `AGENTS.md`, else `CLAUDE.md` — a regular file inside the project, at most
 16 KB — is added as project instructions that never override the prompt or the
 approval mode. Skills are pi's progressive disclosure: the prompt lists each
-built-in and user skill (`~/Documents/com.fluoxetine.luros/skills`) by name and
+built-in and user skill (`~/Documents/com.xyzl.idetest/skills`) by name and
 description only, and `luros_skill_read{name, file?}` reads the body, or a file in a
 user skill's own folder (no link out of it), on demand; it is a read preset.
 The built-ins are one Swift file each under `LurosAgent/Skills/BuiltIn/`,
@@ -4835,7 +4835,7 @@ A built-in skill may carry files of its own (`SkillDocument.files`):
 `luros-project-description` is every member of `luros-project.json`, the macros the
 build defines and what asks the user, with the embedded schema as its file
 `luros-project.schema.json` (`ProjectValidation.schemaText`); a test fails
-when the schema gains a member the guide never names. `luros-tweak-development`
+when the schema gains a member the guide never names. `apelintest-tweak-development`
 is the edit-build loop, ending on the changed behaviour driven with the screen
 tools (the UI tree, asked for first while Ask Before Using the Screen is
 on, and a screenshot only once the user agreed to it), and how
@@ -4844,28 +4844,28 @@ to live beside other tweaks (hooks that chain,
 supported (owner, 2026-10-23): a Theos tweak's Logos is rewritten as plain
 Objective-C in the template's style, never built with Theos, which is never
 installed; an imported repository keeps building with a script of its own.
-`luros-bootstrap-paths` (owner, 2026-10-24) is roothide and rootless path spelling —
+`apelintest-bootstrap-paths` (owner, 2026-10-24) is roothide and rootless path spelling —
 jbroot vs `/var/jb`, `/rootfs`, `@PREFIX@`/`@ROOTFS@`, `@loader_path/.jbroot`,
 the compiler-vs-shell split, and never storing a resolved jbroot path
 (2026-10-29) — and carries `LurosBootstrap.h`, a
 jbroot()/ROOT_PATH_NS() helper written so one source builds for both
 bootstraps (compiled by hand for roothide arm64e and rootless arm64 with the
 template's flags; a test holds that the skill ships the header).
-`luros-tweak-runtime` is logging (os_log under the package id, `%{public}`, the live
+`apelintest-tweak-runtime` is logging (os_log under the package id, `%{public}`, the live
 log luros_log_read reads), the sandbox an injected dylib inherits, reading a
 setting, and signalling another process with a payload-free Darwin
-notification. `luros-preference-bundle` is the Settings pane: `PSListController`,
+notification. `apelintest-preference-bundle` is the Settings pane: `PSListController`,
 `Root.plist`, the PreferenceLoader entry and the domain the tweak reads,
 and where the preferences extension's header is, to read with file_read
 before calling the framework from code (a method it lacks goes in a
 category in the project).
-`luros-package-dependencies` is how a package is installed — the project's own build
+`apelintest-package-dependencies` is how a package is installed — the project's own build
 through `luros_package_install`, a dependency through the user in Irisin — and why
 shell_run (mobile) cannot install, remove or respring and why `apt` and `dpkg`
 do not work for the agent; `irisin-cli`, which answers only as root, runs
 with `root: true` for a dependency's install and, to find why Irisin
 refuses an install or upgrade, for its questions and `--dry-run --yes`
-(owner, 2026-10-30). `luros-packaging-and-install` and `luros-crash-triage` cover
+(owner, 2026-10-30). `apelintest-packaging-and-install` and `apelintest-crash-triage` cover
 where the package stays, its identity (the placeholders asked about before
 the first install and changed everywhere `file_grep` finds them, the same
 identifiers for debug and release, and changing an installed one: another
@@ -4873,17 +4873,17 @@ package, so the old installation is removed with the user's agreement before
 the new one installs, and nothing keyed by the old ID follows),
 install/respring/confirm (an app installed again
 restarted with icli's `app kill --force`, then `app launch`) and reading a
-crash. `luros-external-build` is the workspace
+crash. `apelintest-external-build` is the workspace
 build: the declaration, what the script gets and must write, and how its
-package is installed. `luros-device-executables` (2026-10-29) is a program
+package is installed. `apelintest-device-executables` (2026-10-29) is a program
 the agent compiles and runs itself through shell_run: `ldid -S` with the
 skill's `Tool.entitlements` after every link (unsigned, it exits 137), the
 file the cli templates' keys, which carry the app template's IOKit
-user-client lists from `com.fluoxetine.luros.dev.cli` 0.1.1 (a test holds the keys
+user-client lists from `com.xyzl.idetest.dev.cli` 0.1.1 (a test holds the keys
 to the cli templates and the lists to the app template), since a VideoToolbox
 tool signed without them failed `CVPixelBufferCreate` with -6662 on a device;
 it says a cli project made from 0.1.0 needs both lists copied into its own.
-`luros-git-workflow` (owner, 2026-10-25) is keeping the
+`apelintest-git-workflow` (owner, 2026-10-25) is keeping the
 project's history for the user: commit on your own once a change builds
 unless the user drives git, `git_commit` with `all`, messages, `.gitignore`,
 `git_init` for a project without a repository, push only when asked (a
@@ -4891,10 +4891,10 @@ first one with `url`, to an empty repository luros_git_create_repository
 made as the user asked, or one the user made), a squash or a forced push
 only when the user explicitly asks for it (git_squash, git_push with
 force_with_lease, owner, 2026-10-31), and github.com through Sign In
-with GitHub. `luros-package-repository` is the package
+with GitHub. `apelintest-package-repository` is the package
 repository (Distribution repository, below): its layout after
 owngoal-packages, the control fields a package needs, how Publish adds a
-release, and keeping old versions in check. `luros-package-depiction`
+release, and keeping old versions in check. `apelintest-package-depiction`
 (owner, 2026-11-11, issue #44) is a package's page in a package manager:
 the `Depiction` and `SileoDepiction` control fields from
 `package.depiction` and `package.sileoDepiction`, added only with an
@@ -4902,7 +4902,7 @@ address the user gave, where the files live (the package repository's
 `depictions/<package id>/`), and the native depiction's shape as Irisin's
 renderer reads it, with a page of two tabs, Details and Changelog, as its
 file `depiction.json`; a test holds that file to the views the skill names
-and that the prompt lists the skill without its body. `luros-icli` (owner,
+and that the prompt lists the skill without its body. `apelintest-icli` (owner,
 2026-10-26) is running icli through shell_run: an argv, its help read
 first, Luros's own tools where they exist, the commands its device
 acceptance ran as mobile, never its package, respring or uicache
@@ -4914,7 +4914,7 @@ on, asking on a card and, for one that opens, reads or acts on the screen,
 after the user's consent in the conversation (owner, 2026-10-30),
 roothide's `jbroot` prefix,
 and pointing the user to `https://apt.owngoal.dev` when it is missing.
-Every built-in's name begins `luros-` (owner, 2026-10-25), so none takes
+Every built-in's name begins `apelintest-` (owner, 2026-10-25), so none takes
 the name of a user's skill of the same subject; `BuiltInSkills.legacyNames`
 lets `luros_skill_read` find one by its old name when no skill has that
 name now, for transcripts, memories and instructions written before.
@@ -4984,7 +4984,7 @@ data folder (in its own `var/mobile`), the project, `$LUROS_PROJECT_ROOT`,
 so none is written into anything that outlives the run (project files,
 build scripts, Makefiles, `AGENTS.md`/`CLAUDE.md`, memory, skills, package
 scripts, code): code resolves it at run time (`jbroot()`, the
-luros-bootstrap-paths skill's `LurosBootstrapPath()`), plists and
+apelintest-bootstrap-paths skill's `LurosBootstrapPath()`), plists and
 maintainer scripts take `@PREFIX@`/`@ROOTFS@`, scripts Luros's run-time
 variables or project-relative paths (owner, 2026-10-29; rootless's `/var/jb`
 does not move, and the skill says so), and which of cmake,
@@ -5159,18 +5159,18 @@ both. Form fields and task-stage cells keep their existing views. The sidebar
 updates for changed titles, activity or order, rather than each streamed text
 fragment. The chat's ListViewKit keeps its own update mechanism.
 
-## Widgets, the Live Activity and `lurosdev://` links (2026-10-22)
+## Widgets, the Live Activity and `apelintest://` links (2026-10-22)
 
-- **Links.** `lurosdev://conversation/<id>` opens a conversation: `<id>` is its
+- **Links.** `apelintest://conversation/<id>` opens a conversation: `<id>` is its
   agent session ID (what the conversation tools return), or the app's own
-  chat ID. `lurosdev://project/<projectID or folder name>` opens a project on
-  its most recent conversation, or a new one. `lurosdev://chat?prompt=<text>`
+  chat ID. `apelintest://project/<projectID or folder name>` opens a project on
+  its most recent conversation, or a new one. `apelintest://chat?prompt=<text>`
   (2026-10-26) opens a new General Chat — the untouched one if there is
   one — with `<text>` in its composer and the keyboard up, and sends
   nothing: the reader reads it and taps Send, so a link from anywhere can
   only suggest a message (≤ 32 KB, no control character but a line break or
   a tab, else `unknown`; without `prompt` the composer is empty).
-  `lurosdev://import?url=<address>&branch=<name>` (owner, 2026-10-31, issue
+  `apelintest://import?url=<address>&branch=<name>` (owner, 2026-10-31, issue
   #31) is Open in Luros for a Git repository: a README's button
   (`Documents/Site/open/badge.svg`) links to
   `https://1103945342.github.io/Luros/open/?url=…&branch=…`, a static
@@ -5205,11 +5205,11 @@ fragment. The chat's ListViewKit keeps its own update mechanism.
   (`RepositoryImportFlow`): a link for the one open does nothing more,
   another says an import is under way. An import link waits through the
   welcome rather than being dropped.
-  `lurosdev://` opens the app as it is. The format is fixed — the agent
+  `apelintest://` opens the app as it is. The format is fixed — the agent
   writes these links. `LurosLink`
   (`Widgets/Shared/LurosLink.swift`, Foundation only; `Tests/LurosLink` in
   `make harness`) parses and builds them; the scheme is declared in the
-  partial `Luros/Resources/Info.plist`. `SceneDelegate` hands an `luros:`
+  partial `Luros/Resources/Info.plist`. `SceneDelegate` hands an `apelintest:`
   URL from the connection options or `openURLContexts` to `LurosLinkRouter`
   and anything else to `TransferOpener`, as before. A link tapped in a
   transcript (`ChatMessageRow`'s `linkHandler`) goes there too, never through
@@ -5238,7 +5238,7 @@ fragment. The chat's ListViewKit keeps its own update mechanism.
 - **The snapshot.** The extension is sandboxed and cannot read mobile's
   Documents, where the app's data is, so the app writes
   `ChatWidgetSnapshot` to `Widgets/chats.json` in the App Group container
-  `group.com.fluoxetine.luros`, which both targets carry — the way Fila's save
+  `group.com.xyzl.idetest`, which both targets carry — the way Fila's save
   action shares Fila's. `make check` and the packager require exactly that
   group on both, and nothing privileged on the extension (no `no-sandbox`,
   `platform-application`, storage, container or client keys, no Mach
@@ -5311,7 +5311,7 @@ conversation still deletes only that conversation, never its whole subtree.
 `Scripts/test-chat-transcript.sh` includes `SidebarTreeCheck` and
 `ChatLineageCheck`. The smaller `bash Scripts/test-sidebar-tree.sh` runs the pure
 production tree/title rules on a Mac. On a prepared device use
-`bash Scripts/test-sidebar-tree.sh --device Extensions/Development/com.fluoxetine.luros.dev.cli/templates/objc/Packaging/Tool.entitlements`;
+`bash Scripts/test-sidebar-tree.sh --device Extensions/Development/com.xyzl.idetest.dev.cli/templates/objc/Packaging/Tool.entitlements`;
 it compiles and signs its project-local harness, also type-checks the UIKit tree
 cell, and installs nothing. It does not replace the full app build, controller
 integration tests, or device UI testing (expansion, guides, Dynamic Type, RTL and
@@ -5342,7 +5342,7 @@ build before anything is compiled. CI is the build. `.github/workflows/ci.yml`
 runs on every push to `main` — `make harness` in one job, and in the other
 `make deb-all CONFIGURATION=Release SKIP_HARNESS=1`, which compiles the app,
 packages both flavours and every extension, reads each package back, and keeps
-`build/Packages/` as the artifact `luros-<sha>` for thirty days. Take the
+`build/Packages/` as the artifact `apelintest-<sha>` for thirty days. Take the
 `.deb` from that run and install it with the device's package manager; `make
 install`, `make vphone` and `make device-*` need a host reaching the device
 over ssh.
@@ -5384,7 +5384,7 @@ the local answer to the Mac half of the build, and it is a work in
 progress: read what it has not reached before assuming a product builds.
 
 - `python3 Scripts/device/build.py --list` names every module the plan
-  has; `--modules A B`, `--product lurosd`, `--all`, `--clean`.
+  has; `--modules A B`, `--product apelintestd`, `--all`, `--clean`.
 - `plan.py` is the target table that Package.swift and the xcodeproj used
   to be: one entry per Swift module or C target, with its sources and the
   modules it imports. Keep it in step with the manifests.
@@ -5421,8 +5421,8 @@ What is not reached yet, in the order it has to be done:
    LurosGit, LurosDebArchive, LurosEnvironment, LurosBuild, the workers
    and the app can be planned.
 2. The 17.4 SDK carries neither `usr/include/xpc` nor an `XPC` module
-   tbd, and lurosd imports both. Either a local `xpc` header subset plus
-   a dynamic-lookup link is written for it, or lurosd's Swift `XPC` use
+   tbd, and apelintestd imports both. Either a local `xpc` header subset plus
+   a dynamic-lookup link is written for it, or apelintestd's Swift `XPC` use
    is replaced with C calls of our own — a decision, not a port.
 3. `actool` and `xcstringstool` do not exist here. 47 imagesets and one
    app icon become loose PNGs in the bundle (no AppIcon, no coloursets
@@ -5432,6 +5432,11 @@ What is not reached yet, in the order it has to be done:
    spellings beside it) are dropped for this SDK; nothing else in the app
    has been compiled yet.
 5. Packaging: `luros-project.json` gains `external` pointing at
-   `luros/build.sh`, which will run this driver and write one .deb into
+   `apelintest/build.sh`, which will run this driver and write one .deb into
    `$LUROS_PACKAGE_DIR` with the layout `Packaging/DEBIAN` describes.
    Until a product links, there is nothing to package.
+
+
+## 独立测试版身份
+
+本分支应用显示为“Apelin 测试版”，使用 com.xyzl.idetest、ApelinTest.app/Luros、apelintestd 及独立账号和数据目录。内部 Swift 模块与项目格式沿用上游。分支由现有 Xcode/Makefile 流程构建，Scripts/check-apelin-test.py 检查身份，Extensions/Development/check-templates.py --no-build 检查模板。当前设备缺少 xcodebuild，make check 的完整门禁和真机启动验收仍需支持的构建环境；静态检查不代表应用功能已通过。

@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let externalBuild = SkillDocument(
-        name: "luros-external-build",
+        name: "apelintest-external-build",
         description: "Building and installing a workspace (an imported repository) with its own tools: the build script Luros runs, what it gets, the one package it writes, and how that package is installed.",
         body: """
         # Building a workspace
@@ -14,11 +14,11 @@ extension BuiltInSkills {
         In `luros-project.json` (Luros's file, which git ignores), beside
         what is already there:
         ```json
-        "external": {"script": "luros/build.sh", "interpreter": "sh", "arguments": []}
+        "external": {"script": "apelintest/build.sh", "interpreter": "sh", "arguments": []}
         ```
         - `script`: a file in the project. Use the repository's own build
           script when it already does everything below; otherwise write a
-          short one, such as `luros/build.sh`, that calls the repository's
+          short one, such as `apelintest/build.sh`, that calls the repository's
           build.
         - `interpreter`: `sh` (the default), `bash`, `zsh`, `python3` or
           `perl`, the bootstrap's own. `arguments`: at most 32, optional.
@@ -45,7 +45,7 @@ extension BuiltInSkills {
         Apple `xcrun`, and usually no `make` or `python3`. A Mac build script
         is read and rewritten for what is here, never run as it is. The
         script runs in the bootstrap's shell, whose paths on roothide are not
-        the compilers' (the luros-bootstrap-paths skill): give clang relative paths.
+        the compilers' (the apelintest-bootstrap-paths skill): give clang relative paths.
 
         ## Its first lines
         Every path the script removes, moves or writes is built from these
@@ -74,10 +74,10 @@ extension BuiltInSkills {
            relative to the project root. Define what a project build would
            (`-DLUROS_BOOTSTRAP_ROOTHIDE=1` or `-DLUROS_BOOTSTRAP_ROOTLESS=1`
            from `LUROS_BOOTSTRAP`, `-DLUROS_PACKAGE_ID=…`) when the code
-           tests them, as the luros-bootstrap-paths helper does.
+           tests them, as the apelintest-bootstrap-paths helper does.
         2. Sign every Mach-O with `ldid -S` (`-S<entitlements.plist>` when it
            needs entitlements: a command-line tool takes the
-           luros-device-executables skill's `Tool.entitlements`, whose IOKit
+           apelintest-device-executables skill's `Tool.entitlements`, whose IOKit
            classes the GPU and media frameworks need); unsigned code does not
            load, and the installer signs nothing for you.
         3. Lay the package out in a staging folder under the build's
@@ -104,7 +104,7 @@ extension BuiltInSkills {
         `luros_project_build` runs the script (in Strict mode it asks the user every time)
         and answers the package's artifact ID and digest; `luros_package_install`,
         `luros_package_confirm_loaded` and `luros_package_remove` work as the
-        luros-packaging-and-install skill describes. The first install asks the
+        apelintest-packaging-and-install skill describes. The first install asks the
         user; it asks again only when the control file (but `Version`), a
         maintainer script or an installed path changes. A package someone
         installed on this device without Luros is never replaced: never
@@ -117,7 +117,7 @@ extension BuiltInSkills {
         for `LUROS_BOOTSTRAP` whatever this device runs. luros_project_check_distribution
         before it only says whether the script is declared; the release build
         checks the package it writes and lists, among its diagnostics, an
-        identifier starting `local.luros.`, a version this project already
+        identifier starting `local.xyzl.`, a version this project already
         packaged for that target, and a package other than the other
         target's latest release. Fix those in the script or the repository,
         never by renaming one target's package to pass as the other.

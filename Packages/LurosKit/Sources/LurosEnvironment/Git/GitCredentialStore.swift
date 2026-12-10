@@ -19,14 +19,14 @@ public protocol GitCredentialStore: Sendable {
 }
 
 /// The credentials in the keychain: generic-password items under service
-/// `com.fluoxetine.luros.git` in access group `com.fluoxetine.luros.git`, which only
-/// luros-environment carries (Packaging/Workers/luros-environment.entitlements),
+/// `com.xyzl.idetest.git` in access group `com.xyzl.idetest.git`, which only
+/// apelintest-environment carries (Packaging/Workers/apelintest-environment.entitlements),
 /// account the host, data the JSON `{"username", "token"}`. Readable after
 /// the first unlock, so a push runs with the screen locked; this device
 /// only, never synchronised.
 public struct KeychainGitCredentialStore: GitCredentialStore {
-    public static let service = "com.fluoxetine.luros.git"
-    public static let accessGroup = "com.fluoxetine.luros.git"
+    public static let service = "com.xyzl.idetest.git"
+    public static let accessGroup = "com.xyzl.idetest.git"
 
     public init() {}
 
