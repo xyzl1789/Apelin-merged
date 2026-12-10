@@ -11,7 +11,7 @@ import Foundation
 /// is there) and each build's record (`Builds/artifacts/<id>.json`) — and
 /// whether a github.com sign-in is saved, from the host's git settings.
 extension ChannelHostBackend {
-    /// `~/Documents/com.fluoxetine.luros`, where `Projects/` is.
+    /// `~/Documents/com.xyzl.idetest`, where `Projects/` is.
     var dataFolder: URL {
         projectsURL.deletingLastPathComponent()
     }
@@ -29,7 +29,7 @@ extension ChannelHostBackend {
 
     /// Without a github.com sign-in, or with one GitHub refused, the model
     /// hears where the user signs in, read from the reply's reason; any
-    /// other refusal is the host's or luros-environment's, in their words.
+    /// other refusal is the host's or apelintest-environment's, in their words.
     public func publishPackages(_ request: PackagePublishToolRequest) async throws -> PackagePublishToolResponse {
         let publication = request.publication
         let handle: TaskHandle

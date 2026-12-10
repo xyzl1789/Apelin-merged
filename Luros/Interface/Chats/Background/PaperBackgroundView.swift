@@ -1,6 +1,6 @@
 import UIKit
 
-/// One of the papers Luros draws behind the chat: a warm ground, an edge that
+/// One of the papers Apelin draws behind the chat: a warm ground, an edge that
 /// darkens, and the fibre of real paper — all painted from code, with no
 /// picture shipped for it.
 final class PaperBackgroundView: UIView {

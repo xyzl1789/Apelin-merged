@@ -756,8 +756,8 @@ final class TerminalSession {
     // MARK: - Ending
 
     private func isHostLost(_ error: Error) -> Bool {
-        guard let luros = error as? LurosError else { return false }
-        return luros.code == .notFound
+        guard let apelintest = error as? LurosError else { return false }
+        return apelintest.code == .notFound
     }
 
     private func finish(ending: TerminalEnding) {

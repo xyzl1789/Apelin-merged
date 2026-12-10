@@ -40,11 +40,11 @@ public struct SessionMetadata: Sendable, Hashable, Codable {
     }
 }
 
-/// `~/Documents/com.fluoxetine.luros/sessions/<id>/`: `session.json`,
+/// `~/Documents/com.xyzl.idetest/sessions/<id>/`: `session.json`,
 /// `events.jsonl` (one `SessionEventRecord` per line, sequence numbers from
 /// 1, appended before delivery) and `transcript.json` (the model
 /// conversation, rewritten at the end of every run so a restarted
-/// `luros-agent` resumes it).
+/// `apelintest-agent` resumes it).
 ///
 /// Streamed text is coalesced before it is written: a `textDelta` or
 /// `thinkingDelta` joins the pending record of its kind, which is written

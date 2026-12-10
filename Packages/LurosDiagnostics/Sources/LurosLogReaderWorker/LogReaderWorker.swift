@@ -3,8 +3,8 @@ import LurosLogReader
 import LurosProtocol
 import Foundation
 
-/// `luros-log-reader`: the root half of `logStream`, started by the session
-/// host only when luros-diagnostics cannot read the live log as mobile. It
+/// `apelintest-log-reader`: the root half of `logStream`, started by the session
+/// host only when apelintest-diagnostics cannot read the live log as mobile. It
 /// serves one operation over a filter the wire fixes — no path, no
 /// predicate, no program — and answers bounded `log` events. System code
 /// only: LurosLogReader (Foundation, libobjc, LoggingSupport opened at run

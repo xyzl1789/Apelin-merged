@@ -45,7 +45,7 @@ enum Preferences {
     /// The model defaults used by agent operations. An unset value means that
     /// operation follows the conversation's selected model.
     enum DefaultModels {
-        static let changed = Notification.Name("com.fluoxetine.luros.defaultModelsChanged")
+        static let changed = Notification.Name("com.xyzl.idetest.defaultModelsChanged")
 
         static func selection(for kind: DefaultModelKind, defaults: UserDefaults = .standard) -> DefaultModelSelection? {
             guard let provider = defaults.string(forKey: providerKey(kind)).flatMap(AgentProvider.init(rawValue:)),
@@ -169,7 +169,7 @@ enum Preferences {
     ///
     /// A bundle settles its language once, when the process starts, from
     /// `AppleLanguages` in the app's own defaults — the key iOS Settings ▸
-    /// Luros writes for its per-app language. A choice made here is written to
+    /// Apelin writes for its per-app language. A choice made here is written to
     /// the same key, so the two pages never disagree, and it is what the next
     /// launch opens in: `changes(_:)` says whether that is this one.
     enum Language {

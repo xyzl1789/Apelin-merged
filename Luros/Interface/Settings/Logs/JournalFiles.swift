@@ -28,10 +28,10 @@ struct JournalFile: Hashable, Sendable {
         return JournalFiles.isRegularFile(url) ? url : nil
     }
 
-    /// What Share names the copy it sends: `luros-<launch>.log`, or
-    /// `luros-agent-<session>.log`.
+    /// What Share names the copy it sends: `apelintest-<launch>.log`, or
+    /// `apelintest-agent-<session>.log`.
     var shareName: String {
-        sessionID.map { "luros-agent-\($0).log" } ?? "luros-" + name.dropFirst(4)
+        sessionID.map { "apelintest-agent-\($0).log" } ?? "apelintest-" + name.dropFirst(4)
     }
 }
 

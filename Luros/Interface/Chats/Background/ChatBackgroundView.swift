@@ -1,6 +1,6 @@
 import UIKit
 
-/// The sheet the chat is written on: a paper Luros draws, the reader's own
+/// The sheet the chat is written on: a paper Apelin draws, the reader's own
 /// picture faded to `opacity`, or nothing at all, leaving the app's own
 /// background.
 ///

@@ -4,7 +4,7 @@ import Darwin
 import Foundation
 
 /// The conversations an agent lists and reads (`agentList`, `agentAttach`;
-/// 2026-10-29). The session table starts empty with every host, and lurosd
+/// 2026-10-29). The session table starts empty with every host, and apelintestd
 /// exits once idle, so a conversation not opened again since then was in
 /// no list. Besides the table's, an agent's list names every session the
 /// registry kept an agent task of: by its newest task, which ended with the

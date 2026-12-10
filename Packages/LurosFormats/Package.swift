@@ -12,7 +12,7 @@ import PackageDescription
 ///   ordering, the control file generator and the bootstrap layouts. No
 ///   dependencies.
 /// - `LurosDebArchive` reads and writes `.deb` files. The one target with a
-///   third-party dependency, and never linked into lurosd.
+///   third-party dependency, and never linked into apelintestd.
 /// - `LurosCodeSign` signs a Mach-O the way `ldid -Hsha256 -S` does
 ///   (Irisin's signer). CryptoKit only. The one signer: LurosToolchain's
 ///   retarget uses its signature and entitlements blobs too.

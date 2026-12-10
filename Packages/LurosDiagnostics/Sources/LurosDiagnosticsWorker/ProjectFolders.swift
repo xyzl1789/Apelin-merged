@@ -4,10 +4,10 @@ import Darwin
 import Foundation
 
 /// A project's folder, found as mobile by the `projectID` in its
-/// `luros-project.json`, under `~/Documents/com.fluoxetine.luros/Projects/` and
+/// `luros-project.json`, under `~/Documents/com.xyzl.idetest/Projects/` and
 /// nowhere else. Canonical paths, compared by component.
 enum ProjectFolders {
-    /// Where a project's dSYMs are: luros-build keeps each build's outputs in
+    /// Where a project's dSYMs are: apelintest-build keeps each build's outputs in
     /// `Builds/<projectID>/<buildID>/`, outside the project; the project
     /// folder is read too, for dSYMs a user put there.
     static func dsymDirectories(projectID: String, home: String) throws -> [URL] {

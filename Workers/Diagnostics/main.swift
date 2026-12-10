@@ -1,9 +1,9 @@
 import LurosDiagnosticsWorker
 
-// luros-diagnostics: logs, crash reports, load confirmation, screenshots,
+// apelintest-diagnostics: logs, crash reports, load confirmation, screenshots,
 // the UI tree and UI actions, through icli.
 //
-// Runs as mobile, spawned by lurosd's session host with its socketpair as
+// Runs as mobile, spawned by apelintestd's session host with its socketpair as
 // descriptor 3; WorkerMain does the assignment and the privilege check.
 // Links LurosCore, LurosProtocol and Packages/LurosDiagnostics'
 // LurosDiagnosticsWorker (icli, crash symbolication, ConfirmLoaded) — see

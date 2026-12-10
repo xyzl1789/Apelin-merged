@@ -73,11 +73,11 @@ struct EventReplayTests {
 
     @Test
     func `the keychain items are this-device-only, unsynchronised, Luros's own`() {
-        let source = KeychainCredentialSource(accessGroup: "TEAMID.com.fluoxetine.luros")
+        let source = KeychainCredentialSource(accessGroup: "TEAMID.com.xyzl.idetest")
         let query = source.itemQuery(CredentialProviderID.githubCopilot)
-        #expect(query[kSecAttrService as String] as? String == "com.fluoxetine.luros.agent")
+        #expect(query[kSecAttrService as String] as? String == "com.xyzl.idetest.agent")
         #expect(query[kSecAttrAccount as String] as? String == "github-copilot")
-        #expect(query[kSecAttrAccessGroup as String] as? String == "TEAMID.com.fluoxetine.luros")
+        #expect(query[kSecAttrAccessGroup as String] as? String == "TEAMID.com.xyzl.idetest")
         #expect((query[kSecAttrSynchronizable as String] as? Bool) == false)
         let write = source.writeAttributes(Data())
         #expect(write[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)

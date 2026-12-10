@@ -19,7 +19,7 @@ enum AgentConversationRules {
     /// The longest title the host keeps for a conversation.
     static let maximumTitleLength = 80
 
-    /// The key of the approval detail luros-agent writes for a
+    /// The key of the approval detail apelintest-agent writes for a
     /// conversation call that reaches another project: {action, projectID,
     /// projectName, sessionID?, text?}.
     static let otherProjectDetail = "otherProject"

@@ -1,6 +1,6 @@
 "NSFaceIDUsageDescription" = "Подтвердите, что это вы, прежде чем агент выполнит команду от имени root.";
 "NSCameraUsageDescription" = "Делайте фото, чтобы прикреплять их к чату.";
 "NSPhotoLibraryAddUsageDescription" = "Сохраняйте созданные карточки в Фото.";
-"Luros Toolchain" = "Набор инструментов Luros";
-"Luros SDK" = "Luros SDK";
-"Luros Project" = "Проект Luros";
+"Apelin Toolchain" = "Набор инструментов Luros";
+"Apelin SDK" = "Apelin SDK";
+"Apelin Project" = "Проект Luros";

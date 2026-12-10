@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.dev.cli",
+  "id": "com.xyzl.idetest.dev.cli",
   "version": "0.1.2",
   "kind": "cli",
   "displayName": "Command-Line Tool Development",

@@ -2,7 +2,7 @@ import LurosProtocol
 import Foundation
 
 extension Notification.Name {
-    static let composerModelSelectionChanged = Notification.Name("com.fluoxetine.luros.composerModelSelectionChanged")
+    static let composerModelSelectionChanged = Notification.Name("com.xyzl.idetest.composerModelSelectionChanged")
 }
 
 /// The model every composer sends with, restored before the catalog loads.

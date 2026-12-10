@@ -16,7 +16,7 @@ struct SignInProgress {
     }
 
     enum Step: Equatable {
-        /// Before the flow has said anything: luros-agent starting, or
+        /// Before the flow has said anything: apelintest-agent starting, or
         /// GitHub answering for a device code.
         case starting
         /// A code the user enters on the provider's page.

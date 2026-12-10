@@ -104,7 +104,7 @@ final class SilentListener: OAuthLoopbackListener, @unchecked Sendable {
     }
 }
 
-@Suite("Sign-in: kwwk's flows in luros-agent, nothing secret on the wire", .timeLimit(.minutes(1)))
+@Suite("Sign-in: kwwk's flows in apelintest-agent, nothing secret on the wire", .timeLimit(.minutes(1)))
 struct AccountDeskTests {
     static let silent: OAuthLoopbackFactory = { SilentListener(host: $0, port: $1, path: $2) }
 
@@ -935,9 +935,9 @@ struct AccountDeskTests {
     @Test
     func `every stored provider is registered by kwwk or Luros`() {
         let kwwk = Set(providerDirectory.map(\.storeId))
-        let luros = Set(AgentProvider.allCases.map(\.storeID))
-        #expect(kwwk.subtracting(luros).isEmpty, "kwwk stores \(kwwk.subtracting(luros).sorted()) with no provider")
-        #expect(luros.subtracting(kwwk) == [CredentialProviderID.deepSeek])
+        let apelintest = Set(AgentProvider.allCases.map(\.storeID))
+        #expect(kwwk.subtracting(apelintest).isEmpty, "kwwk stores \(kwwk.subtracting(apelintest).sorted()) with no provider")
+        #expect(apelintest.subtracting(kwwk) == [CredentialProviderID.deepSeek])
         // A store id kwwk keeps as a typed key and does not sign in to is
         // a key form here.
         let subscriptions = Set(OAuthSubscriptions.providers.map(\.id))

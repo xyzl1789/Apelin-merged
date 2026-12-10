@@ -8,7 +8,7 @@ import struct LurosProtocol.GitPushLease
 import struct LurosProtocol.GitSquashResponse
 import Foundation
 
-/// A throwaway home with `Documents/com.fluoxetine.luros/Projects/<name>/`.
+/// A throwaway home with `Documents/com.xyzl.idetest/Projects/<name>/`.
 struct TemporaryHome {
     let home: URL
     let dataRoot: LurosDataRoot
@@ -17,7 +17,7 @@ struct TemporaryHome {
 
     init(projectName: String = "Hello") throws {
         home = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-            .appendingPathComponent("luros-agent-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("apelintest-agent-tests-\(UUID().uuidString)", isDirectory: true)
         dataRoot = LurosDataRoot(home: home)
         project = try ProjectIdentity(id: "project-\(UUID().uuidString.prefix(8))", name: ProjectName(projectName))
         projectURL = dataRoot.project(named: project.name)
@@ -62,7 +62,7 @@ actor MockDigestLedger: ApprovalDigestStore {
     }
 
     /// A workspace's packages by artifact ID, with the packaging digest
-    /// luros-build recorded for each.
+    /// apelintest-build recorded for each.
     var artifacts: [String: String] = [:]
 
     func addArtifact(_ artifactID: String, packaging digest: String) {
@@ -474,7 +474,7 @@ actor MockBackend: AgentHostBackend {
 
     func projectTemplates() -> ProjectTemplateListResponse {
         ProjectTemplateListResponse(templates: [
-            ProjectTemplate(id: "com.fluoxetine.luros.dev.tweak/tweak", name: "Tweak", kind: "tweak", parameters: [
+            ProjectTemplate(id: "com.xyzl.idetest.dev.tweak/tweak", name: "Tweak", kind: "tweak", parameters: [
                 ProjectTemplate.Parameter(name: "filter", kind: "string", defaultValue: .string("com.apple.springboard")),
             ]),
         ])

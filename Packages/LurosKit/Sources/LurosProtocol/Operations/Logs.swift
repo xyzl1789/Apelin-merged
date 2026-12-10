@@ -1,9 +1,9 @@
 import Foundation
 
 // Logs and crashes: a bounded, filtered system log stream (icli in
-// luros-diagnostics; luros-log-reader only where root is needed), crash
+// apelintest-diagnostics; apelintest-log-reader only where root is needed), crash
 // reports listed by ID and opened as a read-only descriptor.
-// Served by luros-diagnostics (Workers/Diagnostics; Packages/LurosDiagnostics)
+// Served by apelintest-diagnostics (Workers/Diagnostics; Packages/LurosDiagnostics)
 // through the session host.
 
 /// The unified log is read live on iOS: a stream listens for
@@ -154,7 +154,7 @@ public struct SymbolicatedFrame: Codable, Sendable, Equatable {
 
 /// Symbolicates a report (by the id `crashList` gave) against the dSYMs the
 /// project's builds kept, matched by image UUID, and ranks suspects.
-/// Served by luros-diagnostics; a report mobile cannot read is opened by
+/// Served by apelintest-diagnostics; a report mobile cannot read is opened by
 /// the host by id and passed read-only.
 public struct CrashSymbolicateRequest: OperationRequest {
     public typealias Response = CrashSymbolicateResponse

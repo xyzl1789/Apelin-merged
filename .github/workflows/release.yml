@@ -2,7 +2,7 @@
 #
 # Nothing is tested or compiled here. The push of the tag ran `ci.yml` on the
 # same commit, which built the IDE's two packages and every extension,
-# verified them and kept them as the artifact `luros-<sha>`. The tag publishes
+# verified them and kept them as the artifact `apelintest-<sha>`. The tag publishes
 # that artifact, and only once that run has succeeded. What ships is the file
 # CI verified, not a second build of the same commit. `make harness` is run on
 # a Mac before a tag: it is not part of this gate.
@@ -71,7 +71,7 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          name: luros-${{ github.sha }}
+          name: apelintest-${{ github.sha }}
           path: build/Packages/
           run-id: ${{ steps.ci.outputs.run }}
           github-token: ${{ github.token }}
@@ -93,32 +93,32 @@ jobs:
             fi
             echo "${matches[0]}"
           }
-          files=("com.fluoxetine.luros_${version}_iphoneos-arm64e.deb"
-                 "com.fluoxetine.luros_${version}_iphoneos-arm64.deb")
+          files=("com.xyzl.idetest_${version}_iphoneos-arm64e.deb"
+                 "com.xyzl.idetest_${version}_iphoneos-arm64.deb")
           # The development extensions, the templates and the dSYMs stay in
           # CI's artifact: the app carries the extensions and the templates
           # inside itself, so no reader installs them, and a symbolication uses
           # the build's own dSYM. What the release keeps beside the two
           # packages is the assembler's corresponding source — Keystone is
           # GPLv2 and its binary ships inside the app — and SHA256SUMS.
-          assembler="$(one "com.fluoxetine.luros.agent-tools.assembler_*_iphoneos-arm64.deb")"
-          assembler_version="${assembler#com.fluoxetine.luros.agent-tools.assembler_}"
+          assembler="$(one "com.xyzl.idetest.agent-tools.assembler_*_iphoneos-arm64.deb")"
+          assembler_version="${assembler#com.xyzl.idetest.agent-tools.assembler_}"
           assembler_version="${assembler_version%_iphoneos-arm64.deb}"
-          files+=("$(one "com.fluoxetine.luros.agent-tools.assembler_${assembler_version}_source.tar.xz")")
+          files+=("$(one "com.xyzl.idetest.agent-tools.assembler_${assembler_version}_source.tar.xz")")
           for file in "${files[@]}"; do
             [ -f "$file" ] || { echo "::error::$file is missing from CI's packages"; exit 1; }
           done
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           # The publish step uploads this list, the IDE's debs first.
-          printf 'build/Packages/%s\n' "${files[@]}" SHA256SUMS > "$RUNNER_TEMP/luros-release-files"
+          printf 'build/Packages/%s\n' "${files[@]}" SHA256SUMS > "$RUNNER_TEMP/apelintest-release-files"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          notes="$RUNNER_TEMP/luros-release.md"
+          notes="$RUNNER_TEMP/apelintest-release.md"
           if [ -f "Documents/Releases/$version.md" ]; then
             cp "Documents/Releases/$version.md" "$notes"
           else
@@ -129,7 +129,7 @@ jobs:
           SHA-256 sums are in \`SHA256SUMS\`.
           NOTES
           fi
-          mapfile -t files < "$RUNNER_TEMP/luros-release-files"
+          mapfile -t files < "$RUNNER_TEMP/apelintest-release-files"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}"
             gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"

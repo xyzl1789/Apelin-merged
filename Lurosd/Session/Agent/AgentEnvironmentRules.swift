@@ -14,7 +14,7 @@ import Foundation
 /// one also spends an approval the app gave this session for exactly it
 /// (`covers`), so one approval sets up one thing once, and nothing is ever
 /// granted for the session. Both run as the app's do, through
-/// luros-environment and, for a toolchain, the host's install bridge; the
+/// apelintest-environment and, for a toolchain, the host's install bridge; the
 /// task an agent started is ended, not resumed, if the host stops
 /// (TaskResume), and a setup's job record stays for the next setup of the
 /// same release to pick up.

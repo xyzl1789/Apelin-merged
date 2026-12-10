@@ -144,7 +144,7 @@ final class ChatTraceSteps: UIView {
     /// A step that takes longer than a whole frame to measure is worth a line
     /// in the log the first time a device reports a stutter.
     private static let slowStep: CFTimeInterval = 0.004
-    private static let log = Logger(subsystem: "com.fluoxetine.luros", category: "ChatTranscript")
+    private static let log = Logger(subsystem: "com.xyzl.idetest", category: "ChatTranscript")
 
     private static func measuredHeight(of step: ChatMessage, width: CGFloat) -> CGFloat {
         let stamp = StepStamp(

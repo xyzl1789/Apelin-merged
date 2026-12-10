@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let packageDependencies = SkillDocument(
-        name: "luros-package-dependencies",
+        name: "apelintest-package-dependencies",
         description: "Getting a package installed: your project's own build goes through luros_package_install; a dependency from the user's repositories goes through shell_run as root with irisin-cli, with the user's approval. Diagnosing a refused install or upgrade with irisin-cli's questions and dry runs, as root. Why apt and dpkg are never the way.",
         body: """
         # Installing packages
@@ -13,7 +13,7 @@ extension BuiltInSkills {
         ## Your project's build → luros_package_install
         A package you built installs with `luros_package_install` (the package artifact's id
         and digest), then `luros_package_confirm_loaded` and `luros_package_remove`, as the
-        luros-packaging-and-install skill says. That path keeps the approval, the
+        apelintest-packaging-and-install skill says. That path keeps the approval, the
         load check and the removal handle working; nothing else does. Never
         build or place a `.deb` yourself, and never install it with irisin-cli.
 

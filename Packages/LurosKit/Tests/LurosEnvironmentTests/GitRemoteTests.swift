@@ -9,7 +9,7 @@ import XCTest
 /// The git service's remote operations and settings: against a bare
 /// repository on disk (`acceptsLocalRemotes`), with credentials in memory.
 final class GitRemoteServiceTests: XCTestCase {
-    private let author = GitSignature(name: "Luros Test", email: "test@luros.invalid")
+    private let author = GitSignature(name: "Luros Test", email: "test@apelintest.invalid")
 
     private func service(_ home: TemporaryHome, store: any GitCredentialStore = MemoryGitCredentialStore()) -> GitService {
         var git = GitService(layout: home.layout, credentials: store)
@@ -47,7 +47,7 @@ final class GitRemoteServiceTests: XCTestCase {
         let (url, seed) = try bareRemote(home)
         let id = "8a6f3c1e-0000-4000-8000-000000000101"
         let root = try project(home, name: "Space", id: id, kind: "workspace")
-        try Data("icon".utf8).write(to: root.appendingPathComponent("luros-icon.png"))
+        try Data("icon".utf8).write(to: root.appendingPathComponent("apelintest-icon.png"))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Attachments"), withIntermediateDirectories: true)
         try Data("a".utf8).write(to: root.appendingPathComponent("Attachments/x"))
         let git = service(home)
@@ -192,7 +192,7 @@ final class GitRemoteServiceTests: XCTestCase {
         XCTAssertFalse(try git.diff(GitDiffRequest(projectID: created.projectID)).diff.contains("Attachments"))
 
         _ = try git.commit(GitCommitRequest(
-            projectID: created.projectID, message: "First", authorName: "A", authorEmail: "a@luros.invalid", all: true,
+            projectID: created.projectID, message: "First", authorName: "A", authorEmail: "a@apelintest.invalid", all: true,
         ))
         XCTAssertEqual(try git.status(GitStatusRequest(projectID: created.projectID)).entries, [])
         // Had it been committed, its removal would be a change.
@@ -242,7 +242,7 @@ final class GitRemoteServiceTests: XCTestCase {
         let attachments = root.appendingPathComponent("Attachments", isDirectory: true)
         try FileManager.default.createDirectory(at: attachments, withIntermediateDirectories: true)
         try Data("image".utf8).write(to: attachments.appendingPathComponent("4b0c0f5e-0000-4000-8000-000000000001"))
-        try Data("partial".utf8).write(to: root.appendingPathComponent(".Tweak.m.luros-1F2E3D4C"))
+        try Data("partial".utf8).write(to: root.appendingPathComponent(".Tweak.m.apelintest-1F2E3D4C"))
     }
 
     func testCommitAllStagesNewChangedAndDeletedFilesButNotIgnoredOnes() throws {
@@ -258,7 +258,7 @@ final class GitRemoteServiceTests: XCTestCase {
         try Data("b\n".utf8).write(to: root.appendingPathComponent("b.m"))
         let commit = { (message: String) in
             try git.commit(GitCommitRequest(
-                projectID: id, message: message, authorName: "A", authorEmail: "a@luros.invalid", all: true,
+                projectID: id, message: message, authorName: "A", authorEmail: "a@apelintest.invalid", all: true,
             ))
         }
         _ = try commit("First")
@@ -272,7 +272,7 @@ final class GitRemoteServiceTests: XCTestCase {
         // without all, only what was staged
         try Data("a3\n".utf8).write(to: root.appendingPathComponent("a.m"))
         XCTAssertThrowsError(try git.commit(GitCommitRequest(
-            projectID: id, message: "Staged only", authorName: "A", authorEmail: "a@luros.invalid",
+            projectID: id, message: "Staged only", authorName: "A", authorEmail: "a@apelintest.invalid",
         )))
     }
 
@@ -344,7 +344,7 @@ final class GitRemoteServiceTests: XCTestCase {
         // A commit here goes back.
         try Data("int x;\n".utf8).write(to: root.appendingPathComponent("main.c"))
         _ = try git.stage(GitStageRequest(projectID: id, paths: ["main.c"]))
-        let third = try git.commit(GitCommitRequest(projectID: id, message: "Third", authorName: "A", authorEmail: "a@luros.invalid"))
+        let third = try git.commit(GitCommitRequest(projectID: id, message: "Third", authorName: "A", authorEmail: "a@apelintest.invalid"))
         let pushLog = EventLog()
         let pushed = try git.push(git.preparePush(GitPushRequest(projectID: id)), reporter: pushLog.reporter)
         XCTAssertEqual(pushed, .object([
@@ -409,7 +409,7 @@ final class GitRemoteServiceTests: XCTestCase {
         let id = created.projectID
         let git = service(home)
         let commit = try git.commit(GitCommitRequest(
-            projectID: id, message: "First", authorName: "A", authorEmail: "a@luros.invalid", all: true,
+            projectID: id, message: "First", authorName: "A", authorEmail: "a@apelintest.invalid", all: true,
         )).commitID
 
         XCTAssertThrowsError(try git.preparePush(GitPushRequest(projectID: id))) {
@@ -546,8 +546,8 @@ final class GitRemoteServiceTests: XCTestCase {
         let home = try TemporaryHome(self)
         let git = service(home)
         XCTAssertEqual(try git.settings(), GitSettingsResponse())
-        _ = try git.setAuthor(GitAuthorSetRequest(authorName: "  Ada  ", authorEmail: "ada@luros.invalid"))
-        XCTAssertEqual(try git.settings(), GitSettingsResponse(authorName: "Ada", authorEmail: "ada@luros.invalid"))
+        _ = try git.setAuthor(GitAuthorSetRequest(authorName: "  Ada  ", authorEmail: "ada@apelintest.invalid"))
+        XCTAssertEqual(try git.settings(), GitSettingsResponse(authorName: "Ada", authorEmail: "ada@apelintest.invalid"))
         _ = try git.setAuthor(GitAuthorSetRequest(authorName: "Ada", authorEmail: ""))
         XCTAssertEqual(try git.settings(), GitSettingsResponse(authorName: "Ada"))
         let text = try String(contentsOf: home.layout.gitSettings, encoding: .utf8)

@@ -14,7 +14,7 @@ enum SystemPrompt {
         mcpServers: [MCPServerConfiguration],
         projectInstructions: ProjectInstructions? = nil,
         userInstructions: UserInstructions = .none,
-        buildSystem: ProjectBuildSystem = .luros,
+        buildSystem: ProjectBuildSystem = .apelintest,
         memory: String = "",
         environment: String = "",
         injected: String = "",

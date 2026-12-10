@@ -2,7 +2,7 @@ import LurosCore
 import LurosProtocol
 import Foundation
 
-/// The git service on a project, served by luros-environment (libgit2),
+/// The git service on a project, served by apelintest-environment (libgit2),
 /// and an empty repository made on GitHub, or an issue opened on one the
 /// user chose, with the github.com sign-in.
 enum GitHandler: DomainHandler {

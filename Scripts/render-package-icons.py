@@ -34,10 +34,10 @@ ASSET_POINTS = 40
 
 # Each project kind's image set, and the extension whose mark it takes.
 PROJECT_ICONS = {
-    "ProjectIconApp": ("com.fluoxetine.luros.dev.app", "app"),
-    "ProjectIconTweak": ("com.fluoxetine.luros.dev.tweak", "tweak"),
-    "ProjectIconTool": ("com.fluoxetine.luros.dev.cli", "tool"),
-    "ProjectIconPreferences": ("com.fluoxetine.luros.dev.preferences", "preferences"),
+    "ProjectIconApp": ("com.xyzl.idetest.dev.app", "app"),
+    "ProjectIconTweak": ("com.xyzl.idetest.dev.tweak", "tweak"),
+    "ProjectIconTool": ("com.xyzl.idetest.dev.cli", "tool"),
+    "ProjectIconPreferences": ("com.xyzl.idetest.dev.preferences", "preferences"),
 }
 
 # The braces, as in Documents/Icon/AppIcon.icon/Assets/braces-light.svg.
@@ -51,7 +51,7 @@ BRACES = """
 # `stroke` of "url(#green)" take the leaf's colour with its light from above.
 MARKS = {
     # A home screen's worth of apps.
-    "com.fluoxetine.luros.dev.app": """
+    "com.xyzl.idetest.dev.app": """
   <g fill="url(#green)">
    <rect x="376" y="376" width="122" height="122" rx="34"/>
    <rect x="526" y="376" width="122" height="122" rx="34"/>
@@ -59,29 +59,29 @@ MARKS = {
    <rect x="526" y="526" width="122" height="122" rx="34"/>
   </g>""",
     # A hook: what a tweak does to a method.
-    "com.fluoxetine.luros.dev.tweak": """
+    "com.xyzl.idetest.dev.tweak": """
   <g fill="none" stroke="url(#green)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
    <circle cx="560" cy="398" r="28"/>
    <path d="M 560 426 L 560 566 C 560 626 524 656 480 656 C 436 656 408 626 408 584 L 408 556 L 454 596"/>
   </g>""",
     # A shell prompt.
-    "com.fluoxetine.luros.dev.cli": """
+    "com.xyzl.idetest.dev.cli": """
   <g fill="none" stroke="url(#green)" stroke-width="48" stroke-linecap="round" stroke-linejoin="round">
    <path d="M 392 418 L 482 512 L 392 606"/>
    <path d="M 528 606 L 636 606"/>
   </g>""",
     # A switch, turned on, as in Settings.
-    "com.fluoxetine.luros.dev.preferences": """
+    "com.xyzl.idetest.dev.preferences": """
   <rect x="364" y="438" width="296" height="148" rx="74" fill="url(#green)"/>
   <circle cx="586" cy="512" r="58" fill="#FFFFFF" filter="url(#lift)"/>""",
     # Assembly in, machine code out: a 1 and a 0.
-    "com.fluoxetine.luros.agent-tools.assembler": """
+    "com.xyzl.idetest.agent-tools.assembler": """
   <g fill="none" stroke="url(#green)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
    <path d="M 396 420 L 438 392 L 438 632"/>
    <rect x="514" y="392" width="122" height="240" rx="61"/>
   </g>""",
     # Machine code read back as a listing.
-    "com.fluoxetine.luros.agent-tools.disassembler": """
+    "com.xyzl.idetest.agent-tools.disassembler": """
   <g fill="none" stroke="url(#green)" stroke-width="44" stroke-linecap="round">
    <path d="M 390 414 L 634 414"/>
    <path d="M 438 488 L 594 488"/>
@@ -89,7 +89,7 @@ MARKS = {
    <path d="M 390 636 L 540 636"/>
   </g>""",
     # A hammer: the compilers set up on the device.
-    "com.fluoxetine.luros.toolchain": """
+    "com.xyzl.idetest.toolchain": """
   <g transform="rotate(-45 512 512)">
    <path d="M 512 470 L 512 660" fill="none" stroke="url(#green)" stroke-width="48" stroke-linecap="round"/>
    <path d="M 420 400 C 420 384 432 372 448 372 L 592 372 C 616 372 640 388 652 410 L 662 430 C 666 438 660 448 650 448 L 448 448 C 432 448 420 436 420 420 Z" fill="url(#green)"/>
@@ -190,7 +190,7 @@ def main() -> int:
         return 69
     SOURCES.mkdir(parents=True, exist_ok=True)
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    scratch = pathlib.Path(tempfile.mkdtemp(prefix="luros-icons-"))
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="apelintest-icons-"))
     try:
         for name, mark in MARKS.items():
             source = SOURCES / f"{name}.svg"

@@ -47,7 +47,7 @@ public enum CustomInstructionsError: Error, Equatable {
 ///     Instructions/global.md               every conversation's
 ///     Instructions/Projects/<projectID>.md  one project's
 ///
-/// The app writes them, as mobile; luros-agent, mobile too, only reads.
+/// The app writes them, as mobile; apelintest-agent, mobile too, only reads.
 /// Each is UTF-8 text of at most `maximumCharacters`, so a change of both
 /// fits a `<system-state>` delta whole. A file is read only when it is
 /// regular, singly linked, the caller's own and writable by no one else;
@@ -70,7 +70,7 @@ public struct CustomInstructionsStore: Sendable {
 
     private let root: URL
 
-    /// `root` is the data folder, `~/Documents/wiki.qaq.luros`.
+    /// `root` is the data folder, `~/Documents/com.xyzl.idetest`.
     public init(root: URL) {
         self.root = root
     }

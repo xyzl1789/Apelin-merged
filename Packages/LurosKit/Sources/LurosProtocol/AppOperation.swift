@@ -1,9 +1,9 @@
-/// The wire between the app and lurosd: a closed list of operations, every
+/// The wire between the app and apelintestd: a closed list of operations, every
 /// one of them data, and none of them `exec(path, argv)`.
 ///
 /// Adding an operation touches, together: a case here (and in `domain` and
 /// `requestType`), its request/response types and `LurosService` method in
-/// `Operations/<Domain>.swift`, its case in lurosd's
+/// `Operations/<Domain>.swift`, its case in apelintestd's
 /// `Lurosd/Dispatch/<Domain>Handler.swift`, and the list in `AGENTS.md` ▸
 /// Decisions. `CallerPolicy` in the session host says whether a worker may
 /// call it too.

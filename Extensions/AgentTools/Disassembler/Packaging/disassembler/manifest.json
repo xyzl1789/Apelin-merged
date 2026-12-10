@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.agent-tools.disassembler",
+  "id": "com.xyzl.idetest.agent-tools.disassembler",
   "name": "Disassembler",
   "version": "1.1.0",
   "license": "MIT AND BSD-3-Clause AND NCSA",
@@ -11,7 +11,7 @@
     "licenses/Capstone/LICENSE_LLVM.TXT",
     "licenses/libcapstone-spm/LICENSE"
   ],
-  "executable": "usr/libexec/luros/agent-tools/luros-disassembler",
+  "executable": "usr/libexec/apelintest/agent-tools/apelintest-disassembler",
   "protocolVersions": [
     1
   ],

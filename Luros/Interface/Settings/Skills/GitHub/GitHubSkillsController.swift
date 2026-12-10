@@ -124,7 +124,7 @@ final class GitHubSkillsController: TableController, UITextFieldDelegate {
             switch section {
             case .link:
                 String(localized: """
-                A public repository, a folder in one, or a SKILL.md. Luros lists the skills it finds there. \
+                A public repository, a folder in one, or a SKILL.md. Apelin lists the skills it finds there. \
                 Nothing in the repository runs, and hidden files, links and submodules stay behind.
                 """)
             case .skills: self?.skillsFooter
@@ -290,11 +290,11 @@ final class GitHubSkillsController: TableController, UITextFieldDelegate {
     static func reason(_ candidate: GitHubSkillCandidate) -> String {
         switch candidate.problem {
         case .notText?:
-            String(localized: "Its SKILL.md is not a text file Luros can read.")
+            String(localized: "Its SKILL.md is not a text file Apelin can read.")
         case .tooLarge?:
             String(localized: "Too large. A skill can hold up to 2,000 files and 32 MB, with a SKILL.md of up to 1 MB.")
         case .invalidName?:
-            String(localized: "“\(candidate.name)” is not a name Luros can use. A name has up to 64 lowercase letters, digits and single hyphens.")
+            String(localized: "“\(candidate.name)” is not a name Apelin can use. A name has up to 64 lowercase letters, digits and single hyphens.")
         case .noDescription?:
             String(localized: "Its SKILL.md has no one-line description, which chats need to know when to use it.")
         case .longDescription?:
@@ -423,7 +423,7 @@ final class GitHubSkillsController: TableController, UITextFieldDelegate {
         var words: String?
         switch failure {
         case let .repositoryNotFound(name, said):
-            sentence = String(localized: "GitHub has no public repository named “\(name)”. Luros can import only from public repositories.")
+            sentence = String(localized: "GitHub has no public repository named “\(name)”. Apelin can import only from public repositories.")
             words = said
         case let .refNotFound(ref, said):
             sentence = String(localized: "The repository has no branch, tag or commit named “\(ref)”.")
@@ -436,7 +436,7 @@ final class GitHubSkillsController: TableController, UITextFieldDelegate {
                 sentence = String(localized: "GitHub limits how often it can be read without signing in. Try again after \(time).")
             } else if let retryAfter, retryAfter > 0 {
                 let wait = Duration.seconds(retryAfter).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
-                sentence = String(localized: "GitHub asked Luros to wait. Try again in \(wait).")
+                sentence = String(localized: "GitHub asked Apelin to wait. Try again in \(wait).")
             } else {
                 sentence = String(localized: "GitHub limits how often it can be read without signing in. Try again in a few minutes.")
             }
@@ -523,7 +523,7 @@ final class GitHubSkillsController: TableController, UITextFieldDelegate {
                 ) { update in
                     let tally = GitHubSkillTally()
                     let staging = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("luros-github-skills-\(UUID().uuidString)", isDirectory: true)
+                        .appendingPathComponent("apelintest-github-skills-\(UUID().uuidString)", isDirectory: true)
                     try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
                     defer { try? FileManager.default.removeItem(at: staging) }
                     for candidate in chosen {

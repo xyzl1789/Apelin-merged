@@ -31,7 +31,7 @@ final class FeedbackRulesTests: XCTestCase {
             ("key sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "token"),
             ("-----BEGIN OPENSSH PRIVATE KEY-----", "token"),
             ("Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", "token"),
-            ("in /var/mobile/Documents/com.fluoxetine.luros/Projects/Secret", "home"),
+            ("in /var/mobile/Documents/com.xyzl.idetest/Projects/Secret", "home"),
             ("/private/var/mobile/Library/Logs", "home"),
             ("/var/containers/Bundle/Application/.jbroot-1A2B3C4D/usr/lib", "home"),
             ("on the Mac, /Users/someone/Desktop", "home"),
@@ -108,11 +108,11 @@ final class FeedbackRulesTests: XCTestCase {
         let edit = try XCTUnwrap(FeedbackRules.editRefusal(title: nil, body: "ok\nsee /Users/AB12CD34EF56/x"))
         XCTAssertEqual(edit.matches.map(\.kind), [.homeOrInstallPath])
         XCTAssertEqual(edit.matches.first?.place, .body(line: 2))
-        // This device's own path and name, which luros-environment passes.
+        // This device's own path and name, which apelintest-environment passes.
         let own = try XCTUnwrap(FeedbackRules.refusal(
-            title: title, body: "it is Adas-iPhone\nunder /OPT/luros-test/x", paths: ["/opt/luros-test"], names: ["Adas-iPhone"],
+            title: title, body: "it is Adas-iPhone\nunder /OPT/apelintest-test/x", paths: ["/opt/apelintest-test"], names: ["Adas-iPhone"],
         ))
-        XCTAssertEqual(own.matches.map(\.shown), ["Adas-iPhone", "/OPT/luros-test"])
+        XCTAssertEqual(own.matches.map(\.shown), ["Adas-iPhone", "/OPT/apelintest-test"])
         XCTAssertEqual(own.matches.map(\.kind), [.deviceName, .homeOrInstallPath])
         XCTAssertTrue(own.reason.contains("home or install path"), "a path is looked for before a name")
 
@@ -126,18 +126,18 @@ final class FeedbackRulesTests: XCTestCase {
     }
 
     func testThisDevicesOwnPathsAndNameAreRefused() {
-        XCTAssertNil(problem("see /opt/luros-test/data/x"))
-        XCTAssertNotNil(problem("see /opt/luros-test/data/x", paths: ["/opt/luros-test"]))
+        XCTAssertNil(problem("see /opt/apelintest-test/data/x"))
+        XCTAssertNotNil(problem("see /opt/apelintest-test/data/x", paths: ["/opt/apelintest-test"]))
         XCTAssertNotNil(problem("it is Adas-iPhone that fails", names: ["Adas-iPhone"]))
         XCTAssertNil(problem("it is Adas-iPhones that fails", names: ["Adas-iPhone"]), "a word, not a part of one")
         XCTAssertNil(problem("on an iPhone 15 Pro", names: ["iPhone"]), "a name every device of its kind has says nothing")
-        XCTAssertNil(problem("under /var/jb/usr/lib/luros", paths: ["/var/jb", "/"]), "rootless's install root is every rootless device's")
+        XCTAssertNil(problem("under /var/jb/usr/lib/apelintest", paths: ["/var/jb", "/"]), "rootless's install root is every rootless device's")
     }
 
     func testWhatABadCaseOrdinarilyHoldsGoesThrough() {
         let report = """
-        On iOS 17.3.1 (21D61), arm64e, roothide, the build of local.luros.hello failed.
-        Its log is ~/Documents/com.fluoxetine.luros/Builds/p/9F86D081-884C-4D63-A1B2-0123456789AB/build.log;
+        On iOS 17.3.1 (21D61), arm64e, roothide, the build of local.xyzl.hello failed.
+        Its log is ~/Documents/com.xyzl.idetest/Builds/p/9F86D081-884C-4D63-A1B2-0123456789AB/build.log;
         the artifact's digest is sha256:\(String(repeating: "ab", count: 32)) and the commit 1a2b3c4d.
         IPHONEOS_DEPLOYMENT_TARGET is 16.0; clang listened on 127.0.0.1. CLT 15.3 from /var/jb/usr/lib.
         Crash image UUID 4C4C44A5-5555-3144-A1B2-C3D4E5F60718, build ID BUILD-42.
@@ -169,7 +169,7 @@ final class FeedbackRulesTests: XCTestCase {
         let network = try XCTUnwrap(FeedbackRules.editProblem(title: nil, body: "From 192.168.1.20"))
         XCTAssertTrue(network.contains("local network"), network)
         XCTAssertNotNil(FeedbackRules.editProblem(title: "Fails at 192.168.0.2", body: nil), "the title is read too")
-        XCTAssertNotNil(FeedbackRules.editProblem(title: nil, body: "see /opt/luros-test/data/x", paths: ["/opt/luros-test"]))
+        XCTAssertNotNil(FeedbackRules.editProblem(title: nil, body: "see /opt/apelintest-test/data/x", paths: ["/opt/apelintest-test"]))
         XCTAssertNotNil(FeedbackRules.editProblem(title: nil, body: "it is Adas-iPhone that fails", names: ["Adas-iPhone"]))
         let footer = FeedbackRules.footer(appVersion: "0.2.7", appBuild: "18", osVersion: "17.3.1", bootstrap: .roothide)
         let withFooter = try XCTUnwrap(FeedbackRules.editProblem(title: nil, body: FeedbackRules.issueBody("Body.", footer: footer)))

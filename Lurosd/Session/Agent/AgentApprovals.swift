@@ -295,7 +295,7 @@ enum AgentApprovals {
     }
 
     /// The command a shell_run approval request showed the user, as the
-    /// `RunCodeSpec` the agent sends for it: luros-agent puts the classified
+    /// `RunCodeSpec` the agent sends for it: apelintest-agent puts the classified
     /// invocation in `detail.command` — `detail.rootCommand` for a root
     /// request — (LurosAgent's `RunCodeInvocation`, in its synthesized
     /// Codable shape) and hands shell text to `sh`

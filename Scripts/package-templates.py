@@ -35,12 +35,12 @@ def main():
                 files[file.relative_to(source).as_posix()] = file.read_bytes()
     files['catalog.json'] = (json.dumps({
         'formatVersion': 1, 'appVersion': args.version,
-        'builtinTemplates': [{'id': 'com.fluoxetine.luros.workspace/empty', 'displayName': 'Empty'}],
+        'builtinTemplates': [{'id': 'com.xyzl.idetest.workspace/empty', 'displayName': 'Empty'}],
         'extensions': extensions,
     }, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode()
     args.output.mkdir(parents=True, exist_ok=True)
     destination = args.output / ('Luros_' + args.version + '_Templates.tar.zst')
-    with tempfile.TemporaryDirectory(prefix='luros-templates-') as work:
+    with tempfile.TemporaryDirectory(prefix='apelintest-templates-') as work:
         archive = Path(work) / 'templates.tar'
         with tarfile.open(archive, 'w', format=tarfile.PAX_FORMAT) as tar:
             for name, data in sorted(files.items()):

@@ -1,7 +1,7 @@
 import LurosCore
 import LurosProtocol
 
-/// Extensions, templates and projects, served by luros-build. A deletion
+/// Extensions, templates and projects, served by apelintest-build. A deletion
 /// (`projectDelete`) is decided here first (AgentProjectDeleteRules), the
 /// project's conversations closed as the app's Delete closes them, and then
 /// removed as mobile, bound to the folder the host resolved.

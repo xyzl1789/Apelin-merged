@@ -11,7 +11,7 @@ private func spawnAddChdir(
 ) -> Int32
 
 /// One tool invocation: an executable, its argv, a working directory and an
-/// environment. Always an array — nothing luros-build runs is ever a
+/// environment. Always an array — nothing apelintest-build runs is ever a
 /// string handed to a shell.
 public struct ToolInvocation: Sendable, Equatable {
     public var executable: String
@@ -116,7 +116,7 @@ public struct BuildCancelled: Error, CustomStringConvertible, Sendable {
 
 /// posix_spawn with an argv array, stdin from /dev/null, stdout and stderr
 /// into one pipe, every other descriptor closed (`POSIX_SPAWN_CLOEXEC_DEFAULT`),
-/// a process group of its own. It runs as whoever calls it: luros-build is
+/// a process group of its own. It runs as whoever calls it: apelintest-build is
 /// already mobile, and nothing here changes identity.
 public enum ToolRunner {
     public static func run(

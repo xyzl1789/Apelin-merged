@@ -6,7 +6,7 @@ import XCTest
 /// Fetch, pull, push and the clone into a folder, against a bare repository
 /// on disk through libgit2's local transport: no network.
 final class GitSyncTests: XCTestCase {
-    private let author = GitSignature(name: "Luros Test", email: "test@luros.invalid")
+    private let author = GitSignature(name: "Luros Test", email: "test@apelintest.invalid")
 
     /// A bare remote and a seed repository that has pushed one commit to it.
     private struct Remote {
@@ -21,7 +21,7 @@ final class GitSyncTests: XCTestCase {
 
     private func scratch() -> URL {
         let base = URL(fileURLWithPath: CanonicalPath.resolve(NSTemporaryDirectory())!, isDirectory: true)
-        let url = base.appendingPathComponent("luros-sync-\(UUID().uuidString)", isDirectory: true)
+        let url = base.appendingPathComponent("apelintest-sync-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }

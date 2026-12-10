@@ -19,12 +19,12 @@ enum PromptRewriter {
     static let instructionsFileName = "PromptOptimization.md"
 
     /// The instructions as they stand now: the reader's copy in
-    /// `~/Documents/com.fluoxetine.luros/` first, then the one the package puts in
-    /// `usr/share/luros/`. A missing or emptied file is passed over, so a copy
+    /// `~/Documents/com.xyzl.idetest/` first, then the one the package puts in
+    /// `usr/share/apelintest/`. A missing or emptied file is passed over, so a copy
     /// cleared by accident falls back to the shipped words instead of failing.
     static func instructions(home: URL, installRoot: String) throws -> String {
         let shipped = URL(fileURLWithPath: installRoot, isDirectory: true)
-            .appendingPathComponent("usr/share/luros", isDirectory: true)
+            .appendingPathComponent("usr/share/apelintest", isDirectory: true)
             .appendingPathComponent(instructionsFileName)
         let mine = LurosDataRoot(home: home).url.appendingPathComponent(instructionsFileName)
         for url in [mine, shipped] {

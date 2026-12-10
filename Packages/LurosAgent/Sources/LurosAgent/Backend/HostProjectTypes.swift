@@ -106,7 +106,7 @@ public struct ProjectCreateToolRequest: Sendable, Hashable, Codable {
 public struct ProjectCreateToolResponse: Sendable, Hashable, Codable {
     public var projectID: String
     public var name: String
-    /// `lurosdev://project/<projectID>`, which opens it in the app.
+    /// `apelintest://project/<projectID>`, which opens it in the app.
     public var link: String
     /// The identifiers Luros made up for it, to ask the user about
     /// (`PlaceholderIdentifiers`); the agent adds it, the host never does.
@@ -142,11 +142,11 @@ public struct ListedProject: Sendable, Hashable, Codable {
     public var projectID: String
     /// The name the sidebar shows (`displayName`, else the folder).
     public var displayName: String
-    /// `luros` (a build description) or `external` (a workspace's own build).
+    /// `apelintest` (a build description) or `external` (a workspace's own build).
     public var buildSystem: String
     /// The project this conversation works in.
     public var isThisProject: Bool
-    /// `lurosdev://project/<projectID>`, which opens it in the app.
+    /// `apelintest://project/<projectID>`, which opens it in the app.
     public var link: String
 
     public init(folder: String, projectID: String, displayName: String, buildSystem: String, isThisProject: Bool) {
@@ -208,7 +208,7 @@ public struct ProjectRenameToolResponse: Sendable, Hashable, Codable {
     /// automatic rename left in place.
     public var displayName: String
     public var changed: Bool
-    /// `lurosdev://project/<projectID>`, which opens it in the app.
+    /// `apelintest://project/<projectID>`, which opens it in the app.
     public var link: String
     /// After an automatic rename, the identifiers Luros made up for the
     /// project (`PlaceholderIdentifiers`); the agent adds it.
