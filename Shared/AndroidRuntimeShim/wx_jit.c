@@ -25,6 +25,7 @@
 
 #include <errno.h>
 #include <libkern/OSCacheControl.h>
+#include <mach/arm/thread_status.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -32,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
 
@@ -82,7 +84,7 @@ static void luros_record_region(void *addr, size_t len) {
 static void luros_wx_signal_handler(int sig, siginfo_t *info, void *uap) {
     if (info != NULL && uap != NULL) {
         ucontext_t *uc = (ucontext_t *)uap;
-        uintptr_t pc = (uintptr_t)uc->uc_mcontext->__ss.__pc;
+        uintptr_t pc = (uintptr_t)arm_thread_state64_get_pc(uc->uc_mcontext->__ss);
         uintptr_t fault = (uintptr_t)info->si_addr;
 
         if (luros_in_jit_region(fault)) {
@@ -164,9 +166,7 @@ static int luros_wx_sigaction(int sig, const struct sigaction *act, struct sigac
     return sigaction(sig, act, oact);
 }
 
-extern int sendfile(int fd, int s, off_t offset, off_t *len, void *hdtr, int flags);
-
-static int luros_wx_sendfile(int fd, int s, off_t offset, off_t *len, void *hdtr, int flags) {
+static int luros_wx_sendfile(int fd, int s, off_t offset, off_t *len, struct sf_hdtr *hdtr, int flags) {
     (void)fd;
     (void)s;
     (void)offset;
