@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail when anything but system code can reach a root process.
 
-lurosd (the proxy and its session host) and luros-log-reader run as root
+apelintestd (the proxy and its session host) and apelintest-log-reader run as root
 and link nothing third-party. They link LurosCore and LurosProtocol from
 Packages/LurosKit, so those two targets may depend on each other and on
 nothing else — no package dependency, no other target.
@@ -12,7 +12,7 @@ are held to the same rule: no package dependency, and no target but each
 other. Its other products (the extension side, the test double) never link
 into a root process.
 
-luros-log-reader also links LurosLogReaderWorker from
+apelintest-log-reader also links LurosLogReaderWorker from
 Packages/LurosDiagnostics, whose closure may hold only LurosLogReader, its
 Objective-C shim and the shared request types, plus LurosCore and
 LurosProtocol — never icli.
@@ -25,7 +25,7 @@ The installer is the one third-party link a root process carries, and it
 carries it because an install has to run from the same executable the host
 already is (`AGENTS.md`). `Packages/IrisinKit` is Irisin's own code, MIT,
 pinned in its README; it reads a `.deb` through `ArchiveKit` (libarchive),
-which nothing else in lurosd touches. Its sources import the installer's
+which nothing else in apelintestd touches. Its sources import the installer's
 modules and system modules, and never UIKit or XPC, checked below.
 
 Usage: check-system-only.py <LurosKit> [--scratch-path <dir>]
@@ -54,7 +54,7 @@ INSTALLER_MODULES = {
     "IrisinPreparation",
     "IrisinProtocol",
 }
-# lurosd may link these from Packages/IrisinKit (the installer) beside its own.
+# apelintestd may link these from Packages/IrisinKit (the installer) beside its own.
 INSTALLER_PRODUCTS = {"IrisinProtocol", "IrisinPreparation", "IrisinInstaller"}
 
 ROOT_XCODE_TARGETS = {
@@ -109,12 +109,12 @@ def check_log_reader(package_path, scratch_path):
             continue
         seen.add(name)
         if name not in LOG_READER_CLOSURE:
-            fail(f"{LOG_READER_ROOT} reaches {name}: luros-log-reader runs as root and takes system code only")
+            fail(f"{LOG_READER_ROOT} reaches {name}: apelintest-log-reader runs as root and takes system code only")
         for dependency in targets[name].get("dependencies", []):
             for kind, dependency_name, package in dependency_names(dependency):
                 if kind == "product":
                     if package != "LurosKit" or dependency_name not in KIT_SYSTEM_ONLY:
-                        fail(f"{name} depends on product {dependency_name}: luros-log-reader takes system code only")
+                        fail(f"{name} depends on product {dependency_name}: apelintest-log-reader takes system code only")
                 else:
                     pending.append(dependency_name)
 
@@ -160,7 +160,7 @@ def main():
     check_log_reader(os.path.join(packages, "LurosDiagnostics"), arguments.diagnostics_scratch_path)
     check_project(os.path.join(repository, "Luros.xcodeproj"))
     check_installer(repository)
-    print("ok: lurosd and luros-log-reader link system code only, and the installer its own modules")
+    print("ok: apelintestd and apelintest-log-reader link system code only, and the installer its own modules")
 
 
 if __name__ == "__main__":

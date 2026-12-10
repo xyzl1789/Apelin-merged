@@ -24,7 +24,7 @@ import Foundation
 actor InstallBridge {
     struct Paths: Sendable {
         var installRoot: String
-        /// `~/Documents/com.fluoxetine.luros`, canonical: where artifacts may live.
+        /// `~/Documents/com.xyzl.idetest`, canonical: where artifacts may live.
         var dataFolder: String
         /// Root's, 0700.
         var staging: URL
@@ -81,7 +81,7 @@ actor InstallBridge {
         // The package ID the source promises, when the control file cannot be read.
         var expectedPackage: String?
         if let toolchain = Self.toolchainID(request.artifactID) {
-            // luros-environment's local toolchain package (or the app
+            // apelintest-environment's local toolchain package (or the app
             // reinstalling it): `Environment/Artifacts/<artifactID>.deb`.
             guard caller == .app || caller.isEnvironment else {
                 throw LurosError(.denied, "a toolchain package is installed by the environment worker or the app")
@@ -95,7 +95,7 @@ actor InstallBridge {
             }
             let relative = String(request.artifactID.dropFirst(5))
             guard CanonicalPath.isPlainRelative(relative) else {
-                throw LurosError(.badRequest, "file: takes a path inside ~/Documents/com.fluoxetine.luros")
+                throw LurosError(.badRequest, "file: takes a path inside ~/Documents/com.xyzl.idetest")
             }
             origin = .file
             source = paths.dataFolder + "/" + relative
@@ -733,7 +733,7 @@ actor InstallBridge {
     }
 
     private func noteLanded(_ record: InstallationRecord, after problem: String, taskID: TaskID) async {
-        NSLog("lurosd-session: %@ %@ is installed although: %@", record.packageID, record.version, problem)
+        NSLog("apelintestd-session: %@ %@ is installed although: %@", record.packageID, record.version, problem)
         await registry.append(taskID, kind: "stage", payload: .object([
             "stage": .string("confirmed"),
             "note": .string(
@@ -1082,7 +1082,7 @@ actor InstallBridge {
                 )
             }
         }
-        NSLog("lurosd-session: removed app %@", app.bundleID)
+        NSLog("apelintestd-session: removed app %@", app.bundleID)
         return Acknowledged()
     }
 
@@ -1093,7 +1093,7 @@ actor InstallBridge {
     /// the removal's log; nil for another package, or nothing left behind.
     private func pruneToolchainTree(of packageID: String) -> String? {
         guard let id = ToolchainTreePruner.toolchainID(packageID: packageID) else { return nil }
-        let folder = "usr/lib/luros/toolchains/" + id
+        let folder = "usr/lib/apelintest/toolchains/" + id
         switch ToolchainTreePruner.prune(installRoot: paths.installRoot, id: id) {
         case .pruned: return "Removed the empty folders the toolchain left in \(folder)."
         case .absent: return nil
@@ -1120,7 +1120,7 @@ actor InstallBridge {
             }
             guard !handled.contains(packageID) else { continue }
             if ToolchainTreePruner.prune(installRoot: paths.installRoot, id: id) == .pruned {
-                NSLog("lurosd-session: removed the empty folders toolchain %@ left", id)
+                NSLog("apelintestd-session: removed the empty folders toolchain %@ left", id)
             }
         }
     }
@@ -1256,7 +1256,7 @@ actor InstallBridge {
         }
         let missing = InstallServiceRequirement.capabilities.subtracting(info.capabilities)
         guard missing.isEmpty else {
-            NSLog("lurosd-session: irisind lacks %@", missing.sorted().joined(separator: ", "))
+            NSLog("apelintestd-session: irisind lacks %@", missing.sorted().joined(separator: ", "))
             throw LurosError(
                 .unavailable,
                 "This version of Irisin cannot install packages for Luros. Update Irisin, then try again.",
@@ -1289,7 +1289,7 @@ actor InstallBridge {
         guard let opened = FileScopes.descriptorPath(input), let folder = CanonicalPath.resolve(paths.dataFolder),
               CanonicalPath.isCanonical(opened, inside: folder)
         else {
-            throw LurosError(.denied, "an artifact lives inside ~/Documents/com.fluoxetine.luros")
+            throw LurosError(.denied, "an artifact lives inside ~/Documents/com.xyzl.idetest")
         }
         var metadata = stat()
         guard fstat(input, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else {

@@ -7,7 +7,7 @@ struct LivePackageTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LUROS_TEST_PACKAGE"] != nil))
     func `extracts real apple package`() throws {
         let input = try URL(fileURLWithPath: #require(ProcessInfo.processInfo.environment["LUROS_TEST_PACKAGE"]))
-        let root = URL(fileURLWithPath: "/private/tmp/luros-toolchain-live-" + UUID().uuidString)
+        let root = URL(fileURLWithPath: "/private/tmp/apelintest-toolchain-live-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try PackageArchive(limits: .init()).extract(input, to: root)
         let clt = try canonical(root.appendingPathComponent("Library/Developer/CommandLineTools"))
@@ -40,7 +40,7 @@ struct LivePackageTests {
         let release = try #require(CommandLineToolsSupport.releases.first { $0.sources.values.contains(digest) })
         let package = try #require(release.packages.first { $0.sha256 == digest })
         let source = try #require(package.source(version: release.version))
-        let root = URL(fileURLWithPath: "/private/tmp/luros-toolchain-live-" + UUID().uuidString)
+        let root = URL(fileURLWithPath: "/private/tmp/apelintest-toolchain-live-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let staging = root.appendingPathComponent("staging"), output = root.appendingPathComponent("output")
         try directory(staging)

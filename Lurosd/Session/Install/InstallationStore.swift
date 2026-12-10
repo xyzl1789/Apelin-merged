@@ -12,7 +12,7 @@ struct InstallationRecord: Codable, Equatable, Sendable {
         case build
         /// A `.deb` the user picked inside the data folder (app only).
         case file
-        /// luros-environment's local toolchain package, `toolchain-<id>`.
+        /// apelintest-environment's local toolchain package, `toolchain-<id>`.
         case environment
     }
 

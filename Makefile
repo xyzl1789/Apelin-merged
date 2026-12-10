@@ -5,7 +5,7 @@ SHELL := /bin/bash
 
 ROOT_DIR            := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PROJECT             := $(ROOT_DIR)/Luros.xcodeproj
-# The app scheme builds lurosd too: the app target depends on the daemon.
+# The app scheme builds apelintestd too: the app target depends on the daemon.
 SCHEME              := Luros
 CONFIGURATION       ?= Release
 # Inside the repository, which .gitignore covers. A copy under /private/tmp is
@@ -17,15 +17,15 @@ DERIVED_DATA        ?= $(ROOT_DIR)/build/DerivedData
 DEVICE_DESTINATION  := generic/platform=iOS
 PRODUCTS_DIR        := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)-iphoneos
 TARGET_INTERMEDIATES := $(DERIVED_DATA)/Build/Intermediates.noindex/Luros.build/$(CONFIGURATION)-iphoneos
-APP_BUNDLE          := $(PRODUCTS_DIR)/Luros.app
-DAEMON_BINARY       := $(PRODUCTS_DIR)/lurosd
-# The workers lurosd's session host spawns; each one's entitlements are
+APP_BUNDLE          := $(PRODUCTS_DIR)/ApelinTest.app
+DAEMON_BINARY       := $(PRODUCTS_DIR)/apelintestd
+# The workers apelintestd's session host spawns; each one's entitlements are
 # Packaging/Workers/<name>.entitlements.
-WORKERS             := luros-environment luros-build luros-agent luros-diagnostics luros-log-reader
+WORKERS             := apelintest-environment apelintest-build apelintest-agent apelintest-diagnostics apelintest-log-reader
 WORKER_ENTITLEMENTS := $(addprefix $(ROOT_DIR)/Packaging/Workers/,$(addsuffix .entitlements,$(WORKERS)))
-PACKAGE_ID          := com.fluoxetine.luros
-BUNDLE_ID           := com.fluoxetine.luros
-DAEMON_ID           := com.fluoxetine.lurosd
+PACKAGE_ID          := com.xyzl.idetest
+BUNDLE_ID           := com.xyzl.idetest
+DAEMON_ID           := com.xyzl.idetest.daemon
 PROJECT_OBJECT_VERSION := 77
 
 # Which jailbreak layout the .deb is built for. roothide relocates the package
@@ -90,24 +90,24 @@ WIDGET_ENTITLEMENTS := $(ROOT_DIR)/Packaging/LurosWidgets.entitlements
 # own entitlements, an app or a command-line tool: both carry the app's GPU
 # list. A tweak or a preference bundle is a library and runs with the
 # entitlements of the process that loads it.
-TEMPLATE_ENTITLEMENTS := $(wildcard $(ROOT_DIR)/Extensions/Development/com.fluoxetine.luros.dev.app/templates/*/Packaging/*.entitlements) \
-	$(wildcard $(ROOT_DIR)/Extensions/Development/com.fluoxetine.luros.dev.cli/templates/*/Packaging/*.entitlements)
+TEMPLATE_ENTITLEMENTS := $(wildcard $(ROOT_DIR)/Extensions/Development/com.xyzl.idetest.dev.app/templates/*/Packaging/*.entitlements) \
+	$(wildcard $(ROOT_DIR)/Extensions/Development/com.xyzl.idetest.dev.cli/templates/*/Packaging/*.entitlements)
 # The one App Group the app and the widget extension share; the snapshot's
 # store names it too (Widgets/Shared/ChatWidgetSnapshot.swift).
-APP_GROUP           := group.com.fluoxetine.luros
+APP_GROUP           := group.com.xyzl.idetest
 LAUNCH_DAEMON       := $(ROOT_DIR)/Packaging/$(DAEMON_ID).plist
 # Every Swift source root, for the greps and the gates that read source.
 SOURCE_ROOTS        := $(ROOT_DIR)/Luros $(ROOT_DIR)/Lurosd $(ROOT_DIR)/Shared $(ROOT_DIR)/Widgets $(ROOT_DIR)/Workers $(ROOT_DIR)/Packages/LurosKit/Sources
 # The shared package: `make harness` runs its tests on the Mac.
 LUROSKIT           := $(ROOT_DIR)/Packages/LurosKit
 SWIFTPM_SCRATCH     ?= $(LUROSKIT)/.build
-# LurosToolHost links into lurosd's session host; the harness builds it to
-# typecheck lurosd, in the scratch path its tests use below.
+# LurosToolHost links into apelintestd's session host; the harness builds it to
+# typecheck apelintestd, in the scratch path its tests use below.
 TOOLHOST            := $(ROOT_DIR)/Packages/LurosToolHost
 # The editor's text view and grammars, vendored (Packages/Runestone/README.md).
 RUNESTONE           := $(ROOT_DIR)/Packages/Runestone
 TOOLHOST_SCRATCH    ?= $(call package_scratch,LurosToolHost)
-# Irisin's installer, compiled into lurosd from source (Packages/IrisinKit).
+# Irisin's installer, compiled into apelintestd from source (Packages/IrisinKit).
 IRISIN_PACKAGE      := $(ROOT_DIR)/Packages/IrisinKit
 IRISIN_SCRATCH      ?= $(call package_scratch,IrisinKit)
 # Every other standalone package under Packages/ (LurosFormats,
@@ -135,7 +135,7 @@ AGENT_TOOLS_SCRATCH ?= $(DERIVED_DATA)/AgentToolsSPM
 # installs alone. Their own packages remain, to update one without the IDE.
 # Agent tool extensions are never recommended (some are GPL; the user installs
 # them on purpose).
-DEV_EXTENSIONS      := com.fluoxetine.luros.dev.app com.fluoxetine.luros.dev.tweak com.fluoxetine.luros.dev.cli com.fluoxetine.luros.dev.preferences
+DEV_EXTENSIONS      := com.xyzl.idetest.dev.app com.xyzl.idetest.dev.tweak com.xyzl.idetest.dev.cli com.xyzl.idetest.dev.preferences
 # The worker packages' scratch paths, which the worker typechecks read.
 LUROS_DIAGNOSTICS  := $(ROOT_DIR)/Packages/LurosDiagnostics
 DIAGNOSTICS_SCRATCH := $(call package_scratch,LurosDiagnostics)
@@ -172,7 +172,7 @@ DEVICE_TOOL_ENV      = VPHONE=$(call shell_word,$(VPHONE)) VPHONE_HOST=$(call sh
 SUITE               ?= smoke
 
 # OTHER_CFLAGS on the command line reaches the package targets too, which do
-# not read Configuration/Base.xcconfig: BoringSSL (in luros-agent, through
+# not read Configuration/Base.xcconfig: BoringSSL (in apelintest-agent, through
 # swift-nio-ssl) spells __FILE__ in its error macros, and without the map
 # every one is a derived-data path in the shipped binary. The vendored
 # tree-sitter runtime (Packages/Runestone) asserts with __FILE__ the same
@@ -201,9 +201,9 @@ all: deb
 
 help:
 	@echo "Luros:"
-	@echo "  harness       Host tests on the Mac: RoothideRoot, ExecutableWatch, every package under Packages/, lurosd and the workers typechecked"
+	@echo "  harness       Host tests on the Mac: RoothideRoot, ExecutableWatch, every package under Packages/, apelintestd and the workers typechecked"
 	@echo "  check         Validate the project and packaging inputs (the checklist first)"
-	@echo "  build         Build the unsigned Luros.app and lurosd for iPhoneOS (iOS $(IOS_SDK_TIER) SDK or later)"
+	@echo "  build         Build the unsigned ApelinTest.app and apelintestd for iPhoneOS (iOS $(IOS_SDK_TIER) SDK or later)"
 	@echo "  deb           Build, ad-hoc sign and package the .deb (FLAVOR=$(FLAVOR))"
 	@echo "  deb-roothide  Package for roothide (unprefixed, iphoneos-arm64e)"
 	@echo "  deb-rootless  Package for a rootless bootstrap (/var/jb, iphoneos-arm64)"
@@ -213,7 +213,7 @@ help:
 	@echo "  deb-agent-tools The agent tool extensions and the assembler's source archive"
 	@echo "  install       Package for FLAVOR and update the installation on DEVICE_HOST:DEVICE_PORT"
 	@echo "  vphone        Package roothide and update the installation on the vphone (VPHONE=<name>, or the one running)"
-	@echo "  vphone-app    Build and put only Luros.app over the vphone's installed one (no gates, harness or package)"
+	@echo "  vphone-app    Build and put only ApelinTest.app over the vphone's installed one (no gates, harness or package)"
 	@echo "  vphone-app INCREMENTAL=1  The same with per-file incremental Swift instead of Release's whole-module: the fast loop"
 	@echo "  install-app   The same onto DEVICE_HOST:DEVICE_PORT"
 	@echo "  device-status   What the vphone or device has installed, registered and running"
@@ -310,12 +310,12 @@ check:
 	@# depends on none of them and recommends none of them: a package manager
 	@# installs the IDE alone, and one of the four installed on its own only
 	@# updates the copy the bundle carries.
-	@! grep -nE '^(Pre-Depends|Depends|Recommends|Suggests):.*wiki\.qaq\.luros\.(dev|agent-tools)\.' "$(CONTROL_TEMPLATE)" \
+	@! grep -nE '^(Pre-Depends|Depends|Recommends|Suggests):.*com\.xyzl\.idetest\.(dev|agent-tools)\.' "$(CONTROL_TEMPLATE)" \
 		|| { echo "error: the IDE depends on, recommends or suggests an extension (above)" >&2; exit 65; }
 	@# The tool the IDE cannot work without rides inside its bundle too: icli
 	@# is committed under Vendor/ with its digest, and the package depends on
 	@# none of those packages. The installer is source (Packages/IrisinKit),
-	@# compiled into lurosd, so there is no daemon to register or remove.
+	@# compiled into apelintestd, so there is no daemon to register or remove.
 	@python3 "$(ROOT_DIR)/Scripts/check-vendored-tools.py" "$(ROOT_DIR)"
 	@# The terminal and the file browser are the app's own pages: no source
 	@# opens a Fila or iGhostVT URL or queries one, and the package depends on
@@ -344,25 +344,25 @@ check:
 	@python3 -I -B "$(DEVICE_TOOL)" lint
 	@plutil -lint "$(ENTITLEMENTS)" "$(DAEMON_ENTITLEMENTS)" "$(WIDGET_ENTITLEMENTS)" "$(LAUNCH_DAEMON)" $(WORKER_ENTITLEMENTS)
 	@for entitlements in $(WORKER_ENTITLEMENTS); do \
-		! /usr/libexec/PlistBuddy -c 'Print :com.fluoxetine.luros.client' "$$entitlements" >/dev/null 2>&1 \
+		! /usr/libexec/PlistBuddy -c 'Print :com.xyzl.idetest.client' "$$entitlements" >/dev/null 2>&1 \
 			|| { echo "error: $${entitlements#$(ROOT_DIR)/} carries the client entitlement; workers reach the session host by socketpair only" >&2; exit 65; }; \
 	done
 	@"$(ROOT_DIR)/Scripts/check-gpu-entitlements.py" "$(ENTITLEMENTS)" $(TEMPLATE_ENTITLEMENTS)
 	@"$(ROOT_DIR)/Scripts/check-launchd-paths.py" "$(LAUNCH_DAEMON)" --substituted-by "$(DEB_PACKAGER)"
-	@# On demand (owner, 2026-10-16): launchd starts lurosd for a message to
-	@# its Mach service, and lurosd exits itself once idle. RunAtLoad or
+	@# On demand (owner, 2026-10-16): launchd starts apelintestd for a message to
+	@# its Mach service, and apelintestd exits itself once idle. RunAtLoad or
 	@# KeepAlive would fight the idle exit — the scaffold's daemon was
 	@# restarted, throttled, every few seconds that way.
 	@for key in RunAtLoad KeepAlive AbandonProcessGroup; do \
 		! /usr/libexec/PlistBuddy -c "Print :$$key" "$(LAUNCH_DAEMON)" >/dev/null 2>&1 \
-			|| { echo "error: lurosd is on demand; its launchd plist must not set $$key" >&2; exit 65; }; \
+			|| { echo "error: apelintestd is on demand; its launchd plist must not set $$key" >&2; exit 65; }; \
 	done
-	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :MachServices:com.fluoxetine.luros.service' "$(LAUNCH_DAEMON)")" == true ]] \
-		|| { echo "error: the launchd plist must advertise com.fluoxetine.luros.service, which is what starts lurosd" >&2; exit 65; }
+	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :MachServices:com.xyzl.idetest.service' "$(LAUNCH_DAEMON)")" == true ]] \
+		|| { echo "error: the launchd plist must advertise com.xyzl.idetest.service, which is what starts apelintestd" >&2; exit 65; }
 	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :SoftResourceLimits:NumberOfFiles' "$(LAUNCH_DAEMON)")" == "10240" ]] \
 		|| { echo "error: the daemon and its sessions require a 10240 soft file-descriptor limit" >&2; exit 65; }
-	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$(LAUNCH_DAEMON)")" == "@PREFIX@/usr/libexec/lurosd" ]] \
-		|| { echo "error: the launchd plist must start @PREFIX@/usr/libexec/lurosd" >&2; exit 65; }
+	@[[ "$$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$(LAUNCH_DAEMON)")" == "@PREFIX@/usr/libexec/apelintestd" ]] \
+		|| { echo "error: the launchd plist must start @PREFIX@/usr/libexec/apelintestd" >&2; exit 65; }
 	@# One App Group, the same on the app and the widget extension and in the
 	@# snapshot's store; the packager reads both back out of the signed binaries.
 	@for entitlements in "$(ENTITLEMENTS)" "$(WIDGET_ENTITLEMENTS)"; do \
@@ -371,7 +371,7 @@ check:
 	done
 	@grep -qF 'appGroup = "$(APP_GROUP)"' "$(ROOT_DIR)/Widgets/Shared/ChatWidgetSnapshot.swift" \
 		|| { echo "error: ChatWidgetStore.appGroup must be $(APP_GROUP), the App Group both targets carry" >&2; exit 65; }
-	@for key in com.fluoxetine.luros.client com.apple.private.security.no-sandbox platform-application com.apple.security.exception.mach-lookup.global-name; do \
+	@for key in com.xyzl.idetest.client com.apple.private.security.no-sandbox platform-application com.apple.security.exception.mach-lookup.global-name; do \
 		! /usr/libexec/PlistBuddy -c "Print :$$key" "$(WIDGET_ENTITLEMENTS)" >/dev/null 2>&1 \
 			|| { echo "error: Packaging/LurosWidgets.entitlements carries $$key; the widget extension stays sandboxed and unprivileged" >&2; exit 65; }; \
 	done
@@ -441,9 +441,9 @@ check:
 # package under Packages/ (HARNESS_PACKAGES; the diagnostics, log-reader and
 # agent workers' logic among them), the rule that what the root processes
 # link is system code, the session host's tests (the toolchain setup end to
-# end among them: luros-environment-harness, the real environment worker
+# end among them: apelintest-environment-harness, the real environment worker
 # with a fake backend, against the install bridge and a fake install service), and
-# lurosd and every worker typechecked for macOS —
+# apelintestd and every worker typechecked for macOS —
 # against the package scratch it imports — so a change that only compiles on
 # iOS shows.
 # Generated module maps for C targets are under out/ with swift-build (Xcode
@@ -467,7 +467,7 @@ harness:
 	@bash "$(ROOT_DIR)/Scripts/test-storage.sh"
 	@bash "$(ROOT_DIR)/Tests/TerminalUI/run.sh"
 	@python3 -I -B "$(ROOT_DIR)/Tests/ToolchainAudit/test_inventory.py"
-	@harness_dir="$$(mktemp -d /private/tmp/luros-harness.XXXXXX)"; \
+	@harness_dir="$$(mktemp -d /private/tmp/apelintest-harness.XXXXXX)"; \
 	trap 'rm -rf -- "$${harness_dir:?}"' EXIT; \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/RoothideRoot.swift" \
@@ -522,8 +522,8 @@ harness:
 		"$(ROOT_DIR)/Widgets/Shared/ChatWidgetSnapshot.swift" \
 		"$(ROOT_DIR)/Luros/Interface/Projects/RepositoryImport/RepositoryImportPlan.swift" \
 		"$(ROOT_DIR)/Tests/LurosLink/main.swift" \
-		-o "$$harness_dir/luros-link" && \
-	"$$harness_dir/luros-link" && \
+		-o "$$harness_dir/apelintest-link" && \
+	"$$harness_dir/apelintest-link" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Luros/Application/ExecutableWatch.swift" \
 		"$(ROOT_DIR)/Tests/ExecutableWatch/main.swift" \
@@ -567,9 +567,9 @@ harness:
 	"$(ROOT_DIR)/Scripts/test-onboarding.sh" "$$modules" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" $$kit_flags $$iris_flags -I "$$toolhost_modules" \
 		$$(find "$(ROOT_DIR)/Shared/Protocol" "$(ROOT_DIR)/Lurosd" -name '*.swift' | sort) "$(ROOT_DIR)/Shared/RoothideRoot.swift" && \
-	echo "ok: lurosd typechecks for macOS" && \
-	swift build --package-path "$(LUROSKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --product luros-environment-harness && \
-	environment_harness="$$(swift build --package-path "$(LUROSKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --show-bin-path)/luros-environment-harness" && \
+	echo "ok: apelintestd typechecks for macOS" && \
+	swift build --package-path "$(LUROSKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --product apelintest-environment-harness && \
+	environment_harness="$$(swift build --package-path "$(LUROSKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --show-bin-path)/apelintest-environment-harness" && \
 	"$(ROOT_DIR)/Scripts/test-session-host.sh" "$$modules" "$$environment_harness" && echo "ok: session host tests (toolchain setup end to end included)" && \
 	for worker in "$(ROOT_DIR)"/Workers/*/; do \
 		flags="$$kit_flags"; \
@@ -630,7 +630,7 @@ endif
 _package:
 	@sdk="$$(xcrun vtool -show-build "$(APP_BUNDLE)/Luros" | awk '$$1 == "sdk" { print $$2; exit }')"; \
 	if [[ -z "$$sdk" || "$$(printf '%s\n%s\n' "$(IOS_SDK_TIER)" "$$sdk" | sort -V | head -n1)" != "$(IOS_SDK_TIER)" ]]; then \
-		echo "error: Luros.app is linked against the iOS $${sdk:-unknown} SDK, older than $(IOS_SDK_TIER); build it again with Xcode $(IOS_SDK_TIER) or later" >&2; \
+		echo "error: ApelinTest.app is linked against the iOS $${sdk:-unknown} SDK, older than $(IOS_SDK_TIER); build it again with Xcode $(IOS_SDK_TIER) or later" >&2; \
 		exit 65; \
 	fi
 	LUROS_AGENT_TOOLS="$(PACKAGES_DIR)" CONFIGURATION="$(CONFIGURATION)" "$(DEB_PACKAGER)" \
@@ -711,7 +711,7 @@ vphone:
 	$(MAKE) --no-print-directory install FLAVOR=roothide DEVICE_HOST="$$host" DEVICE_PORT=22
 
 # The inner loop while working on the app: no gates, no harness, no
-# package. The same build, incremental, then only Luros.app goes over the
+# package. The same build, incremental, then only ApelinTest.app goes over the
 # installed one, signed as the packager signs it. The daemon, the workers
 # and dpkg's record stay as the last package left them: a change outside the
 # app, and anything that ships, goes through `make vphone`.

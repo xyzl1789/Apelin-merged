@@ -161,13 +161,13 @@ final class DiagnosticsTests: XCTestCase {
 
     func testSubsystemGoesToIcliBeforeItsCap() throws {
         let icli = try FakeIcli()
-        let result = try Diagnostics(icli: icli).readLogs(LogFilter(subsystem: "com.fluoxetine.luros.hello", duration: 3))
+        let result = try Diagnostics(icli: icli).readLogs(LogFilter(subsystem: "com.xyzl.idetest.hello", duration: 3))
         // The fixture is icli unfiltered; Luros's own check still holds.
         XCTAssertEqual(result.entries.map(\.message), ["LurosHello: alert shown", "LurosHello: second line"])
         XCTAssertEqual(result.source, .icli)
         XCTAssertFalse(result.truncated)
         // icli filters the subsystem itself, so its cap counts only those.
-        XCTAssertEqual(icli.calls, ["captureSyslog seconds=3.0 process=- subsystem=com.fluoxetine.luros.hello message=- level=debug maxLines=501"])
+        XCTAssertEqual(icli.calls, ["captureSyslog seconds=3.0 process=- subsystem=com.xyzl.idetest.hello message=- level=debug maxLines=501"])
     }
 
     func testProcessIsExactWhileIcliMatchesSubstrings() throws {
@@ -325,9 +325,9 @@ final class DiagnosticsTests: XCTestCase {
     func testTheTreeWaitsForTheForegroundToSettle() throws {
         let icli = try FakeIcli()
         let unverified: [String: Any] = ["bundle_id": "com.apple.springboard", "verified": false, "source": "unavailable"]
-        let luros: [String: Any] = ["bundle_id": "com.fluoxetine.luros", "verified": true, "source": "runningboard"]
+        let apelintest: [String: Any] = ["bundle_id": "com.xyzl.idetest", "verified": true, "source": "runningboard"]
         let settings: [String: Any] = ["bundle_id": "com.apple.Preferences", "verified": true, "source": "runningboard"]
-        icli.frontmostAnswers = [unverified, settings, unverified, luros, luros]
+        icli.frontmostAnswers = [unverified, settings, unverified, apelintest, apelintest]
         var diagnostics = Diagnostics(icli: icli)
         diagnostics.settleInterval = 0
         XCTAssertEqual(try diagnostics.uiTree().pid, 800)
@@ -335,7 +335,7 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(asked, Array(repeating: "frontmostApp", count: 5) + ["uiElements max=250"])
         XCTAssertEqual(
             diagnostics.settledForegroundApp(),
-            ForegroundApp(bundleIdentifier: "com.fluoxetine.luros", verified: true, source: "runningboard"),
+            ForegroundApp(bundleIdentifier: "com.xyzl.idetest", verified: true, source: "runningboard"),
         )
     }
 
@@ -345,23 +345,23 @@ final class DiagnosticsTests: XCTestCase {
     /// that one.
     func testASettleThatExpectsAnAppWaitsForIt() throws {
         let icli = try FakeIcli()
-        let luros: [String: Any] = ["bundle_id": "com.fluoxetine.luros", "verified": true, "source": "runningboard"]
+        let apelintest: [String: Any] = ["bundle_id": "com.xyzl.idetest", "verified": true, "source": "runningboard"]
         let fila: [String: Any] = ["bundle_id": "wiki.qaq.fila", "verified": true, "source": "runningboard"]
-        icli.frontmostAnswers = [luros, luros, fila, fila]
+        icli.frontmostAnswers = [apelintest, apelintest, fila, fila]
         var diagnostics = Diagnostics(icli: icli)
         diagnostics.settleInterval = 0
         XCTAssertEqual(diagnostics.settledForegroundApp(expecting: "wiki.qaq.fila").bundleIdentifier, "wiki.qaq.fila")
         XCTAssertEqual(icli.calls.filter { $0 == "frontmostApp" }.count, 4)
 
-        icli.frontmostAnswers = [luros, luros, fila, fila]
-        XCTAssertEqual(diagnostics.settledForegroundApp().bundleIdentifier, "com.fluoxetine.luros", "any app settles a plain read")
+        icli.frontmostAnswers = [apelintest, apelintest, fila, fila]
+        XCTAssertEqual(diagnostics.settledForegroundApp().bundleIdentifier, "com.xyzl.idetest", "any app settles a plain read")
 
-        icli.frontmostAnswers = [luros]
+        icli.frontmostAnswers = [apelintest]
         diagnostics.settleTimeout = 0.05
         diagnostics.settleInterval = 0.01
         XCTAssertEqual(
             diagnostics.settledForegroundApp(expecting: "wiki.qaq.fila").bundleIdentifier,
-            "com.fluoxetine.luros",
+            "com.xyzl.idetest",
             "an app that never comes answers the last read once the time is up",
         )
     }
@@ -508,7 +508,7 @@ final class DiagnosticsTests: XCTestCase {
     func testAppsAndRespringDecode() throws {
         let diagnostics = try Diagnostics(icli: FakeIcli())
         XCTAssertEqual(diagnostics.foregroundApp(), ForegroundApp(bundleIdentifier: "com.apple.springboard", verified: true, source: "runningboard"))
-        XCTAssertEqual(try diagnostics.runningApps().first?.bundleIdentifier, "com.fluoxetine.luros")
+        XCTAssertEqual(try diagnostics.runningApps().first?.bundleIdentifier, "com.xyzl.idetest")
         XCTAssertEqual(try diagnostics.respring(), RespringResult(method: "frontboard_relaunch", previousPID: 800, pid: 1200))
     }
 
@@ -529,16 +529,16 @@ final class DiagnosticsTests: XCTestCase {
     /// A bundle id names the executable its installed bundle's Info.plist
     /// gives, running or not; an id no app has is none.
     func testAnInstalledAppIsResolvedFromItsBundle() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("luros-apps-\(UUID().uuidString)")
-        let bundle = root.appendingPathComponent("Luros.app")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("apelintest-apps-\(UUID().uuidString)")
+        let bundle = root.appendingPathComponent("ApelinTest.app")
         try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        let info: NSDictionary = ["CFBundleIdentifier": "wiki.qaq.luros", "CFBundleExecutable": "Luros"]
+        let info: NSDictionary = ["CFBundleIdentifier": "com.xyzl.idetest", "CFBundleExecutable": "Luros"]
         XCTAssertTrue(info.write(to: bundle.appendingPathComponent("Info.plist"), atomically: true))
         let icli = try FakeIcli()
         icli.appsRoot = root
         let diagnostics = Diagnostics(icli: icli)
-        XCTAssertEqual(try diagnostics.installedAppExecutable(bundleIdentifier: "wiki.qaq.luros"), "Luros")
+        XCTAssertEqual(try diagnostics.installedAppExecutable(bundleIdentifier: "com.xyzl.idetest"), "Luros")
         XCTAssertNil(try diagnostics.installedAppExecutable(bundleIdentifier: "com.example.missing"))
     }
 

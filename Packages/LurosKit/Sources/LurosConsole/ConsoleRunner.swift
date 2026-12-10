@@ -4,19 +4,19 @@ import Foundation
 
 /// The console: Luros run headless from a script, against the same
 /// `LurosService` the UI and the agent's tools call. It is the app itself,
-/// not a second peer of lurosd, so "No CLI" holds; the app binds it to
+/// not a second peer of apelintestd, so "No CLI" holds; the app binds it to
 /// `LurosService.app` and `DataFolder.app` and starts it from
 /// `didFinishLaunching` (Luros/Console/ConsoleLaunch.swift).
 ///
-/// Scripts come from the launch argument `-luros-console <path>` and from
-/// `~/Documents/com.fluoxetine.luros/console/inbox/*.json`, checked at launch and
+/// Scripts come from the launch argument `-apelintest-console <path>` and from
+/// `~/Documents/com.xyzl.idetest/console/inbox/*.json`, checked at launch and
 /// whenever the app comes to the foreground. An inbox script is claimed into
 /// `running/`, run, and moved to `done/`. Every run writes JSON lines to
 /// `console/out/<runID>.jsonl` and to the log sink (on a device the unified
-/// log, subsystem `com.fluoxetine.luros`, category `console`).
+/// log, subsystem `com.xyzl.idetest`, category `console`).
 /// Documents/Console.md has the format.
 public actor ConsoleRunner {
-    public static let launchArgument = "-luros-console"
+    public static let launchArgument = "-apelintest-console"
 
     private let service: LurosService
     private let folder: DataFolder

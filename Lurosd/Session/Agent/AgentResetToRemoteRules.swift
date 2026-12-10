@@ -9,7 +9,7 @@ import Foundation
 /// session whose own `approvalRequested` names exactly that reset
 /// (`detail.resetToRemote` {projectID, remote, url, branch, remoteCommit,
 /// head?, …}), once, never for the session: the request must carry the
-/// remote's commit, HEAD and address the card showed, which luros-
+/// remote's commit, HEAD and address the card showed, which apelintest-
 /// environment holds the project to again before it changes anything.
 enum AgentResetToRemoteRules {
     static let detailKey = "resetToRemote"

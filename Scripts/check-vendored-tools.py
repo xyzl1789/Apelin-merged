@@ -3,7 +3,7 @@
 
 `Vendor/` holds the one device tool the package no longer depends on: icli.
 The installer is no longer a binary there — it is `Packages/IrisinKit`,
-compiled into lurosd's installer mode — and the things that keep that honest
+compiled into apelintestd's installer mode — and the things that keep that honest
 are checked here too: its README pins the upstream tag, its LICENSE travels
 with it, and neither the package's maintainer scripts nor its staging bring
 Irisin's daemon back.
@@ -22,7 +22,7 @@ import sys
 TOOLS = {
     "bin/icli": "com.icli.icli",
 }
-# The vendored installer, compiled from source into lurosd.
+# The vendored installer, compiled from source into apelintestd.
 INSTALLER = "Packages/IrisinKit"
 PIN = "v5.1.8"
 
@@ -84,7 +84,7 @@ def main():
             problems.append(f"package-deb.sh still stages {stale}")
 
     postinst = read(os.path.join(root, "Packaging", "DEBIAN", "postinst"))
-    if "wiki.qaq.irisin.service" in postinst or "com.fluoxetine.luros.irisind" in postinst:
+    if "wiki.qaq.irisin.service" in postinst or "com.xyzl.idetest.irisind" in postinst:
         problems.append("postinst registers an irisind job again; nothing listens on a Mach service now")
 
     installer_readme = os.path.join(root, INSTALLER, "README.md")

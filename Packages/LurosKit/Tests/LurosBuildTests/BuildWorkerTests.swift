@@ -6,7 +6,7 @@ import LurosProtocol
 import Foundation
 import XCTest
 
-/// luros-build's operations as the session host reaches them: the event
+/// apelintest-build's operations as the session host reaches them: the event
 /// stream a build task produces, and a cancel.
 final class BuildWorkerTests: XCTestCase {
     final class Events: @unchecked Sendable {
@@ -89,9 +89,9 @@ final class BuildWorkerTests: XCTestCase {
         let worker = BuildWorker(installRoot: "/var/jb", home: home.path, registry: registry, extensionDirectory: Repository.extensions)
 
         let list = worker.extensionList()
-        XCTAssertTrue(list.extensions.contains { $0.id == "com.fluoxetine.luros.dev.tweak" && $0.kind == .tweak && $0.problems.isEmpty })
-        let tweak = try XCTUnwrap(list.extensions.first { $0.id == "com.fluoxetine.luros.dev.tweak" }?.templates.first)
-        XCTAssertEqual(tweak.id, "com.fluoxetine.luros.dev.tweak/objc-hook")
+        XCTAssertTrue(list.extensions.contains { $0.id == "com.xyzl.idetest.dev.tweak" && $0.kind == .tweak && $0.problems.isEmpty })
+        let tweak = try XCTUnwrap(list.extensions.first { $0.id == "com.xyzl.idetest.dev.tweak" }?.templates.first)
+        XCTAssertEqual(tweak.id, "com.xyzl.idetest.dev.tweak/objc-hook")
         XCTAssertEqual(tweak.parameters.first { $0.name == "filterBundles" }?.defaultValue, .array([.string("com.apple.springboard")]))
 
         let created = try worker.projectCreate(ProjectCreateRequest(templateID: tweak.id, name: "Worker Tweak", values: ["displayName": .string("Worker Tweak")]))
@@ -101,7 +101,7 @@ final class BuildWorkerTests: XCTestCase {
         // what the host reads off the wire, by name
         let createdJSON = try JSONValue(encoding: created)
         XCTAssertNotNil(createdJSON["descriptionDigests"]?["build"]?.stringValue)
-        XCTAssertEqual(created.path, home.path + "/Documents/com.fluoxetine.luros/Projects/Worker Tweak")
+        XCTAssertEqual(created.path, home.path + "/Documents/com.xyzl.idetest/Projects/Worker Tweak")
         let check = try worker.projectCheck(ProjectCheckRequest(projectID: created.projectID))
         XCTAssertTrue(check.passed, "\(check.diagnostics)")
         XCTAssertEqual(check.descriptionDigests, created.descriptionDigests)
@@ -126,7 +126,7 @@ final class BuildWorkerTests: XCTestCase {
         XCTAssertEqual(artifact.projectID, created.projectID)
         XCTAssertEqual(artifact.packagingDigest, created.descriptionDigests?.packaging)
         let debPath = try XCTUnwrap(artifact.path)
-        XCTAssertTrue(debPath.hasPrefix(home.path + "/Documents/com.fluoxetine.luros/Builds/"), debPath)
+        XCTAssertTrue(debPath.hasPrefix(home.path + "/Documents/com.xyzl.idetest/Builds/"), debPath)
         XCTAssertEqual(try CanonicalJSON.sha256Tag(Data(contentsOf: URL(fileURLWithPath: debPath))), artifact.digest)
         let members = try DebArchiveReader.contents(of: .path(debPath), contentsLimit: 0).members
         XCTAssertTrue(members.contains("control.tar.gz"), "\(members)")
@@ -162,11 +162,11 @@ final class BuildWorkerTests: XCTestCase {
     /// that reads differently by the time the build checks it does not build.
     func testABuildApprovedForAnotherDescriptionStopsAtTheCheck() throws {
         guard let registry = macRegistry() else { throw XCTSkip("no iPhoneOS SDK on this Mac") }
-        let scratch = try scratchDirectory("luros-approved-digest")
+        let scratch = try scratchDirectory("apelintest-approved-digest")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, _) = try makeHome(in: scratch)
         let worker = BuildWorker(installRoot: "/var/jb", home: home.path, registry: registry, extensionDirectory: Repository.extensions)
-        let project = try worker.projectCreate(ProjectCreateRequest(templateID: "com.fluoxetine.luros.dev.cli/c", name: "Approved"))
+        let project = try worker.projectCreate(ProjectCreateRequest(templateID: "com.xyzl.idetest.dev.cli/c", name: "Approved"))
         let approved = try XCTUnwrap(project.descriptionDigests?.build)
         // On one line, as a rename wrote it before: the same descriptions,
         // so the approval still holds and the build formats the file.
@@ -198,11 +198,11 @@ final class BuildWorkerTests: XCTestCase {
 
     func testDistributionCheckWarnsAboutWhatTheTemplateLeft() throws {
         guard let registry = macRegistry() else { throw XCTSkip("no iPhoneOS SDK on this Mac") }
-        let scratch = try scratchDirectory("luros-distribution-check")
+        let scratch = try scratchDirectory("apelintest-distribution-check")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, _) = try makeHome(in: scratch)
         let worker = BuildWorker(installRoot: "/var/jb", home: home.path, registry: registry, extensionDirectory: Repository.extensions)
-        let created = try worker.projectCreate(ProjectCreateRequest(templateID: "com.fluoxetine.luros.dev.app/uikit-objc", name: "Shipping"))
+        let created = try worker.projectCreate(ProjectCreateRequest(templateID: "com.xyzl.idetest.dev.app/uikit-objc", name: "Shipping"))
         func codes() throws -> Set<String> {
             let check = try worker.projectCheck(ProjectCheckRequest(projectID: created.projectID, purpose: .distribution))
             XCTAssertTrue(check.passed, "\(check.diagnostics)")
@@ -224,7 +224,7 @@ final class BuildWorkerTests: XCTestCase {
         var text = try String(contentsOf: manifest, encoding: .utf8)
         for (old, new) in [
             ("\"Luros App\"", "\"Shipping Notes\""), ("Built on this device with Luros.", "Notes that ship."),
-            ("\"Luros User\"", "\"Ada\""), ("\"0.0.1\"", "\"1.0.0\""), ("local.luros.shipping", "wiki.example.shipping"),
+            ("\"Luros User\"", "\"Ada\""), ("\"0.0.1\"", "\"1.0.0\""), ("local.xyzl.shipping", "wiki.example.shipping"),
         ] {
             XCTAssertTrue(text.contains(old), old)
             text = text.replacingOccurrences(of: old, with: new)
@@ -240,11 +240,11 @@ final class BuildWorkerTests: XCTestCase {
 
     func testDistributionBuildsDistinctBootstrapArtifacts() throws {
         guard let registry = macRegistry() else { throw XCTSkip("no iPhoneOS SDK on this Mac") }
-        let scratch = try scratchDirectory("luros-distribution")
+        let scratch = try scratchDirectory("apelintest-distribution")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, _) = try makeHome(in: scratch)
         let worker = BuildWorker(installRoot: "/var/jb", home: home.path, registry: registry, extensionDirectory: Repository.extensions)
-        let project = try worker.projectCreate(ProjectCreateRequest(templateID: "com.fluoxetine.luros.dev.cli/c", name: "Distribution"))
+        let project = try worker.projectCreate(ProjectCreateRequest(templateID: "com.xyzl.idetest.dev.cli/c", name: "Distribution"))
         var digests = Set<String>()
         for target in BuildBootstrap.allCases {
             let events = Events()

@@ -116,7 +116,7 @@ final class ObfuscationSupportTests: XCTestCase {
 
     func testTheMarkerIsFoundOnlyWhereItIsUsed() {
         let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("luros-obf-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent("apelintest-obf-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let used = scratch.appendingPathComponent("a.c")
@@ -147,7 +147,7 @@ final class ObfuscationSupportTests: XCTestCase {
 
     func testGenerateObjCMapScansSourceHeadersAndKeepsProtectedSymbols() throws {
         let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("luros-objcmap-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent("apelintest-objcmap-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Sources"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: scratch.appendingPathComponent("Resources"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
@@ -376,7 +376,7 @@ final class ObfuscationSupportTests: XCTestCase {
             XCTAssertTrue(report.text.contains("@__luros_obf_opaque = private global"), report.text)
             let phi = report.text.split(separator: "\n").first { $0.contains("= phi i32") }.map(String.init)
             XCTAssertNotNil(phi, report.text)
-            for line in report.text.split(separator: "\n") where line.hasSuffix(":") && line.contains("luros.obf.") {
+            for line in report.text.split(separator: "\n") where line.hasSuffix(":") && line.contains("apelintest.obf.") {
                 let label = String(line.dropLast())
                 XCTAssertTrue(phi?.contains("%\(label)") == true, report.text)
             }
@@ -401,7 +401,7 @@ final class ObfuscationSupportTests: XCTestCase {
             XCTAssertEqual(report.opaqueBranches, 0)
             guard report.substitutions > 0 else { continue }
             sawSubstitution = true
-            XCTAssertTrue(report.text.contains("%luros."), report.text)
+            XCTAssertTrue(report.text.contains("%apelintest."), report.text)
             // the result keeps its name, and the phi is not touched
             XCTAssertTrue(report.text.contains("= phi i32"), report.text)
             XCTAssertEqual(

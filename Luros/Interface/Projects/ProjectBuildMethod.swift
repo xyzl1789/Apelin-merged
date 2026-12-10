@@ -2,12 +2,12 @@ import LurosCore
 import Foundation
 
 /// How a project's package is built, read off its `luros-project.json`:
-/// luros-build from the project's build description, or a workspace's own
-/// script (`external`, luros-build's `ExternalBuildDeclaration`). A
+/// apelintest-build from the project's build description, or a workspace's own
+/// script (`external`, apelintest-build's `ExternalBuildDeclaration`). A
 /// workspace — `kind: workspace`, or `buildSystem: external`, as the
 /// agent's `ProjectBuildSystem` reads it — has no description; one that
 /// declares no script, and a manifest of any other kind without a `build`,
-/// have nothing to package yet. luros-build's `projectCheck` judges the
+/// have nothing to package yet. apelintest-build's `projectCheck` judges the
 /// declaration itself.
 enum ProjectBuildMethod: Equatable {
     case description
@@ -15,7 +15,7 @@ enum ProjectBuildMethod: Equatable {
     case missingDescription
     case missingScript
 
-    /// The kinds luros-build builds from a description.
+    /// The kinds apelintest-build builds from a description.
     private static let buildableKinds: Set<String> = ["app", "tweak", "cli", "preferences"]
 
     init(manifest: JSONValue) {

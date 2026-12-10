@@ -6,18 +6,18 @@ import LurosCore
 import LurosProtocol
 
 /// Supervises the standalone mobile JS plugin host process (`Luros --plugin-host`)
-/// from `lurosd-session`.
+/// from `apelintestd-session`.
 ///
 /// Runs as `mobile` in its own session (`POSIX_SPAWN_SETSID`) so background plugin
-/// services survive app suspension and plugin crashes never affect `lurosd` or the UI.
-/// Does not count toward `WorkReport.activeTasks`, preserving `lurosd` idle exit.
+/// services survive app suspension and plugin crashes never affect `apelintestd` or the UI.
+/// Does not count toward `WorkReport.activeTasks`, preserving `apelintestd` idle exit.
 final class PluginHostSupervisor: @unchecked Sendable {
     private let installRoot: String
     private let home: String
     private let stateURL: URL
     private let lockPath: String
     private let socketPath: String
-    private let queue = DispatchQueue(label: "com.fluoxetine.lurosd.plugin-host-supervisor")
+    private let queue = DispatchQueue(label: "com.xyzl.idetest.daemon.plugin-host-supervisor")
 
     private var controlToken: Int32 = 0
     private var observingControl = false
@@ -142,7 +142,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
     }
 
     private func resolveExecutable() -> String? {
-        let base = installRoot == "/" ? "/Applications/Luros.app/Luros" : installRoot + "/Applications/Luros.app/Luros"
+        let base = installRoot == "/" ? "/Applications/ApelinTest.app/Luros" : installRoot + "/Applications/ApelinTest.app/Luros"
         guard let canonical = canonicalPath(base), isRootOwnedExecutable(canonical) else {
             return nil
         }
@@ -161,14 +161,14 @@ final class PluginHostSupervisor: @unchecked Sendable {
         lastSpawnAttempt = now
 
         guard let executable = resolveExecutable() else {
-            NSLog("lurosd-session: plugin-host executable not trusted or missing")
+            NSLog("apelintestd-session: plugin-host executable not trusted or missing")
             return
         }
 
         do {
             let pid = try spawnHostProcess(executable: executable)
             currentPID = pid
-            NSLog("lurosd-session: spawned plugin-host pid=%d reason=%@", pid, reason)
+            NSLog("apelintestd-session: spawned plugin-host pid=%d reason=%@", pid, reason)
             reapWhenExited(pid, queue: queue) { [weak self] status in
                 self?.handleChildExit(pid: pid, waitStatus: status)
             }
@@ -180,7 +180,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
                 usleep(40_000)
             }
         } catch {
-            NSLog("lurosd-session: failed to spawn plugin-host (%@)", String(describing: error))
+            NSLog("apelintestd-session: failed to spawn plugin-host (%@)", String(describing: error))
         }
     }
 
@@ -196,13 +196,13 @@ final class PluginHostSupervisor: @unchecked Sendable {
             return
         }
 
-        NSLog("lurosd-session: plugin-host pid=%d exited abnormally (status=%d)", pid, waitStatus)
+        NSLog("apelintestd-session: plugin-host pid=%d exited abnormally (status=%d)", pid, waitStatus)
         guard hasEnabledPlugins() else { return }
 
         let now = Date()
         recentRespawnDates = recentRespawnDates.filter { now.timeIntervalSince($0) < 30.0 }
         guard recentRespawnDates.count < 4 else {
-            NSLog("lurosd-session: plugin-host respawn throttled after 4 rapid exits")
+            NSLog("apelintestd-session: plugin-host respawn throttled after 4 rapid exits")
             return
         }
         recentRespawnDates.append(now)
@@ -259,7 +259,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
             }
         }
         guard status == 0 else {
-            NSLog("lurosd-session: posix_spawn plugin-host failed: %d (%s)", status, strerror(status))
+            NSLog("apelintestd-session: posix_spawn plugin-host failed: %d (%s)", status, strerror(status))
             throw SpawnError.failed
         }
 

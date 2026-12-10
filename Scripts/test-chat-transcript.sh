@@ -18,7 +18,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 modules="$1"
-work="$(mktemp -d -t luros-chat-transcript)"
+work="$(mktemp -d -t apelintest-chat-transcript)"
 trap 'rm -rf -- "${work:?}"' EXIT
 
 sources=(

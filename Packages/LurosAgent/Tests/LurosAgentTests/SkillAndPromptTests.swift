@@ -51,7 +51,7 @@ struct SkillAndPromptTests {
         let prompt = SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path,
                                        skills: skills, mcpServers: [])
         #expect(prompt.contains("<skill name=\"theme-colours\" source=\"user\">Use for theme-colours work.</skill>"))
-        #expect(prompt.contains("<skill name=\"luros-tweak-development\">"))
+        #expect(prompt.contains("<skill name=\"apelintest-tweak-development\">"))
         #expect(!prompt.contains("skill-body-marker"))
         #expect(!prompt.contains(BuiltInSkills.all[0].body))
         #expect(prompt.contains("call luros_skill_read"))
@@ -82,11 +82,11 @@ struct SkillAndPromptTests {
         #expect(!body.contains(".hidden"))
         #expect(!body.contains("link.md"))
         #expect(try await call(["name": "theme-colours", "file": "references/palette.md"]) == "palette-marker")
-        #expect(try await call(["name": "luros-tweak-development"]).contains(BuiltInSkills.all[0].body))
+        #expect(try await call(["name": "apelintest-tweak-development"]).contains(BuiltInSkills.all[0].body))
 
         await #expect(throws: (any Error).self) { _ = try await call(["name": "theme-colours", "file": "../outside.txt"]) }
         await #expect(throws: (any Error).self) { _ = try await call(["name": "theme-colours", "file": "link.md"]) }
-        await #expect(throws: (any Error).self) { _ = try await call(["name": "luros-tweak-development", "file": "x.md"]) }
+        await #expect(throws: (any Error).self) { _ = try await call(["name": "apelintest-tweak-development", "file": "x.md"]) }
         await #expect(throws: ToolArgumentError.self) { _ = try await call(["name": "missing"]) }
     }
 
@@ -98,7 +98,7 @@ struct SkillAndPromptTests {
         func call(_ arguments: JSONValue) async throws -> String {
             try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString, arguments: arguments, cancellation: nil, mcp: nil))
         }
-        #expect(try await call(["name": "luros-tweak-development", "file": ""]).contains("# Tweak development"))
+        #expect(try await call(["name": "apelintest-tweak-development", "file": ""]).contains("# Tweak development"))
         let guide = try await call(["name": "luros-project-description"])
         #expect(guide.contains("Files in this skill's folder (luros_skill_read with file): luros-project.schema.json"))
         let schema = try await call(["name": "luros-project-description", "file": "luros-project.schema.json"])
@@ -141,10 +141,10 @@ struct SkillAndPromptTests {
                                        skills: skills, mcpServers: [])
         let names = Set(skills.map(\.name))
         // The device's hard-won rules each have a skill.
-        for name in ["luros-tweak-development", "luros-bootstrap-paths", "luros-tweak-runtime", "luros-preference-bundle",
-                     "luros-project-description", "luros-external-build", "luros-packaging-and-install",
-                     "luros-package-dependencies", "luros-crash-triage", "luros-icli", "luros-frida-debugging",
-                     "luros-device-executables", "luros-package-depiction", "luros-github-actions"]
+        for name in ["apelintest-tweak-development", "apelintest-bootstrap-paths", "apelintest-tweak-runtime", "apelintest-preference-bundle",
+                     "luros-project-description", "apelintest-external-build", "apelintest-packaging-and-install",
+                     "apelintest-package-dependencies", "apelintest-crash-triage", "apelintest-icli", "apelintest-frida-debugging",
+                     "apelintest-device-executables", "apelintest-package-depiction", "apelintest-github-actions"]
         {
             #expect(names.contains(name), "no built-in skill \(name)")
             #expect(prompt.contains("<skill name=\"\(name)\">"), "the prompt does not list \(name)")
@@ -159,10 +159,10 @@ struct SkillAndPromptTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `the luros-bootstrap-paths skill carries its C helper and luros_skill_read serves it`() async throws {
+    func `the apelintest-bootstrap-paths skill carries its C helper and luros_skill_read serves it`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let skill = try #require(BuiltInSkills.all.first { $0.name == "luros-bootstrap-paths" })
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelintest-bootstrap-paths" })
         let header = try #require(skill.files["LurosBootstrap.h"])
         // The helper is the one that builds for both bootstraps: the roothide
         // branch finds the jbroot from its own image, the rootless branch is
@@ -180,7 +180,7 @@ struct SkillAndPromptTests {
         }
         let runner = try runner(home)
         let served = try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString,
-                                               arguments: ["name": "luros-bootstrap-paths", "file": "LurosBootstrap.h"],
+                                               arguments: ["name": "apelintest-bootstrap-paths", "file": "LurosBootstrap.h"],
                                                cancellation: nil, mcp: nil))
         #expect(served == header)
     }
@@ -192,13 +192,13 @@ struct SkillAndPromptTests {
     /// for. That page draws in Irisin: it uses the view classes Irisin's
     /// renderer has, a tab name and a class on every tab.
     @Test(.timeLimit(.minutes(1)))
-    func `the luros-package-depiction skill is listed, read on demand, and carries a depiction to start from`() async throws {
+    func `the apelintest-package-depiction skill is listed, read on demand, and carries a depiction to start from`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let skill = try #require(BuiltInSkills.all.first { $0.name == "luros-package-depiction" })
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelintest-package-depiction" })
         let prompt = SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path,
                                        skills: BuiltInSkills.all, mcpServers: [])
-        #expect(prompt.contains("<skill name=\"luros-package-depiction\">\(skill.description)</skill>"))
+        #expect(prompt.contains("<skill name=\"apelintest-package-depiction\">\(skill.description)</skill>"))
         #expect(!prompt.contains("# A package's depiction"), "the body is read on demand, not listed")
         #expect(!prompt.contains("DepictionTabView"))
 
@@ -206,18 +206,18 @@ struct SkillAndPromptTests {
         func call(_ arguments: JSONValue) async throws -> String {
             try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString, arguments: arguments, cancellation: nil, mcp: nil))
         }
-        let body = try await call(["name": "luros-package-depiction"])
+        let body = try await call(["name": "apelintest-package-depiction"])
         #expect(body.contains("# A package's depiction"))
         for named in ["`package.depiction`", "`package.sileoDepiction`", "`Depiction`", "`SileoDepiction`",
-                      "Never make one up", "luros-package-repository"]
+                      "Never make one up", "apelintest-package-repository"]
         {
             #expect(body.contains(named), "the skill no longer says \(named)")
         }
         #expect(body.contains("Files in this skill's folder (luros_skill_read with file): depiction.json"))
         // the project description's guide sends the reader here
-        #expect(BuiltInSkills.projectDescription.body.contains("luros-package-depiction"))
+        #expect(BuiltInSkills.projectDescription.body.contains("apelintest-package-depiction"))
 
-        let served = try await call(["name": "luros-package-depiction", "file": "depiction.json"])
+        let served = try await call(["name": "apelintest-package-depiction", "file": "depiction.json"])
         #expect(served == BuiltInSkills.sampleDepiction)
         let root = try #require(JSONSerialization.jsonObject(with: Data(served.utf8)) as? [String: Any])
         #expect(root["class"] as? String == "DepictionTabView")
@@ -252,13 +252,13 @@ struct SkillAndPromptTests {
     /// on the device the ones to ship, says what fails on a runner, and
     /// what of a run can be read without a token, its log not among it.
     @Test
-    func `the luros-github-actions skill ships the device's packages and reads a run without its log`() throws {
+    func `the apelintest-github-actions skill ships the device's packages and reads a run without its log`() throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let skill = try #require(BuiltInSkills.all.first { $0.name == "luros-github-actions" })
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelintest-github-actions" })
         let prompt = SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path,
                                        skills: BuiltInSkills.all, mcpServers: [])
-        #expect(prompt.contains("<skill name=\"luros-github-actions\">\(skill.description)</skill>"))
+        #expect(prompt.contains("<skill name=\"apelintest-github-actions\">\(skill.description)</skill>"))
         #expect(!prompt.contains("# GitHub Actions in a project's repository"), "the body is read on demand")
         func words(_ text: String) -> String {
             text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -268,7 +268,7 @@ struct SkillAndPromptTests {
             "The packages to ship are the ones Luros builds on this device",
             "Never offer one as the way to release an Luros package",
             // A GitHub Release of the device's builds is the tool's (#77).
-            "is `luros_package_release` (luros-packaging-and-install): the device's builds as they were built",
+            "is `luros_package_release` (apelintest-packaging-and-install): the device's builds as they were built",
             "Never write a workflow that builds the package again to release it",
             "`chmod +x Scripts/release.sh` with `shell_run`, then `git_commit`, which records the executable bit",
             "`run: bash Scripts/release.sh`",
@@ -291,24 +291,24 @@ struct SkillAndPromptTests {
             "## A shared source that lists repositories", "owngoal-dev/owngoal-packages", "`\"allPackages\": true`",
             "One entry that fails stops the whole build",
             "`https://api.github.com/repos/<owner>/<repo>/releases/latest`",
-            "Never commit a listed project's `.deb` files there", "luros-github-actions",
+            "Never commit a listed project's `.deb` files there", "apelintest-github-actions",
             "The release an entry needs is `luros_package_release`",
         ] {
-            #expect(repository.contains(kept), "the luros-package-repository skill no longer says \(kept)")
+            #expect(repository.contains(kept), "the apelintest-package-repository skill no longer says \(kept)")
         }
     }
 
     /// On a device, a VideoToolbox converter the agent built in shell_run
     /// failed `CVPixelBufferCreate` with -6662 until the user had it signed
     /// with the template's entitlements; unsigned, such a program exits 137.
-    /// From com.fluoxetine.luros.dev.cli 0.1.1 both cli templates carry the app
+    /// From com.xyzl.idetest.dev.cli 0.1.1 both cli templates carry the app
     /// template's GPU classes (owner, 2026-10-29), so the skill's file is
     /// theirs key for key.
     @Test(.timeLimit(.minutes(1)))
-    func `the luros-device-executables skill carries the cli templates' entitlements, the app template's GPU classes among them`() async throws {
+    func `the apelintest-device-executables skill carries the cli templates' entitlements, the app template's GPU classes among them`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
-        let skill = try #require(BuiltInSkills.all.first { $0.name == "luros-device-executables" })
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelintest-device-executables" })
         let file = try #require(skill.files["Tool.entitlements"])
         func plist(_ data: Data) throws -> [String: Any] {
             try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
@@ -316,12 +316,12 @@ struct SkillAndPromptTests {
         let entitlements = try plist(Data(file.utf8))
         let templates = Self.repository.appendingPathComponent("Extensions/Development", isDirectory: true)
         let app = try plist(Data(contentsOf: templates.appendingPathComponent(
-            "com.fluoxetine.luros.dev.app/templates/uikit-objc/Packaging/App.entitlements",
+            "com.xyzl.idetest.dev.app/templates/uikit-objc/Packaging/App.entitlements",
         )))
         let gpuKeys = ["com.apple.security.iokit-user-client-class", "com.apple.security.exception.iokit-user-client-class"]
         for template in ["c", "objc"] {
             let tool = try plist(Data(contentsOf: templates.appendingPathComponent(
-                "com.fluoxetine.luros.dev.cli/templates/\(template)/Packaging/Tool.entitlements",
+                "com.xyzl.idetest.dev.cli/templates/\(template)/Packaging/Tool.entitlements",
             )))
             #expect(Set(entitlements.keys) == Set(tool.keys), "the keys are not the \(template) template's")
             for (key, value) in tool {
@@ -340,7 +340,7 @@ struct SkillAndPromptTests {
         #expect(skill.body.contains("version 0.1.1 of the command-line tool extension"))
         let runner = try runner(home)
         let served = try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString,
-                                               arguments: ["name": "luros-device-executables", "file": "Tool.entitlements"],
+                                               arguments: ["name": "apelintest-device-executables", "file": "Tool.entitlements"],
                                                cancellation: nil, mcp: nil))
         #expect(served == file)
     }
@@ -356,10 +356,10 @@ struct SkillAndPromptTests {
                                            skills: BuiltInSkills.all, mcpServers: [])
             let working = try #require(prompt.range(of: "# Working")?.upperBound)
             let device = try #require(prompt.range(of: "# This device")?.lowerBound)
-            #expect(prompt[working ..< device].contains("A program you compile and run yourself through shell_run is signed with ldid first, as the luros-device-executables skill says"))
-            #expect(prompt.contains("<skill name=\"luros-device-executables\">"))
+            #expect(prompt[working ..< device].contains("A program you compile and run yourself through shell_run is signed with ldid first, as the apelintest-device-executables skill says"))
+            #expect(prompt.contains("<skill name=\"apelintest-device-executables\">"))
         }
-        #expect(BuiltInSkills.externalBuild.body.contains("luros-device-executables skill's `Tool.entitlements`"))
+        #expect(BuiltInSkills.externalBuild.body.contains("apelintest-device-executables skill's `Tool.entitlements`"))
     }
 
     @Test
@@ -505,7 +505,7 @@ struct SkillAndPromptTests {
         }
         // The file the prompt names is the tweak template's.
         let template = Self.repository.appendingPathComponent(
-            "Extensions/Development/com.fluoxetine.luros.dev.tweak/templates/objc-hook/Sources/Tweak.m",
+            "Extensions/Development/com.xyzl.idetest.dev.tweak/templates/objc-hook/Sources/Tweak.m",
         )
         let source = try String(contentsOf: template, encoding: .utf8)
         #expect(source.contains("MSHookMessageEx"))
@@ -515,14 +515,14 @@ struct SkillAndPromptTests {
     /// extension's support folder with the file tools, was told it was
     /// outside the project, and read it through the shell instead.
     @Test
-    func `the luros-preference-bundle skill names the Preferences header where the read tools reach it`() throws {
-        let skill = try #require(BuiltInSkills.all.first { $0.name == "luros-preference-bundle" })
-        let installed = "com.fluoxetine.luros.dev.preferences/support/include/Preferences/PSListController.h"
-        #expect(skill.body.contains("`<install root>/usr/share/luros/development/\(installed)`"))
+    func `the apelintest-preference-bundle skill names the Preferences header where the read tools reach it`() throws {
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelintest-preference-bundle" })
+        let installed = "com.xyzl.idetest.dev.preferences/support/include/Preferences/PSListController.h"
+        #expect(skill.body.contains("`<install root>/usr/share/apelintest/development/\(installed)`"))
         let words = skill.body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         #expect(words.contains("Read it with file_read"))
         #expect(ReadOnlyRoots(installRoot: "/var/jb", dataRoot: LurosDataRoot(home: URL(fileURLWithPath: "/var/mobile")))
-            .developmentExtensions == "/var/jb/usr/share/luros/development")
+            .developmentExtensions == "/var/jb/usr/share/apelintest/development")
         // The extension's packager installs the repository's header there.
         let repository = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -542,7 +542,7 @@ struct SkillAndPromptTests {
             SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path, skills: [],
                               mcpServers: [], buildSystem: buildSystem)
         }
-        for buildSystem in [ProjectBuildSystem.luros, .external] {
+        for buildSystem in [ProjectBuildSystem.apelintest, .external] {
             let text = prompt(buildSystem)
             let working = try #require(text.range(of: "# Working")?.upperBound)
             let device = try #require(text.range(of: "# This device")?.lowerBound)
@@ -555,7 +555,7 @@ struct SkillAndPromptTests {
         }
         let script = "That script, run by luros_project_build, is the one thing that makes this workspace's .deb"
         #expect(prompt(.external).contains(script))
-        #expect(!prompt(.luros).contains(script))
+        #expect(!prompt(.apelintest).contains(script))
     }
 
     @Test
@@ -572,7 +572,7 @@ struct SkillAndPromptTests {
         let command = try #require(external.range(of: "dpkg-deb -b --root-owner-group"))
         #expect(step.upperBound <= command.lowerBound)
         for skill in BuiltInSkills.all where skill.body.contains("dpkg-deb") {
-            #expect(["luros-external-build", "luros-packaging-and-install"].contains(skill.name), "\(skill.name) names dpkg-deb")
+            #expect(["apelintest-external-build", "apelintest-packaging-and-install"].contains(skill.name), "\(skill.name) names dpkg-deb")
         }
     }
 

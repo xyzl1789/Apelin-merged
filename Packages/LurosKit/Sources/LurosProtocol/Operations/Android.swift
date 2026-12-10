@@ -1,10 +1,10 @@
 // Android development environment, release keystore management, and wireless
-// ADB device operations. Served by luros-environment (and routed through
-// EnvironmentHandler in lurosd-session).
+// ADB device operations. Served by apelintest-environment (and routed through
+// EnvironmentHandler in apelintestd-session).
 
 import Foundation
 
-/// Logical Android runtime components installed into `~/Documents/com.fluoxetine.luros/Android/`.
+/// Logical Android runtime components installed into `~/Documents/com.xyzl.idetest/Android/`.
 public enum AndroidComponentKind: String, Codable, Sendable, CaseIterable {
     case jdk
     case platform
@@ -49,7 +49,7 @@ public struct AndroidInstalledComponent: Codable, Sendable, Equatable {
     public var id: String
     public var kind: AndroidComponentKind
     public var version: String
-    /// Relative path inside `~/Documents/com.fluoxetine.luros/Android/` so
+    /// Relative path inside `~/Documents/com.xyzl.idetest/Android/` so
     /// roothide bootstrap renames never invalidate stored records.
     public var relativePath: String
     public var digest: String

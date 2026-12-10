@@ -209,7 +209,7 @@ final class SourceLanguageTests: XCTestCase {
           "projectID": "00000000-0000-4000-8000-000000000123",
           "kind": "cli",
           "template": {
-            "extensionID": "com.fluoxetine.luros.dev.cli",
+            "extensionID": "com.xyzl.idetest.dev.cli",
             "templateID": "c",
             "version": "0.1.2",
             "digest": "sha256:\(String(repeating: "a", count: 64))"

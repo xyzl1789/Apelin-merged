@@ -18,7 +18,7 @@ struct SavedPasscode: Codable, Equatable, Sendable {
     var stage: Stage
 }
 
-/// Where luros-diagnostics keeps the device passcode. A read or a write
+/// Where apelintest-diagnostics keeps the device passcode. A read or a write
 /// that fails throws `LurosError` (`unavailable`), and nothing is tried
 /// with a passcode whose stage could not be written first.
 protocol DevicePasscodeStore: Sendable {
@@ -29,14 +29,14 @@ protocol DevicePasscodeStore: Sendable {
 }
 
 /// The keychain: one generic-password item, service and access group
-/// `wiki.qaq.luros.device-passcode`, which only luros-diagnostics carries
-/// (Packaging/Workers/luros-diagnostics.entitlements), account `device`,
+/// `com.xyzl.idetest.device-passcode`, which only apelintest-diagnostics carries
+/// (Packaging/Workers/apelintest-diagnostics.entitlements), account `device`,
 /// data the JSON `{"passcode", "stage"}`. Readable after the first unlock,
 /// so an unlock reads it while the device is locked; this device only,
 /// never synchronised.
 struct KeychainDevicePasscodeStore: DevicePasscodeStore {
-    static let service = "wiki.qaq.luros.device-passcode"
-    static let accessGroup = "wiki.qaq.luros.device-passcode"
+    static let service = "com.xyzl.idetest.device-passcode"
+    static let accessGroup = "com.xyzl.idetest.device-passcode"
     static let account = "device"
 
     func read() throws -> SavedPasscode? {

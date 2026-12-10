@@ -273,21 +273,21 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 
     __weak LPOverlay *weakOwner = self;
     _observingAppearance = notify_register_dispatch(
-        "com.fluoxetine.luros/pet-appearance-changed", &_appearanceToken,
+        "com.xyzl.idetest/pet-appearance-changed", &_appearanceToken,
         dispatch_get_main_queue(), ^(int token) {
             (void)token;
             [weakOwner reloadAppearance];
         }) == NOTIFY_STATUS_OK;
 
     _observingState = notify_register_dispatch(
-        "com.fluoxetine.luros/pet-state-changed", &_stateToken,
+        "com.xyzl.idetest/pet-state-changed", &_stateToken,
         dispatch_get_main_queue(), ^(int token) {
             (void)token;
             [weakOwner refreshState];
         }) == NOTIFY_STATUS_OK;
 
     _observingPlugin = notify_register_dispatch(
-        "com.fluoxetine.luros.plugins.pet-actions", &_pluginToken,
+        "com.xyzl.idetest.plugins.pet-actions", &_pluginToken,
         dispatch_get_main_queue(), ^(int token) {
             (void)token;
             [weakOwner refreshState];
@@ -373,14 +373,14 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 - (void)wireContextMenuActions {
     __weak LPOverlay *weakSelf = self;
     _contextMenu.onOpenApp = ^{
-        LPOpenDeepLink(@"lurosdev://");
+        LPOpenDeepLink(@"apelintest://");
     };
     _contextMenu.onRunPluginAction = ^(NSString *pluginID, NSString *actionID) {
         if (gRunPluginActionBlock) gRunPluginActionBlock(pluginID, actionID);
     };
     _contextMenu.onOpenSession = ^(NSString *sessionID) {
         NSString *escaped = [sessionID stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet] ?: sessionID;
-        LPOpenDeepLink([NSString stringWithFormat:@"lurosdev://conversation/%@", escaped]);
+        LPOpenDeepLink([NSString stringWithFormat:@"apelintest://conversation/%@", escaped]);
     };
     _contextMenu.onPinSession = ^(NSString *sessionID) {
         LPOverlay *s = weakSelf;
@@ -426,7 +426,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         if (s.onRequestPassThroughSwitch) s.onRequestPassThroughSwitch();
     };
     _contextMenu.onOpenSettings = ^{
-        LPOpenDeepLink(@"lurosdev://pet-settings");
+        LPOpenDeepLink(@"apelintest://pet-settings");
     };
     _contextMenu.onQuitHUD = ^{
         LPOverlay *s = weakSelf;
@@ -468,7 +468,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     if (data) {
         [data writeToFile:path atomically:YES];
     }
-    notify_post("com.fluoxetine.luros/pet-hud-control");
+    notify_post("com.xyzl.idetest/pet-hud-control");
 }
 
 - (void)startHeartbeat {
@@ -661,7 +661,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         (void)[self layoutPet];
         [CATransaction flush];
     } @catch (NSException *exception) {
-        os_log_error(OS_LOG_DEFAULT, "Luros PetHUD rebind error: %{public}@ %{public}@", exception.name, exception.reason);
+        os_log_error(OS_LOG_DEFAULT, "Apelin PetHUD rebind error: %{public}@ %{public}@", exception.name, exception.reason);
     }
 }
 
@@ -815,9 +815,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     if (tapAction == LPTapOpenLuros) {
         if (_currentFocusID.length) {
             NSString *escaped = [_currentFocusID stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet] ?: _currentFocusID;
-            LPOpenDeepLink([NSString stringWithFormat:@"lurosdev://conversation/%@", escaped]);
+            LPOpenDeepLink([NSString stringWithFormat:@"apelintest://conversation/%@", escaped]);
         } else {
-            LPOpenDeepLink(@"lurosdev://");
+            LPOpenDeepLink(@"apelintest://");
         }
         [_petWindow celebrate];
         return;
@@ -985,7 +985,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 
     BOOL showPluginBubble = (_activePluginBubbleText.length > 0 && now < _pluginBubbleDeadline);
     if (showPluginBubble || [self shouldShowBubbleAtTime:now]) {
-        [_bubble showWithHeadline:showPluginBubble ? @"Plugin" : (_snapshot.headline ?: @"Luros")
+        [_bubble showWithHeadline:showPluginBubble ? @"Plugin" : (_snapshot.headline ?: @"Apelin")
                           marquee:showPluginBubble ? _activePluginBubbleText : (_snapshot.marqueeText ?: @"")
                              mood:mood
                       anchorFrame:g.pet
@@ -1195,7 +1195,7 @@ int LPPetHUDRun(BOOL interactive) {
             return [overlay handle:op settings:s fields:fields report:out];
         } error:&error]) return 73;
 
-        os_log(OS_LOG_DEFAULT, "Luros PetHUD ready: context=%{public}u interactive=%d", overlay.contextID, interactive);
+        os_log(OS_LOG_DEFAULT, "Apelin PetHUD ready: context=%{public}u interactive=%d", overlay.contextID, interactive);
         dispatch_source_t watch = WatchOwnExecutable();
         CFRunLoopSourceContext hold = {.perform = HoldRunLoop};
         CFRunLoopSourceRef source = CFRunLoopSourceCreate(NULL, 0, &hold);
@@ -1205,7 +1205,7 @@ int LPPetHUDRun(BOOL interactive) {
         CFRelease(source);
         if (watch) dispatch_source_cancel(watch);
     } @catch (NSException *exception) {
-        os_log_error(OS_LOG_DEFAULT, "Luros PetHUD error: %{public}@ %{public}@", exception.name, exception.reason);
+        os_log_error(OS_LOG_DEFAULT, "Apelin PetHUD error: %{public}@ %{public}@", exception.name, exception.reason);
         return interactive ? 68 : 69;
     } @finally {
         [overlay close];

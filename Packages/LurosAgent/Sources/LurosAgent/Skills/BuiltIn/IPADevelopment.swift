@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let ipaDevelopment = SkillDocument(
-        name: "luros-ipa-development",
+        name: "apelintest-ipa-development",
         description: "A project whose build hands back an .ipa instead of a deb: creating it from an app template with output_format ipa, what the description and entitlements carry, the build, sharing it from Distribute… for another certificate, installing it on this device and removing it again, and testing the app it made.",
         body: """
         # IPA projects
@@ -12,7 +12,7 @@ extension BuiltInSkills {
         configurations, steps — is an app project's (luros-project-description).
 
         ## Creating one
-        - `luros_project_create` with an app template (`com.fluoxetine.luros.dev.app/…`)
+        - `luros_project_create` with an app template (`com.xyzl.idetest.dev.app/…`)
           and `output_format: "ipa"`. Never the empty workspace, and never a deb
           project whose `format` is edited afterwards: the create path writes the
           whole description in one go, and its packaging baseline is that
@@ -21,7 +21,7 @@ extension BuiltInSkills {
           app template is ticked, so the agent and the screen make the same
           project.
         - `output_format` is an app template's alone. A workspace builds what its
-          script writes (luros-external-build); a tweak, a command line tool and
+          script writes (apelintest-external-build); a tweak, a command line tool and
           a preference bundle are deb projects.
 
         ## What the create path writes
@@ -83,7 +83,7 @@ extension BuiltInSkills {
           install`, not `icli pkg install`, not `dpkg`, not `apt`, and no
           `uicache` of your own.
         - A bundle id is permanent once the app is installed (the
-          luros-packaging-and-install skill's Package identity): a new one is
+          apelintest-packaging-and-install skill's Package identity): a new one is
           another app beside it, and the old one stays until it is removed. Settle
           it with the user before the first install. Installing the same bundle id
           again replaces the app in place — from this project or another — so a
@@ -99,7 +99,7 @@ extension BuiltInSkills {
           template page is enough to prove it installed and runs. A log line the
           app writes with `os_log` comes back from `luros_log_read` with the
           app's process name.
-        - A crash is read before anything is changed (luros-crash-triage). Keep
+        - A crash is read before anything is changed (apelintest-crash-triage). Keep
           the build's dSYM.
         - The whole loop — build, install, launch, remove — is run with
           `luros_project_build`, `luros_package_install`,

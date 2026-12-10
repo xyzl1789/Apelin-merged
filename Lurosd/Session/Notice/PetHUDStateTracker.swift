@@ -4,8 +4,8 @@ import Foundation
 import LurosCore
 import LurosProtocol
 
-/// Aggregates live agent session events inside `lurosd-session` and writes
-/// `~/Documents/com.fluoxetine.luros/pet-state.json` atomically so the desktop
+/// Aggregates live agent session events inside `apelintestd-session` and writes
+/// `~/Documents/com.xyzl.idetest/pet-state.json` atomically so the desktop
 /// pet HUD stays updated even when the main app is suspended in the background.
 actor PetHUDStateTracker {
     private struct MutableSession {
@@ -406,7 +406,7 @@ actor PetHUDStateTracker {
             _ = chmod(stateURL.path, 0o644)
             _ = app_notify_post(PetHUDPaths.stateChangedNotification)
         } catch {
-            NSLog("lurosd-session: failed to write pet state: %@", String(describing: error))
+            NSLog("apelintestd-session: failed to write pet state: %@", String(describing: error))
         }
     }
 

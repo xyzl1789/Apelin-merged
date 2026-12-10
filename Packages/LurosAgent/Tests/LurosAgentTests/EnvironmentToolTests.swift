@@ -227,7 +227,7 @@ struct EnvironmentToolTests {
         "sdk": { "id": "iPhoneOS18.2-aaaaaaaa", "digest": "sha256:old-sdk" }
       },
       "language": "objc",
-      "package": { "id": "local.luros.hello", "description": "sdk \\"quoted\\" — ünïcode" }
+      "package": { "id": "local.xyzl.hello", "description": "sdk \\"quoted\\" — ünïcode" }
     }
 
     """
@@ -257,7 +257,7 @@ struct EnvironmentToolTests {
           },
           "language": "objc",
           "package": {
-            "id": "local.luros.hello",
+            "id": "local.xyzl.hello",
             "description": "sdk \\"quoted\\" — ünïcode"
           }
         }
@@ -295,7 +295,7 @@ struct EnvironmentToolTests {
         let same = try ProjectEnvironmentEdit.rebind(edited.data, toolchain: toolchain, sdk: sdk)
         #expect(same.changed.isEmpty && same.data == edited.data)
         // The same document on one line comes out the same.
-        let oneLine = #"{"schemaVersion":1,"projectID":"p","environment":{"toolchain":{"id":"clt-16.4-c","digest":"sha256:old-toolchain"},"sdk":{"id":"iPhoneOS18.2-aaaaaaaa","digest":"sha256:old-sdk"}},"language":"objc","package":{"id":"local.luros.hello","description":"sdk \"quoted\" — ünïcode"}}"#
+        let oneLine = #"{"schemaVersion":1,"projectID":"p","environment":{"toolchain":{"id":"clt-16.4-c","digest":"sha256:old-toolchain"},"sdk":{"id":"iPhoneOS18.2-aaaaaaaa","digest":"sha256:old-sdk"}},"language":"objc","package":{"id":"local.xyzl.hello","description":"sdk \"quoted\" — ünïcode"}}"#
         #expect(try ProjectEnvironmentEdit.rebind(Data(oneLine.utf8), toolchain: toolchain, sdk: sdk).data == edited.data)
         // One the strict reader refuses is written as the edit left it.
         let lenient = #"{"schemaVersion": 1.0, "environment": {"toolchain": {"id": "a", "digest": "b"}, "sdk": {"id": "c", "digest": "d"}}}"#

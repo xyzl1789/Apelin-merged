@@ -2,7 +2,7 @@ import LurosCore
 import LurosProtocol
 import Foundation
 
-/// A toolchain luros-environment registered: where its tools are on disk
+/// A toolchain apelintest-environment registered: where its tools are on disk
 /// (a physical path — the toolchain does not link libvroot and sees the real
 /// root) and what it can compile.
 public struct RegisteredToolchain: Codable, Sendable, Equatable {
@@ -66,7 +66,7 @@ public struct RegisteredToolchain: Codable, Sendable, Equatable {
     }
 }
 
-/// An SDK luros-environment registered, at its physical path (what
+/// An SDK apelintest-environment registered, at its physical path (what
 /// `-isysroot` is given).
 public struct RegisteredSDK: Codable, Sendable, Equatable {
     public var id: String
@@ -86,8 +86,8 @@ public struct RegisteredSDK: Codable, Sendable, Equatable {
     }
 }
 
-/// What luros-build reads about the registered environment. Writing it is
-/// luros-environment's; this side only reads (`EnvironmentStores`), by the
+/// What apelintest-build reads about the registered environment. Writing it is
+/// apelintest-environment's; this side only reads (`EnvironmentStores`), by the
 /// IDs a project binds.
 public protocol EnvironmentRegistry: Sendable {
     func toolchains() throws -> [RegisteredToolchain]
@@ -107,7 +107,7 @@ public extension EnvironmentRegistry {
     }
 }
 
-/// luros-environment's own stores, read as they are (LurosEnvironment ▸
+/// apelintest-environment's own stores, read as they are (LurosEnvironment ▸
 /// EnvironmentLayout): `Environment/Toolchains/registry.json`
 /// (`{toolchains: [ToolchainRecord], defaultID}`, a toolchain recorded only
 /// once its installed bytes passed the C self-test) and

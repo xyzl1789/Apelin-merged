@@ -42,8 +42,8 @@ final class ChatWidgetPublisher {
     /// Set once a quit has ended the activity: a change queued behind the
     /// quit must not bring one back.
     @objc private dynamic static var isClosedForQuit = false
-    private let writer = DispatchQueue(label: "com.fluoxetine.luros.widgets.writer", qos: .utility)
-    private let log = Logger(subsystem: "com.fluoxetine.luros", category: "widgets")
+    private let writer = DispatchQueue(label: "com.xyzl.idetest.widgets.writer", qos: .utility)
+    private let log = Logger(subsystem: "com.xyzl.idetest", category: "widgets")
 
     /// The most often the widgets are looked at.
     private static let interval: TimeInterval = 1
@@ -240,7 +240,7 @@ final class ChatWidgetPublisher {
     }
 
     /// The app is quitting: nothing will update the activity after this,
-    /// and the conversations go on in lurosd out of its sight, so it is
+    /// and the conversations go on in apelintestd out of its sight, so it is
     /// ended rather than left showing work that may be long over. The next
     /// launch shows it again if work is still in progress. Blocking,
     /// bounded by `timeout`, because `applicationWillTerminate` is the

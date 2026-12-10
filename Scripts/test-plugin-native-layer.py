@@ -18,7 +18,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = ".build/plugin-native-layer"
-ENTITLEMENTS = "Extensions/Development/com.fluoxetine.luros.dev.cli/templates/c/Packaging/Tool.entitlements"
+ENTITLEMENTS = "Extensions/Development/com.xyzl.idetest.dev.cli/templates/c/Packaging/Tool.entitlements"
 
 
 def run(argv, cwd=None):

@@ -18,7 +18,7 @@
 	or a thin proxy does not.
 
 	No client entitlement of Irisin's is here any more: installing is the
-	session host's own installer (`lurosd --installer`), not a request to
+	session host's own installer (`apelintestd —installer`), not a request to
 	Irisin's daemon, so there is no service to be admitted to.
 
 	`usernotifications.bundle-identifiers` lets the session host post as
@@ -47,7 +47,7 @@
 	<true/>
 	<key>com.apple.private.usernotifications.bundle-identifiers</key>
 	<array>
-		<string>com.fluoxetine.luros</string>
+		<string>com.xyzl.idetest</string>
 	</array>
 	<key>platform-application</key>
 	<true/>

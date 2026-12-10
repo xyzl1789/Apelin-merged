@@ -24,7 +24,7 @@ find_tool() {
 # can then make nothing beside it. A level that exists is left as it is, and
 # a symlink is never followed: mobile could plant one to have root hand it
 # some other directory.
-app_data=/var/mobile/Documents/com.fluoxetine.luros
+app_data=/var/mobile/Documents/com.xyzl.idetest
 mobile_dir() {
     if [ -L "$1" ]; then
         return 1
@@ -43,15 +43,15 @@ done
 
 # Luros carries its own LaunchServices registrar. Registering here keeps the
 # IDE visible after a package-manager install without a separate hook.
-app="@PREFIX@/Applications/Luros.app"
+app="@PREFIX@/Applications/ApelinTest.app"
 if [ -x "$app/Vendor/bin/icli" ]; then
     register_app="$app"
     if [ -z "@PREFIX@" ]; then
         jbroot="$("$app/Vendor/bin/icli" env 2>/dev/null | sed -n 's/.*"jbroot" : "\([^"]*\)".*/\1/p' | tr -d '\\')"
         if [ -n "$jbroot" ]; then
             case "$jbroot" in
-                /var/*) register_app="/private$jbroot/Applications/Luros.app" ;;
-                *) register_app="$jbroot/Applications/Luros.app" ;;
+                /var/*) register_app="/private$jbroot/Applications/ApelinTest.app" ;;
+                *) register_app="$jbroot/Applications/ApelinTest.app" ;;
             esac
         fi
     fi
@@ -63,7 +63,7 @@ fi
 # space before a redirect turns `system/<id> 2>/dev/null` into
 # `system/<id>2>/dev/null`: still valid sh, so `sh -n` passes, but launchctl is
 # handed the wrong label and its errors are no longer silenced.
-label=com.fluoxetine.lurosd
+label=com.xyzl.idetest.daemon
 launch_plist="@PREFIX@/Library/LaunchDaemons/$label.plist"
 # A successful bootstrap reply alone does not prove a job was registered.
 loaded() {

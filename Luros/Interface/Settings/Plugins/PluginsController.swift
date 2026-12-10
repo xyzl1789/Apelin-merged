@@ -5,8 +5,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 extension Notification.Name {
-    static let lurosPluginsDidChange = Notification.Name("com.fluoxetine.luros.plugins.ui-changed")
-    static let lurosOpenCreatorPrompt = Notification.Name("com.fluoxetine.luros.plugins.open-creator-prompt")
+    static let lurosPluginsDidChange = Notification.Name("com.xyzl.idetest.plugins.ui-changed")
+    static let lurosOpenCreatorPrompt = Notification.Name("com.xyzl.idetest.plugins.open-creator-prompt")
 }
 
 /// Settings ▸ Agent ▸ Plugins: manages installed full-stack JS plugins, live host
@@ -179,7 +179,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     // MARK: - Actions
 
     private func createWithAgent() {
-        let prompt = String(localized: "Please help me create a new Luros JS plugin using the luros-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs.")
+        let prompt = String(localized: "Please help me create a new Apelin JS plugin using the apelintest-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs.")
         NotificationCenter.default.post(name: .lurosOpenCreatorPrompt, object: prompt)
     }
 

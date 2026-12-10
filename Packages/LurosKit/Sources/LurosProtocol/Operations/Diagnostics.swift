@@ -2,7 +2,7 @@ import LurosCore
 
 // Diagnostics and UI: confirm a build's tweak loaded (marker log, loaded
 // images, filter check), screenshots, the UI tree, one structured UI action.
-// Served by luros-diagnostics (Workers/Diagnostics; Packages/LurosDiagnostics)
+// Served by apelintest-diagnostics (Workers/Diagnostics; Packages/LurosDiagnostics)
 // through the session host. `targetID` names a process or app the host has
 // bound to this verification; never a command.
 
@@ -34,7 +34,7 @@ public enum LoadTrigger: String, Codable, Sendable {
 /// A request to read the target's image list. Still decoded, so an older
 /// caller's request reads, and always refused (`badRequest`): on the
 /// iOS 27.0.1 vphone (2026-10-17), reading SpringBoard's image list from
-/// luros-diagnostics panicked the kernel ("VM entry … lock is invalid",
+/// apelintest-diagnostics panicked the kernel ("VM entry … lock is invalid",
 /// vm_entry_lock.c:168) — twice while the task-port read of dyld's image
 /// infos was in place, then once more through the kernel's region paths
 /// alone. Neither reader exists any more.
@@ -63,7 +63,7 @@ public struct ConfirmLoadedRequest: OperationRequest {
 
     /// Seconds a check may listen: `logStream`'s own bound, since both keep
     /// one live stream open for the window, and a load check is work that
-    /// keeps lurosd up until it ends.
+    /// keeps apelintestd up until it ends.
     public static let logWindowRange: ClosedRange<Double> = 1 ... 600
 
     /// What a check listens for when the request names no window: 30 s

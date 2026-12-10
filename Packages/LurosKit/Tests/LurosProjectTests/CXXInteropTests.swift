@@ -394,7 +394,7 @@ final class CXXInteropTests: XCTestCase {
           "projectID": "\(projectID)",
           "kind": "cli",
           "template": {
-            "extensionID": "com.fluoxetine.luros.dev.cli",
+            "extensionID": "com.xyzl.idetest.dev.cli",
             "templateID": "swift",
             "version": "0.1.2",
             "digest": "sha256:\(String(repeating: "a", count: 64))"

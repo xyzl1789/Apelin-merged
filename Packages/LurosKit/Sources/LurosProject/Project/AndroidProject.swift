@@ -5,9 +5,9 @@ import Foundation
 
 /// Built-in first-class Android Gradle project templates offered by Luros.
 public enum AndroidTemplateID: String, Codable, Sendable, CaseIterable {
-    case kotlinViews = "com.fluoxetine.luros.android/kotlin-views"
-    case kotlinCompose = "com.fluoxetine.luros.android/kotlin-compose"
-    case kotlinNDKCMake = "com.fluoxetine.luros.android/kotlin-ndk-cmake"
+    case kotlinViews = "com.xyzl.idetest.android/kotlin-views"
+    case kotlinCompose = "com.xyzl.idetest.android/kotlin-compose"
+    case kotlinNDKCMake = "com.xyzl.idetest.android/kotlin-ndk-cmake"
 
     public var displayName: String {
         switch self {
@@ -32,7 +32,7 @@ public enum AndroidTemplateID: String, Codable, Sendable, CaseIterable {
         self == .kotlinNDKCMake
     }
 
-    public static let extensionID = "com.fluoxetine.luros.dev.android"
+    public static let extensionID = "com.xyzl.idetest.dev.android"
 }
 
 /// The `android` block in `luros-project.json` when `kind == "android"`.
@@ -181,7 +181,7 @@ public enum AndroidProject {
         }
 
         let appID = extractQuotedValue(keys: ["applicationId", "namespace"], in: buildText)
-            ?? "com.luros.android.\(sanitizedIdentifierComponent(name))"
+            ?? "com.apelintest.android.\(sanitizedIdentifierComponent(name))"
         let ndkEnabled = buildText.contains("externalNativeBuild")
         return ResolvedAndroidProject(
             projectID: projectID,

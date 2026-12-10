@@ -34,7 +34,7 @@ struct FakeBackend: ToolchainBackend {
 
     static let id = "0123456789abcdef01234567"
     static let newest = ToolchainProduct(productID: "001-00002", version: "27.0", url: "https://example.invalid/27.pkg", size: 1)
-    static let tool = Data("#!/bin/sh\necho luros-ok\n".utf8)
+    static let tool = Data("#!/bin/sh\necho apelintest-ok\n".utf8)
 
     func catalog() async throws -> [ToolchainProduct] {
         products ?? [
@@ -55,7 +55,7 @@ struct FakeBackend: ToolchainBackend {
         try FileManager.default.createDirectory(at: output.appendingPathComponent("usr/bin"), withIntermediateDirectories: true)
         try Self.tool.write(to: output.appendingPathComponent("usr/bin/clang"))
         progress(ToolchainBackendProgress(stage: "packaging"))
-        return PreparedToolchain(id: Self.id, product: product, components: components, tree: output, files: ["usr/bin/clang": "digest"], installRelativePath: "usr/lib/luros/toolchains/\(Self.id)", manifest: Data("{}".utf8), retargetScheme: retargetScheme)
+        return PreparedToolchain(id: Self.id, product: product, components: components, tree: output, files: ["usr/bin/clang": "digest"], installRelativePath: "usr/lib/apelintest/toolchains/\(Self.id)", manifest: Data("{}".utf8), retargetScheme: retargetScheme)
     }
 
     func installAndValidate(_ prepared: PreparedToolchain, installRoot: URL, sdk: URL, journal _: URL, scratch _: URL, install: @escaping ToolchainInstallStep, progress: @escaping @Sendable (ToolchainBackendProgress) -> Void) async throws -> [ToolchainSelfTestResult] {
@@ -118,7 +118,7 @@ final class FakeInstaller: PackageInstaller, @unchecked Sendable {
     }
 
     private func folder(_ id: String) -> String? {
-        installRoot.map { $0 + "/usr/lib/luros/toolchains/" + id }
+        installRoot.map { $0 + "/usr/lib/apelintest/toolchains/" + id }
     }
 
     private var tasks: [String: LocalArtifact] = [:]
@@ -189,7 +189,7 @@ final class ToolchainServiceTests: XCTestCase {
     }
 
     private func installedPath(_ home: TemporaryHome) -> String {
-        home.layout.installRoot + "/usr/lib/luros/toolchains/" + FakeBackend.id
+        home.layout.installRoot + "/usr/lib/apelintest/toolchains/" + FakeBackend.id
     }
 
     func testSetDefaultPersistsWithoutChangingRecordsAndRejectsUnknownIDs() throws {
@@ -236,7 +236,7 @@ final class ToolchainServiceTests: XCTestCase {
         XCTAssertEqual(record.version, "27.0", "the newest product")
         XCTAssertEqual(record.components, [ToolchainComponent(kind: .c, selfCheckPassed: true)])
         XCTAssertEqual(record.installationID, "inst-1")
-        XCTAssertEqual(record.packageID, "com.fluoxetine.luros.toolchain.0123456789abcdef01234567")
+        XCTAssertEqual(record.packageID, "com.xyzl.idetest.toolchain.0123456789abcdef01234567")
         XCTAssertEqual(record.path, installedPath(home))
         XCTAssertEqual(record.contentDigest, ToolchainService.contentDigest(["usr/bin/clang": "digest"]))
         let stages = log.events.filter { $0.0 == "stage" }.compactMap { $0.1?["stage"]?.stringValue }
@@ -255,7 +255,7 @@ final class ToolchainServiceTests: XCTestCase {
         XCTAssertEqual(status.toolchains.map(\.id), [record.id])
         XCTAssertFalse(FileManager.default.fileExists(atPath: jobFolder(home).path), "the job folder goes once ready")
 
-        // What luros-build reads, and what a project binds.
+        // What apelintest-build reads, and what a project binds.
         let stores = try EnvironmentStoresReader(home: home).toolchains()
         XCTAssertEqual(stores, try [record.id: "sha256:" + XCTUnwrap(record.contentDigest)])
 
@@ -863,7 +863,7 @@ final class ToolchainServiceTests: XCTestCase {
     }
 }
 
-/// luros-build's view of the registry, read as EnvironmentStores reads it
+/// apelintest-build's view of the registry, read as EnvironmentStores reads it
 /// (LurosProject is not linked here): id → binding digest.
 struct EnvironmentStoresReader {
     let home: TemporaryHome
@@ -899,7 +899,7 @@ final class ToolchainPackagerTests: XCTestCase {
 
     private func prepared(_ tree: URL) -> PreparedToolchain {
         PreparedToolchain(id: FakeBackend.id, product: ToolchainProduct(productID: "001", version: "27.0", url: "https://example.invalid/x.pkg", size: 1),
-                          components: [.c], tree: tree, files: [:], installRelativePath: "usr/lib/luros/toolchains/\(FakeBackend.id)", manifest: Data())
+                          components: [.c], tree: tree, files: [:], installRelativePath: "usr/lib/apelintest/toolchains/\(FakeBackend.id)", manifest: Data())
     }
 
     func testThePackageIsWhatTheBridgeAcceptsInBothLayouts() throws {
@@ -916,7 +916,7 @@ final class ToolchainPackagerTests: XCTestCase {
             XCTAssertEqual(contents.members.first, "debian-binary")
             XCTAssertTrue(contents.members.contains("control.tar.gz"), "a control member the host reads: \(contents.members)")
             let control = try contents.control()
-            XCTAssertEqual(control.package, "com.fluoxetine.luros.toolchain." + FakeBackend.id)
+            XCTAssertEqual(control.package, "com.xyzl.idetest.toolchain." + FakeBackend.id)
             XCTAssertEqual(control.architecture, architecture)
             XCTAssertNil(control["Depends"])
             XCTAssertEqual(control["Icon"], "https://1103945342.github.io/Luros/icons/com.fluoxetine.luros.toolchain.png")
@@ -924,7 +924,7 @@ final class ToolchainPackagerTests: XCTestCase {
             XCTAssertEqual(control["Name"]?.hasSuffix(" (Luros)"), true)
             XCTAssertEqual(Set(contents.controlFiles.keys), ["control"], "no maintainer scripts")
 
-            let root = prefix + "/usr/lib/luros/toolchains/" + FakeBackend.id
+            let root = prefix + "/usr/lib/apelintest/toolchains/" + FakeBackend.id
             let entries = Dictionary(uniqueKeysWithValues: contents.entries.map { ($0.path, $0) })
             XCTAssertTrue(contents.entries.allSatisfy { $0.path == root || $0.path.hasPrefix(root + "/") || root.hasPrefix($0.path) }, "\(contents.entries.map(\.path))")
             XCTAssertTrue(contents.entries.allSatisfy { $0.userID == 0 && $0.groupID == 0 }, "root's")

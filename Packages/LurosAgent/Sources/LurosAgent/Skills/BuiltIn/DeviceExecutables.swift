@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let deviceExecutables = SkillDocument(
-        name: "luros-device-executables",
+        name: "apelintest-device-executables",
         description: "Signing a program you compiled yourself before shell_run runs it (a helper, a converter, a test program), and the entitlements one needs that uses VideoToolbox, Core Video or IOSurface, Core Image, Metal or another framework that reaches for the GPU or a media accelerator. Read before running any Mach-O you linked.",
         body: """
         # Running a program you built
@@ -9,7 +9,7 @@ extension BuiltInSkills {
         shell_run: a helper, a converter, a test program. A tool meant to
         stay goes in a package instead: a cli project
         (luros-project-description), whose build signs it for you, or a
-        workspace's build script (luros-external-build).
+        workspace's build script (apelintest-external-build).
 
         ## Sign it, every time you link it
         A binary the toolchain linked and nothing signed is killed as it
@@ -27,7 +27,7 @@ extension BuiltInSkills {
            path.
 
         Give the compiler and ldid paths relative to the working directory,
-        as the luros-bootstrap-paths skill says for roothide. The
+        as the apelintest-bootstrap-paths skill says for roothide. The
         environment section says whether ldid is on shell_run's PATH; when
         it is not, nothing here can sign your program, so tell the user
         rather than running it unsigned.
@@ -61,7 +61,7 @@ extension BuiltInSkills {
 
     /// Every key of the cli templates' `Packaging/Tool.entitlements`, the
     /// app template's IOKit user-client lists among them since
-    /// com.fluoxetine.luros.dev.cli 0.1.1; `Scripts/check-gpu-entitlements.py`
+    /// com.xyzl.idetest.dev.cli 0.1.1; `Scripts/check-gpu-entitlements.py`
     /// holds those lists for the app itself and its app and cli templates.
     /// A test holds the keys to the cli templates and the lists to the app
     /// template; change them there first.

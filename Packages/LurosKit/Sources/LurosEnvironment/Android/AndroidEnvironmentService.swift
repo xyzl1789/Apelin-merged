@@ -6,7 +6,7 @@ import Darwin
 import Foundation
 
 /// Manages on-device Android development components under
-/// `~/Documents/com.fluoxetine.luros/Android/`: catalog listing, resumable
+/// `~/Documents/com.xyzl.idetest/Android/`: catalog listing, resumable
 /// installation (including HTTP Range selective NDK r27d fetching), Mach-O
 /// retargeting + dynamic-codesigning, self-tests, removal, and managed release
 /// keystores.
@@ -436,8 +436,8 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
             "PATH": "\(prefix)/usr/bin:\(prefix)/bin:/usr/bin:/bin",
         ]
         let shimCandidates = [
-            "\(prefix)/Applications/Luros.app/Frameworks/libwx_jit.dylib",
-            "\(prefix)/Applications/Luros.app/libwx_jit.dylib",
+            "\(prefix)/Applications/ApelinTest.app/Frameworks/libwx_jit.dylib",
+            "\(prefix)/Applications/ApelinTest.app/libwx_jit.dylib",
             layout.data.android.appendingPathComponent("libwx_jit.dylib").path,
         ]
         if let shim = shimCandidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {

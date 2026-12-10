@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let fridaDebugging = SkillDocument(
-        name: "luros-frida-debugging",
+        name: "apelintest-frida-debugging",
         description: "On-device Frida debugging and frida-python installation for jailbroken iOS: check prerequisites, install the iOS-retargeted frida Python binding matching the installed frida-server version, and attach safely under roothide, rootless and Frida 17.",
         body: #"""
         # On-device Frida debugging
@@ -13,7 +13,7 @@ extension BuiltInSkills {
         ## Rules
 
         - Never store a resolved `.jbroot-…` path; derive paths from `/usr/…`,
-          `$TMPDIR` or Python at run time (luros-bootstrap-paths).
+          `$TMPDIR` or Python at run time (apelintest-bootstrap-paths).
         - Never run `apt`, `dpkg` or `sudo` to install or remove packages.
         - Spell every shell variable in a recursive `rm` as `${name:?}`.
         - Ask the user for explicit go-ahead before the `root: true` step that

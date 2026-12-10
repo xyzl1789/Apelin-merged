@@ -1,9 +1,9 @@
 import Dispatch
 import Foundation
 
-/// Whether lurosd has work, and when it may exit.
+/// Whether apelintestd has work, and when it may exit.
 ///
-/// lurosd is on demand: launchd starts it for a message to its Mach service
+/// apelintestd is on demand: launchd starts it for a message to its Mach service
 /// and never keeps it alive. It stays up while anything is open — a
 /// connected app, a request in flight, or work the session host reports
 /// (a task, a live worker) — and exits only once all of them have been gone

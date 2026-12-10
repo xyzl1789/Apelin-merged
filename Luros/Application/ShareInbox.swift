@@ -9,7 +9,7 @@ enum ShareInbox {
     }
 
     private static var directory: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.fluoxetine.luros")?
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.xyzl.idetest")?
             .appendingPathComponent("ShareInbox", isDirectory: true)
     }
 

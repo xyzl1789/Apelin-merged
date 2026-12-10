@@ -5,7 +5,7 @@ import Darwin
 import Foundation
 
 /// Drives the retargeted official `adb` binary under
-/// `~/Documents/com.fluoxetine.luros/Android/sdk/platform-tools/adb` for
+/// `~/Documents/com.xyzl.idetest/Android/sdk/platform-tools/adb` for
 /// wireless Android debugging: pairing (Android 11+), TCP/IP connection,
 /// APK installation, activity launch, and logcat retrieval.
 public struct AndroidADBService: Sendable {
@@ -191,6 +191,7 @@ public struct AndroidADBService: Sendable {
         let prefix = layout.installRoot == "/" ? "" : layout.installRoot
         let env: [String: String] = [
             "HOME": layout.data.android.path,
+            "ADB_SERVER_SOCKET": "tcp:127.0.0.1:15038",
             "ANDROID_USER_HOME": layout.data.android.appendingPathComponent(".android").path,
             "PATH": "\(prefix)/usr/bin:\(prefix)/bin:/usr/bin:/bin",
         ]

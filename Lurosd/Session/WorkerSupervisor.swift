@@ -63,7 +63,7 @@ final class WorkerProcess: @unchecked Sendable {
     }
 }
 
-/// Starts workers on demand from `<install root>/usr/libexec/luros/`,
+/// Starts workers on demand from `<install root>/usr/libexec/apelintest/`,
 /// mobile roles as uid/gid 501 set before exec, each with its own
 /// socketpair; records the role at spawn and never asks the worker; stops a
 /// worker idle with no task for `idleTimeout`.
@@ -78,7 +78,7 @@ actor WorkerSupervisor {
 
     private let installRoot: String
     private let home: String
-    private let queue = DispatchQueue(label: "com.fluoxetine.lurosd.workers")
+    private let queue = DispatchQueue(label: "com.xyzl.idetest.daemon.workers")
     private var workers: [Key: WorkerProcess] = [:]
     private var starting: [Key: Task<WorkerProcess, Error>] = [:]
 
@@ -215,7 +215,7 @@ actor WorkerSupervisor {
         reapWhenExited(pid, queue: queue) { status in
             reaped.value = true
             if status != 0 {
-                NSLog("lurosd-session: %@ exited (status %d)", key.role.executableName, status)
+                NSLog("apelintestd-session: %@ exited (status %d)", key.role.executableName, status)
             }
         }
         channel.start()

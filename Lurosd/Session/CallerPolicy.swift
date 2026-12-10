@@ -1,6 +1,6 @@
 import LurosProtocol
 
-/// Who sent a request to the session host: the app through lurosd, or a
+/// Who sent a request to the session host: the app through apelintestd, or a
 /// worker through the socketpair it was spawned with, by the role the host
 /// recorded then. Nothing in a request can change which.
 enum Caller: Equatable, Sendable {

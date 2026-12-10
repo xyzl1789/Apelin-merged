@@ -23,7 +23,7 @@ import Foundation
 /// it placed would be placed again), a toolchain removal (its
 /// package step is an install task that resumes on its own), one cancelled
 /// before the restart (it ends `cancelled`), and one already resumed
-/// `maximumResumes` times, so a crash loop cannot keep lurosd up. A task
+/// `maximumResumes` times, so a crash loop cannot keep apelintestd up. A task
 /// the app started passes the host's checks again before it is resent.
 struct TaskResume: Sendable {
     static let maximumResumes = 2

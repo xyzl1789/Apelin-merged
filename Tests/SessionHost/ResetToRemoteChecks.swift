@@ -43,7 +43,7 @@ func resetToRemoteChecks(scratch: URL, scratchPath: String) async {
         expectedHead: head,
         expectedURL: url,
     )
-    // What luros-agent writes into git_reset_to_remote's approvalRequested
+    // What apelintest-agent writes into git_reset_to_remote's approvalRequested
     // (LurosAgentWorker's tests hold that shape).
     func ask(
         _ entry: AgentSessionTable.Entry,

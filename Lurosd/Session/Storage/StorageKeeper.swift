@@ -159,16 +159,16 @@ enum StorageKeeper {
             return url
         }
         // A toolchain is unpacked into the bootstrap, not into the data
-        // folder: `usr/lib/luros/toolchains/<id>` beside lurosd itself.
+        // folder: `usr/lib/apelintest/toolchains/<id>` beside apelintestd itself.
         // `Environment/` holds only its registry and job records, which is why
         // measuring that alone answered a few kilobytes.
         if area == .toolchains {
             let toolchains = URL(fileURLWithPath: installRoot, isDirectory: true)
-                .appendingPathComponent("usr/lib/luros/toolchains", isDirectory: true)
+                .appendingPathComponent("usr/lib/apelintest/toolchains", isDirectory: true)
             var metadata = stat()
             if lstat(toolchains.path, &metadata) == 0 {
                 let base = CanonicalPath.resolve(installRoot) ?? installRoot
-                let expected = (base.hasSuffix("/") ? base : base + "/") + "usr/lib/luros/toolchains"
+                let expected = (base.hasSuffix("/") ? base : base + "/") + "usr/lib/apelintest/toolchains"
                 guard metadata.st_mode & S_IFMT == S_IFDIR,
                       CanonicalPath.resolve(toolchains.path) == expected
                 else {

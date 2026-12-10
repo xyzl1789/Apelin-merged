@@ -58,7 +58,7 @@ struct DeviceUnlockPromptTests {
         #expect(tool.contains("when <system-state> says unlocking the screen is off, ask the user to unlock the device instead"))
         #expect(tool.contains("Never ask for, read or type the passcode, and never run icli device passcode."))
 
-        let icli = try Self.words(#require(BuiltInSkills.all.first { $0.name == "luros-icli" }).body)
+        let icli = try Self.words(#require(BuiltInSkills.all.first { $0.name == "apelintest-icli" }).body)
         #expect(icli.contains("`press_button` `unlock` wakes the device, unlocks it with the passcode the user saved and tested under Settings ▸ Permission Mode ▸ Let the Agent Unlock the Device when it is locked, and goes to the Home Screen"))
         #expect(icli.contains("Luros tries the saved passcode once, only while the device has no failed passcode attempt on record, and removes it when it is rejected."))
         #expect(icli.contains("never press unlock again to retry a rejection. Never ask for, read or type a passcode, in the conversation or on the screen, and never run `icli device passcode`"))

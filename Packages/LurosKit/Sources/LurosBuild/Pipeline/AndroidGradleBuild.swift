@@ -132,7 +132,7 @@ public enum AndroidGradleBuild {
         // credentials never touch the project directory or git history.
         var initScriptURL: URL?
         if inputs.configuration == .release, let signing = inputs.signing {
-            let script = tmpDir.appendingPathComponent("luros-release-signing.init.gradle")
+            let script = tmpDir.appendingPathComponent("apelintest-release-signing.init.gradle")
             try Data(releaseSigningInitScript().utf8).write(to: script, options: .atomic)
             args.append(contentsOf: ["--init-script", script.path])
             initScriptURL = script
@@ -323,8 +323,8 @@ public enum AndroidGradleBuild {
         let shellPath = shellCandidates.first { fm.isExecutableFile(atPath: $0) } ?? "\(prefix)/bin/sh"
 
         let shimCandidates: [URL] = [
-            URL(fileURLWithPath: "\(prefix)/Applications/Luros.app/Frameworks/libwx_jit.dylib"),
-            URL(fileURLWithPath: "\(prefix)/Applications/Luros.app/libwx_jit.dylib"),
+            URL(fileURLWithPath: "\(prefix)/Applications/ApelinTest.app/Frameworks/libwx_jit.dylib"),
+            URL(fileURLWithPath: "\(prefix)/Applications/ApelinTest.app/libwx_jit.dylib"),
             dataFolder.android.appendingPathComponent("libwx_jit.dylib"),
         ]
         let shim = shimCandidates.first { fm.fileExists(atPath: $0.path) }

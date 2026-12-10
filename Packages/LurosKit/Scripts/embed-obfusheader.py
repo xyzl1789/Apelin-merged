@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes Packages/LurosKit/Obfusheader/obfusheader.h into LurosBuild as a Swift raw string.
 
-luros-build ships no separate SwiftPM resource bundle beside the worker binary,
+apelintest-build ships no separate SwiftPM resource bundle beside the worker binary,
 so the iOS-adapted obfusheader.h is embedded directly and staged on demand
 when `cxxObfusheader: true` is configured.
 """

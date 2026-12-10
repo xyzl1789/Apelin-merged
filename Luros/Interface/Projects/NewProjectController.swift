@@ -48,7 +48,7 @@ final class NewProjectController: TableController, UITextFieldDelegate {
     /// Its words are the worker's, looked up in the catalogue when drawn.
     private static let emptyWorkspace = Choice(
         template: TemplateSummary(
-            id: "com.fluoxetine.luros.workspace/empty",
+            id: "com.xyzl.idetest.workspace/empty",
             displayName: "Empty",
             summary: "An empty workspace. No SDK or toolchain is required.",
         ),
@@ -478,5 +478,5 @@ private final class OutputFormatCell: UITableViewCell {
 }
 
 extension Notification.Name {
-    static let lurosProjectsChanged = Notification.Name("com.fluoxetine.luros.projectsChanged")
+    static let lurosProjectsChanged = Notification.Name("com.xyzl.idetest.projectsChanged")
 }

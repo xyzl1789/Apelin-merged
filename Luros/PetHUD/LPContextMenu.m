@@ -400,7 +400,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
     header.fontSize = 12;
     header.foregroundColor = [UIColor colorWithRed:0.80 green:0.88 blue:1.0 alpha:1.0].CGColor;
     header.contentsScale = scale;
-    header.string = @"Luros";
+    header.string = @"Apelin";
     header.frame = CGRectMake(pad, pad + 2, innerW - 26, 18);
     [_card addSublayer:header];
 
@@ -840,7 +840,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
             sTitle.truncationMode = kCATruncationEnd;
             sTitle.wrapped = NO;
             sTitle.contentsScale = scale;
-            sTitle.string = item.title.length ? item.title : @"Luros";
+            sTitle.string = item.title.length ? item.title : @"Apelin";
             sTitle.frame = CGRectMake(16, 2, textW, 14);
             [rowBg addSublayer:sTitle];
 

@@ -41,7 +41,7 @@ final class LogRedactionTests: XCTestCase {
             XCTAssertFalse(redacted.contains(secret), "\(secret) survived:\n\(redacted)")
         }
         XCTAssertFalse(redacted.contains(".jbroot-1A2B") || redacted.contains("FFFF0000"), redacted)
-        XCTAssertTrue(redacted.contains("~/Documents/com.fluoxetine.luros"), redacted)
+        XCTAssertTrue(redacted.contains("~/Documents/com.xyzl.idetest"), redacted)
         XCTAssertTrue(redacted.contains("<install root>/usr/bin/clang"), redacted)
         XCTAssertTrue(redacted.contains("~/Library and <root home>/.ssh"), redacted)
         XCTAssertTrue(redacted.contains("<email> wrote icon@2x.png"), redacted)

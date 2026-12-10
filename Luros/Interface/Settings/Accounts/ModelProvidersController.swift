@@ -4,7 +4,7 @@ import SPIndicator
 import Then
 import UIKit
 
-/// Settings ▸ Model Providers: every provider luros-agent can sign in to,
+/// Settings ▸ Model Providers: every provider apelintest-agent can sign in to,
 /// in Luros's display order. Signed-in ones first, each with who
 /// it is signed in as under its name and a `…` menu (Edit Configuration or Sign In Again, Sign
 /// Out); then the rest, those signed in to with an account apart from those
@@ -68,7 +68,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         let poolID: String
     }
 
-    /// The accounts as luros-agent last listed them.
+    /// The accounts as apelintest-agent last listed them.
     private var accounts: [AgentAccount] = []
     private var quotas: [QuotaKey: AgentQuotaSnapshot] = [:]
     @objc private dynamic var loaded = false

@@ -4,7 +4,7 @@ import LurosProtocol
 import Foundation
 import XCTest
 
-/// luros-build reads luros-environment's files as that worker writes them.
+/// apelintest-build reads apelintest-environment's files as that worker writes them.
 final class EnvironmentStoresTests: XCTestCase {
     func testSwiftRequirementsSurviveTheRegistryBoundary() throws {
         let home = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
@@ -38,7 +38,7 @@ final class EnvironmentStoresTests: XCTestCase {
         let installed = ToolchainRecord(id: "clt-27.0-abcdef01", version: "27.0", components: [
             ToolchainComponent(kind: .c, selfCheckPassed: true),
             ToolchainComponent(kind: .swift, selfCheckPassed: false, problem: "Swift did not pass its self-test"),
-        ], path: "/var/jb/usr/lib/luros/toolchains/clt-27.0-abcdef01", contentDigest: String(repeating: "c", count: 64))
+        ], path: "/var/jb/usr/lib/apelintest/toolchains/clt-27.0-abcdef01", contentDigest: String(repeating: "c", count: 64))
         let unfinished = ToolchainRecord(id: "clt-26.0", version: "26.0", components: [ToolchainComponent(kind: .c)])
         let registry: JSONValue = try .object([
             "toolchains": .array([JSONValue(encoding: installed), JSONValue(encoding: unfinished)]),
@@ -77,7 +77,7 @@ final class EnvironmentStoresTests: XCTestCase {
     }
 
     func testEmptyWhenNothingIsRegistered() throws {
-        let stores = EnvironmentStores(dataFolder: DataFolder(home: "/nonexistent-luros-home"))
+        let stores = EnvironmentStores(dataFolder: DataFolder(home: "/nonexistent-apelintest-home"))
         XCTAssertEqual(try stores.toolchains(), [])
         XCTAssertEqual(try stores.sdks(), [])
         XCTAssertNil(try stores.defaultSDKID())
@@ -98,23 +98,23 @@ final class EnvironmentStoresTests: XCTestCase {
 
         let toolchain = ToolchainRecord(
             id: toolchainID, version: "27.0", components: [ToolchainComponent(kind: .c, selfCheckPassed: true)],
-            path: old + "/usr/lib/luros/toolchains/" + toolchainID, contentDigest: String(repeating: "c", count: 64),
+            path: old + "/usr/lib/apelintest/toolchains/" + toolchainID, contentDigest: String(repeating: "c", count: 64),
         )
         struct Registry: Encodable { let toolchains: [ToolchainRecord] }
         try JSONEncoder().encode(Registry(toolchains: [toolchain])).write(to: data.toolchainRegistry)
         let sdk = SDKRecord(
             id: sdkID, canonicalName: "iphoneos27.0", version: "27.0",
-            path: old + "/var/mobile/Documents/com.fluoxetine.luros/SDKs/" + sdkID,
+            path: old + "/var/mobile/Documents/com.xyzl.idetest/SDKs/" + sdkID,
             targets: ["arm64e-ios"], digest: String(repeating: "e", count: 64),
         )
         try JSONCoding.encode(sdk).write(to: data.sdkRegistry.appendingPathComponent(sdkID + ".json"))
 
         let stores = EnvironmentStores(dataFolder: data)
-        XCTAssertEqual(try stores.toolchains().first?.path, new.path + "/usr/lib/luros/toolchains/" + toolchainID)
+        XCTAssertEqual(try stores.toolchains().first?.path, new.path + "/usr/lib/apelintest/toolchains/" + toolchainID)
         XCTAssertEqual(try stores.sdks().first?.path, data.sdks.path + "/" + sdkID)
 
         let registered = RegisteredEnvironment.read(data)
-        XCTAssertEqual(registered.toolchains.first?.path, new.path + "/usr/lib/luros/toolchains/" + toolchainID)
+        XCTAssertEqual(registered.toolchains.first?.path, new.path + "/usr/lib/apelintest/toolchains/" + toolchainID)
         XCTAssertEqual(registered.sdks.first?.path, data.sdks.path + "/" + sdkID)
     }
 }
