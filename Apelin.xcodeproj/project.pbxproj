@@ -139,6 +139,7 @@
 				Resources/Info.plist,
 				Application/Apelin-Bridging-Header.h,
 				Plugins/Native/PluginNativeExceptionGuard.h,
+				Plugins/Native/LICENSE,
 				Interface/Plugins/APPluginTableFooter.h,
 				PetHUD/ApelinPetHUD-Bridging-Header.h,
 				PetHUD/LPAssets.h,

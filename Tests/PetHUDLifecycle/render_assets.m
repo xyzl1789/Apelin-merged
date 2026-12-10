@@ -66,6 +66,7 @@ int main(int argc, char **argv) {
         }
         NSArray *excluded = objects[@"AA0000000000000000000018"][@"membershipExceptions"];
         Require([excluded containsObject:@"PetHUD/ApelinPetHUD-Bridging-Header.h"], "桥接头不是应用资源");
+        Require([excluded containsObject:@"Plugins/Native/LICENSE"], "插件许可证由统一收集器打包");
         Require([excluded containsObject:@"PetHUD/LICENSE"], "许可由统一收集器打包");
         NSString *work = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:argv[1] length:strlen(argv[1])];
         NSString *root = [work stringByAppendingPathComponent:@"Pets"];

@@ -373,6 +373,7 @@ class PetBoundary(unittest.TestCase):
         project = read("Apelin.xcodeproj/project.pbxproj")
         self.assertEqual(project.count('SWIFT_OBJC_BRIDGING_HEADER = "Apelin/Application/Apelin-Bridging-Header.h";'), 2)
         self.assertNotIn('SWIFT_OBJC_BRIDGING_HEADER = "Apelin/PetHUD/ApelinPetHUD-Bridging-Header.h";', project)
+        self.assertIn("Plugins/Native/LICENSE,", project)
         for path in (ROOT / "Apelin/PetHUD").glob("*.h"):
             self.assertIn(f"PetHUD/{path.name},", project)
 
