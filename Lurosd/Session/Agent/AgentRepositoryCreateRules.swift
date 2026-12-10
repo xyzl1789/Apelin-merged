@@ -9,7 +9,7 @@ import Foundation
 /// whose own `approvalRequested` names exactly that repository
 /// (`detail.repositoryCreate` {owner?, name, visibility, description?}),
 /// once, never for the session; Relaxed and Full make it as they push.
-/// luros-environment checks the request again (`problem`).
+/// apelintest-environment checks the request again (`problem`).
 enum AgentRepositoryCreateRules {
     static let detailKey = "repositoryCreate"
 

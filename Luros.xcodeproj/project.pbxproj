@@ -121,13 +121,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		AA0000000000000000000031 /* Luros.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Luros.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA0000000000000000000041 /* lurosd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = lurosd; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA000000000000000000010D /* luros-environment */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "luros-environment"; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA000000000000000000011F /* luros-build */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "luros-build"; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA0000000000000000000131 /* luros-agent */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "luros-agent"; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA0000000000000000000141 /* luros-diagnostics */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "luros-diagnostics"; sourceTree = BUILT_PRODUCTS_DIR; };
-		AA000000000000000000014F /* luros-log-reader */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "luros-log-reader"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000031 /* ApelinTest.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ApelinTest.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000041 /* apelintestd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = apelintestd; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000000000000000000010D /* apelintest-environment */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelintest-environment"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000000000000000000011F /* apelintest-build */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelintest-build"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000131 /* apelintest-agent */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelintest-agent"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000141 /* apelintest-diagnostics */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelintest-diagnostics"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000000000000000000014F /* apelintest-log-reader */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "apelintest-log-reader"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A50000000000000000000102 /* LurosWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LurosWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -343,13 +343,13 @@
 		AA0000000000000000000015 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000031 /* Luros.app */,
-				AA0000000000000000000041 /* lurosd */,
-				AA000000000000000000010D /* luros-environment */,
-				AA000000000000000000011F /* luros-build */,
-				AA0000000000000000000131 /* luros-agent */,
-				AA0000000000000000000141 /* luros-diagnostics */,
-				AA000000000000000000014F /* luros-log-reader */,
+				AA0000000000000000000031 /* ApelinTest.app */,
+				AA0000000000000000000041 /* apelintestd */,
+				AA000000000000000000010D /* apelintest-environment */,
+				AA000000000000000000011F /* apelintest-build */,
+				AA0000000000000000000131 /* apelintest-agent */,
+				AA0000000000000000000141 /* apelintest-diagnostics */,
+				AA000000000000000000014F /* apelintest-log-reader */,
 				A50000000000000000000102 /* LurosWidgets.appex */,
 			);
 			name = Products;
@@ -410,7 +410,7 @@
 				A40000000000000000000102 /* ScrubberKit */,
 			);
 			productName = Luros;
-			productReference = AA0000000000000000000031 /* Luros.app */;
+			productReference = AA0000000000000000000031 /* ApelinTest.app */;
 			productType = "com.apple.product-type.application";
 		};
 		AA0000000000000000000040 /* Lurosd */ = {
@@ -436,8 +436,8 @@
 				A60000000000000000000003 /* IrisinPreparation */,
 				A60000000000000000000004 /* IrisinInstaller */,
 			);
-			productName = lurosd;
-			productReference = AA0000000000000000000041 /* lurosd */;
+			productName = apelintestd;
+			productReference = AA0000000000000000000041 /* apelintestd */;
 			productType = "com.apple.product-type.tool";
 		};
 		AA000000000000000000010C /* WorkerEnvironment */ = {
@@ -461,8 +461,8 @@
 				AA000000000000000000011A /* LurosEnvironment */,
 				AA000000000000000000011C /* LurosGit */,
 			);
-			productName = "luros-environment";
-			productReference = AA000000000000000000010D /* luros-environment */;
+			productName = "apelintest-environment";
+			productReference = AA000000000000000000010D /* apelintest-environment */;
 			productType = "com.apple.product-type.tool";
 		};
 		AA000000000000000000011E /* WorkerBuild */ = {
@@ -486,8 +486,8 @@
 				AA000000000000000000012C /* LurosProject */,
 				AA000000000000000000012E /* LurosBuild */,
 			);
-			productName = "luros-build";
-			productReference = AA000000000000000000011F /* luros-build */;
+			productName = "apelintest-build";
+			productReference = AA000000000000000000011F /* apelintest-build */;
 			productType = "com.apple.product-type.tool";
 		};
 		AA0000000000000000000130 /* WorkerAgent */ = {
@@ -511,8 +511,8 @@
 				AA000000000000000000013E /* LurosProject */,
 				AA0000000000000000000403 /* LurosAgentWorker */,
 			);
-			productName = "luros-agent";
-			productReference = AA0000000000000000000131 /* luros-agent */;
+			productName = "apelintest-agent";
+			productReference = AA0000000000000000000131 /* apelintest-agent */;
 			productType = "com.apple.product-type.tool";
 		};
 		AA0000000000000000000140 /* WorkerDiagnostics */ = {
@@ -535,8 +535,8 @@
 				AA000000000000000000014C /* LurosProtocol */,
 				AA0000000000000000000405 /* LurosDiagnosticsWorker */,
 			);
-			productName = "luros-diagnostics";
-			productReference = AA0000000000000000000141 /* luros-diagnostics */;
+			productName = "apelintest-diagnostics";
+			productReference = AA0000000000000000000141 /* apelintest-diagnostics */;
 			productType = "com.apple.product-type.tool";
 		};
 		AA000000000000000000014E /* WorkerLogReader */ = {
@@ -559,8 +559,8 @@
 				AA000000000000000000015A /* LurosProtocol */,
 				AA0000000000000000000407 /* LurosLogReaderWorker */,
 			);
-			productName = "luros-log-reader";
-			productReference = AA000000000000000000014F /* luros-log-reader */;
+			productName = "apelintest-log-reader";
+			productReference = AA000000000000000000014F /* apelintest-log-reader */;
 			productType = "com.apple.product-type.tool";
 		};
 		A50000000000000000000110 /* LurosWidgets */ = {
@@ -812,7 +812,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Luros/Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Luros;
+				INFOPLIST_KEY_CFBundleDisplayName = "Apelin 测试版";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -827,8 +827,10 @@
 					ActivityKit,
 				);
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = com.fluoxetine.luros;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.idetest;
+				PRODUCT_NAME = ApelinTest;
+				EXECUTABLE_NAME = Luros;
+				PRODUCT_MODULE_NAME = Luros;
 				SWIFT_OBJC_BRIDGING_HEADER = "Luros/PetHUD/LurosPetHUD-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -841,7 +843,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Luros/Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Luros;
+				INFOPLIST_KEY_CFBundleDisplayName = "Apelin 测试版";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -856,8 +858,10 @@
 					ActivityKit,
 				);
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = com.fluoxetine.luros;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.idetest;
+				PRODUCT_NAME = ApelinTest;
+				EXECUTABLE_NAME = Luros;
+				PRODUCT_MODULE_NAME = Luros;
 				SWIFT_OBJC_BRIDGING_HEADER = "Luros/PetHUD/LurosPetHUD-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -868,8 +872,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = com.fluoxetine.lurosd;
-				PRODUCT_NAME = lurosd;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.idetest.daemon;
+				PRODUCT_NAME = apelintestd;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -879,8 +883,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = com.fluoxetine.lurosd;
-				PRODUCT_NAME = lurosd;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.idetest.daemon;
+				PRODUCT_NAME = apelintestd;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -890,8 +894,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-environment";
-				PRODUCT_NAME = "luros-environment";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-environment";
+				PRODUCT_NAME = "apelintest-environment";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -905,8 +909,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-environment";
-				PRODUCT_NAME = "luros-environment";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-environment";
+				PRODUCT_NAME = "apelintest-environment";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -920,8 +924,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-build";
-				PRODUCT_NAME = "luros-build";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-build";
+				PRODUCT_NAME = "apelintest-build";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -935,8 +939,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-build";
-				PRODUCT_NAME = "luros-build";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-build";
+				PRODUCT_NAME = "apelintest-build";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -950,8 +954,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-agent";
-				PRODUCT_NAME = "luros-agent";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-agent";
+				PRODUCT_NAME = "apelintest-agent";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -965,8 +969,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-agent";
-				PRODUCT_NAME = "luros-agent";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-agent";
+				PRODUCT_NAME = "apelintest-agent";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -980,8 +984,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-diagnostics";
-				PRODUCT_NAME = "luros-diagnostics";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-diagnostics";
+				PRODUCT_NAME = "apelintest-diagnostics";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -995,8 +999,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-diagnostics";
-				PRODUCT_NAME = "luros-diagnostics";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-diagnostics";
+				PRODUCT_NAME = "apelintest-diagnostics";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -1010,8 +1014,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-log-reader";
-				PRODUCT_NAME = "luros-log-reader";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-log-reader";
+				PRODUCT_NAME = "apelintest-log-reader";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -1025,8 +1029,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fluoxetine.luros-log-reader";
-				PRODUCT_NAME = "luros-log-reader";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xyzl.idetest-log-reader";
+				PRODUCT_NAME = "apelintest-log-reader";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path",
@@ -1053,7 +1057,7 @@
 					"-weak_framework",
 					ActivityKit,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.fluoxetine.luros.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.idetest.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
@@ -1078,7 +1082,7 @@
 					"-weak_framework",
 					ActivityKit,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.fluoxetine.luros.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xyzl.idetest.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;

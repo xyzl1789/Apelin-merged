@@ -8,7 +8,7 @@ import Foundation
 /// spends an approval the app gave this session whose own
 /// `approvalRequested` names exactly that issue (`detail.feedback`
 /// {repository, title, body}), once, never for the session; Relaxed and
-/// Full send it as they push. luros-environment checks the text again
+/// Full send it as they push. apelintest-environment checks the text again
 /// (`FeedbackRules`) and writes the footer itself.
 ///
 /// Its `feedbackEdit` (luros_feedback_edit, owner, 2026-10-30) of an issue
@@ -16,7 +16,7 @@ import Foundation
 /// the approval naming exactly that issue, the title and body it puts in
 /// (absent for one that stays) and the ones it was made against
 /// (`detail.feedbackEdit` {repository, number, url, title?, body?,
-/// currentTitle, currentBody}). luros-environment edits only while the
+/// currentTitle, currentBody}). apelintest-environment edits only while the
 /// issue still says those, and only an issue the account opened.
 enum AgentFeedbackRules {
     static let detailKey = "feedback"

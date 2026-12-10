@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	luros-build, started by lurosd's session host as mobile.
+	apelintest-build, started by apelintestd's session host as mobile.
 	Compiles, links, signs and packages one build inside the project folder.
 
-	Never `com.fluoxetine.luros.client` and never the Mach-lookup of
-	`com.fluoxetine.luros.service`: a worker reaches the session host only
+	Never `com.xyzl.idetest.client` and never the Mach-lookup of
+	`com.xyzl.idetest.service`: a worker reaches the session host only
 	through the socketpair it was spawned with, and the packager refuses
 	either key here. Add what the domain needs, with the reason, in this
 	file only.

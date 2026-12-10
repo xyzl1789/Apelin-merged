@@ -22,7 +22,7 @@ enum ChatPerformance {
     static let active = Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true
 
     private static let log = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "com.fluoxetine.luros",
+        subsystem: Bundle.main.bundleIdentifier ?? "com.xyzl.idetest",
         category: "chat-performance",
     )
 

@@ -11,7 +11,7 @@ import Foundation
 /// `approvalRequested` names exactly that push (`detail.forcePush`
 /// {projectID, remote, url?, branch, expectedCommit, localCommit,
 /// overwritten, overwrittenCount}): the remote, the branch, and the lease's
-/// commits, which go to luros-environment as the card named them, since a
+/// commits, which go to apelintest-environment as the card named them, since a
 /// request that differs in any of them is refused. Once, never for the
 /// session. An ordinary push is untouched, and so are the app's own calls.
 enum AgentForcePushRules {

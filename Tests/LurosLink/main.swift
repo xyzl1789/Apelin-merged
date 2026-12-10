@@ -11,42 +11,42 @@ func link(_ text: String) -> LurosLink? {
 // MARK: - Parsing
 
 let session = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
-require(link("lurosdev://conversation/\(session)") == .conversation(session), "A conversation by its session ID")
+require(link("apelintest://conversation/\(session)") == .conversation(session), "A conversation by its session ID")
 require(link("LUROS://Conversation/\(session)/") == .conversation(session), "Scheme and kind ignore case; a trailing slash is fine")
-require(link("luros:conversation/\(session)") == .conversation(session), "The kind may be the first path component")
-require(link("lurosdev://conversation/\(session)?from=widget#top") == .conversation(session), "Query and fragment are ignored")
-require(link("lurosdev://project/I3%20Chain%20Tweak") == .project("I3 Chain Tweak"), "A folder name is percent-decoded")
-require(link("lurosdev://project/\(session)") == .project(session), "A project by its projectID")
-require(link("lurosdev://chat?prompt=Hello%20there") == .chat(prompt: "Hello there"), "A prompt for a new General Chat")
-require(link("lurosdev://Chat/?prompt=a%26b%3Dc%2B%0Anext") == .chat(prompt: "a&b=c+\nnext"), "Escaped text, a line break")
-require(link("lurosdev://chat?prompt=%E7%9B%B8%E6%9C%BA&other=1") == .chat(prompt: "相机"), "Other query items are ignored")
-require(link("lurosdev://chat") == .chat(prompt: ""), "No prompt: an empty composer")
-require(link("lurosdev://") == .app, "The bare scheme opens the app")
-require(link("luros:") == .app, "So does the scheme alone")
+require(link("apelintest:conversation/\(session)") == .conversation(session), "The kind may be the first path component")
+require(link("apelintest://conversation/\(session)?from=widget#top") == .conversation(session), "Query and fragment are ignored")
+require(link("apelintest://project/I3%20Chain%20Tweak") == .project("I3 Chain Tweak"), "A folder name is percent-decoded")
+require(link("apelintest://project/\(session)") == .project(session), "A project by its projectID")
+require(link("apelintest://chat?prompt=Hello%20there") == .chat(prompt: "Hello there"), "A prompt for a new General Chat")
+require(link("apelintest://Chat/?prompt=a%26b%3Dc%2B%0Anext") == .chat(prompt: "a&b=c+\nnext"), "Escaped text, a line break")
+require(link("apelintest://chat?prompt=%E7%9B%B8%E6%9C%BA&other=1") == .chat(prompt: "相机"), "Other query items are ignored")
+require(link("apelintest://chat") == .chat(prompt: ""), "No prompt: an empty composer")
+require(link("apelintest://") == .app, "The bare scheme opens the app")
+require(link("apelintest:") == .app, "So does the scheme alone")
 for unknown in [
-    "lurosdev://conversation", "lurosdev://conversation/", "lurosdev://project",
-    "lurosdev://conversation/a/b", "lurosdev://settings/x", "lurosdev://chat/\(session)",
-    "lurosdev://conversation/..", "lurosdev://project/.", "lurosdev://conversation/a%00b",
-    "lurosdev://conversation/a%2Fb", "lurosdev://project/" + String(repeating: "x", count: 256),
-    "lurosdev://chat?prompt=a%00b", "lurosdev://chat?prompt=a%1Bb", "lurosdev://chat/x?prompt=a",
-    "lurosdev://chat?prompt=" + String(repeating: "x", count: LurosLink.maximumPromptLength + 1),
+    "apelintest://conversation", "apelintest://conversation/", "apelintest://project",
+    "apelintest://conversation/a/b", "apelintest://settings/x", "apelintest://chat/\(session)",
+    "apelintest://conversation/..", "apelintest://project/.", "apelintest://conversation/a%00b",
+    "apelintest://conversation/a%2Fb", "apelintest://project/" + String(repeating: "x", count: 256),
+    "apelintest://chat?prompt=a%00b", "apelintest://chat?prompt=a%1Bb", "apelintest://chat/x?prompt=a",
+    "apelintest://chat?prompt=" + String(repeating: "x", count: LurosLink.maximumPromptLength + 1),
 ] {
     require(link(unknown) == .unknown, "Unknown or malformed: \(unknown)")
 }
 
 for other in ["https://example.com/conversation/x", "file:///tmp/a.apeproj", "ighostvt://new"] {
-    require(link(other) == nil, "Not an luros link: \(other)")
+    require(link(other) == nil, "Not an apelintest link: \(other)")
 }
 
 // MARK: - Building, and reading back what was built
 
-require(LurosLink.conversation(session).url.absoluteString == "lurosdev://conversation/\(session)", "The documented form")
-require(LurosLink.project("I3 Chain Tweak").url.absoluteString == "lurosdev://project/I3%20Chain%20Tweak", "Spaces escaped")
-require(LurosLink.app.url.absoluteString == "lurosdev://", "The app")
-require(LurosLink.petSettings.url.absoluteString == "lurosdev://pet-settings", "Pet settings")
+require(LurosLink.conversation(session).url.absoluteString == "apelintest://conversation/\(session)", "The documented form")
+require(LurosLink.project("I3 Chain Tweak").url.absoluteString == "apelintest://project/I3%20Chain%20Tweak", "Spaces escaped")
+require(LurosLink.app.url.absoluteString == "apelintest://", "The app")
+require(LurosLink.petSettings.url.absoluteString == "apelintest://pet-settings", "Pet settings")
 require(LurosLink(url: LurosLink.petSettings.url) == .petSettings, "Pet settings round trip")
-require(LurosLink.chat(prompt: "Fix the build").url.absoluteString == "lurosdev://chat?prompt=Fix%20the%20build", "A prompt")
-require(LurosLink.chat(prompt: "").url.absoluteString == "lurosdev://chat", "No prompt")
+require(LurosLink.chat(prompt: "Fix the build").url.absoluteString == "apelintest://chat?prompt=Fix%20the%20build", "A prompt")
+require(LurosLink.chat(prompt: "").url.absoluteString == "apelintest://chat", "No prompt")
 for prompt in ["a&b=c+d", "line one\nline two\ttab", "100% 相机 #tag ?q", ""] {
     require(LurosLink(url: LurosLink.chat(prompt: prompt).url) == .chat(prompt: prompt), "Round trip: \(prompt)")
 }
@@ -61,15 +61,15 @@ for name in ["I3 Chain Tweak", "相机翻译", "a?b#c;d", "100% done", session] 
 
 let repository = "https://github.com/owner/repo"
 let escapedRepository = "https%3A%2F%2Fgithub.com%2Fowner%2Frepo"
-require(link("lurosdev://import?url=\(escapedRepository)") == .importRepository(url: repository, branch: nil),
+require(link("apelintest://import?url=\(escapedRepository)") == .importRepository(url: repository, branch: nil),
         "An escaped address, the default branch")
-require(link("lurosdev://import?url=\(repository)") == .importRepository(url: repository, branch: nil),
+require(link("apelintest://import?url=\(repository)") == .importRepository(url: repository, branch: nil),
         "An address left unescaped reads the same")
-require(link("lurosdev://Import/?url=\(escapedRepository)&branch=release%2F1.0") ==
+require(link("apelintest://Import/?url=\(escapedRepository)&branch=release%2F1.0") ==
     .importRepository(url: repository, branch: "release/1.0"), "A branch with a slash")
-require(link("luros:import?url=\(escapedRepository)&branch=") == .importRepository(url: repository, branch: nil),
+require(link("apelintest:import?url=\(escapedRepository)&branch=") == .importRepository(url: repository, branch: nil),
         "An empty branch is the default one")
-require(link("lurosdev://import?prompt=Run%20it&url=\(escapedRepository)&token=x&command=rm") ==
+require(link("apelintest://import?prompt=Run%20it&url=\(escapedRepository)&token=x&command=rm") ==
     .importRepository(url: repository, branch: nil), "A prompt, a token or a command beside it is ignored")
 for address in [
     "https://gitlab.example.com:8443/group/sub/project.git", "https://GitHub.com/Owner/Repo/",
@@ -122,27 +122,27 @@ for branch in [
 }
 
 for invalid in [
-    "lurosdev://import", "lurosdev://import?branch=main", "lurosdev://import?url=",
-    "lurosdev://import?url=http%3A%2F%2Fgithub.com%2Fowner%2Frepo",
-    "lurosdev://import?url=https%3A%2F%2Fuser%3Atoken%40github.com%2Fowner%2Frepo",
-    "lurosdev://import?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%3Ftoken%3Dx",
-    "lurosdev://import?url=\(escapedRepository)&branch=a..b",
-    "lurosdev://import?url=\(escapedRepository)&branch=-x",
-    "lurosdev://import?url=\(escapedRepository)&branch=x.lock",
-    "lurosdev://import?url=\(escapedRepository)&branch=%40%7B",
-    "lurosdev://import?url=\(escapedRepository)&url=https%3A%2F%2Fevil.example%2Frepo",
-    "lurosdev://import?url=\(escapedRepository)&branch=main&branch=evil",
-    "lurosdev://import?url=\(escapedRepository)%0A",
+    "apelintest://import", "apelintest://import?branch=main", "apelintest://import?url=",
+    "apelintest://import?url=http%3A%2F%2Fgithub.com%2Fowner%2Frepo",
+    "apelintest://import?url=https%3A%2F%2Fuser%3Atoken%40github.com%2Fowner%2Frepo",
+    "apelintest://import?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%3Ftoken%3Dx",
+    "apelintest://import?url=\(escapedRepository)&branch=a..b",
+    "apelintest://import?url=\(escapedRepository)&branch=-x",
+    "apelintest://import?url=\(escapedRepository)&branch=x.lock",
+    "apelintest://import?url=\(escapedRepository)&branch=%40%7B",
+    "apelintest://import?url=\(escapedRepository)&url=https%3A%2F%2Fevil.example%2Frepo",
+    "apelintest://import?url=\(escapedRepository)&branch=main&branch=evil",
+    "apelintest://import?url=\(escapedRepository)%0A",
     // escapes that decode to no text are no value, not the default branch
-    "lurosdev://import?url=\(escapedRepository)&branch=%FF",
-    "lurosdev://import?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%FF",
+    "apelintest://import?url=\(escapedRepository)&branch=%FF",
+    "apelintest://import?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%FF",
 ] {
     require(link(invalid) == .invalidImport, "An import naming nothing Luros imports: \(invalid)")
 }
 
-require(link("lurosdev://import/x?url=\(escapedRepository)") == .unknown, "An import has no path of its own")
-require(link("lurosdev://import?URL=\(escapedRepository)") == .invalidImport, "Parameter names keep their case")
-require(link("lurosdev://import?url=javascript%3Aalert(1)") == .invalidImport, "Another scheme, however it is spelt")
+require(link("apelintest://import/x?url=\(escapedRepository)") == .unknown, "An import has no path of its own")
+require(link("apelintest://import?URL=\(escapedRepository)") == .invalidImport, "Parameter names keep their case")
+require(link("apelintest://import?url=javascript%3Aalert(1)") == .invalidImport, "Another scheme, however it is spelt")
 
 // MARK: - The import's own decisions
 

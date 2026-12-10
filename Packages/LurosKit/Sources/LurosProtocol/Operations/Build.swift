@@ -1,5 +1,5 @@
 // Build: compile, link, lipo, dSYM, strip, sign (last), package a deb.
-// Served by luros-build (Workers/Build; LurosBuild); tasks in the host's registry.
+// Served by apelintest-build (Workers/Build; LurosBuild); tasks in the host's registry.
 //
 // Events a build emits (kind → payload): `stage` {stage}, `diagnostic`
 // (a ProjectDiagnostic), `log` {line}, `artifact` (a BuildArtifact),
@@ -25,7 +25,7 @@ public struct BuildArtifact: Codable, Sendable, Equatable {
     /// The packaging description's digest at build time, for the host's
     /// Confirm decision on install (Documents/Schemas/README.md ▸ Approval digests).
     public var packagingDigest: String?
-    /// The package file, absolute, inside `~/Documents/com.fluoxetine.luros/Builds/`;
+    /// The package file, absolute, inside `~/Documents/com.xyzl.idetest/Builds/`;
     /// the host copies it to private staging and checks `digest` there.
     public var path: String?
     public var projectID: String?
@@ -86,8 +86,8 @@ public struct BuildArtifact: Codable, Sendable, Equatable {
 /// What a build records for `confirmLoaded` (the build side of Milestone 1
 /// §8 "respring 与确认加载"): the marker the template's constructor logs,
 /// the subsystem it logs under, and where the dylib and its filter will be
-/// once installed. luros-build writes it into the artifact record
-/// (`~/Documents/com.fluoxetine.luros/Builds/artifacts/<artifactID>.json`,
+/// once installed. apelintest-build writes it into the artifact record
+/// (`~/Documents/com.xyzl.idetest/Builds/artifacts/<artifactID>.json`,
 /// member `loadCheck`; artifactID is the build ID); the diagnostics side reads it by build ID.
 public struct BuildLoadCheck: Codable, Sendable, Equatable {
     public var buildID: String
@@ -151,7 +151,7 @@ public struct BuildStartRequest: OperationRequest {
     public var configuration: BuildConfiguration
     public var bootstrap: BuildBootstrap?
     /// Written by the session host alone, for an agent's build under
-    /// Confirm: the build digest its check approved. luros-build refuses
+    /// Confirm: the build digest its check approved. apelintest-build refuses
     /// the build if the description it runs has another.
     public var approvedBuildDigest: String?
 

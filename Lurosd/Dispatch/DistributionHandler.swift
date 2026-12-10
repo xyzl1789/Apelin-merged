@@ -1,6 +1,6 @@
 import LurosProtocol
 
-/// The user's package repository, served by luros-environment, which holds
+/// The user's package repository, served by apelintest-environment, which holds
 /// the github.com sign-in. The app's alone (CallerPolicy), but for a publish,
 /// which an agent may start as AgentPublishRules allows, checked here before
 /// the task is made. Its tasks are not resumed: each talks to GitHub, and the

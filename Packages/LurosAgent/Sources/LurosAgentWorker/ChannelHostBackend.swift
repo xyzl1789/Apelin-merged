@@ -6,7 +6,7 @@ import Foundation
 
 /// `AgentHostBackend` over `LurosService`: every system tool the agent has
 /// is one request to the session host, through the same typed facade the app
-/// and the console use. In `luros-agent` the transport is the worker
+/// and the console use. In `apelintest-agent` the transport is the worker
 /// channel (`ChannelTransport`); tests pass a fake.
 ///
 /// Mapping (tool → host operation):
@@ -20,7 +20,7 @@ import Foundation
 /// (`confirmLoadedCancel`), the image list never asked for;
 /// luros_log_read → a bounded `logStream` read to its end; luros_crash_list →
 /// `crashList`; luros_crash_read → `crashOpen` (a read-only descriptor);
-/// luros_crash_symbolicate → `crashSymbolicate` (luros-diagnostics, the project's
+/// luros_crash_symbolicate → `crashSymbolicate` (apelintest-diagnostics, the project's
 /// dSYMs); luros_screen_capture / luros_screen_read_tree / luros_screen_interact → `captureScreen` /
 /// `readUITree` / `uiAction`; luros_sdk_analyze_framework and luros_sdk_read_header's SDK →
 /// `sdkList`, the project's pinned SDK first; shell_run → `agentRunCode`,
@@ -219,7 +219,7 @@ public struct ChannelHostBackend: AgentHostBackend {
     }
 
     /// A project file that does not read is refused before its build
-    /// starts: by luros-build, its errors run together, or in Strict mode
+    /// starts: by apelintest-build, its errors run together, or in Strict mode
     /// by the host, which then has no description to match and says only
     /// that approval is required. The check names each error's field, and
     /// the refusal where the schema is; nil when the file reads, so the
@@ -392,7 +392,7 @@ public struct ChannelHostBackend: AgentHostBackend {
         return diagnostics
     }
 
-    /// What luros-build's check reports when `luros-project.json` did not
+    /// What apelintest-build's check reports when `luros-project.json` did not
     /// read: the file itself, its JSON, or its schema.
     static let unreadProjectCodes: Set = ["project.unreadable", "project.json", schemaErrorCode]
     /// A member the schema does not allow, lacks or types wrongly; its field
@@ -802,7 +802,7 @@ public struct ChannelHostBackend: AgentHostBackend {
         )
     }
 
-    /// luros-environment's refusals are in words the model acts on: an
+    /// apelintest-environment's refusals are in words the model acts on: an
     /// issue that changed since it was read, another account's.
     public func editFeedback(_ request: FeedbackEditToolRequest) async throws -> FeedbackEditToolResponse {
         let response: FeedbackEditResponse
@@ -971,7 +971,7 @@ public struct ChannelHostBackend: AgentHostBackend {
     /// user stops is cancelled (`ToolRunner.run`), which ends the read
     /// short of the task's end, and a build or a load check it was reading
     /// with it: no one is left to take the build's package, and a check's
-    /// listen of minutes would keep its stream open and lurosd up. Any
+    /// listen of minutes would keep its stream open and apelintestd up. Any
     /// other task goes on by itself.
     func read(_ handle: TaskHandle, _ body: (TaskEvent) throws -> Void) async throws -> TaskEnd {
         let service = service

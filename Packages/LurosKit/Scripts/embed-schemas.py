@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes Documents/Schemas/*.schema.json into LurosProject as Swift raw strings.
 
-The schemas are the specification; luros-build validates against them on the
+The schemas are the specification; apelintest-build validates against them on the
 device, where the repository is not. LurosProjectTests fails when the
 embedded copy and the files differ, so run this after editing a schema.
 """

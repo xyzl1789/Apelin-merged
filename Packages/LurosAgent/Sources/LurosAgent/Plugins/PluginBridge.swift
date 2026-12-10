@@ -53,7 +53,7 @@ actor AgentPluginClient {
             (
                 PluginToolBinding(
                     name: "luros_plugin_list",
-                    pluginID: "luros.builtin",
+                    pluginID: "apelintest.builtin",
                     pluginName: "Luros Plugins",
                     isCreatorTool: true,
                     isReadOnly: true
@@ -67,12 +67,12 @@ actor AgentPluginClient {
             (
                 PluginToolBinding(
                     name: "luros_plugin_reload",
-                    pluginID: "luros.builtin",
+                    pluginID: "apelintest.builtin",
                     pluginName: "Luros Plugins",
                     isCreatorTool: true,
                     isReadOnly: false
                 ),
-                "Hot-reload one Luros JS plugin (or all enabled plugins when plugin_id is omitted) immediately after creating or editing files under ~/Documents/com.fluoxetine.luros/Plugins/<id>/.",
+                "Hot-reload one Luros JS plugin (or all enabled plugins when plugin_id is omitted) immediately after creating or editing files under ~/Documents/com.xyzl.idetest/Plugins/<id>/.",
                 .object([
                     "type": .string("object"),
                     "properties": .object([
@@ -86,7 +86,7 @@ actor AgentPluginClient {
             (
                 PluginToolBinding(
                     name: "luros_plugin_logs",
-                    pluginID: "luros.builtin",
+                    pluginID: "apelintest.builtin",
                     pluginName: "Luros Plugins",
                     isCreatorTool: true,
                     isReadOnly: true
@@ -109,7 +109,7 @@ actor AgentPluginClient {
             (
                 PluginToolBinding(
                     name: "luros_plugin_toggle",
-                    pluginID: "luros.builtin",
+                    pluginID: "apelintest.builtin",
                     pluginName: "Luros Plugins",
                     isCreatorTool: true,
                     isReadOnly: false
@@ -229,7 +229,7 @@ actor AgentPluginClient {
         case "luros_plugin_list":
             let summaries: [PluginSummary] = try await callSocket(method: "listPlugins", params: nil)
             if summaries.isEmpty {
-                return PluginToolCallOutcome(text: "No plugins installed under ~/Documents/com.fluoxetine.luros/Plugins/.")
+                return PluginToolCallOutcome(text: "No plugins installed under ~/Documents/com.xyzl.idetest/Plugins/.")
             }
             let lines = summaries.map { item -> String in
                 let err = item.lastError.map { " | error: \($0)" } ?? ""

@@ -3,7 +3,7 @@ import Foundation
 
 // Transfer files: a toolchain (`.apetc`), an iPhoneOS SDK (`.apesdk`) or a
 // project (`.apeproj`) written on one device, sent anywhere, and opened in
-// Luros on another. Served by luros-environment (Workers/Environment;
+// Luros on another. Served by apelintest-environment (Workers/Environment;
 // LurosEnvironment ▸ Transfer).
 //
 // A transfer file is a tar compressed with zstd. Its first member is
@@ -42,9 +42,9 @@ public enum TransferKind: String, Codable, Sendable, CaseIterable {
     /// The exported type the app declares (`UTExportedTypeDeclarations`).
     public var typeIdentifier: String {
         switch self {
-        case .toolchain: "com.fluoxetine.luros.toolchain-package"
-        case .sdk: "com.fluoxetine.luros.sdk-package"
-        case .project: "com.fluoxetine.luros.project-package"
+        case .toolchain: "com.xyzl.idetest.toolchain-package"
+        case .sdk: "com.xyzl.idetest.sdk-package"
+        case .project: "com.xyzl.idetest.project-package"
         }
     }
 
@@ -306,10 +306,10 @@ public enum TransferSource: Codable, Sendable, Equatable {
     /// The file, passed as a read-only descriptor. The app's choice: what it
     /// was handed by Open in Luros or picked in Files.
     case file(DescriptorSlot)
-    /// A file in `~/Documents/com.fluoxetine.luros/inbox/`, named relative to it.
+    /// A file in `~/Documents/com.xyzl.idetest/inbox/`, named relative to it.
     case inbox(path: String)
     /// A file an export wrote, named relative to
-    /// `~/Documents/com.fluoxetine.luros/Exports/`: `TransferExport.exportedPath`,
+    /// `~/Documents/com.xyzl.idetest/Exports/`: `TransferExport.exportedPath`,
     /// or the export's folder (`sdk-<id>`), which holds that one file.
     case exported(path: String)
 }
@@ -317,13 +317,13 @@ public enum TransferSource: Codable, Sendable, Equatable {
 // MARK: Export
 
 /// Writes a transfer file of a registered toolchain, a registered SDK or a
-/// project into `~/Documents/com.fluoxetine.luros/Exports/<kind>-<id>/`, replacing
+/// project into `~/Documents/com.xyzl.idetest/Exports/<kind>-<id>/`, replacing
 /// an earlier export of the same item.
 /// What a project exports as: the Luros project file another Luros imports,
 /// or a zip of its sources for any other tool — a Mac, an editor, a person
 /// with no Luros at all.
 public enum ProjectExportVariant: String, Codable, Sendable, CaseIterable {
-    case luros
+    case apelintest
     case sources
 }
 
@@ -335,7 +335,7 @@ public struct TransferExportRequest: OperationRequest {
     public var id: String
     /// `Luros <version> (<build>)`, written into the manifest.
     public var createdBy: String?
-    /// A project's format. Absent is `.luros`, the file this app imports.
+    /// A project's format. Absent is `.apelintest`, the file this app imports.
     public var variant: ProjectExportVariant?
 
     public init(

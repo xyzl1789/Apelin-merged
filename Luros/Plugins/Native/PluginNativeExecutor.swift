@@ -844,8 +844,8 @@ final class PluginNativeExecutor {
             let sanitized = moduleName.replacingOccurrences(of: " ", with: "_")
             if let prefixed = NSClassFromString("\(sanitized).\(name)") { return prefixed }
         }
-        if !name.contains("."), let luros = NSClassFromString("Luros.\(name)") {
-            return luros
+        if !name.contains("."), let apelintest = NSClassFromString("Luros.\(name)") {
+            return apelintest
         }
         return nil
     }

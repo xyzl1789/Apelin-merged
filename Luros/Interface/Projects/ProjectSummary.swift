@@ -98,7 +98,7 @@ enum ProjectIcon {
     /// The project's own icon, beside its description: a square PNG. Whoever
     /// can write the project changes the icon by writing this file — the
     /// agent's file tools included — and an app sets it to the app's icon.
-    static let fileName = "luros-icon.png"
+    static let fileName = "apelintest-icon.png"
 
     static func image(for project: ProjectSummary) -> UIImage? {
         if let folder = DataFolder.app.project(named: project.name),

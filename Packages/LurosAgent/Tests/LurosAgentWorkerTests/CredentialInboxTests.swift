@@ -13,7 +13,7 @@ struct CredentialInboxTests {
 
     init() throws {
         directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("luros-inbox-\(UUID().uuidString)/credentials", isDirectory: true)
+            .appendingPathComponent("apelintest-inbox-\(UUID().uuidString)/credentials", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         inbox = CredentialInbox(directory: directory)
     }
@@ -90,7 +90,7 @@ struct CredentialInboxTests {
 
     @Test
     func `the inbox lives in the console's inbox folder in mobile's data folder`() {
-        #expect(CredentialInbox(home: "/var/mobile").directory.path == "/var/mobile/Documents/com.fluoxetine.luros/console/inbox/credentials")
+        #expect(CredentialInbox(home: "/var/mobile").directory.path == "/var/mobile/Documents/com.xyzl.idetest/console/inbox/credentials")
     }
 }
 
@@ -226,7 +226,7 @@ struct EventRelayMappingTests {
 
     @Test
     func `the fallback digest covers the build description and nothing else`() throws {
-        let project = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("luros-digest-\(UUID().uuidString)", isDirectory: true)
+        let project = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("apelintest-digest-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let manifest = project.appendingPathComponent("luros-project.json")
         try #"{"products": [1], "build": {"steps": []}, "package": {"id": "a"}}"#.write(to: manifest, atomically: true, encoding: .utf8)

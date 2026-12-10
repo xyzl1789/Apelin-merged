@@ -5,12 +5,12 @@
 # external build runner (`luros_project_build`, which sets LUROS_PACKAGE_DIR).
 #
 # Examples:
-#   sh Scripts/build-on-device.sh                      # LurosDev .deb (release, all 7 binaries incl. luros-agent)
+#   sh Scripts/build-on-device.sh                      # LurosDev .deb (release, all 7 binaries incl. apelintest-agent)
 #   sh Scripts/build-on-device.sh --install            # Build LurosDev .deb and install with dpkg -i
 #   sh Scripts/build-on-device.sh --flavor dev --debug # LurosDev .deb (debug, faster incremental rebuilds)
 #   sh Scripts/build-on-device.sh --flavor release     # Release-shaped Luros .deb
 #   sh Scripts/build-on-device.sh --sync-vendor        # Sync Vendor/packages/ first, then build & package
-#   sh Scripts/build-on-device.sh --skip-agent         # Faster UI-only dev build (symlinks installed luros-agent)
+#   sh Scripts/build-on-device.sh --skip-agent         # Faster UI-only dev build (symlinks installed apelintest-agent)
 
 set -eu
 

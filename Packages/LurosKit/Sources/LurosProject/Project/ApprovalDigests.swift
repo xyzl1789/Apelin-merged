@@ -105,7 +105,7 @@ public struct ApprovalDigests: Codable, Sendable, Equatable {
             }
         }
         return .object(JSONObject([
-            ("description", .string("luros.build")),
+            ("description", .string("apelintest.build")),
             ("version", .integer(1)),
             ("project", .object(selected)),
             ("files", .object(files)),
@@ -129,7 +129,7 @@ public struct ApprovalDigests: Codable, Sendable, Equatable {
             }
         }
         return .object(JSONObject([
-            ("description", .string("luros.packaging")),
+            ("description", .string("apelintest.packaging")),
             ("version", .integer(1)),
             ("project", .object(JSONObject([("kind", document["kind"] ?? .null), ("package", .object(trimmed))]))),
             ("files", .object(files)),

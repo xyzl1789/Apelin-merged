@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let preferenceBundle = SkillDocument(
-        name: "luros-preference-bundle",
+        name: "apelintest-preference-bundle",
         description: "A Settings pane for a tweak: the PSListController subclass, Root.plist specifiers, the PreferenceLoader entry, the preferences domain it stores to, and how the tweak reads the same setting.",
         body: """
         # A preference bundle
@@ -34,11 +34,11 @@ extension BuiltInSkills {
           component (luros-project-description), which supplies the declarations and
           a link stub — do not expect SDK headers for it.
         - **The declarations** are one header,
-          `<install root>/usr/share/luros/development/com.fluoxetine.luros.dev.preferences/support/include/Preferences/PSListController.h`
+          `<install root>/usr/share/apelintest/development/com.xyzl.idetest.dev.preferences/support/include/Preferences/PSListController.h`
           (the install root # Environment names), which
           `#import <Preferences/PSListController.h>` finds. With no extension
           package installed it is the copy inside Luros's app bundle, at
-          `<install root>/Applications/Luros.app/Development/` under the same
+          `<install root>/Applications/ApelinTest.app/Development/` under the same
           path below that folder. Read it with
           file_read before calling the framework from code: it is what the
           compiler knows of `PSListController` and `PSSpecifier`. A method
@@ -73,7 +73,7 @@ extension BuiltInSkills {
         ## How the tweak reads it
         The pane writes the value into the package's preferences domain and
         posts `<package id>/changed`. The tweak reads that domain and listens
-        for that name, as the luros-tweak-runtime skill describes. Keep the row's
+        for that name, as the apelintest-tweak-runtime skill describes. Keep the row's
         `defaults`, the tweak's domain and the notification name the same
         string — the package id — on both sides.
 

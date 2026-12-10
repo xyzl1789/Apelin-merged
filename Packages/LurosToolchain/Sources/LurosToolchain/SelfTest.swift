@@ -26,9 +26,9 @@ public struct ToolchainSelfTest: Sendable {
         let bin = root.appendingPathComponent("usr/bin")
         let samples: [(String, String, String)] = [
             // __builtin_available needs the builtins' __isPlatformVersionAtLeast at link time.
-            ("C", "c", "#include <stdio.h>\nint main(void) { if (__builtin_available(iOS 13.0, *)) puts(\"luros-ok\"); else puts(\"bad\"); return 0; }\n"),
-            ("C++", "cpp", "#include <iostream>\n#include <vector>\nint main() { std::vector<int> v{1,2,3}; std::cout << (v.size()==3 ? \"luros-ok\" : \"bad\") << std::endl; }\n"),
-            ("ObjC", "m", "#import <Foundation/Foundation.h>\n#include <stdio.h>\nint main(void) { @autoreleasepool { NSArray *a = @[@1,@2]; puts(a.count==2 ? \"luros-ok\" : \"bad\"); } return 0; }\n"),
+            ("C", "c", "#include <stdio.h>\nint main(void) { if (__builtin_available(iOS 13.0, *)) puts(\"apelintest-ok\"); else puts(\"bad\"); return 0; }\n"),
+            ("C++", "cpp", "#include <iostream>\n#include <vector>\nint main() { std::vector<int> v{1,2,3}; std::cout << (v.size()==3 ? \"apelintest-ok\" : \"bad\") << std::endl; }\n"),
+            ("ObjC", "m", "#import <Foundation/Foundation.h>\n#include <stdio.h>\nint main(void) { @autoreleasepool { NSArray *a = @[@1,@2]; puts(a.count==2 ? \"apelintest-ok\" : \"bad\"); } return 0; }\n"),
         ]
         var results: [ToolchainTestResult] = []
         for arch in ["arm64", "arm64e"] {
@@ -93,7 +93,7 @@ public struct ToolchainSelfTest: Sendable {
                     try image.signed(identifier: "hello").write(to: executable, options: .atomic)
                     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
                     let output = try await runProcess(executable, [], cwd: work, bin: bin)
-                    guard output.contains("luros-ok") else {
+                    guard output.contains("apelintest-ok") else {
                         throw ToolchainFailure("The test program did not produce the expected output.")
                     }
                     results.append(.init(
@@ -159,7 +159,7 @@ struct BinaryToolsSelfTest {
     static let program = """
     #include <stdio.h>
     int luros_answer(void);
-    int main(void) { puts(luros_answer() == 42 ? "luros-ok" : "bad"); return 0; }
+    int main(void) { puts(luros_answer() == 42 ? "apelintest-ok" : "bad"); return 0; }
 
     """
 
@@ -211,7 +211,7 @@ struct BinaryToolsSelfTest {
             _ = try await tool("clang", flags + [main.path, "-L" + work.path, "-lanswer", "-o", executable.path])
             try sign(executable)
             let output = try await runProcess(executable, [], cwd: work, bin: bin)
-            guard output.contains("luros-ok") else {
+            guard output.contains("apelintest-ok") else {
                 throw ToolchainFailure("The test program did not produce the expected output.")
             }
             return "Archived with ar rcs (ranlib), linked and run"
@@ -250,7 +250,7 @@ struct BinaryToolsSelfTest {
 /// standard library, a library module in its own dylib with an executable
 /// that imports and loads it, and structured concurrency. Each is compiled
 /// to an object by `swiftc`, linked by `swiftc` (which links through clang),
-/// given a dSYM whose UUID must match, signed, and run for `luros-ok`.
+/// given a dSYM whose UUID must match, signed, and run for `apelintest-ok`.
 /// An architecture runs only when the SDK has Swift interfaces for it: the
 /// iOS 27 SDK carries arm64e ones only.
 struct SwiftSelfTest {
@@ -268,13 +268,13 @@ struct SwiftSelfTest {
     let box = Box(Square(side: 3))
     let ok = words == ["ios", "on", "swift"] && table[0] == [3, 6] && caught && box.item.area == 9
         && "\\(words.joined(separator: "-"))" == "ios-on-swift"
-    print(ok ? "luros-ok" : "bad")
+    print(ok ? "apelintest-ok" : "bad")
     """
     static let library = """
     public struct Greeter {
         public let name: String
         public init(name: String) { self.name = name }
-        public func greeting() -> String { "luros-" + name }
+        public func greeting() -> String { "apelintest-" + name }
     }
     open class Counter { public private(set) var value = 0; public init() {}; open func step() { value += 1 } }
     """
@@ -283,7 +283,7 @@ struct SwiftSelfTest {
     final class Twice: Counter { override func step() { super.step(); super.step() } }
     let counter = Twice()
     counter.step()
-    print(Greeter(name: "ok").greeting() == "luros-ok" && counter.value == 2 ? "luros-ok" : "bad")
+    print(Greeter(name: "ok").greeting() == "apelintest-ok" && counter.value == 2 ? "apelintest-ok" : "bad")
     """
     static let cases = ["Swift", "Swift dylib", "Swift async", "Swift macro"]
     /// A macro, expanded by a plugin the in-process plugin server loads from
@@ -296,7 +296,7 @@ struct SwiftSelfTest {
     var changed = false
     withObservationTracking { _ = model.count } onChange: { changed = true }
     model.count += 1
-    print(changed && model.count == 1 ? "luros-ok" : "bad")
+    print(changed && model.count == 1 ? "apelintest-ok" : "bad")
     """
     /// The newer of two `major.minor` versions.
     static func newer(_ lhs: String, _ rhs: String) -> String {
@@ -330,7 +330,7 @@ struct SwiftSelfTest {
             }
             let total = await ledger.sum
             let ok = total == 385 && squared == 121 && streamed == 6 && resumed == 7
-            print(ok ? "luros-ok" : "bad")
+            print(ok ? "apelintest-ok" : "bad")
         }
     }
     """
@@ -457,7 +457,7 @@ struct SwiftSelfTest {
                         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: image.path)
                     }
                     let output = try await runProcess(executable, [], cwd: work, bin: bin)
-                    guard output.contains("luros-ok") else {
+                    guard output.contains("apelintest-ok") else {
                         throw ToolchainFailure("The test program did not produce the expected output: \(output)")
                     }
                     results.append(.init(

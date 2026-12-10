@@ -19,7 +19,7 @@ final class LocalInstallService: InstallService, @unchecked Sendable {
     private let hostPath: String
     private let root: String
     private let transactions: String
-    private let reaping = DispatchQueue(label: "com.fluoxetine.luros.installer-reaper")
+    private let reaping = DispatchQueue(label: "com.xyzl.idetest.installer-reaper")
     private let lock = NSLock()
     /// The pid of each transaction's installer that has not been reaped.
     private var running: [String: pid_t] = [:]

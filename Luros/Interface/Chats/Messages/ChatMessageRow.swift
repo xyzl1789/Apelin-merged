@@ -141,7 +141,7 @@ final class ChatMessageRow: ListRowView {
             case let .string(value): URL(string: value)
             }
             guard let url else { return }
-            // an lurosdev:// link opens its conversation in place
+            // an apelintest:// link opens its conversation in place
             if LurosLinkRouter.open(url, in: self?.window?.windowScene) {
                 return
             }

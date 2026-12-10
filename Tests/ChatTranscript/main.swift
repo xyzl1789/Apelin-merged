@@ -298,7 +298,7 @@ precondition(CommandLineText.quoted(["a\u{200B}b"]) == "$'a\\u200Bb'", "a charac
 precondition(CommandLineText.quoted(["a\nb"]) == #"$'a\nb'"#)
 print("ok: a root command's card is marked and shows the command")
 
-let storageURL = FileManager.default.temporaryDirectory.appendingPathComponent("luros-chat-store-\(UUID())")
+let storageURL = FileManager.default.temporaryDirectory.appendingPathComponent("apelintest-chat-store-\(UUID())")
 try FileManager.default.createDirectory(at: storageURL, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: storageURL) }
 let storage = ChatStore(folder: DataFolder(root: storageURL))
@@ -1111,7 +1111,7 @@ let otherTitle = try savedSummary(title: "Docs")
 precondition(otherTitle.title == "Docs", "any other title stays as it was")
 
 /// New Chat in every language a bundle has, read from its tables
-let languages = FileManager.default.temporaryDirectory.appendingPathComponent("luros-languages-" + UUID().uuidString)
+let languages = FileManager.default.temporaryDirectory.appendingPathComponent("apelintest-languages-" + UUID().uuidString)
 for (language, translation) in [("ja", "新規チャット"), ("fr", "Nouvelle discussion"), ("ar", "محادثة جديدة")] {
     let folder = languages.appendingPathComponent(language + ".lproj")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

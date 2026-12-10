@@ -144,7 +144,7 @@ public final class WorkerChannel: @unchecked Sendable {
 
     @objc public dynamic func start() {
         let thread = Thread { [self] in readLoop() }
-        thread.name = "com.fluoxetine.luros.channel"
+        thread.name = "com.xyzl.idetest.channel"
         thread.start()
     }
 

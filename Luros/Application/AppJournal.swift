@@ -2,9 +2,9 @@ import LurosCore
 import Dog
 import UIKit
 
-/// Dog's journal, `~/Documents/com.fluoxetine.luros/Journal/Dog_<date>_<id>.log`:
+/// Dog's journal, `~/Documents/com.xyzl.idetest/Journal/Dog_<date>_<id>.log`:
 /// one file a launch, the 100 newest kept, every line mirrored to the
-/// unified log under `com.lakr233.dog`. The app's alone — lurosd and the
+/// unified log under `com.lakr233.dog`. The app's alone — apelintestd and the
 /// workers keep their own logging — and read back by Settings ▸ Logs.
 enum AppJournal {
     static var directory: URL {
@@ -12,7 +12,7 @@ enum AppJournal {
     }
 
     /// `Journal/Agent/`: the journal each conversation's agent writes
-    /// (luros-agent's `SessionJournal`), which Settings ▸ Logs lists too.
+    /// (apelintest-agent's `SessionJournal`), which Settings ▸ Logs lists too.
     static var agentDirectory: URL {
         directory.appendingPathComponent("Agent", isDirectory: true)
     }
@@ -51,7 +51,7 @@ enum AppJournal {
         Dog.shared.join(
             "App",
             """
-            Luros \(version) (\(build)) launched
+            Apelin \(version) (\(build)) launched
             System: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)
             Location:
                 [*] \(redaction.redacted(Bundle.main.bundleURL.path))

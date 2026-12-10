@@ -1,12 +1,12 @@
 # LurosToolchain
 
-Device-side CLT acquisition and adaptation for the mobile `luros-environment`
-worker. This standalone SwiftPM package does not link into `lurosd` and does
+Device-side CLT acquisition and adaptation for the mobile `apelintest-environment`
+worker. This standalone SwiftPM package does not link into `apelintestd` and does
 not change the app project. Requires iOS 16+; macOS is a host-test platform.
 There are no third-party package dependencies. Foundation, CryptoKit,
 Compression and system zlib provide networking, hashing and decompression.
 The one package dependency is local: `../LurosFormats`, for `LurosCodeSign`
-(CryptoKit only), the signer luros-build uses too. Its libarchive pin is
+(CryptoKit only), the signer apelintest-build uses too. Its libarchive pin is
 resolved, never linked here.
 
 ```swift
@@ -39,7 +39,7 @@ RSA certificate chain: catalog/transport authentication relies on HTTPS.
 claim to have installed anything. The tree contains `usr/bin`, compiler
 resources, dependency libraries, and `manifest.json`. Its eventual location is
 `<hello.installRoot>/<manifest.installRelativePath>`; the latter is
-`usr/lib/luros/toolchains/<id>`. No bootstrap prefix is compiled into Swift.
+`usr/lib/apelintest/toolchains/<id>`. No bootstrap prefix is compiled into Swift.
 The ID includes the source SHA256, retarget scheme, target OS and components.
 
 `installAndValidate` owns the subsequent installing → validating → ready
@@ -160,14 +160,14 @@ Host verification:
 
 ```sh
 swift test --package-path Packages/LurosToolchain \
-  --scratch-path /private/tmp/luros-toolchain-tests
+  --scratch-path /private/tmp/apelintest-toolchain-tests
 # Optional: a locally downloaded Apple package, never a committed fixture.
 LUROS_TEST_PACKAGE=/path/to/CLTools_Executables.pkg swift test \
   --package-path Packages/LurosToolchain \
-  --scratch-path /private/tmp/luros-toolchain-tests --filter LivePackageTests
+  --scratch-path /private/tmp/apelintest-toolchain-tests --filter LivePackageTests
 ```
 
-Use the installed buildlock shims for all builds. `luros-toolchain-probe`
+Use the installed buildlock shims for all builds. `apelintest-toolchain-probe`
 provides `catalog`, `setup PRODUCT_ID STAGING OUTPUT` and
 `test TOOLCHAIN PHYSICAL_SDK SCRATCH` for on-device validation. It is not an
 application peer, installer, or product CLI. `setup` requires uid 501. Sign

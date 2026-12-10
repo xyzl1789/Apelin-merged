@@ -1,15 +1,15 @@
 import LurosCore
 import Foundation
 
-/// `~/Documents/com.fluoxetine.luros` and the folders the agent uses inside it.
+/// `~/Documents/com.xyzl.idetest` and the folders the agent uses inside it.
 ///
-/// The home directory is mobile's (the app and `luros-agent` have no
+/// The home directory is mobile's (the app and `apelintest-agent` have no
 /// container). Nothing here writes an install prefix: the home comes from the
 /// process, and tests pass their own.
 public struct LurosDataRoot: Sendable, Hashable {
-    public static let bundleIdentifier = "com.fluoxetine.luros"
+    public static let bundleIdentifier = "com.xyzl.idetest"
 
-    /// `<home>/Documents/com.fluoxetine.luros`.
+    /// `<home>/Documents/com.xyzl.idetest`.
     public let url: URL
 
     public init(home: URL) {

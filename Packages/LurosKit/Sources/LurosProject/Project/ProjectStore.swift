@@ -3,7 +3,7 @@ import LurosProtocol
 import Darwin
 import Foundation
 
-/// Projects under `~/Documents/com.fluoxetine.luros/Projects/<name>/`, nowhere
+/// Projects under `~/Documents/com.xyzl.idetest/Projects/<name>/`, nowhere
 /// else: creating one from a template, finding one by its ID.
 public struct ProjectStore: Sendable {
     public static let projectFileName = "luros-project.json"
@@ -68,7 +68,7 @@ public struct ProjectStore: Sendable {
     /// An empty workspace has identity but no invented SDK or build recipe.
     /// `buildSystem: external` says so to a reader: whatever builds it is
     /// the workspace's own (a repository's Makefile, a script), never
-    /// luros-build. A workspace written before the key existed has
+    /// apelintest-build. A workspace written before the key existed has
     /// `kind: workspace` and no `buildSystem`, and is read the same way. It
     /// starts as an untouched repository on `main` (`EmptyRepository`).
     public func createEmpty(name: String, automaticallyName: Bool = false) throws -> ProjectCreateResponse {
@@ -155,8 +155,8 @@ public struct ProjectStore: Sendable {
             "templateDigest": .string(template.digest),
         ]
         let slug = Self.slug(name)
-        resolved["bundleID"] = values["bundleID"] ?? .string("local.luros.\(slug)")
-        resolved["packageID"] = values["packageID"] ?? .string("local.luros.\(slug)")
+        resolved["bundleID"] = values["bundleID"] ?? .string("local.xyzl.\(slug)")
+        resolved["packageID"] = values["packageID"] ?? .string("local.xyzl.\(slug)")
         resolved["deploymentTarget"] = values["deploymentTarget"] ?? .string("16.0")
         resolved["architectures"] = values["architectures"]
             ?? .object(JSONObject(Bootstrap.allCases.compactMap { bootstrap in
@@ -301,8 +301,8 @@ public struct ProjectStore: Sendable {
             return Created(projectID: projectID, name: name, root: destination, baseline: baseline)
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            if let luros = error as? LurosError {
-                throw luros
+            if let apelintest = error as? LurosError {
+                throw apelintest
             }
             throw LurosError(.badRequest, String(describing: error))
         }

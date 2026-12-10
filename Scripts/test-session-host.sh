@@ -3,11 +3,11 @@
 # compiled with the Lurosd sources they exercise against the LurosCore and
 # LurosProtocol that `swift build` left in <modules>. Run by `make harness`.
 #
-# usage: test-session-host.sh <modules-dir> [<luros-environment-harness>]
+# usage: test-session-host.sh <modules-dir> [<apelintest-environment-harness>]
 #        test-session-host.sh --device [<tool.entitlements>]
 #
 # With the second argument (built by `swift build --product
-# luros-environment-harness` in the same scratch path), the toolchain setup
+# apelintest-environment-harness` in the same scratch path), the toolchain setup
 # runs end to end: the real environment worker in its own process against
 # this host's install bridge and a fake install service.
 #
@@ -74,7 +74,7 @@ func check(_ condition: @autoclosure () -> Bool, _ what: String, line: UInt = #l
 }
 
 let scratch = FileManager.default.temporaryDirectory
-    .appendingPathComponent("luros-report-\(UUID().uuidString)")
+    .appendingPathComponent("apelintest-report-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
 await agentReportChecks(scratch: scratch)
 try? FileManager.default.removeItem(at: scratch)
@@ -95,7 +95,7 @@ fi
 
 modules="$1"
 harness="${2:-}"
-work="$(mktemp -d /private/tmp/luros-session-host.XXXXXX)"
+work="$(mktemp -d /private/tmp/apelintest-session-host.XXXXXX)"
 trap 'rm -rf -- "${work:?}"' EXIT
 
 sources=(

@@ -233,7 +233,7 @@ public extension ChannelHostBackend {
                 folder: name,
                 projectID: found.identity.id,
                 displayName: manifest["displayName"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? name,
-                buildSystem: external ? "external" : "luros",
+                buildSystem: external ? "external" : "apelintest",
                 isThisProject: found.identity.id == project.id,
             ))
         }

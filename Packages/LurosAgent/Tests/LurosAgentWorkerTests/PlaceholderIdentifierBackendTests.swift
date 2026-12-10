@@ -29,7 +29,7 @@ struct PlaceholderIdentifierBackendTests {
         fixture.host.on(.projectCreate, reply: ProjectCreateResponse(projectID: "p-1", name: name, path: folder.path))
         return try await fixture.backend.createProject(ProjectCreateToolRequest(
             context: fixture.context(),
-            templateID: "com.fluoxetine.luros.dev.app/uikit-objc",
+            templateID: "com.xyzl.idetest.dev.app/uikit-objc",
             name: name,
         ))
     }
@@ -42,8 +42,8 @@ struct PlaceholderIdentifierBackendTests {
     func `a new app's made-up package and bundle IDs are named, to ask about before its first install`() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.dataFolder) }
-        let created = try await create(fixture, manifest: Self.manifest(packageID: "local.luros.banana"), bundleID: "local.luros.banana")
-        #expect(created.identifierHint == "Its package ID local.luros.banana and app bundle ID local.luros.banana are placeholders Luros made up. Before its first install the user should choose permanent ones, kept the same for debug and release builds: ask here and pass them on in the prompt of the conversation you open for it, or tell that conversation to ask.")
+        let created = try await create(fixture, manifest: Self.manifest(packageID: "local.xyzl.banana"), bundleID: "local.xyzl.banana")
+        #expect(created.identifierHint == "Its package ID local.xyzl.banana and app bundle ID local.xyzl.banana are placeholders Luros made up. Before its first install the user should choose permanent ones, kept the same for debug and release builds: ask here and pass them on in the prompt of the conversation you open for it, or tell that conversation to ask.")
     }
 
     @Test
@@ -65,10 +65,10 @@ struct PlaceholderIdentifierBackendTests {
     func `a folder that leads out of Projects is not read`() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.dataFolder) }
-        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("luros-outside-\(UUID().uuidString)", isDirectory: true)
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("apelintest-outside-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: outside) }
         try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
-        try Self.manifest(packageID: "local.luros.banana").write(to: outside.appendingPathComponent("luros-project.json"), atomically: true, encoding: .utf8)
+        try Self.manifest(packageID: "local.xyzl.banana").write(to: outside.appendingPathComponent("luros-project.json"), atomically: true, encoding: .utf8)
         try FileManager.default.createSymbolicLink(at: fixture.dataFolder.appendingPathComponent("Linked"), withDestinationURL: outside)
 
         fixture.host.on(.projectCreate, reply: ProjectCreateResponse(projectID: "p-4", name: "Linked", path: outside.path))

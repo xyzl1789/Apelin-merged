@@ -47,7 +47,7 @@ public enum AndroidMachORetargeter {
         try image.retarget(minimumOS: minimumOS) { flattened, _ in
             flattened
         }
-        let signID = identifier ?? "com.fluoxetine.luros.android.\(url.lastPathComponent)"
+        let signID = identifier ?? "com.xyzl.idetest.android.\(url.lastPathComponent)"
         let signed = try image.signed(
             identifier: signID,
             forSelfTest: true,

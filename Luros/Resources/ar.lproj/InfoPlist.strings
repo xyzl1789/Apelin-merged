@@ -1,6 +1,6 @@
 "NSFaceIDUsageDescription" = "تأكَّد من هويتك قبل أن يشغّل الوكيل أمرًا بصلاحيات الجذر.";
 "NSCameraUsageDescription" = "التقط صورًا لإرفاقها بالمحادثة.";
 "NSPhotoLibraryAddUsageDescription" = "احفظ البطاقات التي تنشئها في الصور.";
-"Luros Toolchain" = "سلسلة أدوات Luros";
-"Luros SDK" = "Luros SDK";
-"Luros Project" = "مشروع Luros";
+"Apelin Toolchain" = "سلسلة أدوات Luros";
+"Apelin SDK" = "Apelin SDK";
+"Apelin Project" = "مشروع Luros";

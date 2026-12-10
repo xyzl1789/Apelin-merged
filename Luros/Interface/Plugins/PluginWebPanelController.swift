@@ -4,10 +4,10 @@ import LurosProtocol
 import UIKit
 
 /// Serves sibling static assets (`.js`, `.css`, images, fonts) for multi-file plugin UIs
-/// over `luros-plugin://<panelHostID>/...` inside the app process so in-process `UIWebView`
+/// over `apelintest-plugin://<panelHostID>/...` inside the app process so in-process `UIWebView`
 /// (`WebKitLegacy`) pages resolve relative assets without escaping the plugin directory.
 private final class PluginPanelURLProtocol: URLProtocol {
-    static let scheme = "luros-plugin"
+    static let scheme = "apelintest-plugin"
 
     private static let lock = NSLock()
     private static var registered = false
@@ -112,12 +112,12 @@ private final class PluginPanelURLProtocol: URLProtocol {
 
 /// In-process `UIWebView` (`WebKitLegacy`) host for a plugin's standalone UI panel (`ui/index.html`).
 ///
-/// Luros keeps `com.apple.private.security.no-sandbox`, under which out-of-process `WKWebView`
+/// Apelin keeps `com.apple.private.security.no-sandbox`, under which out-of-process `WKWebView`
 /// `WebContent` XPC services cannot launch (`xpc_error=[159]`). `UIWebView` renders in-process,
-/// exposes the same `window.luros.invoke(method, payload)` Promise bridge over `luros-bridge://drain`,
+/// exposes the same `window.apelintest.invoke(method, payload)` Promise bridge over `apelintest-bridge://drain`,
 /// and injects theme CSS variables into `<head>`.
 final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
-    private static let bridgeScheme = "luros-bridge"
+    private static let bridgeScheme = "apelintest-bridge"
 
     private let record: InstalledPluginRecord
     private let panelEntry: String
@@ -263,7 +263,7 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
         showingErrorPage = true
         let fallback = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-        <body style="font-family:-apple-system;padding:24px;background:var(--luros-bg,#f4f5f7);color:var(--luros-fg,#141519);">
+        <body style="font-family:-apple-system;padding:24px;background:var(--apelintest-bg,#f4f5f7);color:var(--apelintest-fg,#141519);">
         <h3>\(Self.escapeHTML(record.manifest.localizedName()))</h3>
         <p style="opacity:0.75;word-break:break-word;">\(Self.escapeHTML(message))</p>
         </body></html>
@@ -430,9 +430,9 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
 
     private static func injectHeadAssets(into html: String, bridgeScript: String, dark: Bool) -> String {
         let style = """
-        <style id="luros-theme-vars">:root{--luros-bg:\(dark ? "#0e0f12" : "#f4f5f7");--luros-card:\(dark ? "#1a1c22" : "#ffffff");--luros-fg:\(dark ? "#f2f3f7" : "#141519");--luros-muted:\(dark ? "#9aa0ae" : "#656c7a");--luros-accent:\(dark ? "#4da3ff" : "#007aff");--luros-border:\(dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.09)");}</style>
+        <style id="apelintest-theme-vars">:root{--apelintest-bg:\(dark ? "#0e0f12" : "#f4f5f7");--apelintest-card:\(dark ? "#1a1c22" : "#ffffff");--apelintest-fg:\(dark ? "#f2f3f7" : "#141519");--apelintest-muted:\(dark ? "#9aa0ae" : "#656c7a");--apelintest-accent:\(dark ? "#4da3ff" : "#007aff");--apelintest-border:\(dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.09)");}</style>
         """
-        let script = "<script id=\"luros-bridge\">\n\(bridgeScript)\n</script>"
+        let script = "<script id=\"apelintest-bridge\">\n\(bridgeScript)\n</script>"
         let block = "\n" + style + "\n" + script + "\n"
         if let headRange = html.range(of: "<head\\b[^>]*>", options: [.regularExpression, .caseInsensitive]) {
             var insertionPoint = headRange.upperBound
@@ -507,7 +507,7 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
                 listeners.forEach(function(cb) { try { cb(payload); } catch (e) {} });
             };
 
-            window.luros = {
+            window.apelintest = {
                 plugin: { id: \(idJSON), name: \(nameJSON), version: \(verJSON) },
                 invoke: function(method, payload) {
                     return postBridge({
@@ -546,12 +546,12 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
             function applyTheme(isDark) {
                 var root = document.documentElement;
                 if (!root || !root.style) return;
-                root.style.setProperty('--luros-bg', isDark ? '#0e0f12' : '#f4f5f7');
-                root.style.setProperty('--luros-card', isDark ? '#1a1c22' : '#ffffff');
-                root.style.setProperty('--luros-fg', isDark ? '#f2f3f7' : '#141519');
-                root.style.setProperty('--luros-muted', isDark ? '#9aa0ae' : '#656c7a');
-                root.style.setProperty('--luros-accent', isDark ? '#4da3ff' : '#007aff');
-                root.style.setProperty('--luros-border', isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)');
+                root.style.setProperty('--apelintest-bg', isDark ? '#0e0f12' : '#f4f5f7');
+                root.style.setProperty('--apelintest-card', isDark ? '#1a1c22' : '#ffffff');
+                root.style.setProperty('--apelintest-fg', isDark ? '#f2f3f7' : '#141519');
+                root.style.setProperty('--apelintest-muted', isDark ? '#9aa0ae' : '#656c7a');
+                root.style.setProperty('--apelintest-accent', isDark ? '#4da3ff' : '#007aff');
+                root.style.setProperty('--apelintest-border', isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)');
                 root.dataset.theme = isDark ? 'dark' : 'light';
             }
             window.__lurosApplyTheme = applyTheme;

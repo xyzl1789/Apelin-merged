@@ -14,7 +14,7 @@ enum ChatBackgroundPicture {
     /// The ceiling on either side: nothing draws it larger than a screen.
     static let maxPixel: CGFloat = 3000
 
-    private static let log = Logger(subsystem: "com.fluoxetine.luros", category: "ChatBackground")
+    private static let log = Logger(subsystem: "com.xyzl.idetest", category: "ChatBackground")
 
     static var ceiling: CGSize {
         CGSize(width: maxPixel, height: maxPixel)

@@ -14,7 +14,7 @@ final class PluginAppExecutorClient: @unchecked Sendable {
 
     private let lock = NSLock()
     private let writeLock = NSLock()
-    private let eventQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-app-executor.events")
+    private let eventQueue = DispatchQueue(label: "com.xyzl.idetest.plugin-app-executor.events")
     private let socketPath: String
     private var fd: Int32 = -1
     private var running = false

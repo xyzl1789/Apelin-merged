@@ -14,7 +14,7 @@ struct AppRelaunchTests {
     <plist version="1.0">
     <dict>
     \t<key>CFBundleIdentifier</key>
-    \t<string>local.luros.demo</string>
+    \t<string>local.xyzl.demo</string>
     </dict>
     </plist>
     """
@@ -52,8 +52,8 @@ struct AppRelaunchTests {
         let result = try await install(harness)
         #expect(result["succeeded"] as? Bool == true)
         let hint = try #require(result["relaunchHint"] as? String)
-        #expect(hint.contains("If local.luros.demo is running, it still runs the previous build."))
-        #expect(hint.contains("icli app kill --force local.luros.demo, then icli app launch local.luros.demo"))
+        #expect(hint.contains("If local.xyzl.demo is running, it still runs the previous build."))
+        #expect(hint.contains("icli app kill --force local.xyzl.demo, then icli app launch local.xyzl.demo"))
         #expect(hint.contains("shell_run as mobile"))
     }
 
@@ -89,11 +89,11 @@ struct AppRelaunchTests {
         try FileManager.default.createSymbolicLink(at: resources.appendingPathComponent("Info.plist"), withDestinationURL: outside)
         result = try await install(harness)
         hint = try #require(result["relaunchHint"] as? String)
-        #expect(!hint.contains("local.luros.demo"))
+        #expect(!hint.contains("local.xyzl.demo"))
 
         // Nor is an identifier that is not spelled as one.
         try FileManager.default.removeItem(at: resources.appendingPathComponent("Info.plist"))
-        try harness.home.write("Resources/Info.plist", Self.infoPlist.replacingOccurrences(of: "local.luros.demo", with: "demo; rm -rf ~"))
+        try harness.home.write("Resources/Info.plist", Self.infoPlist.replacingOccurrences(of: "local.xyzl.demo", with: "demo; rm -rf ~"))
         result = try await install(harness)
         hint = try #require(result["relaunchHint"] as? String)
         #expect(hint.contains("<bundle id>") && !hint.contains("rm -rf"))
@@ -118,12 +118,12 @@ struct AppRelaunchTests {
 
     @Test
     func `the skills restart an app with icli's kill --force, then launch`() throws {
-        let icli = try #require(BuiltInSkills.all.first { $0.name == "luros-icli" }).body
+        let icli = try #require(BuiltInSkills.all.first { $0.name == "apelintest-icli" }).body
         #expect(icli.contains("`app kill --force <bundle id>`"))
         #expect(!icli.contains("`app kill <"), "icli refuses a kill without --force")
         #expect(icli.contains("`app launch <bundle id>`"))
 
-        let install = try #require(BuiltInSkills.all.first { $0.name == "luros-packaging-and-install" }).body
+        let install = try #require(BuiltInSkills.all.first { $0.name == "apelintest-packaging-and-install" }).body
         #expect(install.contains(#"{"argv": ["icli", "app", "kill", "--force", "<bundle id>"]}"#))
         #expect(install.contains(#"{"argv": ["icli", "app", "launch", "<bundle id>"]}"#))
         #expect(install.contains("`relaunchHint`"))

@@ -53,7 +53,7 @@ struct ChatFailure: Hashable {
         case .timeout: String(localized: "The model provider did not answer in time. Send your message again.")
         case .authentication: String(localized: "Check this provider’s sign-in in Settings ▸ Model Providers.")
         case .contextOverflow: String(localized: "Compact the context or start a new chat, then send your message again.")
-        case .unstopped: String(localized: "Luros ended this reply. Send a message to continue.")
+        case .unstopped: String(localized: "Apelin ended this reply. Send a message to continue.")
         default: nil
         }
     }

@@ -1,6 +1,6 @@
 "NSFaceIDUsageDescription" = "Confirme sua identidade antes que o agente execute um comando como root.";
 "NSCameraUsageDescription" = "Tire fotos para anexar à sua conversa.";
 "NSPhotoLibraryAddUsageDescription" = "Salve no Fotos os cartões que você criar.";
-"Luros Toolchain" = "Cadeia de ferramentas do Luros";
-"Luros SDK" = "SDK do Luros";
-"Luros Project" = "Projeto do Luros";
+"Apelin Toolchain" = "Cadeia de ferramentas do Luros";
+"Apelin SDK" = "SDK do Luros";
+"Apelin Project" = "Projeto do Luros";

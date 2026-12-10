@@ -3,11 +3,11 @@ import LurosProtocol
 import Darwin
 import Foundation
 
-/// Logs and crash reports. A log stream is a task served by luros-diagnostics
+/// Logs and crash reports. A log stream is a task served by apelintest-diagnostics
 /// (icli, as mobile); only when that worker says it cannot read the live log
-/// (`denied`) does the host start luros-log-reader, as root, with the same
+/// (`denied`) does the host start apelintest-log-reader, as root, with the same
 /// fixed filter. Crash reports are listed and symbolicated by
-/// luros-diagnostics; `crashOpen` is the host's own: it opens a report by id
+/// apelintest-diagnostics; `crashOpen` is the host's own: it opens a report by id
 /// as root and hands back a read-only descriptor, to the app or to the
 /// diagnostics worker for a report mobile cannot read.
 enum LogsHandler: DomainHandler {

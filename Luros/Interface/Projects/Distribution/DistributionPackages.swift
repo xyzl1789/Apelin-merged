@@ -71,7 +71,7 @@ struct DistributionAPK {
 }
 
 /// The release packages the distribution page offers, read from the
-/// artifact records luros-build writes as mobile
+/// artifact records apelintest-build writes as mobile
 /// (`Builds/artifacts/<artifactID>.json`: `ArtifactRecord` in LurosBuild,
 /// which the app does not link), each file read back before it is offered.
 enum DistributionPackages {

@@ -46,7 +46,7 @@ typedef NS_ENUM(NSInteger, LPBubbleMode) {
 typedef NS_ENUM(NSInteger, LPTapAction) {
     LPTapToggleBubble = 0, // Toggle marquee bubble (default)
     LPTapOpenMenu = 1,     // Open quick context menu
-    LPTapOpenLuros = 2,    // Jump back to Luros / current chat
+    LPTapOpenLuros = 2,    // Jump back to Apelin / current chat
     LPTapToggleDock = 3    // Dock to nearest edge or undock
 };
 

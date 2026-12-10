@@ -1,0 +1,111 @@
+name: Apelin 分支测试
+
+on:
+  push:
+    branches: ['vendor/luros/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apelin-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 编译测试版并保留产物
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: 获取当前分支
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 选择 Xcode 27.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+      - name: 检查测试版身份隔离
+        run: python3 Scripts/check-apelin-test.py
+      - name: 准备打包依赖
+        shell: bash
+        run: |
+          set -euo pipefail
+          formulae=()
+          command -v dpkg-deb >/dev/null 2>&1 || formulae+=(dpkg)
+          command -v ldid >/dev/null 2>&1 || formulae+=(ldid)
+          command -v zstd >/dev/null 2>&1 || formulae+=(zstd)
+          if (( ${#formulae[@]} > 0 )); then brew install "${formulae[@]}"; fi
+      - name: 生成当前分支提示词
+        run: bash Packages/LurosAgent/Scripts/sync-prompts.sh
+      - name: 解析依赖
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies -project Luros.xcodeproj -scheme Luros \
+            -derivedDataPath "$RUNNER_TEMP/apelin-test-derived"
+      - name: 编译和打包两个引导环境
+        shell: bash
+        run: |
+          set -euo pipefail
+          make deb-all CONFIGURATION=Release SKIP_HARNESS=1 BUILD_NUMBER="$GITHUB_RUN_NUMBER" \
+            DERIVED_DATA="$RUNNER_TEMP/apelin-test-derived" 2>&1 | tee "$RUNNER_TEMP/apelin-test-build.log"
+      - name: 保存匹配的调试符号与校验和
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 Scripts/check-apelin-test.py --packages build/Packages
+          symbols="$RUNNER_TEMP/apelin-test-derived/Build/Products/Release-iphoneos"
+          test -d "$symbols"
+          shopt -s nullglob
+          dsyms=("$symbols"/*.dSYM)
+          (( ${#dsyms[@]} > 0 ))
+          (cd "$symbols" && zip -qry "$GITHUB_WORKSPACE/build/Packages/ApelinTest-dSYMs.zip" ./*.dSYM)
+          (cd build/Packages && find . -maxdepth 1 -type f ! -name SHA256SUMS -exec shasum -a 256 {} + | sort > SHA256SUMS)
+      - name: 保存构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: apelin-test-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/Packages/
+          if-no-files-found: error
+          retention-days: 30
+      - name: 标识当前测试分支
+        id: branch
+        env:
+          SOURCE_BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          slug="$(printf '%s' "$SOURCE_BRANCH" | tr '/ ' '--' | tr -cd 'A-Za-z0-9._-')"
+          test -n "$slug"
+          echo "tag=apelin-test-$slug-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: 发布已验证的测试构建
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.branch.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Apelin 测试版 · ${{ github.ref_name }} · ${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          body: |
+            此包用于验证所选分支的功能，与正式版分开保存应用、账号和数据。
+            roothide 请选择 iphoneos-arm64e，rootless 请选择 iphoneos-arm64。
+            调试符号与 SHA256SUMS 随同构建产物保留；此处发布本次构建的原始文件。
+          files: |
+            build/Packages/*.deb
+            build/Packages/*.zip
+            build/Packages/*.tar.*
+            build/Packages/SHA256SUMS
+          fail_on_unmatched_files: false
+      - name: 保存失败日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apelin-test-log-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apelin-test-build.log
+          if-no-files-found: ignore
+          retention-days: 14

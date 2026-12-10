@@ -15,14 +15,14 @@ from .env import BuildEnv, ROOT
 from .manifests import BuildGraph
 
 ALL_WORKERS = (
-    "luros-environment",
-    "luros-build",
-    "luros-agent",
-    "luros-diagnostics",
-    "luros-log-reader",
+    "apelintest-environment",
+    "apelintest-build",
+    "apelintest-agent",
+    "apelintest-diagnostics",
+    "apelintest-log-reader",
 )
 
-INSTALLED_LUROS_APP = Path("/Applications/Luros.app")
+INSTALLED_LUROS_APP = Path("/Applications/ApelinTest.app")
 
 
 def _run(cmd: list[str], cwd: Path = ROOT) -> str:
@@ -102,9 +102,9 @@ def _write_info_plist(env: BuildEnv, app_dir: Path, languages: list[str]) -> Non
     with src_plist.open("rb") as f:
         doc = plistlib.load(f)
 
-    bundle_id = "com.fluoxetine.luros.dev" if env.is_dev else "com.fluoxetine.luros"
-    display_name = "Luros Dev" if env.is_dev else "Luros"
-    bundle_name = "LurosDev" if env.is_dev else "Luros"
+    bundle_id = "com.xyzl.idetest.dev" if env.is_dev else "com.xyzl.idetest"
+    display_name = "Apelin 测试版"
+    bundle_name = "ApelinTest"
 
     doc.update(
         {
@@ -211,7 +211,7 @@ def _copy_resource_bundle(bundle_name: str, src_root: Path, resources: list[tupl
         plistlib.dump(
             {
                 "CFBundleDevelopmentRegion": "en",
-                "CFBundleIdentifier": f"com.fluoxetine.luros.resource.{bundle_name.replace('_', '-').replace('.bundle', '')}",
+                "CFBundleIdentifier": f"com.xyzl.idetest.resource.{bundle_name.replace('_', '-').replace('.bundle', '')}",
                 "CFBundleInfoDictionaryVersion": "6.0",
                 "CFBundleName": bundle_name.replace(".bundle", ""),
                 "CFBundlePackageType": "BNDL",
@@ -239,7 +239,7 @@ def _assemble_app_resources(env: BuildEnv, graph: BuildGraph, app_dir: Path) -> 
     )
     _write_info_plist(env, app_dir, langs)
 
-    # 2. Assets.car & AppIcon PNGs (prefer compiled Assets.car from installed Luros.app if available)
+    # 2. Assets.car & AppIcon PNGs (prefer compiled Assets.car from installed ApelinTest.app if available)
     if INSTALLED_LUROS_APP.is_dir():
         for name in ("Assets.car", "AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"):
             src = INSTALLED_LUROS_APP / name
@@ -295,10 +295,10 @@ def _render_debian_scripts(env: BuildEnv, stage_dir: Path, payload_root: Path) -
     debian_dir = stage_dir / "DEBIAN"
     debian_dir.mkdir(parents=True, exist_ok=True)
 
-    pkg_id = "com.fluoxetine.luros.dev" if env.is_dev else "com.fluoxetine.luros"
+    pkg_id = "com.xyzl.idetest.dev" if env.is_dev else "com.xyzl.idetest"
     pkg_name = "Luros Dev" if env.is_dev else "Luros"
-    app_name = "LurosDev.app" if env.is_dev else "Luros.app"
-    daemon_label = "com.fluoxetine.lurosd.dev" if env.is_dev else "com.fluoxetine.lurosd"
+    app_name = "ApelinTest.app" if env.is_dev else "ApelinTest.app"
+    daemon_label = "com.xyzl.idetest.daemon.dev" if env.is_dev else "com.xyzl.idetest.daemon"
     version = f"{env.marketing_version}+{env.build_number}" if env.is_dev else env.marketing_version
 
     # Compute installed size in KiB
@@ -309,7 +309,7 @@ def _render_debian_scripts(env: BuildEnv, stage_dir: Path, payload_root: Path) -
 
     control_tpl = (ROOT / "Packaging" / "DEBIAN" / "control").read_text(encoding="utf-8")
     control = (
-        control_tpl.replace("Package: com.fluoxetine.luros", f"Package: {pkg_id}")
+        control_tpl.replace("Package: com.xyzl.idetest", f"Package: {pkg_id}")
         .replace("Name: Luros", f"Name: {pkg_name}")
         .replace("@VERSION@", version)
         .replace("@ARCHITECTURE@", env.debian_arch)
@@ -326,8 +326,8 @@ def _render_debian_scripts(env: BuildEnv, stage_dir: Path, payload_root: Path) -
         text = text.replace("@PREFIX@", env.install_prefix).replace("@ROOTFS@", env.rootfs_prefix)
         if env.is_dev:
             text = (
-                text.replace("Luros.app", app_name)
-                .replace("com.fluoxetine.lurosd", daemon_label)
+                text.replace("ApelinTest.app", app_name)
+                .replace("com.xyzl.idetest.daemon", daemon_label)
             )
         dst = debian_dir / script_name
         dst.write_text(text, encoding="utf-8")
@@ -343,7 +343,7 @@ def assemble_deb(env: BuildEnv, graph: BuildGraph, built_products: dict[str, Pat
     prefix_rel = env.install_prefix.lstrip("/")
     payload_root = (stage_dir / prefix_rel) if prefix_rel else stage_dir
 
-    app_folder_name = "LurosDev.app" if env.is_dev else "Luros.app"
+    app_folder_name = "ApelinTest.app" if env.is_dev else "ApelinTest.app"
     app_dir = payload_root / "Applications" / app_folder_name
     app_dir.mkdir(parents=True, exist_ok=True)
 
@@ -361,16 +361,16 @@ def assemble_deb(env: BuildEnv, graph: BuildGraph, built_products: dict[str, Pat
             shim_dst.chmod(0o755)
     _assemble_app_resources(env, graph, app_dir)
 
-    # 2. Sync lurosd & all 5 workers
+    # 2. Sync apelintestd & all 5 workers
     libexec = payload_root / "usr" / "libexec"
     libexec.mkdir(parents=True, exist_ok=True)
-    daemon_name = "lurosd-dev" if env.is_dev else "lurosd"
+    daemon_name = "apelintestd-dev" if env.is_dev else "apelintestd"
     daemon_dst = libexec / daemon_name
-    daemon_updated = _sync_file(built_products["lurosd"], daemon_dst)
+    daemon_updated = _sync_file(built_products["apelintestd"], daemon_dst)
     if daemon_updated:
         daemon_dst.chmod(0o755)
 
-    workers_dir = libexec / ("luros-dev" if env.is_dev else "luros")
+    workers_dir = libexec / ("apelintest-dev" if env.is_dev else "apelintest")
     workers_dir.mkdir(parents=True, exist_ok=True)
     updated_workers: set[str] = set()
     for w in ALL_WORKERS:
@@ -379,15 +379,15 @@ def assemble_deb(env: BuildEnv, graph: BuildGraph, built_products: dict[str, Pat
             if _sync_file(built_products[w], dst):
                 dst.chmod(0o755)
                 updated_workers.add(w)
-        elif env.is_dev and w == "luros-agent":
+        elif env.is_dev and w == "apelintest-agent":
             # Fallback only if explicitly skipped
             dst = workers_dir / w
             if not dst.is_symlink():
                 if dst.exists():
                     dst.unlink()
-                os.symlink("../luros/luros-agent", dst)
+                os.symlink("../apelintest/apelintest-agent", dst)
 
-    # Sync kwwk_KWWKAI.bundle next to luros-agent
+    # Sync kwwk_KWWKAI.bundle next to apelintest-agent
     kwwk_res = ROOT / "Vendor" / "packages" / "kwwk" / "Sources" / "KWWKAI" / "Resources"
     bdir = workers_dir / "kwwk_KWWKAI.bundle"
     if kwwk_res.is_dir():
@@ -398,7 +398,7 @@ def assemble_deb(env: BuildEnv, graph: BuildGraph, built_products: dict[str, Pat
                 plistlib.dump(
                     {
                         "CFBundleDevelopmentRegion": "en",
-                        "CFBundleIdentifier": "com.fluoxetine.luros.resource.kwwk-KWWKAI",
+                        "CFBundleIdentifier": "com.xyzl.idetest.resource.kwwk-KWWKAI",
                         "CFBundleInfoDictionaryVersion": "6.0",
                         "CFBundleName": "kwwk_KWWKAI",
                         "CFBundlePackageType": "BNDL",
@@ -411,22 +411,22 @@ def assemble_deb(env: BuildEnv, graph: BuildGraph, built_products: dict[str, Pat
     # 3. LaunchDaemon plist
     ld_dir = payload_root / "Library" / "LaunchDaemons"
     ld_dir.mkdir(parents=True, exist_ok=True)
-    plist_tpl = (ROOT / "Packaging" / "com.fluoxetine.lurosd.plist").read_text(encoding="utf-8")
+    plist_tpl = (ROOT / "Packaging" / "com.xyzl.idetest.daemon.plist").read_text(encoding="utf-8")
     plist_text = plist_tpl.replace("@PREFIX@", env.install_prefix).replace("@ROOTFS@", env.rootfs_prefix)
-    plist_name = "com.fluoxetine.lurosd.dev.plist" if env.is_dev else "com.fluoxetine.lurosd.plist"
+    plist_name = "com.xyzl.idetest.daemon.dev.plist" if env.is_dev else "com.xyzl.idetest.daemon.plist"
     if env.is_dev:
         plist_text = (
-            plist_text.replace("/usr/libexec/lurosd", "/usr/libexec/lurosd-dev")
-            .replace("com.fluoxetine.luros.service", "com.fluoxetine.luros.service.dev")
-            .replace("com.fluoxetine.lurosd", "com.fluoxetine.lurosd.dev")
+            plist_text.replace("/usr/libexec/apelintestd", "/usr/libexec/apelintestd-dev")
+            .replace("com.xyzl.idetest.service", "com.xyzl.idetest.service.dev")
+            .replace("com.xyzl.idetest.daemon", "com.xyzl.idetest.daemon.dev")
         )
     (ld_dir / plist_name).write_text(plist_text, encoding="utf-8")
 
     # 4. profile.d (only in release flavor so dev doesn't conflict with installed Luros package!)
     if not env.is_dev:
-        prof_src = ROOT / "Packaging" / "profile.d" / "com.fluoxetine.luros.sh"
+        prof_src = ROOT / "Packaging" / "profile.d" / "com.xyzl.idetest.sh"
         if prof_src.is_file():
-            prof_dst = payload_root / "etc" / "profile.d" / "com.fluoxetine.luros.sh"
+            prof_dst = payload_root / "etc" / "profile.d" / "com.xyzl.idetest.sh"
             if _sync_file(prof_src, prof_dst):
                 prof_dst.chmod(0o644)
 
@@ -450,7 +450,7 @@ def assemble_deb(env: BuildEnv, graph: BuildGraph, built_products: dict[str, Pat
     t_deb = time.monotonic()
     pkg_out_dir = env.build_dir / "packages"
     pkg_out_dir.mkdir(parents=True, exist_ok=True)
-    pkg_id = "com.fluoxetine.luros.dev" if env.is_dev else "com.fluoxetine.luros"
+    pkg_id = "com.xyzl.idetest.dev" if env.is_dev else "com.xyzl.idetest"
     ver = f"{env.marketing_version}+{env.build_number}" if env.is_dev else env.marketing_version
     deb_path = pkg_out_dir / f"{pkg_id}_{ver}_{env.debian_arch}.deb"
     if deb_path.is_file():
@@ -525,12 +525,12 @@ def deploy_inplace(
     """
     t0 = time.monotonic()
     dest_root = Path(env.install_prefix) if env.install_prefix else Path("/")
-    app_folder_name = "LurosDev.app" if env.is_dev else "Luros.app"
+    app_folder_name = "ApelinTest.app" if env.is_dev else "ApelinTest.app"
     app_dir = dest_root / "Applications" / app_folder_name
     libexec = dest_root / "usr" / "libexec"
-    daemon_name = "lurosd-dev" if env.is_dev else "lurosd"
+    daemon_name = "apelintestd-dev" if env.is_dev else "apelintestd"
     daemon_dst = libexec / daemon_name
-    workers_dir = libexec / ("luros-dev" if env.is_dev else "luros")
+    workers_dir = libexec / ("apelintest-dev" if env.is_dev else "apelintest")
 
     if not (app_dir / "Info.plist").is_file():
         return False
@@ -558,8 +558,8 @@ def deploy_inplace(
             "0755",
             f"{app_folder_name}/Frameworks/libwx_jit.dylib",
         )
-    if "lurosd" in built_products:
-        queue_if_changed(built_products["lurosd"], daemon_dst, "0755", daemon_name, "lurosd")
+    if "apelintestd" in built_products:
+        queue_if_changed(built_products["apelintestd"], daemon_dst, "0755", daemon_name, "apelintestd")
     for w in ALL_WORKERS:
         if w in built_products:
             queue_if_changed(built_products[w], workers_dir / w, "0755", w, w)
@@ -610,7 +610,7 @@ def deploy_inplace(
         q_dir = shlex.quote(str(dst.parent))
         q_src = shlex.quote(str(src))
         q_dst = shlex.quote(str(dst))
-        q_tmp = shlex.quote(f"{dst}.luros-deploy.{os.getpid()}.{idx}")
+        q_tmp = shlex.quote(f"{dst}.apelintest-deploy.{os.getpid()}.{idx}")
         lines.append(f"mkdir -p {q_dir}")
         lines.append(f"cp -p {q_src} {q_tmp}")
         lines.append(f"chmod {mode} {q_tmp}")
@@ -633,9 +633,9 @@ def deploy_inplace(
         if icli.is_file():
             _run(_sudo_prefix() + [str(icli), "app", "register", str(app_dir)])
 
-    # Restart only the target daemon when lurosd itself changed
-    if "lurosd" in updated_products:
-        label = "com.fluoxetine.lurosd.dev" if env.is_dev else "com.fluoxetine.lurosd"
+    # Restart only the target daemon when apelintestd itself changed
+    if "apelintestd" in updated_products:
+        label = "com.xyzl.idetest.daemon.dev" if env.is_dev else "com.xyzl.idetest.daemon"
         launchctl = shutil.which("launchctl") or "/usr/bin/launchctl"
         plist_path = dest_root / "Library" / "LaunchDaemons" / f"{label}.plist"
         restart_cmd = (

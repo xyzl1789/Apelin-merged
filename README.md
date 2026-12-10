@@ -19,11 +19,11 @@ Luros is an IDE for a jailbroken iPhone or iPad, iOS 16 or later, on roothide or
 
 ## This repository
 
-Luros is a fork of [Apelin](https://github.com/owngoal-dev/Apelin). The package name, bundle ID, `lurosd` daemon and `luros-project.json` are ours, so it installs next to Apelin instead of over it. Since 0.3.4 the builds and releases come from this repository's CI: a tag publishes the packages that run produced, with `SHA256SUMS`, and nothing is rebuilt at release time.
+Luros is a fork of [Apelin](https://github.com/owngoal-dev/Apelin). The package name, bundle ID, `apelintestd` daemon and `luros-project.json` are ours, so it installs next to Apelin instead of over it. Since 0.3.4 the builds and releases come from this repository's CI: a tag publishes the packages that run produced, with `SHA256SUMS`, and nothing is rebuilt at release time.
 
 What we've done on top of upstream:
 
-- One package to install. `icli`, `irisind`, `irisin-install`, the four development extensions and the assembler and disassembler all live inside `Luros.app`, so neither Irisin nor icli has to be installed first.
+- One package to install. `icli`, `irisind`, `irisin-install`, the four development extensions and the assembler and disassembler all live inside `ApelinTest.app`, so neither Irisin nor icli has to be installed first.
 - A terminal and a file browser of our own. Open Terminal and Browse Files work without Fila or iGhostVT.
 - Every new project gets an Xcode project next to `luros-project.json`, which opens on a Mac as it is.
 - Third-Party Tools reads the repositories the device already has, works out what a missing tool needs, and installs the closure through irisind.
@@ -39,7 +39,7 @@ What we've done on top of upstream:
 
 **The agent.** It edits the project, builds and installs it, reads logs and crash reports, and takes screenshots. Model providers include GitHub Copilot, Claude, ChatGPT Codex, DeepSeek, OpenCode, Antigravity, Trae, Raccoon and WorkBuddy, any number of OpenAI-compatible endpoints, or a plain API key. Plan mode answers without touching anything; Strict, Relaxed and Full decide what it may do on its own, and a root command always asks. Messages sent mid-turn queue up or steer the running turn at its next input boundary. A turn can be rewound, forked, edited or deleted, and each one is checkpointed in git first. There are skills, tool extensions you install, memory, notifications, a WeChat channel for running a conversation from your phone, and a headless console for scripted tests.
 
-**The device and git.** A code editor, a terminal whose scrollback is numbered and bounded, and a file browser that treats an SDK or toolchain folder as a record instead of something to edit by hand. Git covers branches, merges, tags, stashes, squash, a force-with-lease that shows what leaves the branch, and remote-wins with the lost work kept on `luros-backup/<time>`. A toolchain (`.apetc`), an SDK (`.apesdk`) or a project (`.apeproj`) moves between your own devices as one file and is rebuilt for the target's bootstrap. The app speaks thirteen languages.
+**The device and git.** A code editor, a terminal whose scrollback is numbered and bounded, and a file browser that treats an SDK or toolchain folder as a record instead of something to edit by hand. Git covers branches, merges, tags, stashes, squash, a force-with-lease that shows what leaves the branch, and remote-wins with the lost work kept on `apelintest-backup/<time>`. A toolchain (`.apetc`), an SDK (`.apesdk`) or a project (`.apeproj`) moves between your own devices as one file and is rebuilt for the target's bootstrap. The app speaks thirteen languages.
 
 ## Install
 
@@ -47,8 +47,8 @@ Download the package for your bootstrap from [Releases](https://github.com/11039
 
 | Bootstrap | Package |
 | --- | --- |
-| roothide | `com.fluoxetine.luros_<version>_iphoneos-arm64e.deb` |
-| rootless (`/var/jb`) | `com.fluoxetine.luros_<version>_iphoneos-arm64.deb` |
+| roothide | `com.xyzl.idetest_<version>_iphoneos-arm64e.deb` |
+| rootless (`/var/jb`) | `com.xyzl.idetest_<version>_iphoneos-arm64.deb` |
 
 iOS or iPadOS 16.0 or later, an A12 chip or later. Irisin and icli don't have to be installed: Luros carries the daemon it installs through and the tool it drives the device with. Which iOS versions and CPUs can run Swift depends on the toolchain release — [Compatibility](Documents/Compatibility.md) lists them.
 
@@ -56,12 +56,12 @@ The app carries the four project templates and the agent's assembler and disasse
 
 | Component | Adds |
 | --- | --- |
-| `com.fluoxetine.luros.dev.app` | UIKit apps in Objective-C or Swift |
-| `com.fluoxetine.luros.dev.tweak` | Tweaks |
-| `com.fluoxetine.luros.dev.cli` | Command-line tools in C or Objective-C |
-| `com.fluoxetine.luros.dev.preferences` | Preference bundles |
-| `com.fluoxetine.luros.agent-tools.disassembler` | A disassembler for the agent, on Capstone |
-| `com.fluoxetine.luros.agent-tools.assembler` | An assembler for the agent, on Keystone (GPL-2.0; its source is published with each release) |
+| `com.xyzl.idetest.dev.app` | UIKit apps in Objective-C or Swift |
+| `com.xyzl.idetest.dev.tweak` | Tweaks |
+| `com.xyzl.idetest.dev.cli` | Command-line tools in C or Objective-C |
+| `com.xyzl.idetest.dev.preferences` | Preference bundles |
+| `com.xyzl.idetest.agent-tools.disassembler` | A disassembler for the agent, on Capstone |
+| `com.xyzl.idetest.agent-tools.assembler` | An assembler for the agent, on Keystone (GPL-2.0; its source is published with each release) |
 
 An extension package installed on its own wins over the bundled copy, and Luros still works if you remove one. The tweak template depends on an injection framework, which Luros itself does not.
 

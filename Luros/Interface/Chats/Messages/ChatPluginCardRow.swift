@@ -146,19 +146,19 @@ final class ChatPluginCardRow: ListRowView {
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <style>
         :root {
-            --luros-bg: \(isDark ? "#1a1c22" : "#ffffff");
-            --luros-card: \(isDark ? "#23262f" : "#f4f5f7");
-            --luros-fg: \(isDark ? "#f2f3f7" : "#141519");
-            --luros-muted: \(isDark ? "#9aa0ae" : "#656c7a");
-            --luros-accent: \(isDark ? "#4da3ff" : "#007aff");
-            --luros-border: \(isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.09)");
+            --apelintest-bg: \(isDark ? "#1a1c22" : "#ffffff");
+            --apelintest-card: \(isDark ? "#23262f" : "#f4f5f7");
+            --apelintest-fg: \(isDark ? "#f2f3f7" : "#141519");
+            --apelintest-muted: \(isDark ? "#9aa0ae" : "#656c7a");
+            --apelintest-accent: \(isDark ? "#4da3ff" : "#007aff");
+            --apelintest-border: \(isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.09)");
         }
         * { box-sizing: border-box; }
         body {
             margin: 0;
             padding: 12px;
             background: transparent;
-            color: var(--luros-fg);
+            color: var(--apelintest-fg);
             font-family: -apple-system, BlinkMacSystemFont, sans-serif;
             font-size: 13px;
             line-height: 1.45;

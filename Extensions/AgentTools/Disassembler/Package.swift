@@ -2,9 +2,9 @@
 //
 // Two agent-tool extensions from one source tree, shipped as two packages:
 //
-// - luros-disassembler (com.fluoxetine.luros.agent-tools.disassembler):
+// - apelintest-disassembler (com.xyzl.idetest.agent-tools.disassembler):
 //   Capstone (BSD-3-Clause) and MachOReader (MIT). `disassemble`, `symbols`.
-// - luros-assembler (com.fluoxetine.luros.agent-tools.assembler): Keystone
+// - apelintest-assembler (com.xyzl.idetest.agent-tools.assembler): Keystone
 //   (GPL-2.0). `assemble`. Nothing else links Keystone, so the disassembler
 //   package carries no GPL code.
 //
@@ -19,8 +19,8 @@ let package = Package(
         .macOS(.v13),
     ],
     products: [
-        .executable(name: "luros-disassembler", targets: ["luros-disassembler"]),
-        .executable(name: "luros-assembler", targets: ["luros-assembler"]),
+        .executable(name: "apelintest-disassembler", targets: ["apelintest-disassembler"]),
+        .executable(name: "apelintest-assembler", targets: ["apelintest-assembler"]),
     ],
     dependencies: [
         .package(path: "../../../Packages/LurosToolHost"),
@@ -39,7 +39,7 @@ let package = Package(
                 .product(name: "LurosToolExtension", package: "LurosToolHost"),
             ],
         ),
-        .executableTarget(name: "luros-disassembler", dependencies: ["DisassemblerTools"]),
+        .executableTarget(name: "apelintest-disassembler", dependencies: ["DisassemblerTools"]),
         .target(
             name: "AssemblerTools",
             dependencies: [
@@ -47,13 +47,13 @@ let package = Package(
                 .product(name: "LurosToolExtension", package: "LurosToolHost"),
             ],
         ),
-        .executableTarget(name: "luros-assembler", dependencies: ["AssemblerTools"]),
+        .executableTarget(name: "apelintest-assembler", dependencies: ["AssemblerTools"]),
         .testTarget(
             name: "DisassemblerTests",
             dependencies: [
                 "MachOReader",
-                "luros-disassembler",
-                "luros-assembler",
+                "apelintest-disassembler",
+                "apelintest-assembler",
                 .product(name: "LurosToolHost", package: "LurosToolHost"),
             ],
         ),

@@ -16,8 +16,8 @@ struct PluginPetBridgeSnapshot: Codable, Sendable, Equatable {
 /// Orchestrates all enabled `PluginJSContext` instances, deterministic hook pipelines,
 /// dynamic tools, hot reload, ring logs, and desktop pet bridge snapshots.
 ///
-/// Runs either inside the standalone `Luros --plugin-host` mobile process or in-process
-/// inside the main app when `lurosd` is absent.
+/// Runs either inside the standalone `Apelin --plugin-host` mobile process or in-process
+/// inside the main app when `apelintestd` is absent.
 final class PluginRuntimeEngine: @unchecked Sendable {
     static let shared = PluginRuntimeEngine(store: .shared)
 
@@ -32,7 +32,7 @@ final class PluginRuntimeEngine: @unchecked Sendable {
     private var started = false
     private var screenNotifyToken: Int32 = 0
     private var observingScreen = false
-    /// True only inside `Luros --plugin-host`; the app leaves it false so the
+    /// True only inside `Apelin --plugin-host`; the app leaves it false so the
     /// in-process engine talks to the executor directly.
     var isStandaloneHost = false
     /// Set by the host server; nil in the app (in-process fallback).
@@ -173,7 +173,7 @@ final class PluginRuntimeEngine: @unchecked Sendable {
 
     /// Re-activates enabled plugins that declare and have been granted the
     /// `native` capability whenever a fresh app executor attaches (for example
-    /// after an app restart while `Luros --plugin-host` kept running), so
+    /// after an app restart while `Apelin --plugin-host` kept running), so
     /// native hooks, subscriptions, and layers attach automatically.
     @objc dynamic func reloadNativePlugins() {
         let state = store.readState()
@@ -567,7 +567,7 @@ final class PluginRuntimeEngine: @unchecked Sendable {
                     text: trimmed
                 )
             } catch {
-                NSLog("Luros plugin triggerAgent failed: %@", String(describing: error))
+                NSLog("Apelin plugin triggerAgent failed: %@", String(describing: error))
             }
         }
     }

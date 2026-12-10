@@ -3,7 +3,7 @@ import LurosCore
 
 // Luros full-stack JS plugin platform protocol & models.
 // The runtime itself lives in the mobile `Luros --plugin-host` process (or
-// in-process inside the app when lurosd is unavailable), while lurosd-session
+// in-process inside the app when apelintestd is unavailable), while apelintestd-session
 // supervises its lifecycle through `PluginHostSupervisor`.
 
 public enum PluginPaths {
@@ -11,22 +11,22 @@ public enum PluginPaths {
     public static let stateFileName = "state.json"
     public static let defaultCatalogURL = "https://raw.githubusercontent.com/1103945342/LurosPlugins/main/index.json"
     public static let defaultCatalogName = "Luros Official Plugins"
-    public static let changedNotification = "com.fluoxetine.luros.plugins.changed"
-    public static let controlNotification = "com.fluoxetine.luros.plugins.control"
-    public static let petActionsNotification = "com.fluoxetine.luros.plugins.pet-actions"
-    public static let uiSlotsNotification = "com.fluoxetine.luros.plugins.ui-slots"
-    public static let screenChangedNotification = "com.fluoxetine.luros.plugins.screen-changed"
+    public static let changedNotification = "com.xyzl.idetest.plugins.changed"
+    public static let controlNotification = "com.xyzl.idetest.plugins.control"
+    public static let petActionsNotification = "com.xyzl.idetest.plugins.pet-actions"
+    public static let uiSlotsNotification = "com.xyzl.idetest.plugins.ui-slots"
+    public static let screenChangedNotification = "com.xyzl.idetest.plugins.screen-changed"
 
     public static func socketPath(uid: UInt32 = 501) -> String {
-        "/tmp/com.fluoxetine.luros.\(uid)/plugin-host.sock"
+        "/tmp/com.xyzl.idetest.\(uid)/plugin-host.sock"
     }
 
     public static func lockPath(uid: UInt32 = 501) -> String {
-        "/tmp/com.fluoxetine.luros.\(uid)/plugin-host.lock"
+        "/tmp/com.xyzl.idetest.\(uid)/plugin-host.lock"
     }
 
     public static func socketDirectory(uid: UInt32 = 501) -> String {
-        "/tmp/com.fluoxetine.luros.\(uid)"
+        "/tmp/com.xyzl.idetest.\(uid)"
     }
 }
 

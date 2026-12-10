@@ -2,7 +2,7 @@ import LurosCore
 import LurosProtocol
 import Foundation
 
-/// Finds projects in `~/Documents/com.fluoxetine.luros/Projects/<name>/`, the only
+/// Finds projects in `~/Documents/com.xyzl.idetest/Projects/<name>/`, the only
 /// place one lives, and reads what they are bound to.
 ///
 /// A project is named on the wire by the `projectID` in its
