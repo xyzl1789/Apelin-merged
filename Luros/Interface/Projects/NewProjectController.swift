@@ -488,7 +488,7 @@ final class NewProjectController: TableController, UITextFieldDelegate {
         case .platform: String(localized: "SDK Platform")
         case .buildTools: String(localized: "Build-Tools")
         case .gradle: String(localized: "Gradle")
-        case .ndk: String(localized: "NDK")
+        case .ndk: String(localized: String.LocalizationValue("NDK"))
         case .cmake: String(localized: "CMake")
         case .jdk: String(localized: "OpenJDK")
         case .platformTools: String(localized: "Platform-Tools")

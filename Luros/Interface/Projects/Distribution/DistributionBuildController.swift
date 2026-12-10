@@ -784,13 +784,13 @@ private final class BuildResourceCell: UITableViewCell {
 
         let cpuColumn = makeMetricColumn(
             symbol: "cpu",
-            title: String(localized: "CPU"),
+            title: String(localized: String.LocalizationValue("CPU")),
             valueLabel: cpuValueLabel,
             progressBar: cpuBar,
         )
         let memColumn = makeMetricColumn(
             symbol: "memorychip",
-            title: String(localized: "RAM"),
+            title: String(localized: String.LocalizationValue("RAM")),
             valueLabel: memValueLabel,
             progressBar: memBar,
         )
@@ -886,7 +886,7 @@ private final class BuildResourceCell: UITableViewCell {
         memBar.setProgress(Float(memFrac), animated: true)
         memBar.progressTintColor = Self.tint(for: memFrac, warn: 0.65, critical: 0.82)
 
-        accessibilityValue = "\(String(localized: "CPU")) \(cpuText), \(String(localized: "RAM")) \(memText)"
+        accessibilityValue = "\(String(localized: String.LocalizationValue("CPU"))) \(cpuText), \(String(localized: String.LocalizationValue("RAM"))) \(memText)"
     }
 
     private static func tint(for fraction: Double, warn: Double, critical: Double) -> UIColor {

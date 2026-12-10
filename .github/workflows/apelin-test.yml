@@ -101,6 +101,21 @@ jobs:
             build/Packages/*.tar.*
             build/Packages/SHA256SUMS
           fail_on_unmatched_files: false
+      - name: 记录失败原因
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          log = Path(os.environ['RUNNER_TEMP']) / 'apelin-test-build.log'
+          if log.exists():
+              lines = log.read_text(errors='replace').splitlines()
+              failures = [line for line in lines if 'error:' in line.lower() or 'make: ***' in line or 'FAILED' in line]
+              for line in (failures[-30:] or lines[-12:]):
+                  escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error title=测试构建::' + escaped)
+          PY
       - name: 保存失败日志
         if: failure()
         uses: actions/upload-artifact@v4

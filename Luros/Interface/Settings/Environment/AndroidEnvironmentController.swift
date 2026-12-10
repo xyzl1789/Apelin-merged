@@ -69,7 +69,7 @@ final class AndroidEnvironmentController: UITableViewController, UIDocumentPicke
         case .platform: String(localized: "SDK Platforms")
         case .buildTools: String(localized: "Build-Tools")
         case .gradle: String(localized: "Gradle")
-        case .ndk: String(localized: "NDK")
+        case .ndk: String(localized: String.LocalizationValue("NDK"))
         case .cmake: String(localized: "CMake")
         case .jdk: String(localized: "OpenJDK")
         case .platformTools: String(localized: "Platform-Tools")
