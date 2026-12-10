@@ -3807,7 +3807,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `state` events, so installPackage, removal, crash lookup and
   confirmLoaded work as for any build; Luros neither compiles, signs nor
   packages for it. Its packaging digest is cut from the package
-  (`apelintest.external-packaging`: the control file but `Version`, every
+  (`luros.external-packaging`: the control file but `Version`, every
   other control member's digest, each data member's path, kind and mode),
   so an install asks once and again only after one of those changes.
   confirmLoaded reads a workspace build's load check from its record (one

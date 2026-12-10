@@ -269,7 +269,7 @@ public enum ExternalBuild {
             .array([.string(entry.path), .string(kindName(entry.kind)), .integer(Int64(entry.mode))])
         }
         let description: [(key: String, value: JSONDocument)] = [
-            (key: "description", value: .string("apelintest.external-packaging")),
+            (key: "description", value: .string("luros.external-packaging")),
             (key: "version", value: .integer(1)),
             (key: "control", value: .array(fields)),
             (key: "members", value: .object(JSONObject(members))),

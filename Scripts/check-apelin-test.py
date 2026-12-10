@@ -65,6 +65,9 @@ def source_checks():
     require('window.luros = {' in panel and '--luros-bg' in panel and 'window.apelintest' not in panel, '上游插件公开接口兼容')
     audit = read('Scripts/audit-objc-selectors.py')
     require('module_of(record["name"]).lower().startswith("luros")' in audit, '内部模块仍纳入selector审计')
+    for relative, domains in [('Packages/LurosKit/Sources/LurosProject/Extensions/Templates.swift', ['luros.template']), ('Packages/LurosKit/Sources/LurosProject/Project/ApprovalDigests.swift', ['luros.build', 'luros.packaging'])]:
+        for domain in domains:
+            require('"' + domain + '"' in read(relative), '摘要协议兼容：' + domain)
     make = read('Makefile')
     require('ApelinTest.app' in make and 'apelintestd' in make, '构建产品引用')
     for path in list((ROOT / 'Packaging').rglob('*.plist')) + list((ROOT / 'Packaging').rglob('*.entitlements')):
