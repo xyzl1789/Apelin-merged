@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: luros-android-kernarium-ios17-${{ github.ref }}
+  group: apelintest-android-kernarium-ios17-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
           LOG="$RUNNER_TEMP/kernarium-build.log"
           set +e
           bash Tools/KernariumiOS17/build-kernarium-ios17.sh \
-            "$GITHUB_WORKSPACE/build/kernarium-ios17-dist/luros-kernarium-ios17-arm64.tar.zst" 2>&1 | tee "$LOG"
+            "$GITHUB_WORKSPACE/build/kernarium-ios17-dist/apelintest-kernarium-ios17-arm64.tar.zst" 2>&1 | tee "$LOG"
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
@@ -55,9 +55,9 @@ jobs:
       - name: Upload Kernarium iOS 17 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luros-kernarium-ios17-arm64
+          name: apelintest-kernarium-ios17-arm64
           path: |
-            build/kernarium-ios17-dist/luros-kernarium-ios17-arm64.tar.zst
+            build/kernarium-ios17-dist/apelintest-kernarium-ios17-arm64.tar.zst
             build/kernarium-ios17-dist/SHA256SUMS
           if-no-files-found: error
 
@@ -73,7 +73,7 @@ jobs:
       - name: Download Kernarium iOS 17 artifact
         uses: actions/download-artifact@v4
         with:
-          name: luros-kernarium-ios17-arm64
+          name: apelintest-kernarium-ios17-arm64
           path: dist
 
       - name: Upload beta tarball to android-vm-runtime GitHub Release
@@ -87,4 +87,4 @@ jobs:
             gh release create android-vm-runtime --prerelease \
               --title "Android VM Runtime (QEMU + Kernarium iOS)" \
               --notes "Optional downloadable Android VM runtimes for Luros."
-          gh release upload android-vm-runtime dist/luros-kernarium-ios17-arm64.tar.zst --clobber
+          gh release upload android-vm-runtime dist/apelintest-kernarium-ios17-arm64.tar.zst --clobber

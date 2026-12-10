@@ -25,7 +25,7 @@ struct EnvironmentTaskProgress {
         case distributionPublish
         /// A project's release builds published as a GitHub Release.
         case distributionRelease
-        /// Open in Luros for a repository: `gitCloneInto` into the
+        /// Open in Apelin for a repository: `gitCloneInto` into the
         /// workspace made for it.
         case repositoryImport
         /// Android runtime component download, extraction, retargeting and self-test.

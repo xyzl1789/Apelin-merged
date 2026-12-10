@@ -31,7 +31,7 @@ final class GitServiceTests: XCTestCase {
         _ = try git.stage(GitStageRequest(projectID: id, paths: ["main.c", "luros-project.json"]))
         XCTAssertTrue(try git.diff(GitDiffRequest(projectID: id, staged: true)).diff.contains("+int x;"))
         _ = try git.unstage(GitUnstageRequest(projectID: id, paths: ["luros-project.json"]))
-        let commit = try git.commit(GitCommitRequest(projectID: id, message: "Start", authorName: "A", authorEmail: "a@luros.invalid"))
+        let commit = try git.commit(GitCommitRequest(projectID: id, message: "Start", authorName: "A", authorEmail: "a@apelintest.invalid"))
         XCTAssertEqual(commit.commitID.count, 40)
         XCTAssertEqual(try git.status(GitStatusRequest(projectID: id)).head, commit.commitID)
     }
@@ -43,12 +43,12 @@ final class GitServiceTests: XCTestCase {
         let git = GitService(layout: home.layout)
         _ = try git.stage(GitStageRequest(projectID: "Hello", paths: ["x"]))
         try home.layout.make(home.layout.settings)
-        try Data(#"{"authorName": "Settings Person", "authorEmail": "settings@luros.invalid"}"#.utf8).write(to: home.layout.gitSettings)
+        try Data(#"{"authorName": "Settings Person", "authorEmail": "settings@apelintest.invalid"}"#.utf8).write(to: home.layout.gitSettings)
         let commit = try git.commit(GitCommitRequest(projectID: "Hello", message: "From settings"))
         XCTAssertEqual(commit.commitID.count, 40)
     }
 
-    /// The luros-github-actions skill tells the agent that a script the
+    /// The apelintest-github-actions skill tells the agent that a script the
     /// file tools wrote (0644) runs on a runner only once `chmod +x` and
     /// `git_commit` have recorded its executable bit (issue #79): in a new
     /// project's repository, `all` stages a mode change as git does.
@@ -62,13 +62,13 @@ final class GitServiceTests: XCTestCase {
         try Data("#!/bin/sh\necho release\n".utf8).write(to: script)
         XCTAssertEqual(chmod(script.path, 0o644), 0)
         let git = GitService(layout: home.layout)
-        let request = GitCommitRequest(projectID: "Hello", message: "Add the release script", authorName: "A", authorEmail: "a@luros.invalid", all: true)
+        let request = GitCommitRequest(projectID: "Hello", message: "Add the release script", authorName: "A", authorEmail: "a@apelintest.invalid", all: true)
         _ = try git.commit(request)
         XCTAssertEqual(try committedMode("Scripts/release.sh", in: root), "100644")
 
         XCTAssertEqual(chmod(script.path, 0o755), 0)
         XCTAssertEqual(try git.status(GitStatusRequest(projectID: "Hello")).entries.map(\.path), ["Scripts/release.sh"], "a mode change is a change")
-        _ = try git.commit(GitCommitRequest(projectID: "Hello", message: "Make it executable", authorName: "A", authorEmail: "a@luros.invalid", all: true))
+        _ = try git.commit(GitCommitRequest(projectID: "Hello", message: "Make it executable", authorName: "A", authorEmail: "a@apelintest.invalid", all: true))
         XCTAssertEqual(try committedMode("Scripts/release.sh", in: root), "100755")
     }
 
@@ -275,12 +275,12 @@ final class EnvironmentWorkerTests: XCTestCase {
         let repository = try GitRepository.create(at: root)
         try Data("int x;\n".utf8).write(to: root.appendingPathComponent("main.c"))
         try repository.stage(["main.c"])
-        _ = try repository.commit(message: "Start", author: GitSignature(name: "A", email: "a@luros.invalid"))
+        _ = try repository.commit(message: "Start", author: GitSignature(name: "A", email: "a@apelintest.invalid"))
         // What the other task's finished clone leaves: its origin, and its
         // own task ID in the repository's configuration.
         let config = try FileHandle(forWritingTo: root.appendingPathComponent(".git/config"))
         config.seekToEndOfFile()
-        config.write(Data("[remote \"origin\"]\n\turl = \(request.url)\n[luros]\n\tcloneTask = other-task\n".utf8))
+        config.write(Data("[remote \"origin\"]\n\turl = \(request.url)\n[apelintest]\n\tcloneTask = other-task\n".utf8))
         try config.close()
 
         let worker = EnvironmentWorker(

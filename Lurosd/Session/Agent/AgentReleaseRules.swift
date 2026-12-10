@@ -19,7 +19,7 @@ import Foundation
 /// (`detail.packageRelease` {projectID, repository, tag, commit, notes?,
 /// packages: [{buildID, packageID, version, architecture, bootstrap, file,
 /// digest}]}), once, never for the session; Relaxed and Full release as
-/// they push. luros-environment holds each file to its digest again as it
+/// they push. apelintest-environment holds each file to its digest again as it
 /// copies it, and the project to that commit.
 enum AgentReleaseRules {
     static let detailKey = "packageRelease"

@@ -92,7 +92,7 @@ enum DistributionPublishing {
     }
 
     /// `files`, read back already, each with the digest its build recorded,
-    /// which luros-environment checks the bytes against again before any
+    /// which apelintest-environment checks the bytes against again before any
     /// goes in; `repository` is the one the confirmation named, so a link
     /// changed meanwhile publishes nothing.
     private static func start(

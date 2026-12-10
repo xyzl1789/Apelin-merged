@@ -378,7 +378,7 @@ def module_of(name):
 
 
 def is_ours(record):
-    """Luros's modules (Luros, lurosd, luros_<worker>, Luros<Package>), not a dependency's."""
+    """Luros's modules (Luros, apelintestd, luros_<worker>, Luros<Package>), not a dependency's."""
     return module_of(record["name"]).lower().startswith("luros")
 
 

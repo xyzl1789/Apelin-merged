@@ -33,7 +33,7 @@ struct ToolchainTransferTests {
     }
 
     private static func scratch() throws -> URL {
-        let root = URL(fileURLWithPath: "/private/tmp/luros-toolchain-transfer-" + UUID().uuidString)
+        let root = URL(fileURLWithPath: "/private/tmp/apelintest-toolchain-transfer-" + UUID().uuidString)
         try directory(root)
         return root
     }
@@ -111,7 +111,7 @@ struct ToolchainTransferTests {
         #expect(try ToolchainTransfer.verifyImported(copy).retargetSchemeVersion == 2)
     }
 
-    @Test func `releases sources and schemes this luros does not take are refused`() throws {
+    @Test func `releases sources and schemes this apelintest does not take are refused`() throws {
         let release = try #require(CommandLineToolsSupport.releases.first { !$0.sources.isEmpty })
         let (productID, digest) = try #require(release.sources.first)
         #expect(ToolchainTransfer.refusal(version: release.version, productID: productID, sourceSHA256: digest, scheme: ToolchainSetup.schemeVersion, swift: false) == nil)

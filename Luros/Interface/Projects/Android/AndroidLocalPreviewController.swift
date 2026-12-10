@@ -245,7 +245,7 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
         viewportLogView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         viewportLogView.textColor = UIColor(white: 0.9, alpha: 1)
         viewportLogView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-        viewportLogView.text = String(localized: "Live VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) console.\nTap Start or Run to boot the Android ARM64 virtual machine.")
+        viewportLogView.text = String(localized: "Live VNC (127.0.0.1:5908) + ADB (127.0.0.1:16555) console.\nTap Start or Run to boot the Android ARM64 virtual machine.")
         bezelView.addSubview(viewportLogView)
 
         surfaceView.translatesAutoresizingMaskIntoConstraints = false
@@ -264,7 +264,7 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
                 self.viewportLogView.isHidden = true
             }
             if fps > 0 {
-                let serial = self.runtimeStatus?.adbSerial ?? "127.0.0.1:15555"
+                let serial = self.runtimeStatus?.adbSerial ?? "127.0.0.1:16555"
                 self.subtitleLabel.text = "\(serial) · \(w)x\(h) · \(String(format: "%.0f", fps)) FPS"
             }
         }
@@ -643,7 +643,7 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
 
         let engineFlag = status.engineInstalled ? "OK" : "Missing"
         let rootFlag = status.rootfsInstalled ? "OK" : "Missing"
-        detailLabel.text = "VM Engine: \(engineFlag) · System Image: \(rootFlag) · VNC :5900"
+        detailLabel.text = "VM Engine: \(engineFlag) · System Image: \(rootFlag) · VNC :5908"
     }
 
     private func toggleRuntimePower() {

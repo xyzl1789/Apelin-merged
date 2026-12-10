@@ -3,7 +3,7 @@ import LurosProtocol
 import Foundation
 
 /// An agent's build of a workspace, which runs the workspace's own script
-/// (luros-build's `ExternalBuild`): code from the repository, as mobile,
+/// (apelintest-build's `ExternalBuild`): code from the repository, as mobile,
 /// as shell_run would run it. Under Confirm each one spends an approval the
 /// app gave this session whose own `approvalRequested` names exactly that
 /// build (`detail.externalBuild` {projectID, configuration, bootstrap?}), so

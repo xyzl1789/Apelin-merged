@@ -6,7 +6,7 @@ import SPIndicator
 import UIKit
 
 extension Notification.Name {
-    static let lurosPluginUISlotsDidChange = Notification.Name("com.fluoxetine.luros.plugins.ui-slots-changed")
+    static let lurosPluginUISlotsDidChange = Notification.Name("com.xyzl.idetest.plugins.ui-slots-changed")
 }
 
 /// Safe SF Symbol lookup for plugin-declared icons: resolves any valid symbol
@@ -57,7 +57,7 @@ enum PluginSlotColor {
 
 /// Central main-thread coordinator for all declarative native global UI slots.
 ///
-/// Mirrors `<DataRoot>/Plugins/ui-slots.json` updated by `Luros --plugin-host` (or the
+/// Mirrors `<DataRoot>/Plugins/ui-slots.json` updated by `Apelin --plugin-host` (or the
 /// in-process fallback engine) and notifies live views whenever slots change.
 @MainActor
 final class PluginUISlotManager {

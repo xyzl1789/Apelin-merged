@@ -59,7 +59,7 @@ final class PetHUDRuntimeBridge {
     private var retryDelay: TimeInterval = 0.25
     private var isScheduled = false
     private var lastLook = Date.distantPast
-    private let writer = DispatchQueue(label: "com.fluoxetine.luros.pethud.writer", qos: .utility)
+    private let writer = DispatchQueue(label: "com.xyzl.idetest.pethud.writer", qos: .utility)
 
     private init() {
         NotificationCenter.default.addObserver(
@@ -195,7 +195,7 @@ final class PetHUDRuntimeBridge {
     }
 
     private nonisolated static func write(_ publication: Publication, to url: URL, now: Double) -> Bool {
-        // Merge with any newer background updates written by `lurosd-session`.
+        // Merge with any newer background updates written by `apelintestd-session`.
         var mergedByID = Dictionary(publication.states.map { ($0.id, $0) }) { first, _ in first }
         // persisted-read: pet-state.json is transient live telemetry; unreadable data is simply overwritten.
         if let existingData = try? Data(contentsOf: url),

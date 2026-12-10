@@ -1,15 +1,15 @@
 extension BuiltInSkills {
     static let createPlugin = SkillDocument(
-        name: "luros-create-plugin",
+        name: "apelintest-create-plugin",
         description: "When the user asks to create, edit, debug, or hot-reload a Luros full-stack JS plugin (Tools, Hooks, Declarative Global UI slots, ctx.native UIKit reflection/layers/hooks, in-process HTML UI panel, Chat cards, Desktop Pet HUD actions, or background HTTP/timer services).",
         body: """
         # Creating a Luros Full-Stack JS Plugin
 
-        Luros plugins are self-contained folders under `~/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/`
-        (mobile's home: `<jbroot>/var/mobile/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/` on roothide,
-        `/var/mobile/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/` on rootless).
+        Luros plugins are self-contained folders under `~/Documents/com.xyzl.idetest/Plugins/<plugin-id>/`
+        (mobile's home: `<jbroot>/var/mobile/Documents/com.xyzl.idetest/Plugins/<plugin-id>/` on roothide,
+        `/var/mobile/Documents/com.xyzl.idetest/Plugins/<plugin-id>/` on rootless).
         Backend code runs inside an isolated `JavaScriptCore` context in the mobile `Luros --plugin-host`
-        process (falling back in-process when `lurosd` is absent). HTML panels and HTML overlays render
+        process (falling back in-process when `apelintestd` is absent). HTML panels and HTML overlays render
         in-process via `UIWebView` (`WebKitLegacy`) over `luros-plugin://` and communicate with `backend.js`
         through `window.luros`.
 

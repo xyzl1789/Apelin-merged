@@ -28,14 +28,14 @@ final class TransferFile {
     }
 }
 
-/// Opening a transfer file: the scene's Open in Luros and the pickers in
+/// Opening a transfer file: the scene's Open in Apelin and the pickers in
 /// Settings come here. The file is opened while its security scope lasts and
 /// held by descriptor; the confirmation page (`TransferImportController`)
 /// reads its manifest and asks before anything is imported.
 @MainActor
 enum TransferOpener {
     /// Posted once an import ended, so the Settings lists read themselves again.
-    static let environmentChanged = Notification.Name("com.fluoxetine.luros.transferImported")
+    static let environmentChanged = Notification.Name("com.xyzl.idetest.transferImported")
 
     static func contentType(_ kind: TransferKind) -> UTType {
         UTType(kind.typeIdentifier) ?? UTType(filenameExtension: kind.fileExtension) ?? .data
@@ -65,8 +65,8 @@ enum TransferOpener {
             switch problem {
             case .unknownKind:
                 presenter.presentNotice(
-                    title: "Not an Luros File",
-                    message: "Luros opens toolchains (.apetc), SDKs (.apesdk) and projects (.apeproj).",
+                    title: "Not an Apelin File",
+                    message: "Apelin opens toolchains (.apetc), SDKs (.apesdk) and projects (.apeproj).",
                 )
             case let .unreadable(reason):
                 presenter.presentNotice(title: "Unable to Open", message: reason)

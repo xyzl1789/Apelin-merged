@@ -20,7 +20,7 @@ public enum AndroidCatalog {
         public let archiveKind: ArchiveKind
         /// Primary download URLs (one for zip/selectiveNDKZip, two for debPair: JRE + JDK).
         public let urls: [String]
-        /// Destination path relative to `~/Documents/com.fluoxetine.luros/Android/`.
+        /// Destination path relative to `~/Documents/com.xyzl.idetest/Android/`.
         public let relativeDestination: String
         /// Expected download bytes (for selective NDK, the pruned transfer budget).
         public let downloadBytes: Int64

@@ -1,10 +1,10 @@
 import LurosProtocol
 
-/// Load confirmation and UI verification, served by luros-diagnostics.
+/// Load confirmation and UI verification, served by apelintest-diagnostics.
 /// A load check is a task the host owns, so the respring it may trigger —
 /// which takes the app down, not the host — cannot lose its answer. The
 /// device passcode's three operations are the app's alone (CallerPolicy
-/// lets no worker call them), and go to luros-diagnostics, which alone
+/// lets no worker call them), and go to apelintest-diagnostics, which alone
 /// keeps the passcode; the host reads none of it.
 enum DiagnosticsHandler: DomainHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {

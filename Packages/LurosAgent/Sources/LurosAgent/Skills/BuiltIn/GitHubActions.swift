@@ -6,7 +6,7 @@ extension BuiltInSkills {
     /// (codesign, brew's ldid 2.1.5); that `git_commit` records an
     /// executable bit is held by LurosKit's `GitServiceTests`.
     static let githubActions = SkillDocument(
-        name: "luros-github-actions",
+        name: "apelintest-github-actions",
         description: "GitHub Actions workflows in a project's repository, when the user asks for one: the packages to ship are the ones Luros builds on the device, scripts and YAML that fail on a runner, signing on a macOS runner, release triggers without a tag tool, and reading a run's jobs, steps and annotations from a conversation, since its log cannot be read.",
         body: """
         # GitHub Actions in a project's repository
@@ -20,10 +20,10 @@ extension BuiltInSkills {
         The packages to ship are the ones Luros builds on this device:
         `luros_project_build` with `configuration: release` for each
         bootstrap, then Distribute… or `luros_package_publish` (the
-        luros-packaging-and-install and luros-package-repository skills).
+        apelintest-packaging-and-install and apelintest-package-repository skills).
         - A release of a project's own packages for a source that indexes
           GitHub Releases (owngoal-dev/owngoal-packages) is
-          `luros_package_release` (luros-packaging-and-install): the
+          `luros_package_release` (apelintest-packaging-and-install): the
           device's builds as they were built, tagged at the pushed commit,
           with `SHA256SUMS`. Never write a workflow that builds the package
           again to release it: that is a second build that drifts from

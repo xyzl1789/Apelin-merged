@@ -3,13 +3,13 @@ import Foundation
 import IrisinInstaller
 import IrisinProtocol
 
-/// `lurosd --installer`: one job as root, started by the session host and by
+/// `apelintestd --installer`: one job as root, started by the session host and by
 /// nothing else.
 ///
 /// The job arrives as JSON on standard input, the package — when the job has
 /// one — on descriptor 3, and the transcript leaves as one event per line on
 /// standard output, the way Irisin's own helper wrote it. The same lines go to
-/// `<install root>/var/log/luros-install.log`, so a run outlives the host that
+/// `<install root>/var/log/apelintest-install.log`, so a run outlives the host that
 /// started it. There is no Mach service and no name to look up: the host that
 /// approves an install is the host that spawns this, in a session of its own,
 /// so a package whose postinst restarts Luros does not take the install with
@@ -128,7 +128,7 @@ enum InstallerMode {
     }
 
     private static func refuse(_ why: String) -> Never {
-        FileHandle.standardError.write(Data("lurosd --installer: \(why)\n".utf8))
+        FileHandle.standardError.write(Data("apelintestd --installer: \(why)\n".utf8))
         exit(EX_CONFIG)
     }
 }

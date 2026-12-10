@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "projectID": "b3e17582-65cb-4549-b01d-1f8bbda5f572",
+  "kind": "workspace",
+  "buildSystem": "external",
+  "displayName": "Apelin-merged",
+  "autoName": false,
+  "external": {
+    "script": "Extensions/AgentTools/ReverseAnalysis/Scripts/build_package.py",
+    "interpreter": "python3",
+    "arguments": []
+  }
+}

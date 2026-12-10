@@ -32,7 +32,7 @@ platformize-app-ios's; the quoted name is its section.
       **Done:** Empty outside `AGENTS.md`'s credits once the untracked `IrisinIDE/` leftover is deleted.
 - [x] The bundle id, daemon id, Mach service and client entitlement are all named after this app and shared with no other.
       SKILL.md "The contract", peer authentication.
-      **Done:** `com.fluoxetine.luros`, `com.fluoxetine.lurosd`, `com.fluoxetine.luros.service`, `com.fluoxetine.luros.client`.
+      **Done:** `com.xyzl.idetest`, `com.xyzl.idetest.daemon`, `com.xyzl.idetest.service`, `com.xyzl.idetest.client`.
 - [x] The hooks survived the rename: `grep -nE '[A-Za-z0-9_@]2>' Packaging/DEBIAN/*` prints nothing and the daemon id appears once in each hook.
       SKILL.md "Template": replace the token and nothing around it.
       **Done:** Both greps clean; `make check` now enforces the once-per-hook count.
@@ -56,7 +56,7 @@ platformize-app-ios's; the quoted name is its section.
       **Done:** 5 s hello bound per attempt guarded by generation, 1 s retry, 10 s grace from the first miss (`AGENTS.md` ▸ Decisions).
 - [x] Every optional key in the launchd plist (`KeepAlive`, `RunAtLoad`, `AbandonProcessGroup`, `ProcessType`) is enabled or deleted to match the shape.
       `Packaging/<daemon id>.plist`; SKILL.md "Template".
-      **Done:** On demand (owner, 2026-10-16): no `RunAtLoad`, no `KeepAlive`; launchd starts lurosd through `MachServices`, and lurosd's `WorkLedger` exits 30 s after its last connection, request and session-host work, past launchd's respawn throttle. `Interactive` + 10240 files. No `AbandonProcessGroup`: the session host and workers are lurosd's children and go with it. `make check` asserts all of it.
+      **Done:** On demand (owner, 2026-10-16): no `RunAtLoad`, no `KeepAlive`; launchd starts apelintestd through `MachServices`, and apelintestd's `WorkLedger` exits 30 s after its last connection, request and session-host work, past launchd's respawn throttle. `Interactive` + 10240 files. No `AbandonProcessGroup`: the session host and workers are apelintestd's children and go with it. `make check` asserts all of it.
 - [x] `Scripts/check-launchd-paths.py` is copied in and wired into `make check` against the launchd plist; any watched, logged or working path is spelled `@PREFIX@/…` or `@ROOTFS@/…`, and the packager fills `@ROOTFS@` if one is used.
       SKILL.md "Every path launchd itself opens names its root".
       **Done:** Wired; the plist has no launchd path beyond its program, so no `@ROOTFS@` (the packager fills it if one appears).
@@ -68,7 +68,7 @@ platformize-app-ios's; the quoted name is its section.
 
 - [x] No install prefix is written in Swift: the daemon derives it from its own `proc_pidpath` and refuses to start from an unrecognised path.
       SKILL.md "The contract".
-      **Done:** lurosd derives the root from `proc_pidpath` and exits `EX_CONFIG` from any other path.
+      **Done:** apelintestd derives the root from `proc_pidpath` and exits `EX_CONFIG` from any other path.
 - [x] `Shared/RoothideRoot.swift` is in the project unchanged and is the only bootstrap check made before `hello`: no `dlopen` of libroothide through `.jbroot`, no "`/var/jb`, so rootless" fallback.
       `Shared/RoothideRoot.swift`; SKILL.md "The contract": roothide is recognised by the process's own path.
       **Done:** Identical to the template (diffed); nothing else checks the bootstrap before `hello`.
@@ -80,7 +80,7 @@ platformize-app-ios's; the quoted name is its section.
 
 - [x] The entitlement files and the launchd plist carry this app's names; `HELPER.entitlements` is renamed for a helper-per-job daemon and deleted otherwise.
       SKILL.md "Template".
-      **Done:** `Luros.entitlements`, `Lurosd.entitlements`, `com.fluoxetine.lurosd.plist`; no helper, so no `HELPER.entitlements`.
+      **Done:** `Luros.entitlements`, `Lurosd.entitlements`, `com.xyzl.idetest.daemon.plist`; no helper, so no `HELPER.entitlements`.
 - [x] The App Group key is kept only if an extension shares a container and the packager substitutes `$(APP_GROUP_IDENTIFIER)`.
       `Packaging/<App>.entitlements`.
       **Done:** No extension: the App Group key and `APP_GROUP_IDENTIFIER` are gone, and `make check` refuses them.
@@ -94,7 +94,7 @@ platformize-app-ios's; the quoted name is its section.
       **Done:** `firmware (>= 16.0), launchctl`; no `uicache` in hooks; three bootouts. All enforced by `make check`.
 - [x] `postinst` makes `/var/mobile/Documents/<bundle id>` level by level for mobile (no `mkdir -p` as root, no symlink followed), and the app keeps its files in that folder, never loose in `Documents`.
       `Packaging/DEBIAN/`; SKILL.md "The contract".
-      **Done:** Template postinst unchanged; verified on the vphone (mobile owns `Documents` and `com.fluoxetine.luros`).
+      **Done:** Template postinst unchanged; verified on the vphone (mobile owns `Documents` and `com.xyzl.idetest`).
 - [x] Versions and the deployment target live in `Configuration/*.xcconfig` only, `objectVersion` is pinned, `make check` rejects both, and one build-number style is chosen.
       SKILL.md "The contract".
       **Done:** Versions and floor in xcconfig only (`make check`); objectVersion 77; build number passed on the xcodebuild line (Irisin style).
@@ -172,7 +172,7 @@ platformize-app-ios's; the quoted name is its section.
 
 - [x] `ci.yml` and `release.yml` are both in, copied as a pair: CI builds and keeps `<app>-<sha>` for thirty days, Release waits for that run, compiles nothing, and publishes the artifact CI verified.
       SKILL.md "Publishing": CI builds, Release publishes what CI built.
-      **Done:** Both in, trimmed: CI runs the harness beside deb-all and keeps `luros-<sha>` 30 days; Release compiles nothing.
+      **Done:** Both in, trimmed: CI runs the harness beside deb-all and keeps `apelintest-<sha>` 30 days; Release compiles nothing.
 - [x] The SDK the app is linked against is chosen, `make build` refuses an older one, the packager reads it back from the app it ships, and CI selects that Xcode by name.
       iphone-duo-readiness, "Establish the baseline": the SDK, not the floor, decides how an iPhone Duo lays the app out.
       **Done:** iOS 27.1 (`IOS_SDK_TIER`, `AGENTS.md` ▸ Decisions ▸ The SDK tier); CI on the `xcode-27` image with Xcode 27.1.

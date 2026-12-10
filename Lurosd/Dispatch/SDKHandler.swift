@@ -1,6 +1,6 @@
 import LurosProtocol
 
-/// The SDK manager, served by luros-environment. An agent's import passes
+/// The SDK manager, served by apelintest-environment. An agent's import passes
 /// the host's own check first (`AgentEnvironmentRules`).
 enum SDKHandler: DomainHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {

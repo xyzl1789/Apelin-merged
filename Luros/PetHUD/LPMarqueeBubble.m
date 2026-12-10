@@ -229,7 +229,7 @@
 
     NSString *titleText = badgeText.length
         ? [NSString stringWithFormat:@"[%@] %@", badgeText, headline]
-        : (headline.length ? headline : @"Luros");
+        : (headline.length ? headline : @"Apelin");
     NSString *bodyText = marquee.length ? marquee : @" ";
 
     UIFont *titleFont = LPPixelFont(11, YES);

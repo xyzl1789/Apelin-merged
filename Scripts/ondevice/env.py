@@ -28,14 +28,14 @@ def _parse_xcconfig(path: Path) -> dict[str, str]:
 
 
 def _discover_luros_data_root() -> Path | None:
-    """Locate ~/Documents/com.fluoxetine.luros using the physical path visible to swiftc."""
-    # Walk up from ROOT if we are inside .../Documents/com.fluoxetine.luros/Projects/<proj>
+    """Locate ~/Documents/com.xyzl.idetest using the physical path visible to swiftc."""
+    # Walk up from ROOT if we are inside .../Documents/com.xyzl.idetest/Projects/<proj>
     for parent in ROOT.parents:
-        if parent.name == "com.fluoxetine.luros" and (parent / "SDKs").is_dir():
+        if parent.name == "com.xyzl.idetest" and (parent / "SDKs").is_dir():
             return parent
     for candidate in (
-        Path.home() / "Documents" / "com.fluoxetine.luros",
-        Path("/var/mobile/Documents/com.fluoxetine.luros"),
+        Path.home() / "Documents" / "com.xyzl.idetest",
+        Path("/var/mobile/Documents/com.xyzl.idetest"),
     ):
         if (candidate / "SDKs").is_dir():
             return candidate
@@ -78,7 +78,7 @@ def _discover_toolchain_bin(data_root: Path | None) -> str:
                     p = tc.get("path", "")
                     if p:
                         # Rebase jbroot prefix if needed
-                        m = re.search(r"(/usr/lib/luros/toolchains/[^/]+)$", p)
+                        m = re.search(r"(/usr/lib/apelintest/toolchains/[^/]+)$", p)
                         if m:
                             for base in Path("/private/var/containers/Bundle/Application").glob(".jbroot-*"):
                                 cand = base / m.group(1).lstrip("/") / "usr" / "bin"
@@ -123,7 +123,7 @@ class BuildEnv:
 
     @property
     def is_dev(self) -> bool:
-        return self.flavor == "dev"
+        return False  # 测试分支统一安装身份，优化级别仍由config决定
 
     def tool(self, name: str) -> str:
         cand = Path(self.toolchain_bin) / name

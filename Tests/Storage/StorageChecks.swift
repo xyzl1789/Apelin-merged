@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Device: `bash Scripts/test-storage.sh --device <tool.entitlements>`.
 /// The walk and the removal are the code the host runs, so the folders here
-/// are made to look exactly like the ones under `~/Documents/com.fluoxetine.luros`.
+/// are made to look exactly like the ones under `~/Documents/com.xyzl.idetest`.
 
 private var checks = 0
 
@@ -176,7 +176,7 @@ struct StorageChecks {
 
         // A toolchain is unpacked into the bootstrap, not into the data
         // folder: measuring Environment/ alone answered a few kilobytes.
-        write(1500, to: bootstrap.appendingPathComponent("usr/lib/luros/toolchains/clt-1/usr/bin/swiftc"))
+        write(1500, to: bootstrap.appendingPathComponent("usr/lib/apelintest/toolchains/clt-1/usr/bin/swiftc"))
         write(90, to: data.root.appendingPathComponent("Environment/Toolchains/registry.json"))
         let toolchains = StorageKeeper.measure(
             .toolchains, data: data, installRoot: bootstrap.path, children: false,

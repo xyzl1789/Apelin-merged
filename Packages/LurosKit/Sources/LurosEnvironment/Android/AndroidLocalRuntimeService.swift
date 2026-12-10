@@ -15,7 +15,7 @@ private func runtimeProcPIDInfo(
 
 /// Manages the optional on-device Android ARM64 Virtual Machine (`qemu-system-aarch64`
 /// + LineageOS `virtio_arm64only`, or `kernarium-android` UML Linux 6.18 if installed),
-/// exposing VNC display (`127.0.0.1:5900`), forwarded ADB (`127.0.0.1:15555`),
+/// exposing VNC display (`127.0.0.1:5908`), forwarded ADB (`127.0.0.1:16555`),
 /// and 6 GB RAM build arbitration under `Android/runtime/state.json`.
 public final class AndroidLocalRuntimeService: @unchecked Sendable {
     public struct PersistedState: Codable, Sendable {
@@ -33,7 +33,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
             pid: Int32? = nil,
             binderPID: Int32? = nil,
             displayPID: Int32? = nil,
-            adbPort: Int = 15555,
+            adbPort: Int = 16555,
             backendKind: String? = nil
         ) {
             self.autoPauseDuringBuild = autoPauseDuringBuild
@@ -80,7 +80,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                     try saveStateLocked(st)
                     return AndroidLocalRuntimeControlResponse(
                         status: snapshotStatusLocked(),
-                        output: "Android ARM64 VM already running (pid \(existingVM), VNC 127.0.0.1:5900, ADB 127.0.0.1:\(st.adbPort)).",
+                        output: "Android ARM64 VM already running (pid \(existingVM), VNC 127.0.0.1:5908, ADB 127.0.0.1:\(st.adbPort)).",
                         exitCode: 0
                     )
                 }
@@ -109,7 +109,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                         env["DYLD_LIBRARY_PATH"] = kernLib.path
                     }
                     var args = [
-                        "--vnc-port", "5900",
+                        "--vnc-port", "5908",
                         "--adb-port", "\(st.adbPort)",
                         "--rootfs", kernRoot.path,
                         "--ram-mb", "1536",
@@ -120,7 +120,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                     }
                     vmPID = try spawnDaemon(executable: kernBin.path, arguments: args, extraEnvironment: env)
                     backendLabel = "kernarium"
-                    summary = "Started Kernarium Linux 6.18 UML Android VM (pid \(vmPID), VNC 127.0.0.1:5900, ADB 127.0.0.1:\(st.adbPort))."
+                    summary = "Started Kernarium Linux 6.18 UML Android VM (pid \(vmPID), VNC 127.0.0.1:5908, ADB 127.0.0.1:\(st.adbPort))."
                 } else {
                     guard let qemuBin = paths.qemuBin, let uefiCode = paths.uefiCode else {
                         throw LurosError(.unavailable, "QEMU ARM64 VM Engine is not installed. Install it in Settings ▸ Environment ▸ Android.")
@@ -150,19 +150,19 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                         "-device", "virtio-blk-pci,drive=vdb,bootindex=1",
                         "-drive", "file=\(vdb.path),if=none,id=vdb,discard=unmap,detect-zeroes=unmap",
                         "-device", "virtio-net-pci,netdev=net0",
-                        "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(st.adbPort)-:5555,hostfwd=tcp:127.0.0.1:15554-:5554",
+                        "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(st.adbPort)-:5555,hostfwd=tcp:127.0.0.1:16554-:5554",
                         "-device", "virtio-gpu-pci,xres=540,yres=1170",
                         "-device", "qemu-xhci,id=usb-bus",
                         "-device", "usb-tablet,bus=usb-bus.0",
                         "-device", "usb-kbd,bus=usb-bus.0",
                         "-device", "virtio-rng-pci",
-                        "-vnc", "127.0.0.1:0",
+                        "-vnc", "127.0.0.1:8",
                         "-serial", "file:\(paths.serialLog.path)",
                     ]
 
                     vmPID = try spawnDaemon(executable: qemuBin.path, arguments: args, extraEnvironment: env)
                     backendLabel = "qemu"
-                    summary = "Started QEMU ARM64 Android VM (pid \(vmPID), VNC 127.0.0.1:5900, ADB 127.0.0.1:\(st.adbPort)). Booting UEFI + Android…"
+                    summary = "Started QEMU ARM64 Android VM (pid \(vmPID), VNC 127.0.0.1:5908, ADB 127.0.0.1:\(st.adbPort)). Booting UEFI + Android…"
                 }
 
                 usleep(250_000)
@@ -416,7 +416,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
         let totalRSS = st.pid.flatMap { residentMemoryBytes(pid: $0) } ?? 0
         let serial: String? = isLive ? "127.0.0.1:\(st.adbPort)" : nil
         let activeBackend = (st.backendKind == "kernarium" || kernReady) ? "Kernarium UML Linux 6.18" : "QEMU ARM64 VM"
-        let detail = "\(activeBackend) · VNC :5900 · ADB :\(st.adbPort)"
+        let detail = "\(activeBackend) · VNC :5908 · ADB :\(st.adbPort)"
 
         return AndroidLocalRuntimeStatus(
             state: state,
@@ -596,9 +596,9 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
         let fm = FileManager.default
         let prefix = layout.installRoot == "/" ? "" : layout.installRoot
         let candidates = [
-            URL(fileURLWithPath: "\(prefix)/Applications/LurosDev.app/Frameworks/libwx_jit.dylib"),
-            URL(fileURLWithPath: "\(prefix)/Applications/Luros.app/Frameworks/libwx_jit.dylib"),
-            URL(fileURLWithPath: "\(prefix)/Applications/Luros.app/libwx_jit.dylib"),
+            URL(fileURLWithPath: "\(prefix)/Applications/ApelinTest.app/Frameworks/libwx_jit.dylib"),
+            URL(fileURLWithPath: "\(prefix)/Applications/ApelinTest.app/Frameworks/libwx_jit.dylib"),
+            URL(fileURLWithPath: "\(prefix)/Applications/ApelinTest.app/libwx_jit.dylib"),
             layout.data.android.appendingPathComponent("libwx_jit.dylib"),
         ]
         return candidates.first { fm.fileExists(atPath: $0.path) }
@@ -688,6 +688,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
         let prefix = layout.installRoot == "/" ? "" : layout.installRoot
         var env: [String: String] = [
             "HOME": layout.home,
+            "ADB_SERVER_SOCKET": "tcp:127.0.0.1:15038",
             "ANDROID_USER_HOME": layout.data.android.appendingPathComponent(".android").path,
             "PATH": "\(prefix)/usr/bin:\(prefix)/bin:/usr/bin:/bin",
         ]
@@ -738,7 +739,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
         if !exited {
             _ = Darwin.kill(pid, SIGKILL)
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-            out.append(Data("\n[luros] command timed out after \(timeoutSeconds)s\n".utf8))
+            out.append(Data("\n[apelintest] command timed out after \(timeoutSeconds)s\n".utf8))
         } else {
             while true {
                 let n = Darwin.read(readEnd, &buf, buf.count)

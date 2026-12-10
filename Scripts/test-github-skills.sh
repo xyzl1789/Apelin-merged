@@ -7,7 +7,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 modules="$1"
-work="$(mktemp -d -t luros-github-skills)"
+work="$(mktemp -d -t apelintest-github-skills)"
 trap 'rm -rf -- "${work:?}"' EXIT
 objects=()
 for module in LurosCore LurosProtocol; do

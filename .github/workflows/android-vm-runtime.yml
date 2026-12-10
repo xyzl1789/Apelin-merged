@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish luros-qemu-aarch64-ios-arm64.tar.zst to GitHub Release tag android-vm-runtime"
+        description: "Publish apelintest-qemu-aarch64-ios-arm64.tar.zst to GitHub Release tag android-vm-runtime"
         type: boolean
         default: true
 
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: luros-android-vm-runtime-${{ github.ref }}
+  group: apelintest-android-vm-runtime-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -76,7 +76,7 @@ jobs:
           LOG="$RUNNER_TEMP/qemu-build.log"
           set +e
           bash Tools/QEMUiOS/build-ios-qemu.sh \
-            "$GITHUB_WORKSPACE/build/qemu-ios-dist/luros-qemu-aarch64-ios-arm64.tar.zst" 2>&1 | tee "$LOG"
+            "$GITHUB_WORKSPACE/build/qemu-ios-dist/apelintest-qemu-aarch64-ios-arm64.tar.zst" 2>&1 | tee "$LOG"
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
@@ -88,9 +88,9 @@ jobs:
       - name: Upload QEMU iOS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luros-qemu-aarch64-ios-arm64
+          name: apelintest-qemu-aarch64-ios-arm64
           path: |
-            build/qemu-ios-dist/luros-qemu-aarch64-ios-arm64.tar.zst
+            build/qemu-ios-dist/apelintest-qemu-aarch64-ios-arm64.tar.zst
             build/qemu-ios-dist/SHA256SUMS
           if-no-files-found: error
 
@@ -106,7 +106,7 @@ jobs:
       - name: Download QEMU iOS artifact
         uses: actions/download-artifact@v4
         with:
-          name: luros-qemu-aarch64-ios-arm64
+          name: apelintest-qemu-aarch64-ios-arm64
           path: dist
 
       - name: Upload artifact to android-vm-runtime GitHub Release
@@ -123,4 +123,4 @@ jobs:
               --title "Android VM Runtime (QEMU ARM64 for iOS)" \
               --notes "Optional downloadable QEMU aarch64 VM engine + UEFI firmware for Luros."
           gh release upload android-vm-runtime --repo "${{ github.repository }}" \
-            dist/luros-qemu-aarch64-ios-arm64.tar.zst dist/SHA256SUMS --clobber
+            dist/apelintest-qemu-aarch64-ios-arm64.tar.zst dist/SHA256SUMS --clobber

@@ -81,7 +81,7 @@ final class TemplatesController: TableController {
         let description = switch item.kind {
         case .workspace: String(localized: "Start with an empty workspace. No SDK or toolchain is required.")
         case .app:
-            item.id == "com.fluoxetine.luros.dev.android"
+            item.id == "com.xyzl.idetest.dev.android"
                 ? String(localized: "Create Android apps with Kotlin, Jetpack Compose, or NDK C++.")
                 : String(localized: "Create UIKit apps with Objective-C or Swift.")
         case .commandLineTool: String(localized: "Build tools that run in a terminal.")

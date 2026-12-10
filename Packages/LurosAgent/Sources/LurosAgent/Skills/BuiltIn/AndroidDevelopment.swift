@@ -1,6 +1,6 @@
 extension BuiltInSkills {
     static let androidDevelopment = SkillDocument(
-        name: "luros-android-development",
+        name: "apelintest-android-development",
         description: "Developing, building, signing, deploying, and debugging Android apps (.apk) on-device with Luros: templates, customizable SDK/Gradle/NDK/CMake versions and JVM heap in luros-project.json, OpenJDK 17 runtime constraints, Release keystores, and Wireless ADB.",
         body: """
         # Android development on Luros
@@ -26,9 +26,9 @@ extension BuiltInSkills {
         ## Creating or importing an Android project
         - Use `luros_project_create` with one of the three built-in templates —
           never pass iOS `output_format` (`deb` or `ipa`) for Android templates:
-          - `com.fluoxetine.luros.android/kotlin-views` — Kotlin + Android Views
-          - `com.fluoxetine.luros.android/kotlin-compose` — Kotlin + Jetpack Compose
-          - `com.fluoxetine.luros.android/kotlin-ndk-cmake` — Kotlin + JNI / C++
+          - `com.xyzl.idetest.android/kotlin-views` — Kotlin + Android Views
+          - `com.xyzl.idetest.android/kotlin-compose` — Kotlin + Jetpack Compose
+          - `com.xyzl.idetest.android/kotlin-ndk-cmake` — Kotlin + JNI / C++
             via CMake and NDK (`ndkEnabled: true`)
         - Optional `values` accepted by `luros_project_create` for Android
           templates (defaults to the user's active defaults in Android settings):

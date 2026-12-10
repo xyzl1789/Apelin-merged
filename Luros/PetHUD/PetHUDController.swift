@@ -4,14 +4,14 @@ import LurosCore
 import LurosProtocol
 
 extension Notification.Name {
-    static let lurosPetHUDDidChange = Notification.Name("com.fluoxetine.luros.pethud.didChange")
+    static let lurosPetHUDDidChange = Notification.Name("com.xyzl.idetest.pethud.didChange")
 }
 
 /// Lifecycle strategies selectable in Settings ▸ Desktop Pet.
 enum PetHUDLifecycleMode: Int, CaseIterable, Sendable {
     /// Stays alive even after app termination and automatically resumes on launch.
     case independent = 0
-    /// Stays alive when backgrounded, but stops when Luros is terminated from app switcher.
+    /// Stays alive when backgrounded, but stops when Apelin is terminated from app switcher.
     case exitWithApp = 1
     /// Appears automatically only while at least one conversation is working/waiting.
     case activeTasksOnly = 2
@@ -29,8 +29,8 @@ enum PetHUDLifecycleMode: Int, CaseIterable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .independent: String(localized: "Survives closing Luros and resumes automatically on launch.")
-        case .exitWithApp: String(localized: "Runs across other apps, and closes if you swipe Luros away.")
+        case .independent: String(localized: "Survives closing Apelin and resumes automatically on launch.")
+        case .exitWithApp: String(localized: "Runs across other apps, and closes if you swipe Apelin away.")
         case .activeTasksOnly: String(localized: "Shows while conversations are busy and hides after all turn idle.")
         case .manualOnly: String(localized: "Starts and stops only when you toggle it.")
         }
@@ -109,12 +109,12 @@ final class PetHUDController {
 
     var isEnabled: Bool {
         get {
-            CFPreferencesAppSynchronize("com.fluoxetine.luros" as CFString)
+            CFPreferencesAppSynchronize("com.xyzl.idetest" as CFString)
             return UserDefaults.standard.bool(forKey: Keys.enabled)
         }
         set {
             UserDefaults.standard.set(newValue, forKey: Keys.enabled)
-            CFPreferencesAppSynchronize("com.fluoxetine.luros" as CFString)
+            CFPreferencesAppSynchronize("com.xyzl.idetest" as CFString)
         }
     }
 
@@ -468,7 +468,7 @@ final class PetHUDController {
                 return
             }
 
-            // Wait briefly for `lurosd-session`'s PetHUDSupervisor to spawn the child outside App coalition.
+            // Wait briefly for `apelintestd-session`'s PetHUDSupervisor to spawn the child outside App coalition.
             let supervisorDeadline = Date().addingTimeInterval(1.2)
             var started = false
             while Date() < supervisorDeadline {

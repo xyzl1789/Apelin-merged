@@ -4,14 +4,14 @@ import UIKit
 /// What the chat draws behind its messages.
 ///
 /// Three answers: the app's own background as it always was, one of the
-/// papers Luros draws itself, or a picture the reader chose. A drawn paper is
+/// papers Apelin draws itself, or a picture the reader chose. A drawn paper is
 /// opaque — there is no photograph in it to want faded — while a picture is
 /// drawn see-through by `opacity`, so whatever the app paints behind it shows
 /// through the whole of it.
 enum ChatBackground: Equatable {
     /// The app's own background.
     case none
-    /// One of the papers Luros draws, in full.
+    /// One of the papers Apelin draws, in full.
     case paper(Paper)
     /// The reader's own picture, at `opacity`.
     case image
@@ -42,7 +42,7 @@ enum ChatBackground: Equatable {
     // MARK: - Storing
 
     /// A settings change: the chat reloads what it draws behind itself.
-    static let changed = Notification.Name("com.fluoxetine.luros.chatBackgroundChanged")
+    static let changed = Notification.Name("com.xyzl.idetest.chatBackgroundChanged")
 
     private static let choiceKey = "chat.background"
     private static let opacityKey = "chat.backgroundOpacity"

@@ -11,9 +11,9 @@ enum PluginHostMode: String, Sendable {
 
 /// App-side & HUD-side client for communicating with the plugin runtime.
 ///
-/// Prefers the standalone `Luros --plugin-host` mobile process supervised by
-/// `lurosd-session`; automatically falls back to the in-process `PluginRuntimeEngine`
-/// when `lurosd` is unavailable (per `AGENTS.md`).
+/// Prefers the standalone `Apelin --plugin-host` mobile process supervised by
+/// `apelintestd-session`; automatically falls back to the in-process `PluginRuntimeEngine`
+/// when `apelintestd` is unavailable (per `AGENTS.md`).
 final class PluginHostClient: @unchecked Sendable {
     static let shared = PluginHostClient()
 

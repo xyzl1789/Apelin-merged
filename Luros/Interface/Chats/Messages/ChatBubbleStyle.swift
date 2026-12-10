@@ -34,7 +34,7 @@ enum ChatBubbleStyle: String, CaseIterable {
 
     // MARK: - Storing
 
-    static let changed = Notification.Name("com.fluoxetine.luros.chatBubbleStyleChanged")
+    static let changed = Notification.Name("com.xyzl.idetest.chatBubbleStyleChanged")
 
     private static let key = "chat.bubbleStyle"
     private static let customColorKey = "chat.bubbleCustomColor"

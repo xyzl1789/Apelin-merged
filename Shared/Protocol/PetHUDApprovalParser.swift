@@ -3,7 +3,7 @@ import LurosCore
 import LurosProtocol
 
 /// Parses an `approvalRequested` event payload into a `PetHUDPendingApproval`
-/// shared by both `lurosd-session` (`PetHUDStateTracker`) and foreground `Luros`
+/// shared by both `apelintestd-session` (`PetHUDStateTracker`) and foreground `Luros`
 /// (`PetHUDRuntimeBridge`).
 enum PetHUDApprovalParser {
     static func parse(from payload: JSONValue?) -> PetHUDPendingApproval {

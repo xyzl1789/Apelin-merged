@@ -61,7 +61,7 @@ final class NewProjectController: TableController, UITextFieldDelegate {
     /// Its words are the worker's, looked up in the catalogue when drawn.
     private static let emptyWorkspace = Choice(
         template: TemplateSummary(
-            id: "com.fluoxetine.luros.workspace/empty",
+            id: "com.xyzl.idetest.workspace/empty",
             displayName: "Empty",
             summary: "An empty workspace. No SDK or toolchain is required.",
         ),
@@ -322,11 +322,11 @@ final class NewProjectController: TableController, UITextFieldDelegate {
 
     /// Android templates build an `.apk` with Gradle and never offer iOS `.deb`/`.ipa` output formats.
     private var isAndroidTemplate: Bool {
-        selectedID.hasPrefix("com.fluoxetine.luros.android/")
+        selectedID.hasPrefix("com.xyzl.idetest.android/")
     }
 
     private var isAndroidNDKTemplate: Bool {
-        selectedID == "com.fluoxetine.luros.android/kotlin-ndk-cmake"
+        selectedID == "com.xyzl.idetest.android/kotlin-ndk-cmake"
     }
 
     private var androidRequirementState: AndroidRequirementState {
@@ -373,7 +373,7 @@ final class NewProjectController: TableController, UITextFieldDelegate {
 
     private func configure(_ cell: UITableViewCell, choice: Choice, selected: Bool) {
         var content = UIListContentConfiguration.explanatoryCell()
-        content.image = choice.template.id.hasPrefix("com.fluoxetine.luros.android/")
+        content.image = choice.template.id.hasPrefix("com.xyzl.idetest.android/")
             ? ProjectIcon.androidImage(side: 36)
             : ProjectIcon.image(for: choice.kind)
         content.imageProperties.maximumSize = CGSize(width: 36, height: 36)
@@ -849,5 +849,5 @@ private final class OutputFormatCell: UITableViewCell {
 }
 
 extension Notification.Name {
-    static let lurosProjectsChanged = Notification.Name("com.fluoxetine.luros.projectsChanged")
+    static let lurosProjectsChanged = Notification.Name("com.xyzl.idetest.projectsChanged")
 }

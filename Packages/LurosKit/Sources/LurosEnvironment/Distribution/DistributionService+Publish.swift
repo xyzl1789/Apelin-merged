@@ -100,7 +100,7 @@ extension DistributionService {
         ]
         if !added.isEmpty {
             try repository.stage(added.map { "debs/" + $0.name })
-            let login = (try? credentials.credential(forHost: GitHubHost.name))?.username ?? "luros"
+            let login = (try? credentials.credential(forHost: GitHubHost.name))?.username ?? "apelintest"
             result["commit"] = try .string(repository.commit(
                 message: "Publish " + titles.joined(separator: ", "),
                 author: author(repository, login: login),

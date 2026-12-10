@@ -10,8 +10,8 @@
 #   sh Scripts/dev-install.sh              # Auto-detect all 7 products, rebuild & install only changed ones
 #   sh Scripts/dev-install.sh Luros        # Only build & install Luros app (fastest for UI/app edits)
 #   sh Scripts/dev-install.sh --app        # Alias for `Luros`
-#   sh Scripts/dev-install.sh lurosd       # Only build & install lurosd-dev (restarts daemon)
-#   sh Scripts/dev-install.sh luros-agent  # Only build & install luros-agent
+#   sh Scripts/dev-install.sh apelintestd       # Only build & install apelintestd-dev (restarts daemon)
+#   sh Scripts/dev-install.sh apelintest-agent  # Only build & install apelintest-agent
 #   sh Scripts/dev-install.sh --deb        # Force full .deb pack + dpkg -i
 #   sh Scripts/dev-install.sh --debug Luros
 

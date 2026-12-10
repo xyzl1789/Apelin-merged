@@ -57,13 +57,13 @@ struct IssueReport: Sendable {
         hostName.map { [$0] } ?? []
     }
 
-    /// The marketing version and build of the app lurosd authenticates,
-    /// `<install root>/Applications/Luros.app`, read only from inside the
+    /// The marketing version and build of the app apelintestd authenticates,
+    /// `<install root>/Applications/ApelinTest.app`, read only from inside the
     /// install root; nil for one that does not read.
     func appVersion() -> (short: String?, build: String?) {
         guard let root = CanonicalPath.resolve(layout.installRoot),
               let data = BoundedFile.read(
-                  layout.installRoot + "/Applications/Luros.app/Info.plist",
+                  layout.installRoot + "/Applications/ApelinTest.app/Info.plist",
                   inside: root,
                   limit: Self.maximumInfoPlistBytes,
               ),

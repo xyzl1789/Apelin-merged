@@ -190,57 +190,57 @@ def apply_swift510_compat(text: str) -> str:
 def apply_dev_flavor(rel_path: str, text: str) -> str:
     """Adapt Mach service, executable path, and worker directory for LurosDev.
 
-    Keeps the repository's own sources untouched while allowing LurosDev.app,
-    lurosd-dev, and /usr/libexec/luros-dev/ to coexist cleanly beside Luros.app
-    and share ~/Documents/com.fluoxetine.luros.
+    Keeps the repository's own sources untouched while allowing ApelinTest.app,
+    apelintestd-dev, and /usr/libexec/apelintest-dev/ to coexist cleanly beside ApelinTest.app
+    and share ~/Documents/com.xyzl.idetest.
     """
     norm = rel_path.replace("\\", "/")
     if norm == "Shared/Protocol/AppProtocol.swift":
         text = text.replace(
-            'serviceName = "com.fluoxetine.luros.service"',
-            'serviceName = "com.fluoxetine.luros.service.dev"',
+            'serviceName = "com.xyzl.idetest.service"',
+            'serviceName = "com.xyzl.idetest.service.dev"',
         )
         text = text.replace(
-            'clientPaths = ["/Applications/Luros.app/Luros"]',
-            'clientPaths = ["/Applications/LurosDev.app/Luros"]',
+            'clientPaths = ["/Applications/ApelinTest.app/Luros"]',
+            'clientPaths = ["/Applications/ApelinTest.app/Luros"]',
         )
     elif norm == "Lurosd/main.swift":
         text = text.replace(
-            'executableSuffix = "/usr/libexec/lurosd"',
-            'executableSuffix = "/usr/libexec/lurosd-dev"',
+            'executableSuffix = "/usr/libexec/apelintestd"',
+            'executableSuffix = "/usr/libexec/apelintestd-dev"',
         )
     elif norm == "Lurosd/Session/WorkerSupervisor.swift":
         text = text.replace(
             'let path = installRoot == "/" ? key.role.relativePath : installRoot + key.role.relativePath',
-            'let devRel = key.role.relativePath.replacingOccurrences(of: "/usr/libexec/luros/", with: "/usr/libexec/luros-dev/")\n        let path = installRoot == "/" ? devRel : installRoot + devRel',
+            'let devRel = key.role.relativePath.replacingOccurrences(of: "/usr/libexec/apelintest/", with: "/usr/libexec/apelintest-dev/")\n        let path = installRoot == "/" ? devRel : installRoot + devRel',
         )
     elif norm in (
         "Lurosd/Session/Notice/PetHUDSupervisor.swift",
         "Lurosd/Session/Plugin/PluginHostSupervisor.swift",
         "Lurosd/Session/Files/FileScopes.swift",
     ):
-        text = text.replace("/Applications/Luros.app/", "/Applications/LurosDev.app/")
+        text = text.replace("/Applications/ApelinTest.app/", "/Applications/ApelinTest.app/")
     elif norm == "Lurosd/Proxy/Proxy.swift":
         text = text.replace(
-            '"com.fluoxetine.lurosd"',
-            '"com.fluoxetine.lurosd.dev"',
+            '"com.xyzl.idetest.daemon"',
+            '"com.xyzl.idetest.daemon.dev"',
         )
     elif norm in (
         "Packages/LurosKit/Sources/LurosEnvironment/Android/AndroidEnvironmentService.swift",
         "Packages/LurosKit/Sources/LurosBuild/Pipeline/AndroidGradleBuild.swift",
     ):
         text = text.replace(
-            "/Applications/Luros.app/Frameworks/libwx_jit.dylib",
-            "/Applications/LurosDev.app/Frameworks/libwx_jit.dylib",
+            "/Applications/ApelinTest.app/Frameworks/libwx_jit.dylib",
+            "/Applications/ApelinTest.app/Frameworks/libwx_jit.dylib",
         )
         text = text.replace(
-            "/Applications/Luros.app/libwx_jit.dylib",
-            "/Applications/LurosDev.app/libwx_jit.dylib",
+            "/Applications/ApelinTest.app/libwx_jit.dylib",
+            "/Applications/ApelinTest.app/libwx_jit.dylib",
         )
     elif norm == "Luros/DaemonClient.swift":
         text = text.replace(
-            '"com.fluoxetine.luros.client"',
-            '"com.fluoxetine.luros.dev.client"',
+            '"com.xyzl.idetest.client"',
+            '"com.xyzl.idetest.dev.client"',
         )
     return text
 

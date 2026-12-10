@@ -30,7 +30,7 @@ extension BuiltInSkills {
         description written from scratch lacks them: it does not build, and
         no toolchain or SDK can be bound to it. Never rewrite a workspace
         (`"kind": "workspace"`) as one: it builds with a script of its own
-        (the luros-external-build skill).
+        (the apelintest-external-build skill).
 
         ## What it builds
         - `kind`: `tweak` (a `dylib` product and `package.tweakFilter`),
@@ -181,10 +181,10 @@ extension BuiltInSkills {
         - `extensionSupport`: `[{extension, component}]`, the headers, link
           stubs and rpaths an installed development extension provides, the
           build picking each bootstrap's own. A tweak hooking with substrate
-          has `{"extension": "com.fluoxetine.luros.dev.tweak", "component":
+          has `{"extension": "com.xyzl.idetest.dev.tweak", "component":
           "substrate"}`, `libraries: ["substrate"]` and depends on
           `mobilesubstrate`; a preference bundle has
-          `{"extension": "com.fluoxetine.luros.dev.preferences", "component":
+          `{"extension": "com.xyzl.idetest.dev.preferences", "component":
           "preferences"}`, `frameworks` with `Preferences`, and depends on
           `preferenceloader`.
 
@@ -337,7 +337,7 @@ extension BuiltInSkills {
           maps them for rootless and roothide. Never write `/var/jb` or a
           jbroot path. `mode` is `0644` or `0755`; `substitutePrefix: true`
           fills `@PREFIX@` and `@ROOTFS@` in a file, such as a launch daemon
-          plist (the luros-bootstrap-paths skill).
+          plist (the apelintest-bootstrap-paths skill).
         - `tweakFilter` (tweak only): `{dylib: <product id>, bundles?,
           executables?, classes?}`. The packager writes the filter plist
           beside the dylib, which must be laid out under
@@ -349,7 +349,7 @@ extension BuiltInSkills {
           a project file. Only `@PREFIX@` and `@ROOTFS@` are substituted;
           `sh -n` must pass. They run as root and the install card shows
           them in full: add one only when the task needs it, written as the
-          luros-packaging-and-install skill says.
+          apelintest-packaging-and-install skill says.
 
         ## What the build defines
         On every C and Objective-C compile: `LUROS_BUILD_ID`,
@@ -378,7 +378,7 @@ extension BuiltInSkills {
           "id": "tweak", "type": "dylib", "name": "MyTweak",
           "sources": ["Sources/*.m"], "objcARC": true,
           "frameworks": ["Foundation", "UIKit"], "libraries": ["substrate"],
-          "extensionSupport": [{"extension": "com.fluoxetine.luros.dev.tweak", "component": "substrate"}]
+          "extensionSupport": [{"extension": "com.xyzl.idetest.dev.tweak", "component": "substrate"}]
         }],
         "build": {"steps": [
           {"type": "compile", "product": "tweak"}, {"type": "link", "product": "tweak"},

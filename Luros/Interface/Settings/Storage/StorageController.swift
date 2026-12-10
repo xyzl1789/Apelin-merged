@@ -3,7 +3,7 @@ import LurosProtocol
 import SPIndicator
 import UIKit
 
-/// Settings ▸ Storage: what Luros keeps on the device, measured only while
+/// Settings ▸ Storage: what Apelin keeps on the device, measured only while
 /// this page is open and one area at a time, so a figure appears as soon as
 /// its own walk ends and nothing waits on the largest folder.
 ///
@@ -140,7 +140,7 @@ final class StorageController: TableController {
             """)
         case .purgeable:
             String(localized: """
-            Luros empties these folders itself. A build folder written in the last hour is left alone, in \
+            Apelin empties these folders itself. A build folder written in the last hour is left alone, in \
             case a build is still using it.
             """)
         }

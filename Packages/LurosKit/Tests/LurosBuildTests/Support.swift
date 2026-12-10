@@ -15,7 +15,7 @@ enum Repository {
     static let extensions = root.appendingPathComponent("Extensions/Development")
 }
 
-func scratchDirectory(_ label: String = "luros-i3-build") throws -> URL {
+func scratchDirectory(_ label: String = "apelintest-i3-build") throws -> URL {
     let url = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
         .appendingPathComponent("\(label).\(UUID().uuidString.prefix(8))", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -93,6 +93,6 @@ final class Collector: BuildReporter, @unchecked Sendable {
 /// A home with the data folder made, as the package's postinst makes it.
 func makeHome(in scratch: URL) throws -> (home: URL, store: ProjectStore) {
     let home = scratch.appendingPathComponent("home")
-    try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents/com.fluoxetine.luros"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents/com.xyzl.idetest"), withIntermediateDirectories: true)
     return (home, ProjectStore(dataFolder: DataFolder(home: home.path)))
 }

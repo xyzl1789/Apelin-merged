@@ -16,7 +16,7 @@ final class ObfuscationTests: XCTestCase {
           "projectID": "00000000-0000-4000-8000-00000000b0b1",
           "kind": "cli",
           "template": {
-            "extensionID": "com.fluoxetine.luros.dev.cli",
+            "extensionID": "com.xyzl.idetest.dev.cli",
             "templateID": "c",
             "version": "0.1.2",
             "digest": "sha256:\(String(repeating: "a", count: 64))"
@@ -112,7 +112,7 @@ final class ObfuscationTests: XCTestCase {
     /// Turning a member on is a description edit, so the build digest moves;
     /// the packaging digest does not.
     func testTurningObfuscationOnMovesTheBuildDigestOnly() throws {
-        let root = try scratchDirectory("luros-obfuscation")
+        let root = try scratchDirectory("apelintest-obfuscation")
         defer { try? FileManager.default.removeItem(at: root) }
         try Data("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict/></plist>".utf8)
             .write(to: root.appendingPathComponent("Tool.entitlements"))
@@ -127,7 +127,7 @@ final class ObfuscationTests: XCTestCase {
               "projectID": "00000000-0000-4000-8000-00000000b0b2",
               "kind": "cli",
               "template": {
-                "extensionID": "com.fluoxetine.luros.dev.cli",
+                "extensionID": "com.xyzl.idetest.dev.cli",
                 "templateID": "c",
                 "version": "0.1.2",
                 "digest": "sha256:\(String(repeating: "a", count: 64))"
@@ -185,14 +185,14 @@ final class ObfuscationTests: XCTestCase {
     }
 
     func testQuickSwitchWritesPresetAndPreservesAdvancedMembers() throws {
-        let home = try scratchDirectory("luros-obf-metadata")
+        let home = try scratchDirectory("apelintest-obf-metadata")
         defer { try? FileManager.default.removeItem(at: home) }
         let folder = DataFolder(home: home.path)
         try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: folder)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "Protected",
             values: [:],
             catalog: catalog,
@@ -248,7 +248,7 @@ final class ObfuscationTests: XCTestCase {
     }
 
     func testQuickSwitchSelectsObjCAndSwiftFeaturesPerProject() throws {
-        let home = try scratchDirectory("luros-obf-langs")
+        let home = try scratchDirectory("apelintest-obf-langs")
         defer { try? FileManager.default.removeItem(at: home) }
         let folder = DataFolder(home: home.path)
         try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
@@ -256,7 +256,7 @@ final class ObfuscationTests: XCTestCase {
         let catalog = ExtensionCatalog(directory: Repository.extensions)
 
         let tweak = try store.create(
-            templateID: "com.fluoxetine.luros.dev.tweak/objc-hook",
+            templateID: "com.xyzl.idetest.dev.tweak/objc-hook",
             name: "HookTweak",
             values: [:],
             catalog: catalog,
@@ -277,7 +277,7 @@ final class ObfuscationTests: XCTestCase {
         XCTAssertNil(tweakObf["cxxObfusheader"])
 
         let swiftApp = try store.create(
-            templateID: "com.fluoxetine.luros.dev.app/uikit-swift",
+            templateID: "com.xyzl.idetest.dev.app/uikit-swift",
             name: "SwiftApp",
             values: [:],
             catalog: catalog,
@@ -300,14 +300,14 @@ final class ObfuscationTests: XCTestCase {
     /// The options page moves one switch at a time: the member it names is
     /// written or removed, and everything else stays as it was.
     func testOptionListWritesOneMemberAtATime() throws {
-        let home = try scratchDirectory("luros-obf-members")
+        let home = try scratchDirectory("apelintest-obf-members")
         defer { try? FileManager.default.removeItem(at: home) }
         let folder = DataFolder(home: home.path)
         try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
         let store = ProjectStore(dataFolder: folder)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "Switches",
             values: [:],
             catalog: catalog,

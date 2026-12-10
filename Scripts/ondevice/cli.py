@@ -13,7 +13,7 @@ from .manifests import build_graph
 from .packager import ALL_WORKERS, assemble_deb, deploy_inplace, install_deb
 from .vendor import report_status, sync_packages
 
-ALL_PRODUCTS = ("lurosd", *ALL_WORKERS, "Luros")
+ALL_PRODUCTS = ("apelintestd", *ALL_WORKERS, "Luros")
 
 
 def cmd_graph(args: argparse.Namespace) -> int:
@@ -58,7 +58,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         else:
             products = args.products or list(ALL_PRODUCTS)
             if args.skip_agent:
-                products = [p for p in products if p != "luros-agent"]
+                products = [p for p in products if p != "apelintest-agent"]
             for p in products:
                 print(f"\n=== Building product: {p} ({env.flavor}/{env.config}) ===", flush=True)
                 engine.link_product(p)
@@ -81,7 +81,7 @@ def cmd_package(args: argparse.Namespace) -> int:
 
     products = list(ALL_PRODUCTS)
     if args.skip_agent:
-        products = [p for p in products if p != "luros-agent"]
+        products = [p for p in products if p != "apelintest-agent"]
 
     t0 = time.monotonic()
     built = {}
@@ -120,7 +120,7 @@ def cmd_deploy(args: argparse.Namespace) -> int:
 
     products = list(args.products) if args.products else list(ALL_PRODUCTS)
     if args.skip_agent:
-        products = [p for p in products if p != "luros-agent"]
+        products = [p for p in products if p != "apelintest-agent"]
 
     t0 = time.monotonic()
     built = {}

@@ -16,9 +16,9 @@ import KWWKAI
 /// than one ID or version, a version no tag can carry, a project with no
 /// commit, no repository named and none on github.com to default to, and
 /// no GitHub sign-in. Whether the commit is on the repository takes a
-/// fetch, which luros-environment makes before anything goes out. The card
+/// fetch, which apelintest-environment makes before anything goes out. The card
 /// then names the repository, the tag, the commit and each package with
-/// the digest its build recorded, and luros-environment releases nothing
+/// the digest its build recorded, and apelintest-environment releases nothing
 /// unless every file still has it and the commit is on the repository.
 public enum PackageRelease {
     static let buildIDsKey = "build_ids"

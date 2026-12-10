@@ -653,12 +653,12 @@ class BuildEngine:
         mod_path = self.modules_dir / f"{spec.name}.swiftmodule"
         use_mt = len(staged_paths) > 1 and self.env.jobs > 1
         # Use native per-file `-incremental` compilation for large first-party executables
-        # (Luros, lurosd) or in debug builds, so editing 1 Swift file rebuilds only that file
+        # (Luros, apelintestd) or in debug builds, so editing 1 Swift file rebuilds only that file
         # in seconds instead of whole-module recompiling hundreds of files.
         use_incremental = (
             use_mt
             and not spec.is_vendored
-            and (self.env.config == "debug" or spec.name in ("Luros", "lurosd"))
+            and (self.env.config == "debug" or spec.name in ("Luros", "apelintestd"))
         )
         mt_obj_dir = self.objects_dir / (f"inc_{spec.name}" if use_incremental else f"swift_{spec.name}")
 

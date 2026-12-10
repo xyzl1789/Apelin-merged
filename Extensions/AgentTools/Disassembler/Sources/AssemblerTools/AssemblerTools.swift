@@ -1,5 +1,5 @@
 // The assembler extension links Keystone, which is GPL-2.0, and ships as
-// its own package for that reason. Nothing outside luros-assembler links
+// its own package for that reason. Nothing outside apelintest-assembler links
 // this module.
 
 import LurosToolExtension
@@ -8,7 +8,7 @@ import Keystone
 
 /// The assembler extension's one tool: `assemble`.
 public enum AssemblerTools {
-    static let id = "com.fluoxetine.luros.agent-tools.assembler"
+    static let id = "com.xyzl.idetest.agent-tools.assembler"
     /// The package version. Packaging/assembler/manifest.json says the same,
     /// and a test holds the two together.
     static let version = "1.0.0"

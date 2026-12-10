@@ -2,7 +2,7 @@ import LurosProtocol
 import Darwin
 import Foundation
 
-/// The proxy's end of the session host: `lurosd-session`, the same
+/// The proxy's end of the session host: `apelintestd-session`, the same
 /// executable started in session mode with a socketpair as descriptor 3.
 /// It is a child launchd never sized, so what must outlive the app with
 /// unbounded memory lives there, not in the launchd job. It is started on
@@ -66,7 +66,7 @@ final class SessionLink: @unchecked Sendable {
                 guard let self else { return }
                 // A host that went away with work (killed, crashed) left task
                 // records to resume: start the next one past the restart
-                // throttle. Its own report keeps lurosd up from there.
+                // throttle. Its own report keeps apelintestd up from there.
                 queue.async {
                     let diedBusy = self.ledger.sessionBusy
                     self.ledger.sessionReported(busy: false)
@@ -78,13 +78,13 @@ final class SessionLink: @unchecked Sendable {
             channel.start()
             let pid = try spawnProcess(
                 path: executable,
-                arguments: ["lurosd-session", Self.sessionArgument],
+                arguments: ["apelintestd-session", Self.sessionArgument],
                 environment: ["DISABLE_TWEAKS=1", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"],
                 channel: remote,
                 identity: nil,
             )
             reapWhenExited(pid, queue: queue) { status in
-                NSLog("lurosd: the session host exited (status %d)", status)
+                NSLog("apelintestd: the session host exited (status %d)", status)
             }
             self.channel = channel
             return channel

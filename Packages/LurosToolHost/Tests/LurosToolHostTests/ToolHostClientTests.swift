@@ -21,7 +21,7 @@ final class ToolHostClientTests: XCTestCase {
     func testGoodCall() async throws {
         let client = makeClient()
         let hello = try await client.start()
-        XCTAssertEqual(hello.peer.name, "com.fluoxetine.luros.agent-tools.fake")
+        XCTAssertEqual(hello.peer.name, "com.xyzl.idetest.agent-tools.fake")
         XCTAssertEqual(hello.protocolVersion, ToolProtocol.version)
         XCTAssertTrue(hello.tools.contains("echo"))
         XCTAssertEqual(hello.maxConcurrentCalls, 2, "the extension lowers the host's limit")
@@ -182,7 +182,7 @@ final class ToolHostClientTests: XCTestCase {
 
     func testManifestIsTheAuthorityOnTools() async throws {
         let echo = ToolDescriptor(name: "echo", description: "Echo.", parameters: ["type": "object"], risk: .readOnly)
-        let manifest = ToolManifest(id: "com.fluoxetine.luros.agent-tools.fake", name: "Fake", version: "1.0", license: "MIT",
+        let manifest = ToolManifest(id: "com.xyzl.idetest.agent-tools.fake", name: "Fake", version: "1.0", license: "MIT",
                                     executable: "fake", tools: [echo])
         let client = makeClient(manifest: manifest)
         try await client.start()
@@ -208,7 +208,7 @@ final class ToolHostClientTests: XCTestCase {
     func testAttachmentsTravelAsDescriptors() async throws {
         let client = makeClient()
         try await client.start()
-        let path = NSTemporaryDirectory() + "luros-tool-attachment-\(getpid())"
+        let path = NSTemporaryDirectory() + "apelintest-tool-attachment-\(getpid())"
         FileManager.default.createFile(atPath: path, contents: Data("hello".utf8))
         defer { unlink(path) }
         let attachment = try ToolOutgoingAttachment(path: path, argument: "file", mimeType: "text/plain")
@@ -228,7 +228,7 @@ final class ToolHostClientTests: XCTestCase {
     func testAnUnlinkedReadOnlyCopyTravelsBothWays() async throws {
         let client = makeClient()
         try await client.start()
-        let path = NSTemporaryDirectory() + "luros-tool-copy-\(getpid())"
+        let path = NSTemporaryDirectory() + "apelintest-tool-copy-\(getpid())"
         FileManager.default.createFile(atPath: path, contents: Data("abc\u{0}def".utf8))
         let descriptor = open(path, O_RDONLY | O_CLOEXEC)
         unlink(path)

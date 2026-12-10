@@ -204,7 +204,7 @@ public struct TransferService: Sendable {
         var id: String
         var createdBy: String
         /// A project's format; ignored for the other two kinds.
-        var variant: ProjectExportVariant = .luros
+        var variant: ProjectExportVariant = .apelintest
         var toolchain: ToolchainRecord?
         var sdk: SDKRecord?
         var project: ProjectLocator.Project?
@@ -218,7 +218,7 @@ public struct TransferService: Sendable {
             kind: request.kind,
             id: request.id,
             createdBy: createdBy,
-            variant: request.kind == .project ? request.variant ?? .luros : .luros,
+            variant: request.kind == .project ? request.variant ?? .apelintest : .apelintest,
         )
         switch request.kind {
         case .toolchain:

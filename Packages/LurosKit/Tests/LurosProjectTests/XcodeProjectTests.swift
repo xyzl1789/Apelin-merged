@@ -16,7 +16,7 @@ final class XcodeProjectTests: XCTestCase {
       "projectID": "3f1c2a44-0d6e-4c31-9a3d-2b1f0e8c7d55",
       "kind": "tweak",
       "template": {
-        "extensionID": "com.fluoxetine.luros.dev.tweak", "templateID": "objc-hook",
+        "extensionID": "com.xyzl.idetest.dev.tweak", "templateID": "objc-hook",
         "version": "0.1.1",
         "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
       },
@@ -32,11 +32,11 @@ final class XcodeProjectTests: XCTestCase {
         "id": "tweak", "type": "dylib", "name": "SmokeTweak",
         "sources": ["Sources/*.m"], "headerSearchPaths": ["Sources"], "objcARC": true,
         "frameworks": ["Foundation", "UIKit"], "libraries": ["substrate"],
-        "extensionSupport": [{ "extension": "com.fluoxetine.luros.dev.tweak", "component": "substrate" }]
+        "extensionSupport": [{ "extension": "com.xyzl.idetest.dev.tweak", "component": "substrate" }]
       }],
       "build": { "steps": [{ "type": "compile", "product": "tweak" }, { "type": "link", "product": "tweak" }] },
       "package": {
-        "id": "local.luros.smoke", "name": "Smoke", "version": "0.0.1", "description": "Smoke",
+        "id": "local.xyzl.smoke", "name": "Smoke", "version": "0.0.1", "description": "Smoke",
         "author": "Smoke", "section": "Tweaks",
         "layout": [{ "path": "/Library/MobileSubstrate/DynamicLibraries/SmokeTweak.dylib", "product": "tweak" }],
         "tweakFilter": { "dylib": "tweak", "bundles": ["com.apple.SpringBoard"] }
@@ -50,7 +50,7 @@ final class XcodeProjectTests: XCTestCase {
       "projectID": "3f1c2a44-0d6e-4c31-9a3d-2b1f0e8c7d56",
       "kind": "app",
       "template": {
-        "extensionID": "com.fluoxetine.luros.dev.app", "templateID": "uikit-swift",
+        "extensionID": "com.xyzl.idetest.dev.app", "templateID": "uikit-swift",
         "version": "0.1.1",
         "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
       },
@@ -70,7 +70,7 @@ final class XcodeProjectTests: XCTestCase {
       }],
       "build": { "steps": [{ "type": "compile", "product": "app" }, { "type": "link", "product": "app" }] },
       "package": {
-        "id": "local.luros.smoke", "name": "Smoke", "version": "0.0.1", "description": "Smoke",
+        "id": "local.xyzl.smoke", "name": "Smoke", "version": "0.0.1", "description": "Smoke",
         "author": "Smoke", "section": "Applications",
         "layout": [{ "path": "/Applications/SmokeApp.app", "product": "app" }]
       }
@@ -208,7 +208,7 @@ final class XcodeProjectTests: XCTestCase {
         let values = try XCTUnwrap(settings["buildSettings"] as? [String: Any])
         XCTAssertEqual(values["INFOPLIST_FILE"] as? String, "Resources/Info.plist")
         XCTAssertEqual(values["CODE_SIGN_ENTITLEMENTS"] as? String, "Packaging/App.entitlements")
-        XCTAssertEqual(values["PRODUCT_BUNDLE_IDENTIFIER"] as? String, "local.luros.smoke")
+        XCTAssertEqual(values["PRODUCT_BUNDLE_IDENTIFIER"] as? String, "local.xyzl.smoke")
 
         // Nothing is signed here: the device's package comes from Luros.
         let project = try XCTUnwrap(
@@ -268,13 +268,13 @@ final class XcodeProjectTests: XCTestCase {
         let scratch = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
         try FileManager.default.createDirectory(
-            at: scratch.appendingPathComponent("Documents/com.fluoxetine.luros"),
+            at: scratch.appendingPathComponent("Documents/com.xyzl.idetest"),
             withIntermediateDirectories: true,
         )
         let store = ProjectStore(dataFolder: DataFolder(home: scratch.path))
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.tweak/objc-hook",
+            templateID: "com.xyzl.idetest.dev.tweak/objc-hook",
             name: "Carried",
             values: [:],
             catalog: catalog,

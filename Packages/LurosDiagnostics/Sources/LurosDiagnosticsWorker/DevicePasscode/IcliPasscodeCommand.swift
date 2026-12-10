@@ -6,7 +6,7 @@ import Foundation
 /// reaches the keybag: the owner's rule is that a passcode is used only
 /// after this command has unlocked the device with it, so the test and
 /// every later unlock go through the same executable. It carries
-/// `com.apple.keystore.device`, which luros-diagnostics does not.
+/// `com.apple.keystore.device`, which apelintest-diagnostics does not.
 ///
 /// The passcode goes on standard input (`--passcode-stdin`), never in argv,
 /// the environment or a file. The executable must be a regular file root

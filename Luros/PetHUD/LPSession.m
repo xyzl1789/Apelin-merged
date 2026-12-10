@@ -14,9 +14,9 @@
 #import <sys/un.h>
 #import <unistd.h>
 
-static NSString *const LPAppPrefsDomain = @"com.fluoxetine.luros";
+static NSString *const LPAppPrefsDomain = @"com.xyzl.idetest";
 static NSString *const LPAvatarKey = @"petHUD.avatarID";
-static NSString *const LPAppearanceNotification = @"com.fluoxetine.luros/pet-appearance-changed";
+static NSString *const LPAppearanceNotification = @"com.xyzl.idetest/pet-appearance-changed";
 
 LPSettings LPDefaultSettings(void) {
     return (LPSettings){
@@ -160,7 +160,7 @@ void LPSaveAvatarID(NSString *avatarID) {
 }
 
 static NSString *ControlDirectory(void) {
-    return [NSString stringWithFormat:@"/tmp/com.fluoxetine.luros.%u", (unsigned)geteuid()];
+    return [NSString stringWithFormat:@"/tmp/com.xyzl.idetest.%u", (unsigned)geteuid()];
 }
 
 static int SecureDirectory(BOOL create) {
@@ -373,7 +373,7 @@ static BOOL Fail(NSError **error) {
     _ownsSocket = YES;
     if (listen(_fd, 8) < 0 || fcntl(_fd, F_SETFL, O_NONBLOCK) < 0) return Fail(error);
 
-    dispatch_queue_t queue = dispatch_queue_create("com.fluoxetine.luros.pethud.listener", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_t queue = dispatch_queue_create("com.xyzl.idetest.pethud.listener", DISPATCH_QUEUE_SERIAL);
     int server = _fd;
     _source = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, server, 0, queue);
     dispatch_source_set_event_handler(_source, ^{

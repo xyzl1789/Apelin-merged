@@ -5,10 +5,10 @@ import Foundation
 import LurosCore
 import LurosProtocol
 
-/// Standalone mobile plugin host daemon (`Luros --plugin-host`).
+/// Standalone mobile plugin host daemon (`Apelin --plugin-host`).
 ///
 /// Serves length-prefixed JSON-RPC 2.0 over a local Unix domain socket at
-/// `/tmp/com.fluoxetine.luros.<uid>/plugin-host.sock`, validating peer UID
+/// `/tmp/com.xyzl.idetest.<uid>/plugin-host.sock`, validating peer UID
 /// (`mobile` or `root`) on every accepted connection.
 final class PluginHostServer: @unchecked Sendable {
     private let engine: PluginRuntimeEngine
@@ -19,8 +19,8 @@ final class PluginHostServer: @unchecked Sendable {
     private let lockPath: String
     private var lockFD: Int32 = -1
     private var listenFD: Int32 = -1
-    private let acceptQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-host.accept")
-    private let clientQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-host.clients", attributes: .concurrent)
+    private let acceptQueue = DispatchQueue(label: "com.xyzl.idetest.plugin-host.accept")
+    private let clientQueue = DispatchQueue(label: "com.xyzl.idetest.plugin-host.clients", attributes: .concurrent)
     private var changedToken: Int32 = 0
 
     init(engine: PluginRuntimeEngine = .shared) {
@@ -35,11 +35,11 @@ final class PluginHostServer: @unchecked Sendable {
         signal(SIGPIPE, SIG_IGN)
 
         guard acquireSingleInstanceLock() else {
-            NSLog("Luros --plugin-host: another instance already holds %@", lockPath)
+            NSLog("Apelin --plugin-host: another instance already holds %@", lockPath)
             return
         }
         guard bindSocket() else {
-            NSLog("Luros --plugin-host: failed to bind %@", socketPath)
+            NSLog("Apelin --plugin-host: failed to bind %@", socketPath)
             return
         }
 
@@ -52,7 +52,7 @@ final class PluginHostServer: @unchecked Sendable {
         registerStateObserver()
         startAcceptLoop()
 
-        NSLog("Luros --plugin-host: listening on %@ (pid=%d)", socketPath, getpid())
+        NSLog("Apelin --plugin-host: listening on %@ (pid=%d)", socketPath, getpid())
         CFRunLoopRun()
         engine.shutdown()
     }

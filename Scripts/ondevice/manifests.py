@@ -712,12 +712,12 @@ def parse_xcodeproj_targets(pbxproj_path: Path) -> list[TargetSpec]:
 
     entitlements_map = {
         "Luros": ROOT / "Packaging" / "Luros.entitlements",
-        "lurosd": ROOT / "Packaging" / "Lurosd.entitlements",
-        "luros-environment": ROOT / "Packaging" / "Workers" / "luros-environment.entitlements",
-        "luros-build": ROOT / "Packaging" / "Workers" / "luros-build.entitlements",
-        "luros-agent": ROOT / "Packaging" / "Workers" / "luros-agent.entitlements",
-        "luros-diagnostics": ROOT / "Packaging" / "Workers" / "luros-diagnostics.entitlements",
-        "luros-log-reader": ROOT / "Packaging" / "Workers" / "luros-log-reader.entitlements",
+        "apelintestd": ROOT / "Packaging" / "Lurosd.entitlements",
+        "apelintest-environment": ROOT / "Packaging" / "Workers" / "apelintest-environment.entitlements",
+        "apelintest-build": ROOT / "Packaging" / "Workers" / "apelintest-build.entitlements",
+        "apelintest-agent": ROOT / "Packaging" / "Workers" / "apelintest-agent.entitlements",
+        "apelintest-diagnostics": ROOT / "Packaging" / "Workers" / "apelintest-diagnostics.entitlements",
+        "apelintest-log-reader": ROOT / "Packaging" / "Workers" / "apelintest-log-reader.entitlements",
     }
 
     native_targets: list[TargetSpec] = []
@@ -790,12 +790,12 @@ def parse_xcodeproj_targets(pbxproj_path: Path) -> list[TargetSpec]:
             product_name=prod_name,
             entitlements=entitlements_map.get(prod_name),
         )
-        # Shared/XPCShim + XPC overlay for Luros and lurosd
-        if prod_name in ("Luros", "lurosd"):
+        # Shared/XPCShim + XPC overlay for Luros and apelintestd
+        if prod_name in ("Luros", "apelintestd"):
             spec.deps.append("XPC")
             spec.swift_flags.extend(["-I", "Shared/XPCShim"])
             # Shared/AndroidRuntimeShim/wx_jit.c is a standalone DYLD_INSERT_LIBRARIES dylib,
-            # never compiled statically into Luros or lurosd.
+            # never compiled statically into Luros or apelintestd.
             if "AndroidRuntimeShim" not in spec.exclude:
                 spec.exclude.append("AndroidRuntimeShim")
         if prod_name == "Luros":
@@ -808,7 +808,7 @@ def parse_xcodeproj_targets(pbxproj_path: Path) -> list[TargetSpec]:
                 "ImageIO", "MobileCoreServices", "SystemConfiguration", "Network",
             ])
             spec.weak_frameworks.extend(["TipKit", "WidgetKit", "ActivityKit", "AppIntents"])
-        elif prod_name == "lurosd":
+        elif prod_name == "apelintestd":
             spec.frameworks.extend(["Foundation", "Security", "UserNotifications"])
         native_targets.append(spec)
 

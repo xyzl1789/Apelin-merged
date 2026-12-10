@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	luros-environment, started by lurosd's session host as mobile.
+	apelintest-environment, started by apelintestd's session host as mobile.
 	Downloads, unpacks and retargets the toolchain, checks SDKs and runs the
 	git service, all inside mobile's own folders.
 
 	keychain-access-groups: the git service's HTTPS credentials, one per
-	host (service com.fluoxetine.luros.git), in a group of their own that only
+	host (service com.xyzl.idetest.git), in a group of their own that only
 	this executable carries, this device only and never synchronised. The
 	app sets and lists them through gitCredentialSet and gitSettings, so the
 	item is written and read by the same signing identity, and no reply
 	carries the token.
 
-	Never `com.fluoxetine.luros.client` and never the Mach-lookup of
-	`com.fluoxetine.luros.service`: a worker reaches the session host only
+	Never `com.xyzl.idetest.client` and never the Mach-lookup of
+	`com.xyzl.idetest.service`: a worker reaches the session host only
 	through the socketpair it was spawned with, and the packager refuses
 	either key here. Add what the domain needs, with the reason, in this
 	file only.
@@ -26,7 +26,7 @@
 	<true/>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>com.fluoxetine.luros.git</string>
+		<string>com.xyzl.idetest.git</string>
 	</array>
 </dict>
 </plist>

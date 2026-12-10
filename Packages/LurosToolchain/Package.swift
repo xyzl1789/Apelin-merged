@@ -23,9 +23,9 @@ let package = Package(
     ],
     products: [
         .library(name: "LurosToolchain", targets: ["LurosToolchain"]),
-        .executable(name: "luros-toolchain-probe", targets: ["ToolchainProbe"]),
+        .executable(name: "apelintest-toolchain-probe", targets: ["ToolchainProbe"]),
     ],
-    // The one signer, luros-build's too (Irisin's, MIT). Only the
+    // The one signer, apelintest-build's too (Irisin's, MIT). Only the
     // CryptoKit-only LurosCodeSign links; LurosFormats' libarchive pin
     // resolves but is not linked into anything here.
     dependencies: [.package(path: "../LurosFormats")],

@@ -3,7 +3,7 @@ import LurosCore
 import QuartzCore
 import UIKit
 
-/// Pure-Swift VNC/RFB 3.8 client viewport for QEMU (`127.0.0.1:5900`) and
+/// Pure-Swift VNC/RFB 3.8 client viewport for QEMU (`127.0.0.1:5908`) and
 /// Kernarium VNC servers, streaming framebuffer updates into a `CGImage` layer
 /// and forwarding aspect-fit touch pointer & Android hardware key events.
 @MainActor
@@ -47,7 +47,7 @@ final class AndroidSurfaceViewportView: UIView {
 
     func startDisplay() {
         guard client == nil else { return }
-        let vnc = VNCClient(host: "127.0.0.1", port: 5900)
+        let vnc = VNCClient(host: "127.0.0.1", port: 5908)
         vnc.onFrame = { [weak self] data, width, height, fps in
             Task { @MainActor [weak self] in
                 self?.applyFrame(data: data, width: width, height: height, fps: fps)
@@ -153,7 +153,7 @@ private final class VNCClient: @unchecked Sendable {
 
     private let host: String
     private let port: UInt16
-    private let workerQueue = DispatchQueue(label: "com.fluoxetine.luros.vnc.rx", qos: .userInitiated)
+    private let workerQueue = DispatchQueue(label: "com.xyzl.idetest.vnc.rx", qos: .userInitiated)
     private let sendLock = NSLock()
     private let stateLock = NSLock()
 
@@ -215,7 +215,7 @@ private final class VNCClient: @unchecked Sendable {
 
     private func runLoop() {
         while !isStopped() {
-            onStatus?(String(localized: "Connecting to VM display (127.0.0.1:5900)…"))
+            onStatus?(String(localized: "Connecting to VM display (127.0.0.1:5908)…"))
             guard let fd = connectTCPLoopback(port: port) else {
                 usleep(500_000)
                 continue

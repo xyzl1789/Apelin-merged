@@ -19,11 +19,11 @@ Luros 是越狱 iPhone / iPad 上的 IDE，iOS 16 起，roothide 和 rootless �
 
 ## 这个仓库
 
-它 fork 自 [Apelin](https://github.com/owngoal-dev/Apelin)。包名、bundle ID、`lurosd` 守护进程和 `luros-project.json` 都换成了自己的，所以能跟 Apelin 装在同一台设备上，不会互相覆盖。0.3.4 之后，构建和发布走本仓库的 CI：打 tag 时发出去的就是那次 CI 跑出来的包，附 `SHA256SUMS`，发布时不重新编译一遍。
+它 fork 自 [Apelin](https://github.com/owngoal-dev/Apelin)。包名、bundle ID、`apelintestd` 守护进程和 `luros-project.json` 都换成了自己的，所以能跟 Apelin 装在同一台设备上，不会互相覆盖。0.3.4 之后，构建和发布走本仓库的 CI：打 tag 时发出去的就是那次 CI 跑出来的包，附 `SHA256SUMS`，发布时不重新编译一遍。
 
 跟上游比，这边做的改动：
 
-- 一个包就够。`icli`、`irisind`、`irisin-install`、四个开发扩展，还有汇编器和反汇编器，都在 `Luros.app` 里，不用先装 Irisin 和 icli。
+- 一个包就够。`icli`、`irisind`、`irisin-install`、四个开发扩展，还有汇编器和反汇编器，都在 `ApelinTest.app` 里，不用先装 Irisin 和 icli。
 - 自己的终端和文件浏览器。「打开终端」「浏览文件」直接用，不必先装 Fila 或 iGhostVT。
 - 新建项目时会在 `luros-project.json` 旁边写一份 Xcode 工程，拿到 Mac 上直接能打开。
 - 第三方工具页会读设备上已有的软件源，算出缺的那个工具需要装什么，再交给 irisind 装上。
@@ -39,7 +39,7 @@ Luros 是越狱 iPhone / iPad 上的 IDE，iOS 16 起，roothide 和 rootless �
 
 **Agent。** 它改代码、编译安装、读日志和崩溃报告、截图。模型服务商有 GitHub Copilot、Claude、ChatGPT Codex、DeepSeek、OpenCode、Antigravity、Trae、Raccoon、WorkBuddy，任意多个 OpenAI 兼容端点，或者直接填 API key。规划模式下它只读不写；Strict、Relaxed、Full 决定它自己能做多少事，root 命令一律要问过你。跑着的时候再发消息，可以排队，也可以在下一处输入边界插进去。一轮可以回溯、分叉、改消息、删回复，动手前都会先打 git 检查点。另外有技能、你自己装的工具扩展、记忆、通知、一个用手机跑对话的微信通道，以及一个可以用脚本无人值守测整条链路的后台控制台。
 
-**设备和 git。** 代码编辑器、滚回有编号也有上限的终端，以及把 SDK、工具链目录当作记录的文件夹浏览器。git 这边有分支、合并、tag、stash、squash、带租约的强制推送（先告诉你哪些提交会离开分支），还有「以远端为准」，丢掉的工作会先存到 `luros-backup/<时间>`。工具链（`.apetc`）、SDK（`.apesdk`）或项目（`.apeproj`）可以打成一个文件，在自己的设备之间搬，落地时按目标引导重新打包。界面有十三种语言。
+**设备和 git。** 代码编辑器、滚回有编号也有上限的终端，以及把 SDK、工具链目录当作记录的文件夹浏览器。git 这边有分支、合并、tag、stash、squash、带租约的强制推送（先告诉你哪些提交会离开分支），还有「以远端为准」，丢掉的工作会先存到 `apelintest-backup/<时间>`。工具链（`.apetc`）、SDK（`.apesdk`）或项目（`.apeproj`）可以打成一个文件，在自己的设备之间搬，落地时按目标引导重新打包。界面有十三种语言。
 
 ## 安装
 
@@ -47,8 +47,8 @@ Luros 是越狱 iPhone / iPad 上的 IDE，iOS 16 起，roothide 和 rootless �
 
 | 引导 | 包 |
 | --- | --- |
-| roothide | `com.fluoxetine.luros_<版本>_iphoneos-arm64e.deb` |
-| rootless（`/var/jb`） | `com.fluoxetine.luros_<版本>_iphoneos-arm64.deb` |
+| roothide | `com.xyzl.idetest_<版本>_iphoneos-arm64e.deb` |
+| rootless（`/var/jb`） | `com.xyzl.idetest_<版本>_iphoneos-arm64.deb` |
 
 iOS 或 iPadOS 16.0 起，A12 及以后的芯片。Irisin 和 icli 不必预先安装：装包用的守护进程、驱动设备的工具，Luros 自己带着。Swift 能跑到哪个系统、哪种 CPU，取决于工具链版本，见 [Compatibility](Documents/Compatibility.md)。
 
@@ -56,12 +56,12 @@ iOS 或 iPadOS 16.0 起，A12 及以后的芯片。Irisin 和 icli 不必预先�
 
 | 组件 | 提供 |
 | --- | --- |
-| `com.fluoxetine.luros.dev.app` | Objective-C 或 Swift 的 UIKit App |
-| `com.fluoxetine.luros.dev.tweak` | 插件（tweak） |
-| `com.fluoxetine.luros.dev.cli` | C 或 Objective-C 的命令行工具 |
-| `com.fluoxetine.luros.dev.preferences` | 设置面板 |
-| `com.fluoxetine.luros.agent-tools.disassembler` | agent 用的反汇编器（基于 Capstone） |
-| `com.fluoxetine.luros.agent-tools.assembler` | agent 用的汇编器（基于 Keystone，GPL-2.0，源码随每个发布附上） |
+| `com.xyzl.idetest.dev.app` | Objective-C 或 Swift 的 UIKit App |
+| `com.xyzl.idetest.dev.tweak` | 插件（tweak） |
+| `com.xyzl.idetest.dev.cli` | C 或 Objective-C 的命令行工具 |
+| `com.xyzl.idetest.dev.preferences` | 设置面板 |
+| `com.xyzl.idetest.agent-tools.disassembler` | agent 用的反汇编器（基于 Capstone） |
+| `com.xyzl.idetest.agent-tools.assembler` | agent 用的汇编器（基于 Keystone，GPL-2.0，源码随每个发布附上） |
 
 自己单独装了同名扩展包，会优先于内置副本；删掉某个扩展，Luros 照样能用。插件模板依赖一个注入框架，Luros 本身不依赖。
 

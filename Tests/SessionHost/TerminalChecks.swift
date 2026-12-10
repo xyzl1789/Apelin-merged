@@ -527,7 +527,7 @@ func terminalChecks(scratch: URL, scratchPath: String) async throws {
 
     do {
         let home = scratchPath + "/terminal-home"
-        let project = home + "/Documents/com.fluoxetine.luros/Projects/Hello"
+        let project = home + "/Documents/com.xyzl.idetest/Projects/Hello"
         let data = DataFolder(home: home)
         write(project + "/luros-project.json", #"{"projectID": "p-1"}"#)
         try FileManager.default.createDirectory(atPath: project + "/Sources/Deep", withIntermediateDirectories: true)

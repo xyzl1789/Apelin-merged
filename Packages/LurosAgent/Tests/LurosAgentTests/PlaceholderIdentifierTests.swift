@@ -4,7 +4,7 @@ import Foundation
 import KWWKAI
 import Testing
 
-/// A project kept the `local.luros.` identifiers Luros made up until
+/// A project kept the `local.xyzl.` identifiers Luros made up until
 /// release preparation, after a debug package was installed, and its
 /// package ID changed then. The moments a new project takes shape now say
 /// so in their result: an automatic rename, and a Debug build while nothing
@@ -18,21 +18,21 @@ struct PlaceholderIdentifierTests {
     <plist version="1.0">
     <dict>
     \t<key>CFBundleIdentifier</key>
-    \t<string>local.luros.banana</string>
+    \t<string>local.xyzl.banana</string>
     </dict>
     </plist>
     """
 
     /// A project of `kind` packaged as `packageID`, whose one product is an
     /// app for an app and a dylib otherwise.
-    private static func manifest(kind: String = "tweak", packageID: String = "local.luros.banana") -> String {
+    private static func manifest(kind: String = "tweak", packageID: String = "local.xyzl.banana") -> String {
         let type = kind == "app" ? "app" : "dylib"
         return #"{"schemaVersion":1,"projectID":"x","kind":"\#(kind)","products":[{"id":"main","type":"\#(type)","name":"Banana","sources":["Sources/*.m"],"infoPlist":"Resources/Info.plist"}],"package":{"id":"\#(packageID)","version":"0.0.1"}}"#
     }
 
     private static let installed = ListedInstallation(
         installationID: "11111111-1111-4111-8111-111111111111",
-        packageID: "local.luros.banana",
+        packageID: "local.xyzl.banana",
         version: "0.0.1",
         installedAt: Date(timeIntervalSince1970: 1_790_000_000),
         removable: true,
@@ -64,13 +64,13 @@ struct PlaceholderIdentifierTests {
 
         let renamed = try await run(harness, .projectRename, ["display_name": "Lock Screen Clock", "automatic": true])
         let hint = try #require(renamed["identifierHint"] as? String)
-        #expect(hint.hasPrefix("This project's package ID local.luros.banana and app bundle ID local.luros.banana are placeholders Luros made up: ask the user for permanent ones before the first install and keep them the same for debug and release builds"))
-        #expect(hint.contains("file_grep for local.luros."))
-        #expect(hint.contains("a new identifier makes another package: agree a migration with the user first, as the luros-packaging-and-install skill says."))
+        #expect(hint.hasPrefix("This project's package ID local.xyzl.banana and app bundle ID local.xyzl.banana are placeholders Luros made up: ask the user for permanent ones before the first install and keep them the same for debug and release builds"))
+        #expect(hint.contains("file_grep for local.xyzl."))
+        #expect(hint.contains("a new identifier makes another package: agree a migration with the user first, as the apelintest-packaging-and-install skill says."))
 
         try harness.home.write("luros-project.json", Self.manifest())
         let tweak = try await run(harness, .projectRename, ["display_name": "Clock", "automatic": true])
-        #expect((tweak["identifierHint"] as? String)?.hasPrefix("This project's package ID local.luros.banana is a placeholder Luros made up: ask the user for a permanent one before the first install and keep it the same") == true)
+        #expect((tweak["identifierHint"] as? String)?.hasPrefix("This project's package ID local.xyzl.banana is a placeholder Luros made up: ask the user for a permanent one before the first install and keep it the same") == true)
     }
 
     @Test
@@ -82,14 +82,14 @@ struct PlaceholderIdentifierTests {
         #expect(asked["identifierHint"] == nil, "only the name a new project's goal gives it")
 
         try harness.home.write("luros-project.json", Self.manifest(kind: "app", packageID: "com.example.clock"))
-        try harness.home.write("Resources/Info.plist", Self.infoPlist.replacingOccurrences(of: "local.luros.banana", with: "com.example.clock"))
+        try harness.home.write("Resources/Info.plist", Self.infoPlist.replacingOccurrences(of: "local.xyzl.banana", with: "com.example.clock"))
         let real = try await run(harness, .projectRename, ["display_name": "Clock", "automatic": true])
         #expect(real["identifierHint"] == nil)
 
         // An app whose bundle ID alone is still the placeholder names it alone.
         try harness.home.write("Resources/Info.plist", Self.infoPlist)
         let bundle = try await run(harness, .projectRename, ["display_name": "Clock", "automatic": true])
-        #expect((bundle["identifierHint"] as? String)?.hasPrefix("This project's app bundle ID local.luros.banana is a placeholder") == true)
+        #expect((bundle["identifierHint"] as? String)?.hasPrefix("This project's app bundle ID local.xyzl.banana is a placeholder") == true)
     }
 
     @Test
@@ -102,7 +102,7 @@ struct PlaceholderIdentifierTests {
         let built = try await run(harness, .projectBuild)
         #expect(built["succeeded"] as? Bool == true)
         let hint = try #require(built["identifierHint"] as? String)
-        #expect(hint == "This project's package ID local.luros.banana is a placeholder Luros made up, and nothing it built is installed now. Before installing, ask the user for a permanent one or whether to keep it, the same for debug and release builds: changed after an install, an identifier makes another package (luros-packaging-and-install skill).")
+        #expect(hint == "This project's package ID local.xyzl.banana is a placeholder Luros made up, and nothing it built is installed now. Before installing, ask the user for a permanent one or whether to keep it, the same for debug and release builds: changed after an install, an identifier makes another package (apelintest-packaging-and-install skill).")
         #expect(await harness.backend.installationQueries == [InstallationListToolRequest(projectID: harness.home.project.id)])
 
         let release = try await run(harness, .projectBuild, ["configuration": "release"])
@@ -132,7 +132,7 @@ struct PlaceholderIdentifierTests {
         #expect(await harness.backend.installationQueries.count == queries, "nothing to ask the host about")
 
         // A placeholder spelled as no package ID is not quoted.
-        try harness.home.write("luros-project.json", Self.manifest(packageID: "local.luros.Banana; rm -rf ~"))
+        try harness.home.write("luros-project.json", Self.manifest(packageID: "local.xyzl.Banana; rm -rf ~"))
         let odd = try await run(harness, .projectBuild)
         #expect(odd["identifierHint"] == nil)
     }
@@ -145,7 +145,7 @@ struct PlaceholderIdentifierTests {
         let working = try #require(prompt.range(of: "# Working")?.upperBound)
         let device = try #require(prompt.range(of: "# This device")?.lowerBound)
         let section = prompt[working ..< device]
-        #expect(section.contains("A new project's package ID and an app's bundle ID start as local.luros.… placeholders: ask the user for permanent ones before the project's first install, and keep them the same for debug and release builds."))
+        #expect(section.contains("A new project's package ID and an app's bundle ID start as local.xyzl.… placeholders: ask the user for permanent ones before the project's first install, and keep them the same for debug and release builds."))
         #expect(section.contains("Never change one on your own once its package is installed: a new identifier is another package, so agree a migration with the user first"))
 
         let skill = BuiltInSkills.packagingAndInstall.body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -163,7 +163,7 @@ struct PlaceholderIdentifierTests {
         defer { harness.home.remove() }
         try harness.home.write(
             "luros-project.json",
-            #"{"schemaVersion":1,"projectID":"x","kind":"workspace","buildSystem":"external","external":{"script":"luros/build.sh"},"package":{"id":"local.luros.banana"}}"#,
+            #"{"schemaVersion":1,"projectID":"x","kind":"workspace","buildSystem":"external","external":{"script":"apelintest/build.sh"},"package":{"id":"local.xyzl.banana"}}"#,
         )
         await harness.backend.setInstallations([])
         let built = try await run(harness, .projectBuild)
