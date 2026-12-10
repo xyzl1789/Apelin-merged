@@ -153,6 +153,11 @@ final class SettingsViewController: TableController {
     /// Whether the WeChat channel is on, as the background service has it.
     @objc private dynamic var channelSummary: String?
     private var loader: Task<Void, Never>?
+    /// 新版插件的启用数量，不读取旧插件记录或授权。
+    private var pluginSummary: String? {
+        let enabledCount = PluginStore.shared.installedPlugins().filter(\.enabled).count
+        return enabledCount > 0 ? enabledCount.formatted() : nil
+    }
 
     init() {
         super.init(style: .insetGrouped)
@@ -190,6 +195,7 @@ final class SettingsViewController: TableController {
         ).then { $0.accessibilityLabel = String(localized: "More") }
         updateRows()
         NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .apelinPluginUISlotsDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .apelinPluginsDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(updateRows), name: .checkInChanged, object: nil)
     }
 

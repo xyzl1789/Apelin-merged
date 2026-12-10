@@ -403,6 +403,8 @@ check:
 	fi
 	@python3 -I -B "$(APP_EXIT_TEST)"
 	@python3 -I -B "$(APP_EXIT_CHECK)" "$(ROOT_DIR)"
+	@# 即使跳过集中运行回归，也先拒绝旧UI类型残留和缺失的测试入口。
+	@python3 -I -B "$(ROOT_DIR)/Tests/PluginRuntime/test_ui_coexistence_contract.py"
 	@test ! -e "$(ROOT_DIR)/CLAUDE.md" || { echo "error: AGENTS.md is the only notes file; remove CLAUDE.md" >&2; exit 65; }
 	@"$(ACCESSIBILITY_CHECK)" "$(ROOT_DIR)/Apelin" "$(ROOT_DIR)/Shares"
 	@# Discipline: keys Xcode cannot see stay `extractionState: manual`, pruned

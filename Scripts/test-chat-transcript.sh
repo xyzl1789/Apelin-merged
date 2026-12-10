@@ -178,10 +178,8 @@ python3 -I -B "$root/Tests/PetHUDLifecycle/test_contract.py"
 python3 -I -B "$root/Tests/PetHUDLifecycle/test_task_semantics_contract.py"
 python3 -I -B "$root/Tests/PetHUDLifecycle/test_status_presentation.py"
 python3 -I -B "$root/Tests/PetHUDLifecycle/test_upstream_settings_ui.py"
-python3 -I -B "$root/Tests/LurosParity/test_plugin_settings_ui.py"
 python3 -I -B "$root/Tests/LurosParity/test_settings_catalog.py"
 python3 -I -B "$root/Tests/PetStore/test_settings_contract.py"
-python3 -I -B "$root/Tests/PluginManagementStore/test_protected_pages.py"
 xcrun --sdk macosx swiftc -swift-version 5 \
     "$root/Shared/Protocol/AppProcessRole.swift" \
     "$root/Shared/Protocol/PetHUDLifecycle.swift" \

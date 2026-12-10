@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
         Require([project isKindOfClass:NSDictionary.class] && !projectError, "Foundation 实际解析 OpenStep 工程");
         Require([project[@"objectVersion"] integerValue] == 77, "工程格式版本不变");
         NSDictionary *objects = project[@"objects"];
-        NSString *header = @"Apelin/PetHUD/ApelinPetHUD-Bridging-Header.h";
+        NSString *header = @"Apelin/Application/Apelin-Bridging-Header.h";
         for (NSString *config in @[@"AA0000000000000000000061", @"AA0000000000000000000062"]) {
             Require([objects[config][@"buildSettings"][@"SWIFT_OBJC_BRIDGING_HEADER"] isEqualToString:header], "应用两种配置均包含 HUD 桥");
         }

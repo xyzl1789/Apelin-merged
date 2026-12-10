@@ -3,8 +3,7 @@ import Then
 import UIKit
 
 /// The sidebar, laid out as aimini's drawer is: three pages side by side —
-/// Workspaces, Sessions, Files — above one group at the foot that opens
-/// Settings.
+/// 工作区、会话、文件三页位于底部的插件和设置入口上方。
 ///
 /// It owns what all three read: the projects in `Projects/`, the one open,
 /// and the conversations' runtime. A page is a child controller that reads
@@ -100,7 +99,6 @@ final class SidebarController: UIViewController {
     /// Where a page is put; the other two stay loaded behind it, keeping
     /// their scroll position and what is expanded.
     private let content = UIView()
-    private let pluginSidebar = PluginUIStripView(surface: "sidebar")
     private lazy var pluginsRow = SidebarFooterRow(
         symbol: "cube.transparent",
         title: String(localized: "Plugins"),
@@ -137,11 +135,6 @@ final class SidebarController: UIViewController {
         view.addSubview(content)
         view.addSubview(settingsRow)
         view.addSubview(pluginsRow)
-        view.addSubview(pluginSidebar)
-        pluginSidebar.onHeightChanged = { [weak self] in
-            guard let self else { return }
-            self.pluginSidebar.snp.updateConstraints { x in x.height.equalTo(self.pluginSidebar.preferredHeight) }
-        }
 
         tabs.snp.makeConstraints { x in
             x.top.equalTo(view.safeAreaLayoutGuide).offset(10)
@@ -156,15 +149,10 @@ final class SidebarController: UIViewController {
             x.leading.trailing.equalTo(view).inset(16)
             x.bottom.equalTo(settingsRow.snp.top).offset(-8)
         }
-        pluginSidebar.snp.makeConstraints { x in
-            x.leading.trailing.equalTo(view).inset(16)
-            x.bottom.equalTo(pluginsRow.snp.top)
-            x.height.equalTo(pluginSidebar.preferredHeight)
-        }
         content.snp.makeConstraints { x in
             x.top.equalTo(tabs.snp.bottom).offset(12)
             x.leading.trailing.equalTo(view)
-            x.bottom.equalTo(pluginSidebar.snp.top).offset(-10)
+            x.bottom.equalTo(pluginsRow.snp.top).offset(-10)
         }
 
         workspacesPage.onPick = { [weak self] summary in
