@@ -3,9 +3,9 @@ import LurosProtocol
 import Foundation
 
 /// The app's binding of `LurosService`, the one surface the console, the UI
-/// and (from luros-agent, over its channel) the agent's tools call. The
+/// and (from apelintest-agent, over its channel) the agent's tools call. The
 /// methods are in Packages/LurosKit/Sources/LurosProtocol/Operations; this
-/// only says how the app reaches lurosd.
+/// only says how the app reaches apelintestd.
 extension LurosService {
     /// The account list read against the models this device keeps, so a custom
     /// endpoint's model is named and measured like one of the provider's own.
@@ -16,12 +16,12 @@ extension LurosService {
 }
 
 extension LurosService {
-    /// Through lurosd over XPC.
+    /// Through apelintestd over XPC.
     static let app = LurosService(transport: DaemonClient.shared)
 }
 
 extension DataFolder {
-    /// `~/Documents/com.fluoxetine.luros` as the package made it and the workers
+    /// `~/Documents/com.xyzl.idetest` as the package made it and the workers
     /// keep it: in mobile's home as the session host reckons it, off the
     /// bundle's own path (`RoothideRoot.mobileHome`). Never in
     /// `NSHomeDirectory()`: on roothide that is the system's `/var/mobile`,

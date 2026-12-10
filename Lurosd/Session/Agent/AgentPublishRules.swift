@@ -15,7 +15,7 @@ import Foundation
 /// files and digests, in order (`detail.packagePublish` {repository,
 /// sourceURL?, packages: [{buildID, packageID, version, architecture,
 /// bootstrap, file, digest}]}), once, never for the session; Relaxed and
-/// Full publish as they push. luros-environment holds each file to its
+/// Full publish as they push. apelintest-environment holds each file to its
 /// digest again as it copies it, and refuses another linked repository.
 enum AgentPublishRules {
     static let detailKey = "packagePublish"

@@ -1,6 +1,6 @@
-# Corresponding source: com.fluoxetine.luros.agent-tools.assembler @VERSION@
+# Corresponding source: com.xyzl.idetest.agent-tools.assembler @VERSION@
 
-The `luros-assembler` executable in this package contains Keystone, which
+The `apelintest-assembler` executable in this package contains Keystone, which
 is licensed under the GNU General Public License version 2 only (`COPYING`
 beside this file; LLVM-derived parts also under `LLVM-LICENSE.TXT`). You may
 copy, modify and redistribute it under that license. Luros's own code in it

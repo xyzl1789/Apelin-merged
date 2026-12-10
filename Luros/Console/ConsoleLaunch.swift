@@ -4,7 +4,7 @@ import LurosProtocol
 import UIKit
 
 extension ConsoleRunner {
-    /// The app's console: lurosd through `DaemonClient`, mobile's data
+    /// The app's console: apelintestd through `DaemonClient`, mobile's data
     /// folder, the unified log. The runner itself is LurosConsole's, tested
     /// on the Mac by `make harness`.
     static let shared = ConsoleRunner(service: .app, folder: .app, log: UnifiedLogSink())

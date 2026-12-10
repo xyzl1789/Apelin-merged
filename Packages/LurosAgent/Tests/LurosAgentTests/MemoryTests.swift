@@ -230,7 +230,7 @@ struct MemoryTests {
         snapshot = try store.save(old, revision: snapshot.revision)
         let backend = MockBackend()
         await backend.setListedProjects(ProjectListToolResponse(projects: [
-            ListedProject(folder: "Hello", projectID: home.project.id, displayName: "Clock", buildSystem: "luros", isThisProject: true),
+            ListedProject(folder: "Hello", projectID: home.project.id, displayName: "Clock", buildSystem: "apelintest", isThisProject: true),
             ListedProject(folder: "Weather", projectID: Self.weather.id, displayName: "Rain Radar", buildSystem: "external", isThisProject: false),
         ], truncated: false))
         let runner = try Self.runner(home, store, backend)

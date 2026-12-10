@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	luros-log-reader, started by lurosd's session host as root, and only
-	when luros-diagnostics cannot read the live log as mobile.
+	apelintest-log-reader, started by apelintestd's session host as root, and only
+	when apelintest-diagnostics cannot read the live log as mobile.
 	Reads the live unified log over a filter the session host checked.
 	System libraries only.
 
@@ -10,8 +10,8 @@
 	(Packages/LurosDiagnostics/README.md, "Root log read"; unverified on
 	iOS). Nothing else — no UI, IOKit, task-port or storage key.
 
-	Never `com.fluoxetine.luros.client` and never the Mach-lookup of
-	`com.fluoxetine.luros.service`: a worker reaches the session host only
+	Never `com.xyzl.idetest.client` and never the Mach-lookup of
+	`com.xyzl.idetest.service`: a worker reaches the session host only
 	through the socketpair it was spawned with, and the packager refuses
 	either key here. Add what the domain needs, with the reason, in this
 	file only.

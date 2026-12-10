@@ -2,7 +2,7 @@ import Foundation
 import LurosProtocol
 
 extension Notification.Name {
-    static let accountNamesChanged = Notification.Name("com.fluoxetine.luros.accountNamesChanged")
+    static let accountNamesChanged = Notification.Name("com.xyzl.idetest.accountNamesChanged")
 }
 
 /// User-assigned display names for individual provider accounts, stored locally

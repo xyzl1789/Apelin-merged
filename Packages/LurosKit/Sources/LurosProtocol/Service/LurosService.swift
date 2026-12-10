@@ -2,7 +2,7 @@ import LurosCore
 import Foundation
 
 /// Carries one request and its reply. The app's is `DaemonClient` (XPC to
-/// lurosd); a worker's is `ChannelTransport` (its socketpair to the session
+/// apelintestd); a worker's is `ChannelTransport` (its socketpair to the session
 /// host). Descriptors go out beside the request and come back beside the
 /// reply, in the order their `DescriptorSlot`s name.
 public protocol LurosTransport: Sendable {

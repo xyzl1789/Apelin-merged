@@ -11,9 +11,9 @@
 # corresponding-source archive is built from there.
 #
 # Layout, under the install prefix (empty for roothide, /var/jb rootless):
-#   usr/libexec/luros/agent-tools/<executable>
-#   usr/share/luros/agent-tools/<id>/manifest.json
-#   usr/share/luros/agent-tools/<id>/licenses/...
+#   usr/libexec/apelintest/agent-tools/<executable>
+#   usr/share/apelintest/agent-tools/<id>/manifest.json
+#   usr/share/apelintest/agent-tools/<id>/licenses/...
 
 set -Eeuo pipefail
 
@@ -64,9 +64,9 @@ print(len(value) if isinstance(value, list) else value)' "$@"
 package_id="$(json "$manifest" id)"
 version="$(json "$manifest" version)"
 executable_path="$(json "$manifest" executable)"
-[[ "$package_id" =~ ^com\.fluoxetine\.luros\.agent-tools\.[a-z0-9-]+$ ]] || { echo "error: unexpected package id $package_id" >&2; exit 65; }
+[[ "$package_id" =~ ^com\.xyzl\.idetest\.agent-tools\.[a-z0-9-]+$ ]] || { echo "error: unexpected package id $package_id" >&2; exit 65; }
 [[ "$version" =~ ^[0-9A-Za-z.+~-]+$ ]] || { echo "error: invalid version $version" >&2; exit 65; }
-[[ "$executable_path" == "usr/libexec/luros/agent-tools/$(basename "$executable")" ]] || {
+[[ "$executable_path" == "usr/libexec/apelintest/agent-tools/$(basename "$executable")" ]] || {
     echo "error: the manifest launches $executable_path, not $(basename "$executable")" >&2
     exit 65
 }
@@ -96,15 +96,15 @@ fi
 mkdir -p "$output_directory"
 output_directory="$(cd "$output_directory" && pwd -P)"
 output_deb="$output_directory/${package_id}_${version}_${architecture}.deb"
-staging="$(mktemp -d "${TMPDIR:-/tmp}/luros-agent-tool.XXXXXX")"
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/luros-agent-tool-scratch.XXXXXX")"
+staging="$(mktemp -d "${TMPDIR:-/tmp}/apelintest-agent-tool.XXXXXX")"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/apelintest-agent-tool-scratch.XXXXXX")"
 temporary_deb="$output_directory/.$(basename "$output_deb").tmp.$$"
 trap 'rm -rf -- "${staging:?}" "${scratch:?}"; rm -f "$temporary_deb"' EXIT
 chmod 0755 "$staging"
 
 root="$staging$install_prefix"
 installed_executable="$root/$executable_path"
-data_directory="$root/usr/share/luros/agent-tools/$package_id"
+data_directory="$root/usr/share/apelintest/agent-tools/$package_id"
 mkdir -p "$staging/DEBIAN" "$(dirname "$installed_executable")" "$data_directory/licenses"
 /usr/bin/ditto "$executable" "$installed_executable"
 cp "$manifest" "$data_directory/manifest.json"
@@ -211,7 +211,7 @@ if [[ -f "$entitlements" ]]; then
             exit 65
         }
     done
-    for key in com.fluoxetine.luros.client com.apple.private.security.storage.AppDataContainers \
+    for key in com.xyzl.idetest.client com.apple.private.security.storage.AppDataContainers \
         com.apple.security.get-task-allow task_for_pid-allow; do
         [[ -z "$(/usr/libexec/PlistBuddy -c "Print :$key" "$signed_entitlements" 2>/dev/null || true)" ]] || {
             echo "error: an agent tool must not carry $key" >&2
@@ -252,9 +252,9 @@ grep -F ".$install_prefix/$executable_path" <<<"$contents" | grep -q '^-rwxr-xr-
     echo "error: the executable is not root-owned 0755 in the package" >&2
     exit 65
 }
-grep -F ".$install_prefix/usr/share/luros/agent-tools/$package_id/manifest.json" <<<"$contents" | grep -q '^-rw-r--r-- root/root'
+grep -F ".$install_prefix/usr/share/apelintest/agent-tools/$package_id/manifest.json" <<<"$contents" | grep -q '^-rw-r--r-- root/root'
 for ((index = 0; index < license_count; index++)); do
-    grep -qF ".$install_prefix/usr/share/luros/agent-tools/$package_id/${license_entries[index]}" <<<"$contents"
+    grep -qF ".$install_prefix/usr/share/apelintest/agent-tools/$package_id/${license_entries[index]}" <<<"$contents"
 done
 if awk '{print $1}' <<<"$contents" | grep -qE '^.{5}w|^.{8}w'; then
     echo "error: something in the package is group- or world-writable" >&2

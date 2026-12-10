@@ -128,11 +128,11 @@ struct IssueToolTests {
         let refused: [(JSONValue, String)] = [
             (["repository": "Irisin", "title": "Title", "body": "Body"], "owner/name"),
             (["repository": "https://github.com/Lakr233/Irisin", "title": "Title", "body": "Body"], "owner/name"),
-            (["repository": "owngoal-dev/luros", "title": "Title", "body": "Body"], "luros_feedback_send"),
+            (["repository": "owngoal-dev/apelintest", "title": "Title", "body": "Body"], "luros_feedback_send"),
             (["repository": "Lakr233/Irisin", "title": "", "body": "Body"], "title is empty"),
             (["repository": "Lakr233/Irisin", "title": "Two\nlines", "body": "Body"], "one line"),
             (["repository": "Lakr233/Irisin", "title": "Title", "body": "From 192.168.1.20"], "local network"),
-            (["repository": "Lakr233/Irisin", "title": "Title", "body": "Saved in /var/mobile/Documents/com.fluoxetine.luros/Projects/Secret"], "home or install path"),
+            (["repository": "Lakr233/Irisin", "title": "Title", "body": "Saved in /var/mobile/Documents/com.xyzl.idetest/Projects/Secret"], "home or install path"),
             (["repository": "Lakr233/Irisin", "title": "Title", "body": .string("token ghp_" + String(repeating: "A1b2", count: 9))], "token or key"),
             // what matched, and where, for the model that wrote it
             (["repository": "Lakr233/Irisin", "title": "Title", "body": "Built\nat 3ce304f3577122c6b022c07a44df263cedb36532"],

@@ -266,19 +266,19 @@ extension ObfuscationSupport {
         for item in chosen {
             counter += 1
             let k = counter
-            let bogusLabel = "luros.obf.\(k)"
+            let bogusLabel = "apelintest.obf.\(k)"
             let last = blocks[item.block].instructions.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })!
             let successor = item.target
             // Read-only volatile load with an always-false algebraic predicate
             // `(x * (x + 1)) & 1 != 0`: never folds, never mutates shared state
             // across threads, and never executes the bogus arm at run time.
             blocks[item.block].instructions[last] = """
-              %luros.opaque.\(k) = load volatile i32, ptr \(opaqueGlobalName), align 4
-              %luros.next.\(k) = add i32 %luros.opaque.\(k), 1
-              %luros.prod.\(k) = mul i32 %luros.opaque.\(k), %luros.next.\(k)
-              %luros.odd.\(k) = and i32 %luros.prod.\(k), 1
-              %luros.take.\(k) = icmp ne i32 %luros.odd.\(k), 0
-              br i1 %luros.take.\(k), label %\(bogusLabel), label %\(successor)
+              %apelintest.opaque.\(k) = load volatile i32, ptr \(opaqueGlobalName), align 4
+              %apelintest.next.\(k) = add i32 %apelintest.opaque.\(k), 1
+              %apelintest.prod.\(k) = mul i32 %apelintest.opaque.\(k), %apelintest.next.\(k)
+              %apelintest.odd.\(k) = and i32 %apelintest.prod.\(k), 1
+              %apelintest.take.\(k) = icmp ne i32 %apelintest.odd.\(k), 0
+              br i1 %apelintest.take.\(k), label %\(bogusLabel), label %\(successor)
             """
             if let label = blocks[item.block].label {
                 blocks[item.successor].instructions = duplicatingIncoming(
@@ -291,8 +291,8 @@ extension ObfuscationSupport {
                 labelLine: "\(bogusLabel):",
                 label: bogusLabel,
                 instructions: [
-                    "  %luros.junk.\(k) = load volatile i32, ptr \(opaqueGlobalName), align 4",
-                    "  %luros.junk2.\(k) = xor i32 %luros.junk.\(k), \(random.int(1 ... 0xFFFF))",
+                    "  %apelintest.junk.\(k) = load volatile i32, ptr \(opaqueGlobalName), align 4",
+                    "  %apelintest.junk2.\(k) = xor i32 %apelintest.junk.\(k), \(random.int(1 ... 0xFFFF))",
                     "  br label %\(successor)",
                 ]
             ))
@@ -416,7 +416,7 @@ extension ObfuscationSupport {
         counter: inout Int
     ) -> [String]? {
         let trimmed = stripComment(line.trimmingCharacters(in: .whitespaces))
-        guard !trimmed.isEmpty, !trimmed.hasPrefix("!"), !trimmed.hasPrefix("%luros."),
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("!"), !trimmed.hasPrefix("%apelintest."),
               let eq = trimmed.range(of: " = ")
         else { return nil }
         let resultName = String(trimmed[..<eq.lowerBound]).trimmingCharacters(in: .whitespaces)
@@ -447,7 +447,7 @@ extension ObfuscationSupport {
 
         func name(_ tag: String) -> String {
             counter += 1
-            return "%luros.\(tag).\(counter)"
+            return "%apelintest.\(tag).\(counter)"
         }
 
         switch op {

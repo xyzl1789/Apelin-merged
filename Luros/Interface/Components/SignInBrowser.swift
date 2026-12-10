@@ -22,7 +22,7 @@ final class SignInBrowser: NSObject {
     @objc dynamic func open(_ page: URL) {
         close()
         var session: ASWebAuthenticationSession?
-        session = ASWebAuthenticationSession(url: page, callbackURLScheme: "luros-sign-in") { [weak self] _, _ in
+        session = ASWebAuthenticationSession(url: page, callbackURLScheme: "apelintest-sign-in") { [weak self] _, _ in
             // closed here on purpose, the session is already let go
             guard let self, let current = session, self.session === current else { return }
             self.session = nil

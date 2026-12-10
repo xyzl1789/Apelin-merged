@@ -1,7 +1,7 @@
 // The package repository a user publishes to: an APT source in a GitHub
 // repository of theirs, served by GitHub Pages and indexed there by the
 // workflow Luros's template brings (after owngoal-dev/owngoal-packages).
-// Served by luros-environment, which holds the github.com credential the
+// Served by apelintest-environment, which holds the github.com credential the
 // user signed in with and calls GitHub's API with it; the app's alone, but
 // for the packages an agent publishes to the linked repository
 // (`DistributionPublishRequest`) or as a GitHub Release of a project's
@@ -202,7 +202,7 @@ public struct DistributionPublishRequest: OperationRequest {
 /// version, as they were built, published as a GitHub Release of a
 /// repository the caller names, for a source that indexes each
 /// repository's newest stable Release rather than committed packages
-/// (owngoal-dev/owngoal-packages). Served by luros-environment with the
+/// (owngoal-dev/owngoal-packages). Served by apelintest-environment with the
 /// github.com sign-in; nothing is built again, so the packages are the
 /// device's own, with the dSYMs their builds kept.
 ///
@@ -390,7 +390,7 @@ public extension LurosError.Reason {
 /// Files feedback as a public issue on Luros's own repository
 /// (`FeedbackRules.repository`, never one the request names) with the
 /// github.com sign-in, the title and body checked by `FeedbackRules` first
-/// and a footer luros-environment writes added below the body. Not a task:
+/// and a footer apelintest-environment writes added below the body. Not a task:
 /// one request to GitHub. The app's, and an agent's as the host allows it
 /// (AgentFeedbackRules). Without a sign-in, `denied` with reason
 /// `authenticationRequired`.

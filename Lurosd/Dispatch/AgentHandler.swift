@@ -2,7 +2,7 @@ import LurosCore
 import LurosProtocol
 import Foundation
 
-/// Agent sessions: one luros-agent per session (instance = session ID).
+/// Agent sessions: one apelintest-agent per session (instance = session ID).
 /// The session is a task of kind `agent`; the worker emits its events. The
 /// host resolves the project, keeps each session's approval mode and the
 /// approvals the app gave, and re-decides `agentRunCode` itself — the agent's
@@ -169,7 +169,7 @@ enum AgentHandler: DomainHandler {
                                                       reason: "The conversation was deleted.",
                                                       expectedRevision: member.revision)
             } catch {
-                NSLog("lurosd-session: a deleted conversation's assignment could not be cancelled: %@",
+                NSLog("apelintestd-session: a deleted conversation's assignment could not be cancelled: %@",
                       error.localizedDescription)
             }
         }
@@ -519,7 +519,7 @@ enum AgentHandler: DomainHandler {
                                                             expectedRevision: member.revision)
                     }
                 } catch {
-                    NSLog("lurosd-session: failed start could not be recorded in the assignment ledger: %@", error.localizedDescription)
+                    NSLog("apelintestd-session: failed start could not be recorded in the assignment ledger: %@", error.localizedDescription)
                     return request.fail(LurosError(.unavailable,
                         "\(failureReason) Its assignment could not be marked failed: \(error.localizedDescription). Inspect the team account before retrying."))
                 }
@@ -731,7 +731,7 @@ enum AgentHandler: DomainHandler {
             await deliver(request, request.request, to: id, host: host, stopping: by)
         }
         guard let reply = taken else {
-            NSLog("lurosd-session: agent session %@ did not take a stop; ending its worker", id)
+            NSLog("apelintestd-session: agent session %@ did not take a stop; ending its worker", id)
             AgentRunCode.stop(session: id)
             await host.workers.end(.agent, instance: id)
             return (.success(request.requestID, Acknowledged()), [])

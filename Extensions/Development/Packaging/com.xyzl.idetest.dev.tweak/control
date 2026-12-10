@@ -1,4 +1,4 @@
-Package: com.fluoxetine.luros.dev.tweak
+Package: com.xyzl.idetest.dev.tweak
 Name: Luros Tweak Development
 Version: @VERSION@
 Architecture: @ARCHITECTURE@
@@ -14,5 +14,5 @@ Author: 1103945342 <1103945342@users.noreply.github.com>
 Section: Development
 Priority: optional
 Depends: @DEPENDS@
-Enhances: com.fluoxetine.luros
+Enhances: com.xyzl.idetest
 Installed-Size: @INSTALLED_SIZE@

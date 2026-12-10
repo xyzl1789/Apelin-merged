@@ -34,7 +34,7 @@ extension ChannelHostBackend {
 
     /// Without a github.com sign-in, or with one GitHub refused, the model
     /// hears where the user signs in, read from the reply's reason; any
-    /// other refusal is the host's or luros-environment's, in their words.
+    /// other refusal is the host's or apelintest-environment's, in their words.
     public func releasePackages(_ request: PackageReleaseToolRequest) async throws -> PackageReleaseToolResponse {
         let release = request.release
         let handle: TaskHandle

@@ -35,11 +35,11 @@ extension LurosError.Code {
             String(localized: "Check the information you entered and try again.")
         case .unknownOperation, .unsupportedVersion:
             String(localized: """
-            Luros and its background service are different versions. Reinstall Luros with your \
+            Apelin and its background service are different versions. Reinstall Apelin with your \
             preferred package manager, then try again.
             """)
         case .denied:
-            String(localized: "Luros does not have permission to complete this action.")
+            String(localized: "Apelin does not have permission to complete this action.")
         case .notFound:
             String(localized: "The item could not be found. It may have been removed.")
         case .conflict:
@@ -51,7 +51,7 @@ extension LurosError.Code {
         case .backendUnavailable:
             String(localized: """
             This needs Luros’s background service, which is not running on this device. Reinstall \
-            Luros with your preferred package manager to set it up again.
+            Apelin with your preferred package manager to set it up again.
             """)
         case .unavailable:
             String(localized: "Luros’s background service could not be reached. Try again in a moment.")

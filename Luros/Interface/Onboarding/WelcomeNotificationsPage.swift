@@ -190,7 +190,7 @@ private final class WelcomeNoticePreview: UIView {
         }
         let title = UILabel().then {
             // The words the notification itself uses, from the same key.
-            $0.text = "Luros"
+            $0.text = "Apelin"
             $0.font = WelcomeStyle.featureTitleFont
             $0.adjustsFontForContentSizeCategory = true
             $0.textColor = WelcomeStyle.titleColor
@@ -205,7 +205,7 @@ private final class WelcomeNoticePreview: UIView {
         }
         let body = UILabel().then {
             // A report's own words are in no language.
-            $0.text = String(localized: "Notifications from Luros will appear here.")
+            $0.text = String(localized: "Notifications from Apelin will appear here.")
             $0.font = WelcomeStyle.detailFont
             $0.adjustsFontForContentSizeCategory = true
             $0.textColor = WelcomeStyle.titleColor

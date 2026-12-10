@@ -111,7 +111,7 @@ public struct ToolchainPackager: Sendable {
     }
 
     public static func packageID(for id: String) -> String {
-        "com.fluoxetine.luros.toolchain." + id.lowercased()
+        "com.xyzl.idetest.toolchain." + id.lowercased()
     }
 
     /// What a package manager lists it as, beside the ID that keeps side-by-side

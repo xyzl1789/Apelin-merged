@@ -18,8 +18,8 @@ enum TerminalTargetCheck {
     static func run() -> Int {
         failures = 0
         let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("luros-terminal-target-\(UUID().uuidString)", isDirectory: true)
-        let dataRoot = base.appendingPathComponent("com.fluoxetine.luros", isDirectory: true)
+            .appendingPathComponent("apelintest-terminal-target-\(UUID().uuidString)", isDirectory: true)
+        let dataRoot = base.appendingPathComponent("com.xyzl.idetest", isDirectory: true)
         let project = dataRoot.appendingPathComponent("Projects/Project", isDirectory: true)
         let nested = project.appendingPathComponent("Sources/App", isDirectory: true)
         let sibling = base.appendingPathComponent("ProjectsOutside/Project 2", isDirectory: true)

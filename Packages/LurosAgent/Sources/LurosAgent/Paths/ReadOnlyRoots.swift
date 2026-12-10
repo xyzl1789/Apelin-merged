@@ -8,7 +8,7 @@ import Foundation
 /// tools never: Luros's development extensions, whose support folders hold
 /// the headers and link stubs a template builds with (the Preferences
 /// framework's among them), and the registered SDKs. Both are mobile's to
-/// read: the extensions are the package's, the SDKs luros-environment's.
+/// read: the extensions are the package's, the SDKs apelintest-environment's.
 ///
 /// Only an absolute path reaches one, and only when its realpath lies inside
 /// the folder's; a relative path is always the project's, so a link in the
@@ -18,7 +18,7 @@ struct ReadOnlyRoots: Sendable {
     /// The tools that read these folders as well as the project.
     static let tools: Set<AgentToolName> = [.fileRead, .fileList, .fileGrep, .fileFind]
 
-    /// `<install root>/usr/share/luros/development`; nil without an
+    /// `<install root>/usr/share/apelintest/development`; nil without an
     /// install root.
     let developmentExtensions: String?
     /// The copy Luros's own package carries inside its app bundle, when it is

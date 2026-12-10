@@ -96,7 +96,7 @@ public extension GitService {
         let files = try settledFiles(target, remoteCommit: request.expectedRemoteCommit)
         reporter.stage("resetting")
         let backupAuthor = (try? author(name: nil, email: nil, repository: target.repository))
-            ?? GitSignature(name: "Luros", email: "luros@localhost.invalid")
+            ?? GitSignature(name: "Luros", email: "apelintest@localhost.invalid")
         let result = try mapped {
             try target.repository.reset(
                 toRemote: target.remote,
@@ -176,7 +176,7 @@ public extension GitService {
         return (settled, excluded, file)
     }
 
-    private static let iconFileName = "luros-icon.png"
+    private static let iconFileName = "apelintest-icon.png"
 
     /// A full commit ID, SHA-1 or SHA-256, in lowercase hex.
     private static func isCommitID(_ id: String) -> Bool {

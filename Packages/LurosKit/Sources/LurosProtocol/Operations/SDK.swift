@@ -1,7 +1,7 @@
 // SDK manager: download from a source that keeps one SDK per branch
 // (`sdk/<CanonicalName>`), import an archive or a folder, identify it from
 // SDKSettings.json, check and register it.
-// Served by luros-environment (Workers/Environment; LurosEnvironment, LurosGit).
+// Served by apelintest-environment (Workers/Environment; LurosEnvironment, LurosGit).
 //
 // An import is a task of kind `environment`, read with `environmentAttach`.
 // Its events: `stage` {stage: fetching | extracting | inspecting |
@@ -115,7 +115,7 @@ public enum SDKSource: Codable, Sendable, Equatable {
     case url(String)
     /// An archive passed as a descriptor.
     case file(DescriptorSlot)
-    /// A folder or an archive already in `~/Documents/com.fluoxetine.luros/inbox/`,
+    /// A folder or an archive already in `~/Documents/com.xyzl.idetest/inbox/`,
     /// named relative to it (or absolute, and inside it).
     case inbox(path: String)
 }

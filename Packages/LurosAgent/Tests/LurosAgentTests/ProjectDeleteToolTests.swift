@@ -14,7 +14,7 @@ struct ProjectDeleteToolTests {
 
     private static func listing() -> ProjectListToolResponse {
         ProjectListToolResponse(projects: [
-            ListedProject(folder: "Weather", projectID: other.id, displayName: "Rain Gauge", buildSystem: "luros", isThisProject: false),
+            ListedProject(folder: "Weather", projectID: other.id, displayName: "Rain Gauge", buildSystem: "apelintest", isThisProject: false),
         ], truncated: false)
     }
 

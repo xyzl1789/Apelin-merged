@@ -1,12 +1,12 @@
 extension BuiltInSkills {
     static let tweakDevelopment = SkillDocument(
-        name: "luros-tweak-development",
+        name: "apelintest-tweak-development",
         description: "Writing and changing a tweak in an Luros project: layout, hooks, filters, the on-device toolchain and SDK, and the edit-build loop.",
         body: """
         # Tweak development on the device
 
         You are on a jailbroken iPhone or iPad (iOS 16 or later, roothide or
-        rootless). The project lives in `~/Documents/com.fluoxetine.luros/Projects/<name>/`
+        rootless). The project lives in `~/Documents/com.xyzl.idetest/Projects/<name>/`
         and every file tool works relative to that root. Nothing you write can
         leave it.
 
@@ -26,12 +26,12 @@ extension BuiltInSkills {
           loads into, by bundle id (`Filter.Bundles`) or executable
           (`Filter.Executables`). SpringBoard is `com.apple.springboard`.
         - Read the template's files before writing new ones; keep its naming.
-        - `luros-icon.png`, beside `luros-project.json`, is the project's
+        - `apelintest-icon.png`, beside `luros-project.json`, is the project's
           icon in Luros: a square PNG, 1024 points or less. Write it when the
           user asks for an icon; without it Luros shows its kind's default.
           It is Luros's alone and never goes into the package.
         - A path in code, a maintainer script or a plist is spelled as the
-          luros-bootstrap-paths skill says; logging is the luros-tweak-runtime skill's.
+          apelintest-bootstrap-paths skill says; logging is the apelintest-tweak-runtime skill's.
 
         ## Finding the API you hook
         - `luros_sdk_analyze_framework` lists a framework's exported symbols and
@@ -107,11 +107,11 @@ extension BuiltInSkills {
           first constant string or imported call (the build refuses one).
           Leave a symbol to load time with `-Wl,-U,_symbol`, one per symbol.
         - A roothide-aware repository's `jbroot(…)` and a rootless one's
-          `ROOT_PATH_NS(…)` become the luros-bootstrap-paths skill's
+          `ROOT_PATH_NS(…)` become the apelintest-bootstrap-paths skill's
           `LurosBootstrapPath(…)`.
         - An imported repository stays a workspace: its Theos Makefile is
           replaced by a build script of its own that compiles the rewritten
-          sources with the toolchain (the luros-external-build skill), reading
+          sources with the toolchain (the apelintest-external-build skill), reading
           `TWEAK_NAME`, `_FILES`, `_FRAMEWORKS`, `_LIBRARIES`, `_CFLAGS`, the
           filter plist and `control` for what to build and package. Keep the
           package id, version and author the repository already has.
@@ -122,7 +122,7 @@ extension BuiltInSkills {
            `file_write`/`file_create` for new files.
         3. `luros_project_build`. Fix every error diagnostic by file and line, rebuild.
            Treat warnings as work unless they are in the template.
-        4. Install and confirm as the luros-packaging-and-install skill describes.
+        4. Install and confirm as the apelintest-packaging-and-install skill describes.
            A target that starts only on demand (a daemon launched when a Mac
            connects, an app the user opens) is confirmed while it starts: tell
            the user what to start, then call `luros_package_confirm_loaded`

@@ -161,7 +161,7 @@ struct StopWatchTests {
     }
 
     static func home() -> URL {
-        URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("luros-stop-watch-\(UUID().uuidString)", isDirectory: true)
+        URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("apelintest-stop-watch-\(UUID().uuidString)", isDirectory: true)
     }
 
     @Test(.timeLimit(.minutes(1)))

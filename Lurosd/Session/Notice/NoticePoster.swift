@@ -5,12 +5,12 @@ import UserNotifications
 /// Posts as the app, after Xrash's. `usernotificationsd` admits a center
 /// made for another bundle only from a process whose
 /// `com.apple.private.usernotifications.bundle-identifiers` names it, which
-/// lurosd's entitlements do; the banner is then the app's in every way —
+/// apelintestd's entitlements do; the banner is then the app's in every way —
 /// its icon, its settings and authorization, and a tap opens it. Nothing
 /// shows until the reader has allowed Luros's notifications, which the app
 /// asks for when they send their first message.
 struct NoticePoster: @unchecked Sendable {
-    private static let appBundleIdentifier = "com.fluoxetine.luros"
+    private static let appBundleIdentifier = "com.xyzl.idetest"
     /// The key the app reads a tapped banner's link from:
     /// `ConversationNotices.linkKey`.
     private static let linkKey = "link"
@@ -47,7 +47,7 @@ struct NoticePoster: @unchecked Sendable {
         content.userInfo = [Self.linkKey: notice.link]
         center.add(UNNotificationRequest(identifier: notice.identifier, content: content, trigger: nil)) { error in
             if let error {
-                NSLog("lurosd-session: notification \(notice.identifier) not posted: \(error)")
+                NSLog("apelintestd-session: notification \(notice.identifier) not posted: \(error)")
             }
         }
     }

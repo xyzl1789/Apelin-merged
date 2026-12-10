@@ -19,9 +19,9 @@ final class ToolRunnerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: scratch) }
         let pwd = try ToolRunner.run(ToolInvocation(executable: "/bin/pwd", arguments: [], workingDirectory: scratch.path, environment: environment), cancellation: BuildCancellation())
         XCTAssertEqual(pwd.output.trimmingCharacters(in: .newlines), scratch.path)
-        let failing = try ToolRunner.run(ToolInvocation(executable: "/bin/ls", arguments: ["/nonexistent-luros"], workingDirectory: "/", environment: environment), cancellation: BuildCancellation())
+        let failing = try ToolRunner.run(ToolInvocation(executable: "/bin/ls", arguments: ["/nonexistent-apelintest"], workingDirectory: "/", environment: environment), cancellation: BuildCancellation())
         XCTAssertNotEqual(failing.status, 0)
-        XCTAssertTrue(failing.output.contains("nonexistent-luros"), "stderr is collected")
+        XCTAssertTrue(failing.output.contains("nonexistent-apelintest"), "stderr is collected")
     }
 
     /// No descriptor of the caller's leaks into a tool.
@@ -98,7 +98,7 @@ final class PackagerControlTests: XCTestCase {
         )
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.tweak/objc-hook",
+            templateID: "com.xyzl.idetest.dev.tweak/objc-hook",
             name: "Icon Tweak",
             values: [:],
             catalog: catalog,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package one build of Luros.app (its widget extension inside), lurosd and
+# Package one build of ApelinTest.app (its widget extension inside), apelintestd and
 # its workers as a .deb for one bootstrap layout, ad-hoc signed with ldid, and verify what was packaged: the
 # entitlements read back out of the signed binaries, no build path in any of
 # them, no placeholder left in anything shipped.
@@ -30,14 +30,14 @@ architecture="${10}"
 install_prefix="${11}"
 flavor="${12}"
 # Where the worker executables were built; each is installed at
-# <prefix>/usr/libexec/luros/<name> and signed with
+# <prefix>/usr/libexec/apelintest/<name> and signed with
 # Packaging/Workers/<name>.entitlements.
 workers_dir="${13}"
-workers=(luros-environment luros-build luros-agent luros-diagnostics luros-log-reader)
+workers=(apelintest-environment apelintest-build apelintest-agent apelintest-diagnostics apelintest-log-reader)
 # SwiftPM resource bundles a worker reads at run time through Bundle.module.
 # Xcode's accessor for a command-line tool looks beside the executable
 # (Bundle.main.bundleURL) and names no build path, so each is installed next
-# to the workers. KWWKAI's model catalogue is the one luros-agent needs; a
+# to the workers. KWWKAI's model catalogue is the one apelintest-agent needs; a
 # missing one is a fatalError on the first session.
 worker_resources=(kwwk_KWWKAI.bundle)
 # Back-deployed Swift runtime libraries a worker links by @rpath. Xcode embeds
@@ -45,12 +45,12 @@ worker_resources=(kwwk_KWWKAI.bundle)
 # toolchain's copy is installed next to the workers and signed like them. The
 # tool targets' rpaths are /usr/lib/swift first, then @executable_path: the
 # OS copy wins where the OS has one (libswiftCompatibilitySpan from iOS 26),
-# and iOS 16–18 load this one. Without it luros-agent dies in dyld there.
+# and iOS 16–18 load this one. Without it apelintest-agent dies in dyld there.
 worker_runtime_libraries=(libswiftCompatibilitySpan.dylib)
 packaging_root="$(cd "$(dirname "$control_template")/.." && pwd -P)"
 # Sourced by the bootstrap's /etc/profile after it sets PATH anew: puts the
 # toolchain Luros's terminal named in LUROS_TOOLCHAIN_BIN back in front.
-login_profile="$packaging_root/profile.d/com.fluoxetine.luros.sh"
+login_profile="$packaging_root/profile.d/com.xyzl.idetest.sh"
 [[ -f "$login_profile" ]] || { echo "error: missing packaging input: $login_profile" >&2; exit 66; }
 /bin/sh -n "$login_profile" || { echo "error: $login_profile is not valid sh" >&2; exit 65; }
 
@@ -58,9 +58,9 @@ login_profile="$packaging_root/profile.d/com.fluoxetine.luros.sh"
 # with Packaging/LurosWidgets.entitlements, sharing one App Group with the
 # app and nothing else.
 widget_appex=LurosWidgets.appex
-widget_bundle_identifier=com.fluoxetine.luros.widgets
+widget_bundle_identifier=com.xyzl.idetest.widgets
 widget_entitlements="$packaging_root/LurosWidgets.entitlements"
-app_group=group.com.fluoxetine.luros
+app_group=group.com.xyzl.idetest
 
 [[ -d "$app_bundle" && -f "$app_bundle/Info.plist" ]] || { echo "error: $app_bundle is not a complete app bundle; expected a directory containing Info.plist" >&2; exit 66; }
 [[ -x "$daemon_binary" ]] || { echo "error: daemon binary is missing" >&2; exit 66; }
@@ -143,8 +143,8 @@ for native_binary in "${native_binaries[@]}"; do
 done
 
 bundle_identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")"
-[[ "$bundle_identifier" == com.fluoxetine.luros && -x "$app_bundle/$app_executable" ]] || {
-    echo "error: $app_bundle is not the Luros app; expected bundle ID com.fluoxetine.luros and an executable $app_executable" >&2
+[[ "$bundle_identifier" == com.xyzl.idetest && -x "$app_bundle/$app_executable" ]] || {
+    echo "error: $app_bundle is not the Luros app; expected bundle ID com.xyzl.idetest and an executable $app_executable" >&2
     exit 65
 }
 
@@ -203,11 +203,11 @@ output_name="$(basename "$output_deb")"
 mkdir -p "$(dirname "$output_deb")"
 output_directory="$(cd "$(dirname "$output_deb")" && pwd -P)"
 output_deb="$output_directory/$output_name"
-staging="$(mktemp -d "${TMPDIR:-/tmp}/luros-deb.XXXXXX")"
+staging="$(mktemp -d "${TMPDIR:-/tmp}/apelintest-deb.XXXXXX")"
 temporary_deb="$output_directory/.$output_name.tmp.$$"
 # Scratch files live in their own per-run directory: macOS mktemp only
 # substitutes trailing Xs, so a file template with a suffix is a fixed path.
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/luros-deb-scratch.XXXXXX")"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/apelintest-deb-scratch.XXXXXX")"
 trap 'rm -rf -- "${staging:?}" "${scratch:?}"; rm -f "$temporary_deb"' EXIT
 app_signed_entitlements="$scratch/app-entitlements.plist"
 daemon_signed_entitlements="$scratch/daemon-entitlements.plist"
@@ -215,12 +215,12 @@ chmod 0755 "$staging"
 
 debian="$staging/DEBIAN"
 installed_root="$staging$install_prefix"
-installed_app="$installed_root/Applications/Luros.app"
-installed_daemon="$installed_root/usr/libexec/lurosd"
-installed_plist="$installed_root/Library/LaunchDaemons/com.fluoxetine.lurosd.plist"
-installed_workers="$installed_root/usr/libexec/luros"
-installed_share="$installed_root/usr/share/luros"
-installed_profile="$installed_root/etc/profile.d/com.fluoxetine.luros.sh"
+installed_app="$installed_root/Applications/ApelinTest.app"
+installed_daemon="$installed_root/usr/libexec/apelintestd"
+installed_plist="$installed_root/Library/LaunchDaemons/com.xyzl.idetest.daemon.plist"
+installed_workers="$installed_root/usr/libexec/apelintest"
+installed_share="$installed_root/usr/share/apelintest"
+installed_profile="$installed_root/etc/profile.d/com.xyzl.idetest.sh"
 mkdir -p "$debian" "$(dirname "$installed_app")" "$(dirname "$installed_daemon")" "$(dirname "$installed_plist")" "$installed_workers" \
     "$installed_share" "$(dirname "$installed_profile")"
 cp "$login_profile" "$installed_profile"
@@ -232,7 +232,7 @@ chmod 0644 "$installed_profile"
 # same id wins over the copy.
 installed_development="$installed_app/Development"
 mkdir -p "$installed_development"
-for extension in "$repository_root"/Extensions/Development/com.fluoxetine.luros.dev.*; do
+for extension in "$repository_root"/Extensions/Development/com.xyzl.idetest.dev.*; do
     [[ -d "$extension" ]] || continue
     /usr/bin/ditto --norsrc --noextattr "$extension" "$installed_development/$(basename "$extension")"
 done
@@ -242,7 +242,7 @@ find "$installed_development" -type f -exec chmod 0644 {} +
 # goes on the PATH every run gets. It is committed under Vendor/ with its
 # digest: the package is built on macOS, where the package is not installed.
 # The installer is not a binary here: it is compiled from Packages/IrisinKit
-# into lurosd's installer mode.
+# into apelintestd's installer mode.
 installed_vendor="$installed_app/Vendor"
 mkdir -p "$installed_vendor/bin"
 for tool in Vendor/bin/icli; do
@@ -251,16 +251,16 @@ for tool in Vendor/bin/icli; do
     chmod 0755 "$destination"
 done
 # The two agent tool extensions ride inside the app too. Their packages put an
-# executable under usr/libexec/luros/agent-tools and a manifest with its
-# notices under usr/share/luros/agent-tools/<id>; here both go under
-# Luros.app/AgentTools, and each manifest's `executable` — a path relative to
+# executable under usr/libexec/apelintest/agent-tools and a manifest with its
+# notices under usr/share/apelintest/agent-tools/<id>; here both go under
+# ApelinTest.app/AgentTools, and each manifest's `executable` — a path relative to
 # the install root — is rewritten to the copy that is there. The host reads an
 # installed folder first, so a tool package installed on its own still wins.
 agent_tools_source="${LUROS_AGENT_TOOLS:?LUROS_AGENT_TOOLS must name the folder holding the built agent tool packages}"
 installed_agent_tools="$installed_app/AgentTools"
 mkdir -p "$installed_agent_tools"
 for tool in assembler disassembler; do
-    agent_tool_id="com.fluoxetine.luros.agent-tools.$tool"
+    agent_tool_id="com.xyzl.idetest.agent-tools.$tool"
     agent_tool_package=""
     for candidate in "$agent_tools_source/$agent_tool_id"_*"_$architecture.deb"; do
         [[ -f "$candidate" ]] && { agent_tool_package="$candidate"; break; }
@@ -271,17 +271,17 @@ for tool in assembler disassembler; do
     }
     agent_tool_tree="$scratch/agent-tool-$tool"
     dpkg-deb -x "$agent_tool_package" "$agent_tool_tree"
-    for executable in "$agent_tool_tree$install_prefix/usr/libexec/luros/agent-tools/"*; do
+    for executable in "$agent_tool_tree$install_prefix/usr/libexec/apelintest/agent-tools/"*; do
         /usr/bin/ditto "$executable" "$installed_agent_tools/$(basename "$executable")"
     done
-    /usr/bin/ditto --norsrc --noextattr "$agent_tool_tree$install_prefix/usr/share/luros/agent-tools/$agent_tool_id" \
+    /usr/bin/ditto --norsrc --noextattr "$agent_tool_tree$install_prefix/usr/share/apelintest/agent-tools/$agent_tool_id" \
         "$installed_agent_tools/$agent_tool_id"
     python3 - "$installed_agent_tools/$agent_tool_id/manifest.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 with open(path, encoding="utf-8") as handle:
     manifest = json.load(handle)
-manifest["executable"] = "Applications/Luros.app/AgentTools/" + manifest["executable"].rsplit("/", 1)[-1]
+manifest["executable"] = "Applications/ApelinTest.app/AgentTools/" + manifest["executable"].rsplit("/", 1)[-1]
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(manifest, handle, indent=2, ensure_ascii=False)
     handle.write("\n")
@@ -289,7 +289,7 @@ PY
 done
 find "$installed_agent_tools" -type d -exec chmod 0755 {} +
 find "$installed_agent_tools" -type f -exec chmod 0644 {} +
-for executable in "$installed_agent_tools"/luros-*; do
+for executable in "$installed_agent_tools"/apelintest-*; do
     [[ -f "$executable" ]] && chmod 0755 "$executable"
 done
 /usr/bin/ditto "$daemon_binary" "$installed_daemon"
@@ -297,8 +297,8 @@ sed -e "s|@PREFIX@|$install_prefix|g" -e "s|@ROOTFS@|$rootfs|g" "$launch_plist" 
 # The daemon recovers its install root by stripping this suffix off its own
 # executable path, so the plist has to launch it by the path it is installed
 # at — a mismatch and every bootstrap path it derives is wrong.
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$installed_plist")" == "$install_prefix/usr/libexec/lurosd" ]] || {
-    echo "error: the launch daemon does not point at the installed lurosd" >&2
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$installed_plist")" == "$install_prefix/usr/libexec/apelintestd" ]] || {
+    echo "error: the launch daemon does not point at the installed apelintestd" >&2
     exit 65
 }
 rm -rf -- "${installed_app:?}/_CodeSignature"
@@ -424,7 +424,7 @@ require_app_group() {
 # every ad-hoc signed app needs before system frameworks draw. Spawning is the
 # daemon's alone — the app has no process API.
 ldid -e "$installed_app/$app_executable" >"$app_signed_entitlements"
-for key in com.fluoxetine.luros.client \
+for key in com.xyzl.idetest.client \
     platform-application \
     com.apple.private.security.no-sandbox \
     com.apple.private.security.storage.AppBundles \
@@ -435,7 +435,7 @@ done
     echo "error: app is missing the GPU iokit-user-client-class list" >&2
     exit 65
 }
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.exception.mach-lookup.global-name:0' "$app_signed_entitlements")" == com.fluoxetine.luros.service ]] || {
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.exception.mach-lookup.global-name:0' "$app_signed_entitlements")" == com.xyzl.idetest.service ]] || {
     echo "error: app is missing the daemon mach lookup entitlement" >&2
     exit 65
 }
@@ -469,13 +469,13 @@ done
 require_app_group "$app_signed_entitlements" "the app"
 
 # The widget extension stays a standard sandboxed extension: the App Group and
-# nothing that widens it. lurosd authenticates peers by their binary, so an
+# nothing that widens it. apelintestd authenticates peers by their binary, so an
 # extension with the client key or the service's Mach name would be an
 # entrance nobody designed — what was signed is checked, not what was asked.
 widget_signed_entitlements="$scratch/widget-entitlements.plist"
 ldid -e "$installed_widget/$widget_executable" >"$widget_signed_entitlements"
 require_app_group "$widget_signed_entitlements" "$widget_appex"
-for key in com.fluoxetine.luros.client \
+for key in com.xyzl.idetest.client \
     wiki.qaq.irisin.client \
     platform-application \
     com.apple.private.security.no-sandbox \
@@ -501,11 +501,11 @@ for key in platform-application \
     require_true "$daemon_signed_entitlements" "$key"
 done
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.private.usernotifications.bundle-identifiers:0' "$daemon_signed_entitlements" 2>/dev/null || true)" == "$bundle_identifier" ]] || {
-    echo "error: lurosd is missing the usernotifications bundle-identifiers entitlement for $bundle_identifier" >&2
+    echo "error: apelintestd is missing the usernotifications bundle-identifiers entitlement for $bundle_identifier" >&2
     exit 65
 }
-require_absent "$daemon_signed_entitlements" com.fluoxetine.luros.client lurosd
-require_absent "$daemon_signed_entitlements" com.apple.security.iokit-user-client-class lurosd
+require_absent "$daemon_signed_entitlements" com.xyzl.idetest.client apelintestd
+require_absent "$daemon_signed_entitlements" com.apple.security.iokit-user-client-class apelintestd
 
 # The workers: platform and unsandboxed, and never a way into the public
 # service — no client marker, no lookup of its Mach name. They reach the
@@ -516,7 +516,7 @@ for worker in "${workers[@]}"; do
     for key in platform-application com.apple.private.security.no-sandbox; do
         require_true "$worker_signed_entitlements" "$key"
     done
-    require_absent "$worker_signed_entitlements" com.fluoxetine.luros.client "$worker"
+    require_absent "$worker_signed_entitlements" com.xyzl.idetest.client "$worker"
     require_absent "$worker_signed_entitlements" wiki.qaq.irisin.client "$worker"
     require_absent "$worker_signed_entitlements" com.apple.private.usernotifications.bundle-identifiers "$worker"
     require_absent "$worker_signed_entitlements" com.apple.security.exception.mach-lookup.global-name "$worker"
@@ -557,7 +557,7 @@ dpkg-deb --root-owner-group -Zzstd -b "$staging" "$temporary_deb"
 # its own only updates the copy the bundle carries. The assembler contains
 # GPL-2.0 Keystone, so wherever this package is published its corresponding
 # source archive ships with it (deb-agent-tools writes that beside its debs).
-if dpkg-deb -f "$temporary_deb" Depends Pre-Depends Recommends Suggests | grep -qE 'wiki\.qaq\.luros\.(dev|agent-tools)\.'; then
+if dpkg-deb -f "$temporary_deb" Depends Pre-Depends Recommends Suggests | grep -qE 'com\.xyzl\.idetest\.(dev|agent-tools)\.'; then
     echo "error: the IDE must not depend on, recommend or suggest an extension" >&2
     exit 65
 fi
@@ -568,18 +568,18 @@ if dpkg-deb -f "$temporary_deb" Depends Pre-Depends | grep -qE '(^|[ ,|])(wiki\.
     exit 65
 fi
 contents="$(dpkg-deb --contents "$temporary_deb")"
-grep -F ".$install_prefix/Applications/Luros.app/$app_executable" <<<"$contents" >/dev/null
-for extension in com.fluoxetine.luros.dev.app com.fluoxetine.luros.dev.tweak com.fluoxetine.luros.dev.cli com.fluoxetine.luros.dev.preferences; do
-    grep -F ".$install_prefix/Applications/Luros.app/Development/$extension/manifest.json" <<<"$contents" >/dev/null || {
+grep -F ".$install_prefix/Applications/ApelinTest.app/$app_executable" <<<"$contents" >/dev/null
+for extension in com.xyzl.idetest.dev.app com.xyzl.idetest.dev.tweak com.xyzl.idetest.dev.cli com.xyzl.idetest.dev.preferences; do
+    grep -F ".$install_prefix/Applications/ApelinTest.app/Development/$extension/manifest.json" <<<"$contents" >/dev/null || {
         echo "error: the app bundle does not carry the $extension extension" >&2
         exit 65
     }
 done
-grep -F ".$install_prefix/Applications/Luros.app/Licenses.json" <<<"$contents" >/dev/null
+grep -F ".$install_prefix/Applications/ApelinTest.app/Licenses.json" <<<"$contents" >/dev/null
 # The bundled tool carries no package of its own, so the package that carries
 # it must: a deb without it installs an IDE that cannot drive the device.
 for tool in Vendor/bin/icli; do
-    grep -F ".$install_prefix/Applications/Luros.app/$tool" <<<"$contents" >/dev/null || {
+    grep -F ".$install_prefix/Applications/ApelinTest.app/$tool" <<<"$contents" >/dev/null || {
         echo "error: the app bundle does not carry $tool" >&2
         exit 65
     }
@@ -587,32 +587,32 @@ done
 # The same for the two agent tool extensions: a bundle without them is an
 # agent that cannot assemble or disassemble, and no package supplies them now.
 for tool in assembler disassembler; do
-    agent_tool_id="com.fluoxetine.luros.agent-tools.$tool"
-    grep -F ".$install_prefix/Applications/Luros.app/AgentTools/$agent_tool_id/manifest.json" <<<"$contents" >/dev/null || {
+    agent_tool_id="com.xyzl.idetest.agent-tools.$tool"
+    grep -F ".$install_prefix/Applications/ApelinTest.app/AgentTools/$agent_tool_id/manifest.json" <<<"$contents" >/dev/null || {
         echo "error: the app bundle does not carry the $agent_tool_id tool" >&2
         exit 65
     }
-    grep -F ".$install_prefix/Applications/Luros.app/AgentTools/luros-$tool" <<<"$contents" >/dev/null || {
-        echo "error: the app bundle does not carry luros-$tool" >&2
+    grep -F ".$install_prefix/Applications/ApelinTest.app/AgentTools/apelintest-$tool" <<<"$contents" >/dev/null || {
+        echo "error: the app bundle does not carry apelintest-$tool" >&2
         exit 65
     }
 done
-grep -F ".$install_prefix/Applications/Luros.app/PlugIns/$widget_appex/$widget_executable" <<<"$contents" >/dev/null
+grep -F ".$install_prefix/Applications/ApelinTest.app/PlugIns/$widget_appex/$widget_executable" <<<"$contents" >/dev/null
 for resource in "${app_resources[@]}"; do
-    grep -F ".$install_prefix/Applications/Luros.app/$resource/Info.plist" <<<"$contents" >/dev/null
+    grep -F ".$install_prefix/Applications/ApelinTest.app/$resource/Info.plist" <<<"$contents" >/dev/null
 done
-grep -F ".$install_prefix/usr/libexec/lurosd" <<<"$contents" >/dev/null
+grep -F ".$install_prefix/usr/libexec/apelintestd" <<<"$contents" >/dev/null
 for worker in "${workers[@]}"; do
-    grep -F ".$install_prefix/usr/libexec/luros/$worker" <<<"$contents" >/dev/null
+    grep -F ".$install_prefix/usr/libexec/apelintest/$worker" <<<"$contents" >/dev/null
 done
 for resource in "${worker_resources[@]}"; do
-    grep -F ".$install_prefix/usr/libexec/luros/$resource/Info.plist" <<<"$contents" >/dev/null
+    grep -F ".$install_prefix/usr/libexec/apelintest/$resource/Info.plist" <<<"$contents" >/dev/null
 done
 for library in "${worker_runtime_libraries[@]}"; do
-    grep -F ".$install_prefix/usr/libexec/luros/$library" <<<"$contents" >/dev/null
+    grep -F ".$install_prefix/usr/libexec/apelintest/$library" <<<"$contents" >/dev/null
 done
-grep -F ".$install_prefix/Library/LaunchDaemons/com.fluoxetine.lurosd.plist" <<<"$contents" >/dev/null
-grep -F ".$install_prefix/etc/profile.d/com.fluoxetine.luros.sh" <<<"$contents" >/dev/null
+grep -F ".$install_prefix/Library/LaunchDaemons/com.xyzl.idetest.daemon.plist" <<<"$contents" >/dev/null
+grep -F ".$install_prefix/etc/profile.d/com.xyzl.idetest.sh" <<<"$contents" >/dev/null
 
 mv -f "$temporary_deb" "$output_deb"
 echo "Packaged Luros ($flavor): $output_deb"

@@ -21,7 +21,7 @@ final class DistributionBuildController: TableController {
     private enum Stage: Int {
         case preparing, compiling, running, packaging, verifying, readyToDistribute
 
-        /// luros-build's own stages, or a workspace's script's
+        /// apelintest-build's own stages, or a workspace's script's
         /// (`ExternalBuild`: `script`, then `verify`).
         static func stages(for method: ProjectBuildMethod) -> [Stage] {
             method == .script ? [.preparing, .running, .verifying, .readyToDistribute] : [.preparing, .compiling, .packaging, .verifying, .readyToDistribute]

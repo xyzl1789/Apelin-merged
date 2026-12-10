@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.agent-tools.assembler",
+  "id": "com.xyzl.idetest.agent-tools.assembler",
   "name": "Assembler",
   "version": "1.0.0",
   "license": "GPL-2.0-only AND MIT AND NCSA",
@@ -12,7 +12,7 @@
     "licenses/libkeystone-spm/LICENSE",
     "licenses/SOURCE.md"
   ],
-  "executable": "usr/libexec/luros/agent-tools/luros-assembler",
+  "executable": "usr/libexec/apelintest/agent-tools/apelintest-assembler",
   "protocolVersions": [
     1
   ],

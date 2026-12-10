@@ -11,7 +11,7 @@ import XCTest
 /// workspace's, which holds nothing but its identity, and the identity in
 /// it is settled.
 final class GitImportManifestTests: XCTestCase {
-    private let author = GitSignature(name: "Luros Test", email: "test@luros.invalid")
+    private let author = GitSignature(name: "Luros Test", email: "test@apelintest.invalid")
     private let theirID = "5f0c2a8e-1b7d-4c39-9e46-0a1b2c3d4e5f"
 
     private func service(_ home: TemporaryHome) -> GitService {
@@ -78,8 +78,8 @@ final class GitImportManifestTests: XCTestCase {
         XCTAssertEqual(try ProjectLocator(layout: home.layout).locate(theirID).root.path, root.path, "the project has its ID now")
         let exclude = try String(contentsOf: root.appendingPathComponent(".git/info/exclude"), encoding: .utf8)
         XCTAssertFalse(exclude.contains("/luros-project.json\n"), "the file is the repository's, never kept out of it")
-        XCTAssertTrue(exclude.contains("/luros-icon.png\n"))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains("luros-replaced") }, [])
+        XCTAssertTrue(exclude.contains("/apelintest-icon.png\n"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains("apelintest-replaced") }, [])
     }
 
     func testAnIDAnotherProjectHasGivesWayToTheWorkspaces() throws {

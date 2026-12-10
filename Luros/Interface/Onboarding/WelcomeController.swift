@@ -165,7 +165,7 @@ class WelcomeController: UIViewController {
         titleText.addAttribute(
             .foregroundColor,
             value: WelcomeStyle.accent,
-            range: (title as NSString).range(of: "Luros"),
+            range: (title as NSString).range(of: "Apelin"),
         )
         stackView.addArrangedSubview(UILabel().then {
             $0.numberOfLines = 0

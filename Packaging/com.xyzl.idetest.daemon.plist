@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	lurosd, Luros's privileged backend. On demand: no RunAtLoad and no
+	apelintestd, Luros's privileged backend. On demand: no RunAtLoad and no
 	KeepAlive. launchd starts it for the first message to its Mach service;
 	it stays up while it has work (a connected app, a request, a task or a
 	worker in its session host) and exits 30 seconds after the last of them,
@@ -15,10 +15,10 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.fluoxetine.lurosd</string>
+	<string>com.xyzl.idetest.daemon</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>@PREFIX@/usr/libexec/lurosd</string>
+		<string>@PREFIX@/usr/libexec/apelintestd</string>
 	</array>
 	<key>UserName</key>
 	<string>root</string>
@@ -29,7 +29,7 @@
 	<integer>18</integer>
 	<key>MachServices</key>
 	<dict>
-		<key>com.fluoxetine.luros.service</key>
+		<key>com.xyzl.idetest.service</key>
 		<true/>
 	</dict>
 	<key>SoftResourceLimits</key>

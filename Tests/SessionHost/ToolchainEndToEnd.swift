@@ -5,7 +5,7 @@ import Darwin
 import Foundation
 
 // Toolchain setup end to end: the real EnvironmentWorker in its own process
-// (luros-environment-harness, a fake toolchain backend and nothing else
+// (apelintest-environment-harness, a fake toolchain backend and nothing else
 // fake), wired to this host's install bridge the way SessionHost wires a
 // worker — CallerPolicy, the worker's own role, events only into tasks it
 // owns — with the fake install service laying the package's files down under a
@@ -202,7 +202,7 @@ func toolchainEndToEnd(harness: String) async throws {
     }
     irisin.onRemove = { packageID in
         let id = String(packageID.dropFirst(ManagedPackagePolicy.toolchainPrefix.count))
-        let tree = installRoot + "/usr/lib/luros/toolchains/" + id
+        let tree = installRoot + "/usr/lib/apelintest/toolchains/" + id
         var folders = [tree]
         for case let entry as String in FileManager.default.enumerator(atPath: tree)?.allObjects ?? [] {
             var metadata = stat()
@@ -263,7 +263,7 @@ func toolchainEndToEnd(harness: String) async throws {
 
     let toolchainID = "a1b2c3d4e5f60718293a4b5c"
     let packageID = ManagedPackagePolicy.toolchainPrefix + toolchainID
-    let installed = installRoot + "/usr/lib/luros/toolchains/" + toolchainID
+    let installed = installRoot + "/usr/lib/apelintest/toolchains/" + toolchainID
     let environment = data.environment
     let request = ToolchainSetupRequest(source: .appleCatalog(productID: nil), components: [.c])
 
@@ -305,7 +305,7 @@ func toolchainEndToEnd(harness: String) async throws {
     check(record?.packageID == packageID && record?.components == [ToolchainComponent(kind: .c, selfCheckPassed: true)], "e2e: C passed its self-check")
     check(record?.selfTests?.count == 3 && record?.selfTests?.allSatisfy(\.passed) == true, "e2e: every self-test case passed")
 
-    // What luros-build binds: the digest over the installed manifest's files.
+    // What apelintest-build binds: the digest over the installed manifest's files.
     let manifest = (try? Data(contentsOf: URL(fileURLWithPath: installed + "/manifest.json")))
         .flatMap { try? JSONCoding.decode(JSONValue.self, from: $0) }
     var digest = SHA256()
@@ -339,7 +339,7 @@ func toolchainEndToEnd(harness: String) async throws {
     let removedRecord = await installations.record(record?.installationID ?? "")
     check(removedRecord?.status == .removed, "e2e: the bridge's record says removed")
     check(!manager.fileExists(atPath: installed), "e2e: the installed tree is gone, the folders roothide leaves with it")
-    check(manager.fileExists(atPath: installRoot + "/usr/lib/luros/toolchains"), "e2e: the toolchains folder stays")
+    check(manager.fileExists(atPath: installRoot + "/usr/lib/apelintest/toolchains"), "e2e: the toolchains folder stays")
     let pruned = removal.events.contains {
         $0.kind == "install.log" && $0.payload?["line"]?.stringValue?.hasPrefix("Removed the empty folders") == true
     }

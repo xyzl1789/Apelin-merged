@@ -34,7 +34,7 @@ enum AtomicReplace {
         }
         try requireUnchanged(original, expected, path)
 
-        let temporaryName = ".luros-edit-\(UUID().uuidString)"
+        let temporaryName = ".apelintest-edit-\(UUID().uuidString)"
         let temporary = openat(directory, temporaryName, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard temporary >= 0 else { throw failure("creating a temporary beside \(path)") }
         var published = false

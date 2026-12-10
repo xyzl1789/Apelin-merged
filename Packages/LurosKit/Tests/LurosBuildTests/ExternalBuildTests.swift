@@ -17,7 +17,7 @@ final class ExternalBuildTests: XCTestCase {
     private var worker: BuildWorker!
 
     override func setUpWithError() throws {
-        scratch = try scratchDirectory("luros-external-build")
+        scratch = try scratchDirectory("apelintest-external-build")
         let (home, _) = try makeHome(in: scratch)
         // The Mac's own /bin/sh stands in for the bootstrap's.
         worker = BuildWorker(installRoot: "/", home: home.path)
@@ -27,14 +27,14 @@ final class ExternalBuildTests: XCTestCase {
         try? FileManager.default.removeItem(at: scratch)
     }
 
-    /// An empty workspace with `luros/build.sh` as `script`, declared with
+    /// An empty workspace with `apelintest/build.sh` as `script`, declared with
     /// `external` unless that is nil.
-    private func workspace(script: String, external: String? = #"{"script": "luros/build.sh"}"#) throws -> (id: String, root: URL) {
+    private func workspace(script: String, external: String? = #"{"script": "apelintest/build.sh"}"#) throws -> (id: String, root: URL) {
         let template = try XCTUnwrap(worker.extensionList().extensions.first { $0.kind == .workspace }?.templates.first)
         let created = try worker.projectCreate(ProjectCreateRequest(templateID: template.id, name: "Imported \(UUID().uuidString.prefix(8))"))
         let root = URL(fileURLWithPath: created.path, isDirectory: true)
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("luros"), withIntermediateDirectories: true)
-        try Data(script.utf8).write(to: root.appendingPathComponent("luros/build.sh"))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("apelintest"), withIntermediateDirectories: true)
+        try Data(script.utf8).write(to: root.appendingPathComponent("apelintest/build.sh"))
         if let external {
             let manifest = root.appendingPathComponent("luros-project.json")
             var document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
@@ -161,7 +161,7 @@ final class ExternalBuildTests: XCTestCase {
         let deb = try package(.roothide)
         let project = try workspace(
             script: "env > \"$LUROS_PROJECT_ROOT/env.txt\"\necho building\ncp \"$1\" \"$LUROS_PACKAGE_DIR/\"\n",
-            external: #"{"script": "luros/build.sh", "arguments": ["\#(deb.path)"]}"#,
+            external: #"{"script": "apelintest/build.sh", "arguments": ["\#(deb.path)"]}"#,
         )
         let (taskID, events) = try build(project.id)
         let last = try XCTUnwrap(events.last)
@@ -214,7 +214,7 @@ final class ExternalBuildTests: XCTestCase {
         let deb = try package(.roothide)
         let project = try workspace(
             script: "cp luros-project.json \"$LUROS_PACKAGE_DIR/../seen.json\"\ncp \"$1\" \"$LUROS_PACKAGE_DIR/\"\n",
-            external: #"{"script": "luros/build.sh", "arguments": ["\#(deb.path)"]}"#,
+            external: #"{"script": "apelintest/build.sh", "arguments": ["\#(deb.path)"]}"#,
         )
         let manifest = project.root.appendingPathComponent("luros-project.json")
         XCTAssertEqual(chmod(manifest.path, 0o640), 0)
@@ -262,11 +262,11 @@ final class ExternalBuildTests: XCTestCase {
     /// version already packaged for the target, and a package other than
     /// the other target's latest release. A debug build says nothing.
     func testReleaseBuildReportsWhatThePackageShouldNotCarry() throws {
-        let local = try package(.roothide, id: "local.luros.imported")
+        let local = try package(.roothide, id: "local.xyzl.imported")
         let rootless = try package(.rootless, id: "com.example.other")
         let project = try workspace(
             script: "if [ \"$LUROS_BOOTSTRAP\" = rootless ]; then cp \"$2\" \"$LUROS_PACKAGE_DIR/\"; else cp \"$1\" \"$LUROS_PACKAGE_DIR/\"; fi\n",
-            external: #"{"script": "luros/build.sh", "arguments": ["\#(local.path)", "\#(rootless.path)"]}"#,
+            external: #"{"script": "apelintest/build.sh", "arguments": ["\#(local.path)", "\#(rootless.path)"]}"#,
         )
         func findings(_ events: Events) -> [String] {
             XCTAssertEqual(events.last?["state"]?.stringValue, "succeeded", "\(events.payloads("log"))")
@@ -298,13 +298,13 @@ final class ExternalBuildTests: XCTestCase {
         let roothide = try package(.roothide)
         let rootless = try package(.rootless)
         for (script, arguments, expected) in [
-            ("echo broken >&2\nexit 3\n", "[]", "luros/build.sh failed with status 3"),
+            ("echo broken >&2\nexit 3\n", "[]", "apelintest/build.sh failed with status 3"),
             ("exit 0\n", "[]", "wrote no package"),
             ("cp \"$1\" \"$LUROS_PACKAGE_DIR/a.deb\"\ncp \"$1\" \"$LUROS_PACKAGE_DIR/b.deb\"\n", #"["\#(roothide.path)"]"#, "wrote 2 packages"),
             ("cp \"$1\" \"$LUROS_PACKAGE_DIR/\"\n", #"["\#(rootless.path)"]"#, "is for iphoneos-arm64, not iphoneos-arm64e"),
             ("echo not a package > \"$LUROS_PACKAGE_DIR/x.deb\"\n", "[]", "is not a package Luros can read"),
         ] {
-            let project = try workspace(script: script, external: #"{"script": "luros/build.sh", "arguments": \#(arguments)}"#)
+            let project = try workspace(script: script, external: #"{"script": "apelintest/build.sh", "arguments": \#(arguments)}"#)
             let (_, events) = try build(project.id)
             XCTAssertEqual(events.last?["state"]?.stringValue, "failed", script)
             let message = events.last?["message"]?.stringValue ?? ""
@@ -318,7 +318,7 @@ final class ExternalBuildTests: XCTestCase {
             buildID: TaskID.make().rawValue,
             projectID: project.id,
             projectRoot: project.root,
-            declaration: ExternalBuildDeclaration(script: "luros/build.sh"),
+            declaration: ExternalBuildDeclaration(script: "apelintest/build.sh"),
             configuration: .debug,
             bootstrap: .roothide,
             workDirectory: scratch.appendingPathComponent("timeout-work"),
@@ -328,7 +328,7 @@ final class ExternalBuildTests: XCTestCase {
         )
         let started = Date()
         XCTAssertThrowsError(try ExternalBuild.run(inputs: inputs, store: worker.store, reporter: Collector(), cancellation: BuildCancellation())) { error in
-            XCTAssertEqual("\(error)", "luros/build.sh ran past 1 seconds and was stopped")
+            XCTAssertEqual("\(error)", "apelintest/build.sh ran past 1 seconds and was stopped")
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 15)
     }

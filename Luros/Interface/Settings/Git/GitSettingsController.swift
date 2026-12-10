@@ -5,7 +5,7 @@ import UIKit
 
 /// Settings ▸ Git: the author the agent's commits carry, saved from the bar;
 /// the GitHub account, signed in with a code as gh does
-/// (`GitHubLoginController`), whose token goes to luros-environment's
+/// (`GitHubLoginController`), whose token goes to apelintest-environment's
 /// keychain and never comes back; the package repository it publishes to
 /// (`DistributionRepositoryFlow`) and its card (`RepositoryCardController`); and the credentials of other hosts an
 /// agent saved, each removed with a trailing swipe after a confirmation.
@@ -45,7 +45,7 @@ final class GitSettingsController: TableController {
         self?.cell(for: row)
     }
 
-    /// What luros-environment last answered; nil until it has.
+    /// What apelintest-environment last answered; nil until it has.
     private var settings: GitSettingsResponse?
     private var linked: DistributionRepository?
     @objc private dynamic var failure: Error?

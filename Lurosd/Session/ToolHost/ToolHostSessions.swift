@@ -5,12 +5,12 @@ import Darwin
 import Foundation
 
 // LurosToolCore has its own JSONValue, ToolRisk and ToolDescriptor; this is
-// the one file in lurosd that imports it, so names are spelled with their
+// the one file in apelintestd that imports it, so names are spelled with their
 // module wherever both could be meant.
 
 /// Agent tool extensions (Milestone 1 §6) run by the session host: the
-/// manifest under `<install root>/usr/share/luros/agent-tools/<id>/` — or
-/// the copy the app carries under `Applications/Luros.app/AgentTools/<id>/`
+/// manifest under `<install root>/usr/share/apelintest/agent-tools/<id>/` — or
+/// the copy the app carries under `Applications/ApelinTest.app/AgentTools/<id>/`
 /// for an id no package provides — is
 /// validated (root-owned, inside the install root, executable checked again
 /// right before the spawn), the extension is spawned as mobile with only the
@@ -82,9 +82,9 @@ actor ToolHostSessions {
         let client = ToolHostClient(
             validated: validated,
             environment: environment,
-            host: ToolPeer(name: "luros", version: Self.hostVersion),
+            host: ToolPeer(name: "apelintest", version: Self.hostVersion),
             runAs: identity,
-            logHandler: { line in NSLog("lurosd-session: agent tool %@: %@", request.id, line) },
+            logHandler: { line in NSLog("apelintestd-session: agent tool %@: %@", request.id, line) },
         )
         do {
             try await client.start()

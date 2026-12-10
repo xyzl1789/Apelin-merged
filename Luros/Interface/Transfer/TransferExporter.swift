@@ -26,14 +26,14 @@ enum TransferExporter {
             return
         }
         // A project leaves as one of two things, and which one is the reader's
-        // call: the file Luros imports, or a zip any other tool opens.
+        // call: the file Apelin imports, or a zip any other tool opens.
         presentFormatChoice(on: presenter, anchor: anchor) { [weak presenter, weak anchor] variant in
             guard let presenter, let anchor else { return }
             export(kind: kind, id: id, name: name, variant: variant, from: presenter, anchor: anchor)
         }
     }
 
-    /// Asks which of the two a project leaves as. `.luros` keeps the project
+    /// Asks which of the two a project leaves as. `.apelintest` keeps the project
     /// file and its history; `.sources` is the tree a Mac builds from.
     private static func presentFormatChoice(
         on presenter: UIViewController,
@@ -42,13 +42,13 @@ enum TransferExporter {
     ) {
         let sheet = UIAlertController(
             title: String(localized: "Export the Project"),
-            message: String(localized: "A Luros project opens in Luros, with its history. A source zip unpacks anywhere, without Luros's own files."),
+            message: String(localized: "A Apelin project opens in Luros, with its history. A source zip unpacks anywhere, without Luros's own files."),
             preferredStyle: .actionSheet,
         )
         sheet.addAction(UIAlertAction(
-            title: String(localized: "Luros Project"),
+            title: String(localized: "Apelin Project"),
             style: .default,
-        ) { _ in start(.luros) })
+        ) { _ in start(.apelintest) })
         sheet.addAction(UIAlertAction(
             title: String(localized: "Source Zip"),
             style: .default,
@@ -69,14 +69,14 @@ enum TransferExporter {
         case .toolchain:
             presenter.presentConfirmation(
                 title: "Export the Toolchain?",
-                message: "This file contains Apple’s Command Line Tools adapted for your own devices. Luros does not upload it.",
+                message: "This file contains Apple’s Command Line Tools adapted for your own devices. Apelin does not upload it.",
                 confirmTitle: "Export",
                 onConfirm: start,
             )
         case .sdk:
             presenter.presentConfirmation(
                 title: "Export the SDK?",
-                message: "This file contains Apple’s iPhoneOS SDK for your own devices. Luros does not upload it.",
+                message: "This file contains Apple’s iPhoneOS SDK for your own devices. Apelin does not upload it.",
                 confirmTitle: "Export",
                 onConfirm: start,
             )
@@ -90,12 +90,12 @@ enum TransferExporter {
         }
     }
 
-    /// `Luros <version> (<build>)`, for the manifest.
+    /// `Apelin <version> (<build>)`, for the manifest.
     static var createdBy: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "Luros \(version) (\(build))"
+        return "Apelin \(version) (\(build))"
     }
 
     private static func export(

@@ -14,12 +14,12 @@ final class SystemLogReaderTests: XCTestCase {
             date: Date(timeIntervalSince1970: 100),
             process: "SpringBoard",
             pid: 800,
-            subsystem: "com.fluoxetine.luros.hello",
+            subsystem: "com.xyzl.idetest.hello",
             category: "ui",
             level: .default,
             message: "LurosHello: loaded into SpringBoard",
         )
-        XCTAssertTrue(LogFilter(subsystem: "com.fluoxetine.luros").matches(entry))
+        XCTAssertTrue(LogFilter(subsystem: "com.xyzl.idetest").matches(entry))
         XCTAssertFalse(LogFilter(subsystem: "wiki.qaq.ape").matches(entry), "dotted children only")
         XCTAssertTrue(LogFilter(process: "springboard").matches(entry))
         XCTAssertFalse(LogFilter(process: "Spring").matches(entry))
@@ -42,8 +42,8 @@ final class SystemLogReaderTests: XCTestCase {
     /// listens. diagnosticd may refuse an unentitled reader — then it answers
     /// nothing, and the test says so rather than failing.
     func testAReadIsBoundedAndSeesOwnLine() throws {
-        let marker = "luros-log-reader-test-\(UUID().uuidString)"
-        let logger = Logger(subsystem: "com.fluoxetine.luros.tests", category: "reader")
+        let marker = "apelintest-log-reader-test-\(UUID().uuidString)"
+        let logger = Logger(subsystem: "com.xyzl.idetest.tests", category: "reader")
         let started = Date()
         let emitter = DispatchWorkItem {
             for _ in 0 ..< 10 {
@@ -55,7 +55,7 @@ final class SystemLogReaderTests: XCTestCase {
         let result: LogReadResult
         do {
             result = try SystemLogReader().readLogs(LogFilter(
-                subsystem: "com.fluoxetine.luros.tests",
+                subsystem: "com.xyzl.idetest.tests",
                 messageContains: marker,
                 duration: 2,
                 maxEntries: 3,
@@ -77,11 +77,11 @@ final class SystemLogReaderTests: XCTestCase {
     /// it all arrive, in order, with no seam where a chunked read would have
     /// dropped some. Skipped when diagnosticd delivers nothing here.
     func testAListenIsOneStreamForItsWholeWindow() throws {
-        let marker = "luros-log-listen-test-\(UUID().uuidString)"
-        let logger = Logger(subsystem: "com.fluoxetine.luros.tests", category: "listen")
+        let marker = "apelintest-log-listen-test-\(UUID().uuidString)"
+        let logger = Logger(subsystem: "com.xyzl.idetest.tests", category: "listen")
         let received = Received()
         let listener = try SystemLogReader().listen(
-            LogFilter(subsystem: "com.fluoxetine.luros.tests", messageContains: marker),
+            LogFilter(subsystem: "com.xyzl.idetest.tests", messageContains: marker),
             until: Date().addingTimeInterval(30),
         ) { entry in
             received.append(entry.message)

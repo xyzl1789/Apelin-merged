@@ -14,7 +14,7 @@ import Testing
 struct PackageListToolTests {
     private static let removable = ListedInstallation(
         installationID: "11111111-1111-4111-8111-111111111111",
-        packageID: "local.luros.dockflip",
+        packageID: "local.xyzl.dockflip",
         version: "1.2",
         projectID: "project-dockflip",
         project: "DockFlip",
@@ -24,13 +24,13 @@ struct PackageListToolTests {
     )
     private static let changedElsewhere = ListedInstallation(
         installationID: "22222222-2222-4222-8222-222222222222",
-        packageID: "local.luros.nailong",
+        packageID: "local.xyzl.nailong",
         version: "1.0",
         projectID: "project-nailong",
         project: "Nailong",
         installedAt: Date(timeIntervalSince1970: 1_780_000_000),
         removable: false,
-        reason: "local.luros.nailong is now version 2.0, not version 1.0 that Luros installed. Remove it with your preferred package manager.",
+        reason: "local.xyzl.nailong is now version 2.0, not version 1.0 that Luros installed. Remove it with your preferred package manager.",
     )
 
     private func text(_ result: AgentToolResult) -> String {
@@ -61,7 +61,7 @@ struct PackageListToolTests {
         let listed = try JSONDecoder.iso8601.decode(InstallationListToolResponse.self, from: Data(text(all).utf8))
         #expect(listed.installations == [Self.removable, Self.changedElsewhere])
 
-        let (byPackage, _) = try await harness.run(.packageList, ["package_id": "local.luros.dockflip"])
+        let (byPackage, _) = try await harness.run(.packageList, ["package_id": "local.xyzl.dockflip"])
         #expect(text(byPackage).contains(Self.removable.installationID) && !text(byPackage).contains("nailong"))
         let (byProject, _) = try await harness.run(.packageList, ["project": "Nailong"])
         #expect(text(byProject).contains(Self.changedElsewhere.installationID) && !text(byProject).contains("dockflip"))
@@ -75,17 +75,17 @@ struct PackageListToolTests {
         defer { harness.home.remove() }
         await harness.backend.setInstallations([Self.removable, Self.changedElsewhere])
 
-        let (_, asked) = try await harness.run(.packageRemove, ["package_id": "local.luros.dockflip"])
+        let (_, asked) = try await harness.run(.packageRemove, ["package_id": "local.xyzl.dockflip"])
         #expect(asked.count == 1 && asked.first?.allowsSessionScope == false)
         #expect(asked.first?.detail == .packageRemoval(installationID: Self.removable.installationID))
-        #expect(asked.first?.reason == "Removing local.luros.dockflip 1.2, installed by the project DockFlip, requires your approval.")
+        #expect(asked.first?.reason == "Removing local.xyzl.dockflip 1.2, installed by the project DockFlip, requires your approval.")
         #expect(await harness.backend.calls == [.removePackage(Self.removable.installationID)])
 
         // Relaxed removes it without asking, by the same installation.
         let relaxed = try DigestApprovalTests.Harness(mode: .relaxed)
         defer { relaxed.home.remove() }
         await relaxed.backend.setInstallations([Self.removable])
-        let (_, relaxedAsked) = try await relaxed.run(.packageRemove, ["package_id": "local.luros.dockflip"])
+        let (_, relaxedAsked) = try await relaxed.run(.packageRemove, ["package_id": "local.xyzl.dockflip"])
         #expect(relaxedAsked.isEmpty)
         #expect(await relaxed.backend.calls == [.removePackage(Self.removable.installationID)])
     }
@@ -96,7 +96,7 @@ struct PackageListToolTests {
         defer { harness.home.remove() }
         await harness.backend.setInstallations([Self.changedElsewhere])
         do {
-            _ = try await harness.run(.packageRemove, ["package_id": "local.luros.nailong"])
+            _ = try await harness.run(.packageRemove, ["package_id": "local.xyzl.nailong"])
             Issue.record("a package Luros cannot remove is refused")
         } catch {
             #expect(message(error).contains(Self.changedElsewhere.installationID))
@@ -122,7 +122,7 @@ struct PackageListToolTests {
         }
         await #expect(throws: ToolArgumentError.self) {
             _ = try await harness.run(.packageRemove, [
-                "installation_id": .string(Self.removable.installationID), "package_id": "local.luros.dockflip",
+                "installation_id": .string(Self.removable.installationID), "package_id": "local.xyzl.dockflip",
             ])
         }
         // An empty one is one left out, as a model fills it.
@@ -130,7 +130,7 @@ struct PackageListToolTests {
             "installation_id": .string(Self.removable.installationID), "package_id": "",
         ])
         #expect(asked.first?.detail == .packageRemoval(installationID: Self.removable.installationID))
-        #expect(asked.first?.reason.contains("local.luros.dockflip 1.2") == true, "an id the list shows is named on the card")
+        #expect(asked.first?.reason.contains("local.xyzl.dockflip 1.2") == true, "an id the list shows is named on the card")
     }
 
     @Test
@@ -155,7 +155,7 @@ struct PackageListToolTests {
         } catch {
             let text = message(error)
             #expect(text.hasPrefix("Luros has no installation 33333333-3333-4333-8333-333333333333 it can remove"))
-            #expect(text.contains("\(Self.removable.installationID) (local.luros.dockflip 1.2, project DockFlip)"))
+            #expect(text.contains("\(Self.removable.installationID) (local.xyzl.dockflip 1.2, project DockFlip)"))
             #expect(!text.contains(Self.changedElsewhere.installationID), "only what can be removed is offered")
         }
         #expect(await harness.events.events.isEmpty, "nothing was asked")
@@ -177,7 +177,7 @@ struct PackageListToolTests {
         } catch {
             let text = message(error)
             #expect(text.hasPrefix("Luros did not install this package."))
-            #expect(text.contains("\(Self.removable.installationID) (local.luros.dockflip 1.2, project DockFlip)"))
+            #expect(text.contains("\(Self.removable.installationID) (local.xyzl.dockflip 1.2, project DockFlip)"))
             #expect(!text.contains(Self.changedElsewhere.installationID), "only what can be removed is offered")
         }
     }

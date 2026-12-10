@@ -47,7 +47,7 @@ public enum IrisinWire {
     /// Where external transactions keep their records, relative to the
     /// install root: one directory per transaction id, root's alone.
     /// Luros's own folder, not Irisin's: nothing else reads it.
-    public static let transactionsPath = "/var/lib/luros/install-transactions"
+    public static let transactionsPath = "/var/lib/apelintest/install-transactions"
 
     /// The largest package `submitInstall` takes.
     public static let maximumPackageByteCount: Int64 = 4 << 30
@@ -65,7 +65,7 @@ public enum IrisinWire {
     /// as plain text with a timestamp per line. Written as well as streamed,
     /// because a self-update replaces the app that was reading the stream.
     /// The run before it is kept beside it with `.previous` appended.
-    public static let installerLogPath = "/var/log/luros-install.log"
+    public static let installerLogPath = "/var/log/apelintest-install.log"
 
     /// The app's own folder in mobile's `Documents`, named for its bundle id.
     /// The app has no container, so its home is shared with every other app
