@@ -2,7 +2,7 @@ name: Apelin 分支测试
 
 on:
   push:
-    branches: ['vendor/luros/**']
+    branches: ['vendor/apelin/**']
   workflow_dispatch:
 
 permissions:

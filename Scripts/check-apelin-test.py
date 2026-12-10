@@ -58,12 +58,20 @@ def source_checks():
     policy = read('Lurosd/Session/Install/ManagedPackagePolicy.swift')
     require('"wiki.qaq.apelin"' in policy, '正式版包保护')
     require('"var/lib/apelin"' in read('Lurosd/Session/Files/ProtectedEditPolicy.swift'), '正式版记录保护')
+    wire = read('Packages/IrisinKit/Sources/IrisinProtocol/Wire/IrisinWire.swift')
+    require('"/var/lib/apelintest/install-transactions"' in wire and '"/var/log/apelintest-install.log"' in wire, '嵌入安装器记录隔离')
+    require('InstallerRunner.luros(' in read('Lurosd/Session/Install/InstallerMode.swift'), '嵌入安装器原有API')
+    panel = read('Luros/Interface/Plugins/PluginWebPanelController.swift')
+    require('window.luros = {' in panel and '--luros-bg' in panel and 'window.apelintest' not in panel, '上游插件公开接口兼容')
+    audit = read('Scripts/audit-objc-selectors.py')
+    require('module_of(record["name"]).lower().startswith("luros")' in audit, '内部模块仍纳入selector审计')
     make = read('Makefile')
     require('ApelinTest.app' in make and 'apelintestd' in make, '构建产品引用')
     for path in list((ROOT / 'Packaging').rglob('*.plist')) + list((ROOT / 'Packaging').rglob('*.entitlements')):
         plistlib.loads(path.read_bytes())
     for path in list((ROOT / 'Luros/Resources').rglob('*.xcstrings')) + list((ROOT / 'Widgets').rglob('*.xcstrings')):
         json.loads(path.read_text())
+    # 只扫描可执行源码，不扫描版权、链接、历史说明及JSON录制夹具。
     needles = [r'/Applications/Luros(?:Dev)?\.app', r'/usr/(?:libexec|share|lib)/luros(?:d|/|\b)', r'/var/lib/luros\b']
     for base in ['Luros', 'Lurosd', 'Shared', 'Workers', 'Packages']:
         for path in (ROOT / base).rglob('*'):

@@ -67,7 +67,7 @@ enum InstallerMode {
             exit(EX_DATAERR)
         }
         emit(.started(.init(job: job.name, uid: getuid(), installRoot: installRoot)))
-        let runner = InstallerRunner.apelintest(
+        let runner = InstallerRunner.luros(
             installRoot: installRoot,
             emit: emit,
             registrar: InstallerRegistrar.perform(installRoot: installRoot, emit: emit),

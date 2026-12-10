@@ -10,8 +10,8 @@ extension BuiltInSkills {
         `/var/mobile/Documents/com.xyzl.idetest/Plugins/<plugin-id>/` on rootless).
         Backend code runs inside an isolated `JavaScriptCore` context in the mobile `Luros --plugin-host`
         process (falling back in-process when `apelintestd` is absent). HTML panels and HTML overlays render
-        in-process via `UIWebView` (`WebKitLegacy`) over `apelintest-plugin://` and communicate with `backend.js`
-        through `window.apelintest`.
+        in-process via `UIWebView` (`WebKitLegacy`) over `luros-plugin://` and communicate with `backend.js`
+        through `window.luros`.
 
         ## 1. Directory Layout & Manifest
 
@@ -20,7 +20,7 @@ extension BuiltInSkills {
         ├── manifest.json   # Required metadata, 13-language names/descriptions, capabilities, settings & UI entry
         ├── backend.js      # CommonJS entry exporting { activate(ctx), deactivate() }
         └── ui/
-            └── index.html  # Optional HTML UI panel (or panel.html; sibling assets served via apelintest-plugin://)
+            └── index.html  # Optional HTML UI panel (or panel.html; sibling assets served via luros-plugin://)
         ```
 
         - `<plugin-id>` must match `^[a-z0-9][a-z0-9._-]{0,94}[a-z0-9]$` (for example `community.device-stats`).
@@ -134,12 +134,12 @@ extension BuiltInSkills {
 
         ## 6. HTML Panel Bridge (`ui/index.html` / `panel.html`)
 
-        Panels run in-process on `UIWebView` (`WebKitLegacy`) over `apelintest-plugin://<hostID>/...`.
-        - `window.apelintest.plugin` → `{ id, name, version }`
-        - `await window.apelintest.invoke(method, payload)` → calls `ctx.ui.onMessage`
-        - `await window.apelintest.reload(pluginId?)`, `listPlugins()`, `getLogs(pluginId?, limit?)`, `sendPrompt(text)`, `onEvent(cb)`
+        Panels run in-process on `UIWebView` (`WebKitLegacy`) over `luros-plugin://<hostID>/...`.
+        - `window.luros.plugin` → `{ id, name, version }`
+        - `await window.luros.invoke(method, payload)` → calls `ctx.ui.onMessage`
+        - `await window.luros.reload(pluginId?)`, `listPlugins()`, `getLogs(pluginId?, limit?)`, `sendPrompt(text)`, `onEvent(cb)`
         - CSS variables injected on `:root` (`document.documentElement.dataset.theme` is `"light"` or `"dark"`):
-          `--apelintest-bg`, `--apelintest-card`, `--apelintest-fg`, `--apelintest-muted`, `--apelintest-accent`, `--apelintest-border`.
+          `--luros-bg`, `--luros-card`, `--luros-fg`, `--luros-muted`, `--luros-accent`, `--luros-border`.
         - Keep panel JS/CSS offline-safe and compatible with `WebKitLegacy` (standard ES5/ES6, `Promise`/`async`, CSS variables, Flexbox/Grid; no external CDNs; escape dynamic text before inserting into HTML).
 
         ## 7. Creator Live Test Loop

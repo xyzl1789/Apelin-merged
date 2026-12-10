@@ -293,7 +293,7 @@ final class PluginStore: @unchecked Sendable {
 
         try ensureDirectory()
         let staging = FileManager.default.temporaryDirectory
-            .appendingPathComponent("apelintest-plugin-stage-\(UUID().uuidString.lowercased())", isDirectory: true)
+            .appendingPathComponent("luros-plugin-stage-\(UUID().uuidString.lowercased())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: staging) }
 
         try PluginZipArchive.extract(data: data, to: staging)

@@ -247,7 +247,7 @@ the same executable in session mode; the workers are its children.
   xpc_error=[159]`), leaving plugin panels, chat cards and HTML overlays blank.
   `UIWebView` runs in-process on `WebKitLegacy` (verified on iOS 17.3.1
   roothide under `no-sandbox`: CSS variables, Grid, `Promise`/`async`,
-  `NSURLProtocol` for `apelintest-plugin://`, and `apelintest-bridge://` JS bridge all
+  `NSURLProtocol` for `luros-plugin://`, and `luros-bridge://` JS bridge all
   work without launching `WebContent` XPC). New user app templates
   (`uikit-swift`, `uikit-objc`) still omit `no-sandbox` so user apps using
   `WKWebView` work out of the box.
