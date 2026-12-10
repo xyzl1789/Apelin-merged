@@ -3,11 +3,11 @@ import LurosProtocol
 import Darwin
 import Foundation
 
-/// Where luros-environment keeps things, all of it in the data folder and
+/// Where apelintest-environment keeps things, all of it in the data folder and
 /// all of it mobile's:
 ///
 /// ```
-/// ~/Documents/com.fluoxetine.luros/
+/// ~/Documents/com.xyzl.idetest/
 ///   inbox/                      folders and archives pushed for import
 ///   Exports/<kind>-<id>/<name>  a transfer file (.apetc, .apesdk, .apeproj)
 ///                               written for the app to share, then deleted
@@ -24,11 +24,11 @@ import Foundation
 ///                               for resume until it reaches ready
 /// ```
 ///
-/// The final toolchain goes to `<install root>/usr/lib/luros/toolchains/<id>/`
+/// The final toolchain goes to `<install root>/usr/lib/apelintest/toolchains/<id>/`
 /// through the install bridge, never here.
 public struct EnvironmentLayout: Sendable {
     public let data: DataFolder
-    /// The install root lurosd derived from its own path (the worker's
+    /// The install root apelintestd derived from its own path (the worker's
     /// assignment carries it).
     public let installRoot: String
     /// Mobile's home as the host set it; with the install root it says which

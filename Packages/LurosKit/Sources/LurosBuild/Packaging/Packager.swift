@@ -6,7 +6,7 @@ import LurosProtocol
 import Foundation
 
 /// The record of one build's package, written beside the other builds'
-/// at `~/Documents/com.fluoxetine.luros/Builds/artifacts/<artifactID>.json`.
+/// at `~/Documents/com.xyzl.idetest/Builds/artifacts/<artifactID>.json`.
 /// `installPackage{artifactID, digest}` resolves it there; the session host
 /// copies `path` to its private staging and checks `digest` before anything
 /// is installed, so a record or deb changed after the build is refused.
@@ -35,7 +35,7 @@ public struct ArtifactRecord: Codable, Sendable, Equatable {
     /// cut from the package it made (`ExternalBuild`).
     public var buildDigest: String?
     public var packagingDigest: String
-    /// `external` for a workspace's own build; nil for luros-build's.
+    /// `external` for a workspace's own build; nil for apelintest-build's.
     public var buildSystem: BuildSystemKind?
     /// The project's binding and template; nil for a workspace's build.
     public var toolchain: ProjectDocument.Binding?

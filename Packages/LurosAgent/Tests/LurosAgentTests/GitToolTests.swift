@@ -239,7 +239,7 @@ struct GitToolTests {
         } catch let error as ToolDeniedError {
             #expect(error.message.contains("\"external\""))
             #expect(error.message.contains("LUROS_PACKAGE_DIR"))
-            #expect(error.message.contains("luros-external-build skill"))
+            #expect(error.message.contains("apelintest-external-build skill"))
         }
         #expect(await harness.backend.calls.isEmpty)
         #expect(await harness.events.events.isEmpty, "nothing is asked")
@@ -250,7 +250,7 @@ struct GitToolTests {
         let home = try TemporaryHome()
         defer { home.remove() }
         let root = try ScopedRoot(home.projectURL)
-        #expect(ProjectBuildSystem.read(in: root) == .luros, "no manifest")
+        #expect(ProjectBuildSystem.read(in: root) == .apelintest, "no manifest")
         try home.write("luros-project.json", #"{"kind":"workspace"}"#)
         #expect(ProjectBuildSystem.read(in: root) == .external)
         try home.write("luros-project.json", #"{"kind":"workspace","buildSystem":"external"}"#)
@@ -258,9 +258,9 @@ struct GitToolTests {
         try home.write("luros-project.json", #"{"kind":"tweak","buildSystem":"external"}"#)
         #expect(ProjectBuildSystem.read(in: root) == .external)
         try home.write("luros-project.json", #"{"kind":"tweak","configurations":{}}"#)
-        #expect(ProjectBuildSystem.read(in: root) == .luros)
+        #expect(ProjectBuildSystem.read(in: root) == .apelintest)
         try home.write("luros-project.json", "not json")
-        #expect(ProjectBuildSystem.read(in: root) == .luros)
+        #expect(ProjectBuildSystem.read(in: root) == .apelintest)
     }
 
     @Test
@@ -270,7 +270,7 @@ struct GitToolTests {
         func prompt(_ buildSystem: ProjectBuildSystem) -> String {
             SystemPrompt.make(project: home.project, projectRoot: home.projectURL.path, skills: [], mcpServers: [], buildSystem: buildSystem)
         }
-        let tweak = prompt(.luros)
+        let tweak = prompt(.apelintest)
         #expect(tweak.contains("only through the git_* tools"))
         #expect(tweak.contains("A refused push is never a reason to force it"))
         #expect(!tweak.contains("# Workspace"))
@@ -283,7 +283,7 @@ struct GitToolTests {
         #expect(workspace.contains("git_clone"))
         #expect(workspace.contains("Settings ▸ Git"))
 
-        #expect(prompt(.luros).contains("git_push"))
+        #expect(prompt(.apelintest).contains("git_push"))
     }
 
     // MARK: Settings

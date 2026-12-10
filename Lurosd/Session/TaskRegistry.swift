@@ -222,7 +222,7 @@ actor TaskRegistry {
             }
             if record.historyStalled == true {
                 stalled.insert(record.id)
-                NSLog("lurosd-session: task %@'s log was held at its size", record.id.rawValue)
+                NSLog("apelintestd-session: task %@'s log was held at its size", record.id.rawValue)
             }
             records[record.id] = record
             events[record.id] = replay
@@ -644,7 +644,7 @@ actor TaskRegistry {
             trimWaits[id] = nil
             stalled.remove(id)
         } else {
-            NSLog("lurosd-session: task %@'s log cannot be written back; it is held at its size", id.rawValue)
+            NSLog("apelintestd-session: task %@'s log cannot be written back; it is held at its size", id.rawValue)
             stalled.insert(id)
             trimWaits[id] = Self.trimRetryEvents
         }
@@ -777,7 +777,7 @@ actor TaskRegistry {
             try data.write(to: eventsURL(id), options: .atomic)
             return complete
         } catch {
-            NSLog("lurosd-session: %@: %@", eventsURL(id).lastPathComponent, "\(error)")
+            NSLog("apelintestd-session: %@: %@", eventsURL(id).lastPathComponent, "\(error)")
             return false
         }
     }

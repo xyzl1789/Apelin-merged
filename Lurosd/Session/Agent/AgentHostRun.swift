@@ -2,7 +2,7 @@ import LurosProtocol
 import Foundation
 
 /// The conversations a message has reached in this session host's run, in
-/// memory only, so the set is empty whenever the host starts. lurosd is on
+/// memory only, so the set is empty whenever the host starts. apelintestd is on
 /// demand and the host its child: a conversation the app continues after a
 /// new host started may have last run before a reboot, a jailbreak, an
 /// update of Luros or roothide renaming the bootstrap's root, and every

@@ -11,12 +11,12 @@ import Foundation
 ///
 /// | scope | root |
 /// |---|---|
-/// | a project ID, or `project:<name>` | `~/Documents/com.fluoxetine.luros/Projects/<name>/` |
-/// | `sdk:<id>` | `~/Documents/com.fluoxetine.luros/SDKs/<id>/` |
-/// | `extension:<id>` | `<install root>/usr/share/luros/development/<id>/`, then
-///   `<install root>/Applications/Luros.app/Development/<id>/` |
-/// | `agent-tools:<id>` | `<install root>/usr/share/luros/agent-tools/<id>/`, then
-///   `<install root>/Applications/Luros.app/AgentTools/<id>/` |
+/// | a project ID, or `project:<name>` | `~/Documents/com.xyzl.idetest/Projects/<name>/` |
+/// | `sdk:<id>` | `~/Documents/com.xyzl.idetest/SDKs/<id>/` |
+/// | `extension:<id>` | `<install root>/usr/share/apelintest/development/<id>/`, then
+///   `<install root>/Applications/ApelinTest.app/Development/<id>/` |
+/// | `agent-tools:<id>` | `<install root>/usr/share/apelintest/agent-tools/<id>/`, then
+///   `<install root>/Applications/ApelinTest.app/AgentTools/<id>/` |
 /// | `grant:<grantID>` | the one file a protected-edit grant names (app only) |
 struct FileScopes: Sendable {
     let installRoot: String
@@ -40,7 +40,7 @@ struct FileScopes: Sendable {
             return try .directory(component(dataFolder.sdks.path, id))
         }
         if let id = Self.suffix(scopeID, "extension:") {
-            let installed = try component(root + "/usr/share/luros/development", id)
+            let installed = try component(root + "/usr/share/apelintest/development", id)
             // An installed copy wins over the one Luros's own package carries,
             // as the catalog's does; the bundle's stands in for an id no
             // extension package provides.
@@ -48,10 +48,10 @@ struct FileScopes: Sendable {
             if stat(installed, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
                 return .directory(installed)
             }
-            return try .directory(component(root + "/Applications/Luros.app/Development", id))
+            return try .directory(component(root + "/Applications/ApelinTest.app/Development", id))
         }
         if let id = Self.suffix(scopeID, "agent-tools:") {
-            let installed = try component(root + "/usr/share/luros/agent-tools", id)
+            let installed = try component(root + "/usr/share/apelintest/agent-tools", id)
             // The same rule as an extension's: a tool an installed package put
             // there wins, and the copy the app carries stands in for an id no
             // package provides.
@@ -59,7 +59,7 @@ struct FileScopes: Sendable {
             if stat(installed, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
                 return .directory(installed)
             }
-            return try .directory(component(root + "/Applications/Luros.app/AgentTools", id))
+            return try .directory(component(root + "/Applications/ApelinTest.app/AgentTools", id))
         }
         if let name = Self.suffix(scopeID, "project:") {
             guard ProjectName.validate(name) == nil else {

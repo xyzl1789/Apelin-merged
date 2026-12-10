@@ -40,7 +40,7 @@ struct DebianControlFileTests {
 
     @Test func `parses A template and round trips`() throws {
         let template = """
-        Package: com.fluoxetine.luros
+        Package: com.xyzl.idetest
         Name: Luros
         Version: 1.0
         Architecture: iphoneos-arm64e
@@ -145,11 +145,11 @@ struct PackageLayoutTests {
     }
 
     @Test func placeholders() {
-        let plist = "<string>@PREFIX@/usr/libexec/lurosd</string><string>@ROOTFS@/usr/lib</string>"
+        let plist = "<string>@PREFIX@/usr/libexec/apelintestd</string><string>@ROOTFS@/usr/lib</string>"
         #expect(PackageLayout.rootless.substitutingPlaceholders(in: plist)
-            == "<string>/var/jb/usr/libexec/lurosd</string><string>/usr/lib</string>")
+            == "<string>/var/jb/usr/libexec/apelintestd</string><string>/usr/lib</string>")
         #expect(PackageLayout.roothide.substitutingPlaceholders(in: plist)
-            == "<string>/usr/libexec/lurosd</string><string>/rootfs/usr/lib</string>")
+            == "<string>/usr/libexec/apelintestd</string><string>/rootfs/usr/lib</string>")
     }
 
     @Test func `relative member names`() throws {

@@ -2,7 +2,7 @@ import LurosCore
 import LurosProtocol
 import Foundation
 
-/// luros-environment's request handling, everything `Workers/Environment`
+/// apelintest-environment's request handling, everything `Workers/Environment`
 /// hands it: the toolchain and SDK operations, the git service and its
 /// settings, a repository made on GitHub and an issue opened on one, the
 /// package repository, a project's release builds published as a GitHub

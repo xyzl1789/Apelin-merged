@@ -11,13 +11,13 @@ import Foundation
 public enum ProjectExcludes {
     public static let lurosFiles = [
         "/Attachments/",
-        "/.luros-metadata-*",
-        ".*.luros-*",
+        "/.apelintest-metadata-*",
+        ".*.apelintest-*",
     ]
 }
 
 /// A new project's repository: what `git init -b main` leaves, written by
-/// hand because luros-build, which makes projects, does not link libgit2.
+/// hand because apelintest-build, which makes projects, does not link libgit2.
 /// HEAD names `main`, which has no commit yet, and the config is git init's
 /// own, with nothing in it that runs; `info/exclude` holds
 /// `ProjectExcludes.lurosFiles`. It is written into the staging folder,

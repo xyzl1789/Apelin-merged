@@ -12,7 +12,7 @@ import Foundation
 /// itself runs with icli's `--max-failures 1`, which checks the same again
 /// under icli's lock on its ledger. So an attempt is made only while no
 /// failure is on record, and a wrong passcode costs one attempt, after which
-/// nothing more is tried — by this process, another luros-diagnostics or a
+/// nothing more is tried — by this process, another apelintest-diagnostics or a
 /// script running icli — until a person unlocks the device. On top of that,
 /// a passcode is kept only once a test unlocked the device with it; it is
 /// marked `attempting` before each use and dropped unless that use is seen
@@ -261,7 +261,7 @@ struct DeviceUnlock: Sendable {
     }
 
     /// Takes back the mark this use wrote, and only that: a passcode another
-    /// use dropped meanwhile (another luros-diagnostics, whose attempt was
+    /// use dropped meanwhile (another apelintest-diagnostics, whose attempt was
     /// rejected) stays dropped.
     private func clearMark(_ saved: SavedPasscode) {
         let marked = SavedPasscode(passcode: saved.passcode, stage: .attempting)

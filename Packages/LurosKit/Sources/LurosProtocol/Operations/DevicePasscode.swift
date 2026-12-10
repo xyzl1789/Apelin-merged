@@ -4,7 +4,7 @@ import Foundation
 // The device passcode (owner, 2026-11-21): the user saves this device's
 // passcode in Settings so that an agent can unlock the device for automated
 // testing, through `uiAction` `press` `unlock` (wake, unlock, Home Screen).
-// luros-diagnostics alone keeps it, in a keychain group only it carries, and
+// apelintest-diagnostics alone keeps it, in a keychain group only it carries, and
 // hands it to icli's `device passcode unlock` on standard input, never in
 // argv, a file, an event, a log or a reply. It is usable only once a test
 // that calls that command line has unlocked the device with it; one that

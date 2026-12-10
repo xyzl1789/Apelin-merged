@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads every credential file in `console/inbox/credentials/` once, stores
-/// each in the keychain (service `com.fluoxetine.luros.agent`) and deletes the
+/// each in the keychain (service `com.xyzl.idetest.agent`) and deletes the
 /// file. A file is `<provider-store-id>.json` holding kwwk's credential
 /// shape, or a kwwk `auth.json` map of store id to credential. Contents are
 /// never logged or answered.
@@ -29,7 +29,7 @@ public struct AgentCredentialImportResponse: Codable, Sendable, Equatable {
 // MARK: - Sign-in
 
 //
-// Signing in to a provider runs kwwk's own flow in luros-agent's
+// Signing in to a provider runs kwwk's own flow in apelintest-agent's
 // `credential-import` instance, the one executable that holds the keychain
 // group the sessions read; the app only shows what the flow asks for and
 // hands back what the user supplies. Sign-in events never return secrets.
@@ -42,7 +42,7 @@ public enum AgentSignInMethod: String, Codable, Sendable {
     /// (an RFC 8628 device flow: GitHub, Kimi, xAI): a `deviceCode` event.
     case deviceCode
     /// The provider's page in the browser: an `authorize` event. The page
-    /// either redirects to a loopback listener in luros-agent
+    /// either redirects to a loopback listener in apelintest-agent
     /// (`acceptsCallbackURL` when a pasted address can stand in for it) or
     /// the flow asks the provider until the user has signed in.
     case browser

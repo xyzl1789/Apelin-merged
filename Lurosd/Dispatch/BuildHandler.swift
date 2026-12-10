@@ -1,6 +1,6 @@
 import LurosProtocol
 
-/// Builds, served by luros-build. One process per build is the plan;
+/// Builds, served by apelintest-build. One process per build is the plan;
 /// pass a per-build `instance` to `startTask` when the worker is ready for it.
 enum BuildHandler: DomainHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {

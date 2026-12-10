@@ -1,11 +1,11 @@
 import Foundation
 
-// Agent: one luros-agent process per session (KWWKAgent), spawned by the
+// Agent: one apelintest-agent process per session (KWWKAgent), spawned by the
 // session host as mobile; the session is a task of kind `agent` whose events
 // are the agent's structured output (`message`, `toolCall`, `toolResult`,
 // `approvalRequested` {approvalID, tool, arguments}, `state`). The full list
 // is in AGENTS.md ▸ Decisions ▸ Agent sessions.
-// Served by luros-agent (Workers/Agent; Packages/LurosAgent) through the host.
+// Served by apelintest-agent (Workers/Agent; Packages/LurosAgent) through the host.
 
 /// What a run is allowed to do, as the composer's pill sets it. Sent with
 /// every prompt, because it can change between messages; the approval mode
@@ -131,17 +131,17 @@ public enum AgentConversations {
     public static let openedEventKind = "conversationOpened"
 }
 
-/// Links the app opens (`lurosdev://`), which an agent hands the user beside
+/// Links the app opens (`apelintest://`), which an agent hands the user beside
 /// a conversation or project it opened or points to.
 public enum LurosLink {
-    public static let scheme = "lurosdev"
+    public static let scheme = "apelintest"
 
-    /// `lurosdev://conversation/<session ID>`: that conversation, its project selected.
+    /// `apelintest://conversation/<session ID>`: that conversation, its project selected.
     public static func conversation(_ sessionID: String) -> String {
         "\(scheme)://conversation/\(sessionID)"
     }
 
-    /// `lurosdev://project/<projectID>`: that project.
+    /// `apelintest://project/<projectID>`: that project.
     public static func project(_ projectID: String) -> String {
         "\(scheme)://project/\(projectID)"
     }

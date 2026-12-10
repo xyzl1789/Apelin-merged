@@ -21,12 +21,12 @@ final class CXXInteropBuildTests: XCTestCase {
     /// object and the C++ runtime.
     func testSwiftConstructsANonInlineCXXTypeThroughAModulemap() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-interop")
+        let scratch = try scratchDirectory("apelintest-cxx-interop")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "InteropNative",
             values: [:],
             catalog: catalog,
@@ -107,12 +107,12 @@ final class CXXInteropBuildTests: XCTestCase {
     /// still builds — Swift calls the inline members the header declares.
     func testAHeaderOnlyCXXModuleNeedsNoNativeSource() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-header-only")
+        let scratch = try scratchDirectory("apelintest-cxx-header-only")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "InteropHeaderOnly",
             values: [:],
             catalog: catalog,
@@ -177,12 +177,12 @@ final class CXXInteropBuildTests: XCTestCase {
     /// `import CxxKit` fails with "missing required module".
     func testAModulesInteropSettingsReachTheProductThatUsesIt() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-chain")
+        let scratch = try scratchDirectory("apelintest-cxx-chain")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "InteropChain",
             values: [:],
             catalog: catalog,
@@ -245,12 +245,12 @@ final class CXXInteropBuildTests: XCTestCase {
     /// refused, before anything is linked.
     func testAProductTurningInteropOffAgainstAModuleIsRefused() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-conflict")
+        let scratch = try scratchDirectory("apelintest-cxx-conflict")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "InteropConflict",
             values: [:],
             catalog: catalog,
@@ -297,12 +297,12 @@ final class CXXInteropBuildTests: XCTestCase {
     /// file beside them links. Swift imports both and calls both.
     func testACModuleAndACXXModuleLiveTogetherThroughAModulemap() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-both")
+        let scratch = try scratchDirectory("apelintest-cxx-both")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "InteropBoth",
             values: [:],
             catalog: catalog,
@@ -366,12 +366,12 @@ final class CXXInteropBuildTests: XCTestCase {
     /// guard is what fails here.
     func testABridgingHeaderBesideInteropIsRefused() throws {
         let registry = try NativeBuild.requireTools()
-        let scratch = try scratchDirectory("luros-cxx-bridge")
+        let scratch = try scratchDirectory("apelintest-cxx-bridge")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let (home, store) = try makeHome(in: scratch)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         let created = try store.create(
-            templateID: "com.fluoxetine.luros.dev.cli/c",
+            templateID: "com.xyzl.idetest.dev.cli/c",
             name: "InteropBridge",
             values: [:],
             catalog: catalog,

@@ -99,7 +99,7 @@ private final class LockScreenIcli: IcliSurface, @unchecked Sendable {
 
     func frontmostApp() -> [String: Any] {
         lock.withLock { events.append("front") }
-        return ["bundle_id": "wiki.qaq.luros", "verified": false, "source": "springboard_query"]
+        return ["bundle_id": "com.xyzl.idetest", "verified": false, "source": "springboard_query"]
     }
 
     func lockState() -> [String: Any] {
@@ -498,7 +498,7 @@ final class DeviceUnlockTests: XCTestCase {
         XCTAssertEqual(store.saved?.stage, .verified)
     }
 
-    /// Another luros-diagnostics whose attempt was rejected dropped the
+    /// Another apelintest-diagnostics whose attempt was rejected dropped the
     /// passcode while this one's attempt waited on icli's ledger: neither an
     /// attempt that found nothing to unlock nor one icli refused puts it back.
     func testAPasscodeAnotherUseDroppedMeanwhileStaysDropped() throws {
@@ -605,7 +605,7 @@ final class DeviceUnlockTests: XCTestCase {
             installRoot: "/",
         )
         service.deviceUnlock = unlocker
-        let left = try await service.uiAction(.init(action: .press(button: "unlock"), refusedBundleIDs: ["wiki.qaq.luros"]))
+        let left = try await service.uiAction(.init(action: .press(button: "unlock"), refusedBundleIDs: ["com.xyzl.idetest"]))
         // a device without a passcode: past the Lock Screen, and said so
         XCTAssertEqual(left, LurosProtocol.UIActionResponse(locked: false, screenOff: false, unlockedBy: .lockScreen))
         do {

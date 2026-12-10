@@ -158,7 +158,7 @@ final class RepositoryCardController: UIViewController, PHPickerViewControllerDe
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 DispatchQueue.main.async { [weak self] in
-                    self?.presentNotice(title: "Unable to Save Image", message: "Allow Luros to add photos in Settings.")
+                    self?.presentNotice(title: "Unable to Save Image", message: "Allow Apelin to add photos in Settings.")
                 }
                 return
             }

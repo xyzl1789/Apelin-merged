@@ -11,7 +11,7 @@ import UIKit
 /// API keys use a native inset grouped form; browser and device flows
 /// use one centred column with little to read: the provider's mark, its name, one line under it, then what the
 /// step needs — the device code, or the fields of a key with Sign In as the
-/// one prominent button. The provider's page opens inside Luros by itself
+/// one prominent button. The provider's page opens inside Apelin by itself
 /// once it is known (a code it needs is on the clipboard, which the
 /// keyboard offers), in `SignInBrowser`: Safari's own cookies, so an
 /// account already signed in there stays signed in, and nothing leaves the
@@ -28,7 +28,7 @@ import UIKit
 /// on a redirect to the listener on this device, which that browser cannot
 /// open, Paste Redirect Address hands its address to the sign-in instead.
 ///
-/// The flow is kwwk's and runs in luros-agent; this page only shows what it
+/// The flow is kwwk's and runs in apelintest-agent; this page only shows what it
 /// asks for and hands back what the user types, once. The configuration
 /// editor also reads saved API-key fields directly; the key stays in a
 /// secure field and never enters the sign-in event log. Leaving the page ends the
@@ -44,7 +44,7 @@ final class ProviderLoginController: UIViewController {
     private let provider: AgentProvider
     private let isEditingConfiguration: Bool
     @objc private dynamic var savedValues: [String: String] = [:]
-    /// Every way this provider signs in, its own first, as luros-agent
+    /// Every way this provider signs in, its own first, as apelintest-agent
     /// listed them; the page runs `method`.
     private let methods: [AgentSignInMethod]
     private var method: AgentSignInMethod
@@ -316,7 +316,7 @@ final class ProviderLoginController: UIViewController {
     @objc dynamic static func unavailableText(_ error: Error) -> String {
         if let error = error as? LurosError, error.code == .backendUnavailable {
             return String(localized: """
-            Luros’s background service is unavailable. Reinstall Luros with your preferred package \
+            Luros’s background service is unavailable. Reinstall Apelin with your preferred package \
             manager to sign in.
             """)
         }

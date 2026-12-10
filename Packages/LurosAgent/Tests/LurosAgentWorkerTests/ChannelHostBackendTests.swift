@@ -74,7 +74,7 @@ func stateEvent(_ state: TaskState, _ message: String? = nil) -> (String, LurosC
 
 /// A descriptor holding `data`, from an unlinked temporary file.
 func descriptor(holding data: Data) -> OwnedDescriptor {
-    let path = NSTemporaryDirectory() + "luros-agent-worker-\(UUID().uuidString)"
+    let path = NSTemporaryDirectory() + "apelintest-agent-worker-\(UUID().uuidString)"
     FileManager.default.createFile(atPath: path, contents: data)
     let fd = open(path, O_RDONLY)
     unlink(path)
@@ -89,7 +89,7 @@ struct Fixture {
 
     init(manifest: String? = nil) throws {
         project = try LurosAgent.ProjectIdentity(id: "6f1c5b0e-0000-4000-8000-000000000001", name: LurosAgent.ProjectName("Hello"))
-        projectURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("luros-worker-tests-\(UUID().uuidString)/Hello", isDirectory: true)
+        projectURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("apelintest-worker-tests-\(UUID().uuidString)/Hello", isDirectory: true)
         try FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
         if let manifest {
             try manifest.write(to: projectURL.appendingPathComponent("luros-project.json"), atomically: true, encoding: .utf8)
@@ -101,7 +101,7 @@ struct Fixture {
         HostCallContext(sessionID: backend.sessionID, project: project, toolCallID: "call-1", approval: approval)
     }
 
-    /// Stands in for `~/Documents/com.fluoxetine.luros`: the project's parent.
+    /// Stands in for `~/Documents/com.xyzl.idetest`: the project's parent.
     var dataFolder: URL {
         projectURL.deletingLastPathComponent()
     }
@@ -257,7 +257,7 @@ struct ChannelHostBackendTests {
         let renamed = InstallConflict(
             relation: .file,
             file: "/Library/MobileSubstrate/DynamicLibraries/DockFlip.dylib",
-            packageID: "local.luros.dockflip",
+            packageID: "local.xyzl.dockflip",
             version: "0.1",
             installationID: "0b6f3c2e-0000-4000-8000-000000000001",
             projectID: "p-1",
@@ -268,13 +268,13 @@ struct ChannelHostBackendTests {
             ("irisin", .object(["seq": .number(1), "kind": .string("failure"), "text": .string("owned")])),
             ("conflict", LurosCore.JSONValue(encoding: renamed)),
             ("conflict", LurosCore.JSONValue(encoding: declared)),
-            stateEvent(.failed, "…already belongs to local.luros.dockflip 0.1…"),
+            stateEvent(.failed, "…already belongs to local.xyzl.dockflip 0.1…"),
         ]))
         let response = try await fixture.backend.install(InstallRequest(context: fixture.context(), artifactID: "art-2", artifactDigest: "sha256:cd", packagingDescriptionDigest: "p"))
         #expect(!response.succeeded)
         #expect(response.installationID == nil)
         #expect(response.conflicts == [renamed, declared])
-        #expect(response.message.contains("local.luros.dockflip"))
+        #expect(response.message.contains("local.xyzl.dockflip"))
     }
 
     /// The tweak template's filterBundles is a list of bundle IDs: its
@@ -283,8 +283,8 @@ struct ChannelHostBackendTests {
     func `a list template value is listed and sent as a JSON array`() async throws {
         let fixture = try Fixture()
         fixture.host.on(.extensionList, reply: ExtensionListResponse(extensions: [
-            DevelopmentExtension(id: "com.fluoxetine.luros.dev.tweak", version: "0.1.0", kind: .tweak, displayName: "Tweak Development", templates: [
-                TemplateSummary(id: "com.fluoxetine.luros.dev.tweak/objc-hook", displayName: "Objective-C Tweak", parameters: [
+            DevelopmentExtension(id: "com.xyzl.idetest.dev.tweak", version: "0.1.0", kind: .tweak, displayName: "Tweak Development", templates: [
+                TemplateSummary(id: "com.xyzl.idetest.dev.tweak/objc-hook", displayName: "Objective-C Tweak", parameters: [
                     TemplateParameter(name: "filterBundles", kind: "bundleIDList", defaultValue: .array([.string("com.apple.springboard")])),
                     TemplateParameter(name: "mixed", kind: "bundleIDList", defaultValue: .array([.string("a.b"), .number(1)])),
                 ]),
@@ -296,7 +296,7 @@ struct ChannelHostBackendTests {
         fixture.host.on(.projectCreate, reply: ProjectCreateResponse(projectID: "p-1", name: "Settings Tweak", path: "/p"))
         _ = try await fixture.backend.createProject(ProjectCreateToolRequest(
             context: fixture.context(),
-            templateID: "com.fluoxetine.luros.dev.tweak/objc-hook",
+            templateID: "com.xyzl.idetest.dev.tweak/objc-hook",
             name: "Settings Tweak",
             values: ["filterBundles": .list(["com.apple.springboard", "com.apple.Preferences"]), "displayName": .string("X")],
         ))
@@ -314,13 +314,13 @@ struct ChannelHostBackendTests {
         let installedAt = Date(timeIntervalSince1970: 1_790_000_000)
         fixture.host.on(.installationList, reply: InstallationListResponse(installations: [
             InstallationSummary(installationID: "inst-2", packageID: "wiki.qaq.hello", version: "0.0.2", projectID: fixture.project.id, buildID: "B-2", installedAt: installedAt, removable: true),
-            InstallationSummary(installationID: "inst-1", packageID: "local.luros.gone", version: "1", projectID: "deleted-project", installedAt: installedAt, removable: false, reason: "local.luros.gone is now version 2"),
+            InstallationSummary(installationID: "inst-1", packageID: "local.xyzl.gone", version: "1", projectID: "deleted-project", installedAt: installedAt, removable: false, reason: "local.xyzl.gone is now version 2"),
         ]))
         let listed = try await fixture.backend.installations(InstallationListToolRequest(packageID: "wiki.qaq.hello"))
         let sent = try #require(fixture.host.requests(InstallationListRequest.self).first)
         #expect(sent.packageID == "wiki.qaq.hello" && sent.projectID == nil)
         #expect(listed.installations.map(\.project) == ["Hello", nil], "a project still under Projects/ is named by its folder")
-        #expect(listed.installations.last?.reason == "local.luros.gone is now version 2" && listed.installations.last?.removable == false)
+        #expect(listed.installations.last?.reason == "local.xyzl.gone is now version 2" && listed.installations.last?.removable == false)
         #expect(listed.installations.first?.buildID == "B-2" && !listed.truncated)
     }
 
@@ -388,7 +388,7 @@ struct ChannelHostBackendTests {
     func `luros_package_confirm_loaded without respring sends no trigger; a check that ended without an answer throws`() async throws {
         let fixture = try Fixture()
         fixture.host.on(.confirmLoaded, reply: TaskHandle(taskID: TaskID("confirm-task"), kind: .confirmLoaded))
-        fixture.host.on(.confirmLoadedAttach, reply: batch("confirm-task", [stateEvent(.failed, "luros-diagnostics exited")]))
+        fixture.host.on(.confirmLoadedAttach, reply: batch("confirm-task", [stateEvent(.failed, "apelintest-diagnostics exited")]))
         await #expect(throws: LurosError.self) {
             _ = try await fixture.backend.confirmLoaded(LurosAgent.ConfirmLoadedRequest(context: fixture.context(), buildID: "B-42", target: "SpringBoard"))
         }
@@ -749,7 +749,7 @@ struct ChannelHostBackendTests {
     }
 
     @Test
-    func `Confirm reads the host's ledger: the digest luros-build computed, then approvalDigestState`() async throws {
+    func `Confirm reads the host's ledger: the digest apelintest-build computed, then approvalDigestState`() async throws {
         let fixture = try Fixture(manifest: #"{"projectID": "x", "build": {"steps": []}}"#)
         let template = "sha256:" + String(repeating: "a", count: 64)
         let changed = "sha256:" + String(repeating: "b", count: 64)
@@ -796,7 +796,7 @@ struct ChannelHostBackendTests {
     }
 
     @Test
-    func `without a digest from luros-build the agent's own stands in, and asks`() async throws {
+    func `without a digest from apelintest-build the agent's own stands in, and asks`() async throws {
         let fixture = try Fixture(manifest: #"{"projectID": "x", "build": {"steps": []}}"#)
         fixture.host.on(.projectCheck, reply: ProjectCheckResponse(passed: false))
         let ledger = HostDigestLedger(service: fixture.backend.service, projectURL: fixture.projectURL, dataFolder: fixture.dataFolder)
@@ -815,7 +815,7 @@ struct ChannelHostBackendTests {
             ("artifact", LurosCore.JSONValue(encoding: LurosProtocol.BuildArtifact(
                 artifactID: "art-1", digest: "sha256:ab", packageID: "wiki.qaq.hello", version: "0.0.1",
                 buildID: "B-7", bootstrap: "rootless", packagingDigest: "sha256:cd",
-                path: "/var/mobile/Documents/com.fluoxetine.luros/Builds/p/B-7/wiki.qaq.hello_0.0.1_iphoneos-arm64.deb", projectID: "p",
+                path: "/var/mobile/Documents/com.xyzl.idetest/Builds/p/B-7/wiki.qaq.hello_0.0.1_iphoneos-arm64.deb", projectID: "p",
             ))),
             stateEvent(.succeeded),
         ]))

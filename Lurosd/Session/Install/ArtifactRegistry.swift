@@ -4,7 +4,7 @@ import Foundation
 
 /// The packages builds produced, as the build worker itself reported them.
 ///
-/// The host records every `artifact` event an `luros-build` emits on a
+/// The host records every `artifact` event an `apelintest-build` emits on a
 /// build task it owns — never one from the agent, the app or a project file —
 /// so `installPackage{artifactID}` resolves to the file, digest, package and
 /// project the build said, and the packaging digest the approval binds to.
@@ -12,7 +12,7 @@ import Foundation
 ///
 /// The event's payload is a `BuildArtifact` (`artifactID`, `digest`,
 /// `packageID`, `version`) plus what the host needs to find and judge it:
-/// `path` — the `.deb`, absolute, inside `~/Documents/com.fluoxetine.luros/` —,
+/// `path` — the `.deb`, absolute, inside `~/Documents/com.xyzl.idetest/` —,
 /// `projectID`, `packagingDigest` (`sha256:…`, the packaging description
 /// the deb was made from) and `packageFiles`, what the deb installs.
 actor ArtifactRegistry {

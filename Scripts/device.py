@@ -3,7 +3,7 @@
 
 The device half of "where things get tested". Everything privileged is
 proven through the console (Documents/Console.md): a script dropped into
-`~/Documents/com.fluoxetine.luros/console/inbox/`, the app brought to the front,
+`~/Documents/com.xyzl.idetest/console/inbox/`, the app brought to the front,
 the result read from `console/out/<runID>.jsonl`. This tool does those three
 things over ssh, follows the run as it writes, and does what a person at the
 device used to do around it: the root setup a script lists, killing the
@@ -51,15 +51,15 @@ RESULTS = ROOT / 'build' / 'Device'
 INSTALLER = ROOT / 'Scripts' / 'install-device.sh'
 LAUNCHPAD = Path('/Applications/vphone-launchpad.app/Contents/MacOS/vphone-launchpad-cli')
 
-BUNDLE_ID = 'com.fluoxetine.luros'
+BUNDLE_ID = 'com.xyzl.idetest'
 APP_PROCESS = 'Luros'
-CRASH_PREFIXES = ('Luros', 'lurosd', 'luros-', 'panic-')
+CRASH_PREFIXES = ('Luros', 'apelintestd', 'apelintest-', 'panic-')
 
 # A non-login ssh shell on a guest can start with /usr/bin:/bin only, and a
 # rootless bootstrap's tools are under /var/jb; roothide's shell already
 # sees its own root as /.
 REMOTE_PATH = 'PATH="$PATH:/var/jb/usr/bin:/var/jb/usr/sbin:/var/jb/bin:/var/jb/sbin:/usr/bin:/usr/sbin:/bin:/sbin"'
-CONTROL_DIR = Path('/private/tmp') / f'luros-device-ssh-{os.getuid()}'
+CONTROL_DIR = Path('/private/tmp') / f'apelintest-device-ssh-{os.getuid()}'
 
 ACTIONS = ('killSessionHost', 'killApp')
 SCRIPT_KEYS = {'needs', 'before', 'during', 'verify', 'after', 'expectOutput', 'timeout', 'manual', 'note'}
@@ -532,13 +532,13 @@ class Target:
     def gather(self):
         """Reads what the harness decides by: where things are, what is installed."""
         output = self.text(r'''
-data="$HOME/Documents/com.fluoxetine.luros"
+data="$HOME/Documents/com.xyzl.idetest"
 echo; echo "@@home"; printf '%s\n' "$HOME"
 echo; echo "@@arch"; dpkg --print-architecture 2>/dev/null
 echo; echo "@@root"
-daemon=$(dpkg -L com.fluoxetine.luros 2>/dev/null | grep '/usr/libexec/lurosd$' | head -1)
-[ -n "$daemon" ] && (cd -P "${daemon%/usr/libexec/lurosd}/" 2>/dev/null && pwd -P)
-echo; echo "@@app"; dpkg -L com.fluoxetine.luros 2>/dev/null | grep '/Applications/Luros.app$' | head -1
+daemon=$(dpkg -L com.xyzl.idetest 2>/dev/null | grep '/usr/libexec/apelintestd$' | head -1)
+[ -n "$daemon" ] && (cd -P "${daemon%/usr/libexec/apelintestd}/" 2>/dev/null && pwd -P)
+echo; echo "@@app"; dpkg -L com.xyzl.idetest 2>/dev/null | grep '/Applications/ApelinTest.app$' | head -1
 echo; echo "@@packages"; dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Provides}\n' 2>/dev/null | grep '^ii'
 echo; echo "@@toolchains"; cat "$data/Environment/Toolchains/registry.json" 2>/dev/null
 echo; echo "@@sdks"; ls -A "$data/SDKs" 2>/dev/null
@@ -588,7 +588,7 @@ echo; echo "@@end"
         install_root = one('root')
         self.facts = {
             'home': home,
-            'data': f'{home}/Documents/com.fluoxetine.luros',
+            'data': f'{home}/Documents/com.xyzl.idetest',
             'arch': one('arch'),
             'root': install_root,
             'jb': install_root.rstrip('/'),
@@ -660,7 +660,7 @@ echo; echo "@@end"
         return False
 
     def kill_session_host(self):
-        pid_file = f'{self.facts["jb"]}/var/lib/luros/session.pid'
+        pid_file = f'{self.facts["jb"]}/var/lib/apelintest/session.pid'
         old = self.text(f'cat {shlex.quote(pid_file)} 2>/dev/null', root=True, check=True).strip()
         if not old:
             raise HarnessError('no session host is running (no session.pid)')
@@ -746,11 +746,11 @@ mkdir -p inbox && cp -R "$source" inbox/.{action["stageSDK"]}.part && mv inbox/.
             else:
                 needles = (f'"type":"step.{kind}"', f'"label":{json.dumps(label)}')
             if hook['do'] == 'killSessionHost':
-                action = ('pid=$(cat "$JB/var/lib/luros/session.pid") && kill -9 "$pid" '
+                action = ('pid=$(cat "$JB/var/lib/apelintest/session.pid") && kill -9 "$pid" '
                           '&& echo "killed the session host, pid $pid"')
             else:
                 action = 'killall -9 Luros && echo "killed the app"'
-            stem = f'/tmp/.luros-harness-{tag}-{number}'
+            stem = f'/tmp/.apelintest-harness-{tag}-{number}'
             body = f'''
 tag={shlex.quote(tag)}; first={shlex.quote(needles[0])}; second={shlex.quote(needles[1])}
 deadline=$(( $(date +%s) + {int(self.timeout()) + 120} ))
@@ -848,7 +848,7 @@ echo "fired at $(date +%H:%M:%S.%N | cut -c1-12)"
         if facts['orphanSDKs'] and not self.options.force:
             listed = ', '.join(f'SDKs/{name}' for name in facts['orphanSDKs'])
             raise HarnessError(
-                f'{listed} has no record, and luros-environment deletes every unregistered folder in SDKs/ when '
+                f'{listed} has no record, and apelintest-environment deletes every unregistered folder in SDKs/ when '
                 'it starts (SDKStore.sweepOrphans). Move it into the inbox to import it:\n'
                 f'  device.py exec -- mv "$DATA/SDKs/{facts["orphanSDKs"][0]}" "$DATA/inbox/iPhoneOS.sdk"\n'
                 'or pass --force to let it go')
@@ -1111,12 +1111,12 @@ def command_status(target, arguments):
     say(f'{Style.bold("Luros    ")}{version}, build {build or "?"}{same if build and local else ""}; '
         f'app {"running" if facts["appRunning"] else "not running"}')
     interesting = [(package, v) for package, v in sorted(facts['packages'].items())
-                   if package.startswith('com.fluoxetine.luros.') or package in ('wiki.qaq.irisin', 'ellekit', 'wiki.qaq.icli')
-                   or package.startswith('local.luros.') or package == 'com.example.luros-smoke']
+                   if package.startswith('com.xyzl.idetest.') or package in ('wiki.qaq.irisin', 'ellekit', 'wiki.qaq.icli')
+                   or package.startswith('local.xyzl.') or package == 'com.example.apelintest-smoke']
     say(f'{Style.bold("Packages  ")}' + (', '.join(f'{p} {v}' for p, v in interesting) or 'none beside Luros'))
     daemon = target.text(r'''
-launchctl print system/com.fluoxetine.lurosd 2>/dev/null | awk -F' = ' '/^\t(state|pid) = /{printf "%s %s ", $1, $2}' | tr -d '\t'
-pid=$(cat "$JB/var/lib/luros/session.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/null && echo "session-host $pid"
+launchctl print system/com.xyzl.idetest.daemon 2>/dev/null | awk -F' = ' '/^\t(state|pid) = /{printf "%s %s ", $1, $2}' | tr -d '\t'
+pid=$(cat "$JB/var/lib/apelintest/session.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/null && echo "session-host $pid"
 ''', root=True, check=False)
     say(f'{Style.bold("Daemon    ")}{" ".join(daemon.split()) or "not running (it starts on demand)"}')
     toolchains = ', '.join(t.get('id', '?')[:12] for t in facts['toolchains']) or 'none'
@@ -1128,7 +1128,7 @@ pid=$(cat "$JB/var/lib/luros/session.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/
     say(f'{Style.bold("Console   ")}inbox {console.get("inbox", 0)}, running {console.get("running", 0)}, '
         f'done {console.get("done", 0)}, runs {console.get("out", 0)}')
     if facts['orphanSDKs']:
-        say(Style.warn(f'warning   SDKs/{", SDKs/".join(facts["orphanSDKs"])} has no record: luros-environment deletes it '
+        say(Style.warn(f'warning   SDKs/{", SDKs/".join(facts["orphanSDKs"])} has no record: apelintest-environment deletes it '
                        'when it starts. Move it to inbox/iPhoneOS.sdk to import it.'))
     if facts['running']:
         say(Style.warn(f'warning   a run is left in console/running/: {", ".join(facts["running"])}'))
@@ -1307,11 +1307,11 @@ def command_install(target, arguments):
             return status
     if others:
         say(f'==> installing {", ".join(deb.name for deb in others)}')
-        target.run('rm -rf /tmp/.luros-harness-debs && mkdir -p /tmp/.luros-harness-debs')
+        target.run('rm -rf /tmp/.apelintest-harness-debs && mkdir -p /tmp/.apelintest-harness-debs')
         for deb in others:
-            target.run(f'cat > /tmp/.luros-harness-debs/{shlex.quote(deb.name)}', stdin=deb.read_bytes(), timeout=600)
+            target.run(f'cat > /tmp/.apelintest-harness-debs/{shlex.quote(deb.name)}', stdin=deb.read_bytes(), timeout=600)
         # Irisin's installer, never apt or dpkg
-        installed = target.run('irisin-cli install --yes /tmp/.luros-harness-debs/*.deb 2>&1; status=$?; rm -rf /tmp/.luros-harness-debs; exit $status',
+        installed = target.run('irisin-cli install --yes /tmp/.apelintest-harness-debs/*.deb 2>&1; status=$?; rm -rf /tmp/.apelintest-harness-debs; exit $status',
                                root=True, check=False, timeout=600)
         if installed.returncode:
             for line in installed.stdout.decode(errors='replace').splitlines():
@@ -1348,7 +1348,7 @@ def command_crashes(target, arguments):
                           root=True, check=False)
     names = listing.split()
     if not names:
-        say('no crash reports from Luros, lurosd, its workers, or the kernel')
+        say('no crash reports from Luros, apelintestd, its workers, or the kernel')
         return 0
     destination = target.results_folder / 'crashes'
     for name in names:
@@ -1492,7 +1492,7 @@ def main():
     sub.set_defaults(handler=command_screenshot)
     sub = commands.add_parser('logs', help="a bounded capture of the vphone's log")
     sub.add_argument('--seconds', type=int, default=10)
-    sub.add_argument('--process', help='lurosd, Luros, luros-build, …')
+    sub.add_argument('--process', help='apelintestd, Luros, apelintest-build, …')
     sub.add_argument('--lines', type=int, default=500)
     sub.set_defaults(handler=command_logs)
     sub = commands.add_parser('address', help='print the target\'s address (for make vphone)')

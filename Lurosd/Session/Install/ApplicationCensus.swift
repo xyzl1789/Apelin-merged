@@ -13,7 +13,7 @@ import Foundation
 /// copied in was never Luros's. Nothing here changes anything.
 enum ApplicationCensus {
     /// Luros's own bundle, never removed from this screen.
-    static let ownBundleID = "com.fluoxetine.luros"
+    static let ownBundleID = "com.xyzl.idetest"
 
     /// `<install root>/Applications`.
     static func applicationsFolder(installRoot: String) -> String {
@@ -122,7 +122,7 @@ enum ApplicationCensus {
                 version: version,
                 path: present ? resolved : nil,
                 registeredPath: registeredPath,
-                source: owned == nil ? .luros : .package,
+                source: owned == nil ? .apelintest : .package,
                 installationID: record.installationID,
                 packageID: owned,
                 removable: owned == nil && application.bundleID != ownBundleID,

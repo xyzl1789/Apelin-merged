@@ -4,7 +4,7 @@ import UIKit
 
 /// Settings ▸ Permission Mode ▸ Let the Agent Unlock the Device (owner,
 /// 2026-11-21; the page moved there 2026-11-27): the passcode the agent's
-/// unlock uses (`uiAction` `press` `unlock`), kept by luros-diagnostics in its
+/// unlock uses (`uiAction` `press` `unlock`), kept by apelintest-diagnostics in its
 /// own keychain group. It is saved only once a test, which locks the device
 /// and has icli unlock it with the passcode, passed; the field is emptied
 /// whatever the test answered. A device with no passcode needs none, and an
@@ -52,7 +52,7 @@ final class DevicePasscodeController: TableController {
     /// Unlocking the Screen on.
     var onSaved: (() -> Void)?
 
-    /// What luros-diagnostics last answered; nil until it has.
+    /// What apelintest-diagnostics last answered; nil until it has.
     private var state: DevicePasscodeState?
     @objc private dynamic var failure: Error?
     @objc private dynamic var isTesting = false
@@ -205,7 +205,7 @@ final class DevicePasscodeController: TableController {
                 String(localized: "With a saved passcode, the agent can wake the screen, unlock this device and go to the Home Screen during testing. The passcode stays in this device’s keychain, and the agent never sees it.")
             }
         case .entry:
-            String(localized: "To test the passcode before saving, Luros locks the screen and tries this passcode only once to unlock it. A wrong passcode counts as one failed passcode attempt on this device.")
+            String(localized: "To test the passcode before saving, Apelin locks the screen and tries this passcode only once to unlock it. A wrong passcode counts as one failed passcode attempt on this device.")
         case .saved:
             String(localized: "If you change this device’s passcode, remove the saved passcode here and save the new one.")
         }
@@ -219,7 +219,7 @@ final class DevicePasscodeController: TableController {
         view.endEditing(true)
         presentConfirmation(
             title: "Test Device Passcode?",
-            message: "Luros will lock the screen and unlock it with this passcode. Don’t use the device until it unlocks. A wrong passcode counts as one failed attempt.",
+            message: "Apelin will lock the screen and unlock it with this passcode. Don’t use the device until it unlocks. A wrong passcode counts as one failed attempt.",
             confirmTitle: "Lock and Test",
         ) { [weak self] in
             self?.startTest(passcode)
@@ -269,9 +269,9 @@ final class DevicePasscodeController: TableController {
         case .rejected:
             presentNotice(title: "Passcode Not Saved", message: "This passcode didn’t unlock the device and counted as one failed attempt. Check the passcode and try again.")
         case .refused:
-            presentNotice(title: "Passcode Not Tested", message: "This device has a failed passcode attempt on record, so Luros didn’t try the passcode. Unlock the device with its passcode, then try again.")
+            presentNotice(title: "Passcode Not Tested", message: "This device has a failed passcode attempt on record, so Apelin didn’t try the passcode. Unlock the device with its passcode, then try again.")
         case .didNotLock:
-            presentNotice(title: "Passcode Not Tested", message: "After locking, the device didn’t ask for its passcode in time, so Luros didn’t try it. Make sure Require Passcode is set to Immediately, then try again.")
+            presentNotice(title: "Passcode Not Tested", message: "After locking, the device didn’t ask for its passcode in time, so Apelin didn’t try it. Make sure Require Passcode is set to Immediately, then try again.")
         case .icliOutdated:
             presentNotice(title: "Update icli", message: "Unlocking with a passcode requires icli 0.11.0 or later. Update icli using your preferred package manager.")
         case .failed:

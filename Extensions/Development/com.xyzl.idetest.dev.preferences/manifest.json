@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.dev.preferences",
+  "id": "com.xyzl.idetest.dev.preferences",
   "version": "0.1.3",
   "kind": "preferences",
   "displayName": "Preference Bundle Development",
@@ -76,7 +76,7 @@
         { "path": "Resources/icon@3x.png", "format": "copy" },
         { "path": "Packaging/entry.plist", "format": "plist-xml" }
       ],
-      "digest": "sha256:c30f5b072ecd94dc8acfbd3e4f8f82df07ea6e5ce95ecdad06dc5c1adfb4f261"
+      "digest": "sha256:fb4cffa6a905ce575e59ac160c6b2f55948841097133a0ddf234401a816c41d3"
     }
   ],
   "provenance": [

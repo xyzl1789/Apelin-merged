@@ -15,17 +15,17 @@ misbehaves on request.
 
 ## Manifest
 
-`<install root>/usr/share/luros/agent-tools/<id>/manifest.json`:
+`<install root>/usr/share/apelintest/agent-tools/<id>/manifest.json`:
 
 ```json
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.agent-tools.example",
+  "id": "com.xyzl.idetest.agent-tools.example",
   "name": "Example",
   "version": "1.0.0",
   "license": "MIT",
   "licenseFiles": ["licenses/LICENSE"],
-  "executable": "usr/libexec/luros/agent-tools/luros-example",
+  "executable": "usr/libexec/apelintest/agent-tools/apelintest-example",
   "protocolVersions": [1],
   "tools": [
     {
@@ -76,8 +76,8 @@ printable ASCII bytes).
 | `error` | ext → host | `error {code, message}` |
 
 ```
-→ {"protocolVersion":1,"type":"hello","requestID":"hello","supportedVersions":[1],"peer":{"name":"luros","version":"1.0"},"maxConcurrentCalls":4,"maxFrameBytes":1048576}
-← {"protocolVersion":1,"type":"hello","requestID":"hello","peer":{"name":"com.fluoxetine.luros.agent-tools.example","version":"1.0.0"},"tools":["example"],"maxConcurrentCalls":4,"maxFrameBytes":1048576,"supportedVersions":[1]}
+→ {"protocolVersion":1,"type":"hello","requestID":"hello","supportedVersions":[1],"peer":{"name":"apelintest","version":"1.0"},"maxConcurrentCalls":4,"maxFrameBytes":1048576}
+← {"protocolVersion":1,"type":"hello","requestID":"hello","peer":{"name":"com.xyzl.idetest.agent-tools.example","version":"1.0.0"},"tools":["example"],"maxConcurrentCalls":4,"maxFrameBytes":1048576,"supportedVersions":[1]}
 → {"protocolVersion":1,"type":"call","requestID":"c1","tool":"example","args":{}}
 ← {"protocolVersion":1,"type":"result","requestID":"c1","content":[{"type":"text","text":"done"}]}
 ```
@@ -152,7 +152,7 @@ as JSON, which lets a test hold the shipped manifest to the code.
 import LurosToolExtension
 
 let server = ToolExtensionServer(
-    peer: ToolPeer(name: "com.fluoxetine.luros.agent-tools.example", version: "1.0.0"),
+    peer: ToolPeer(name: "com.xyzl.idetest.agent-tools.example", version: "1.0.0"),
     tools: [
         ToolHandler(ToolDescriptor(name: "example", description: "…",
                                    parameters: ["type": "object"], risk: .readOnly)) { call in

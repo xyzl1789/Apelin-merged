@@ -180,7 +180,7 @@ struct EnvironmentBackendTests {
         let failure = await #expect(throws: EnvironmentToolFailure.self) { _ = try await fixture.backend.checkEnvironment(request) }
         let message = failure?.message ?? ""
         #expect(message.contains("(/: missing template; /: missing environment)"), "\(message)")
-        #expect(message.contains("not an Luros build description") && message.contains("luros-external-build"), "\(message)")
+        #expect(message.contains("not an Luros build description") && message.contains("apelintest-external-build"), "\(message)")
 
         fixture.host.on(.projectCheck, reply: ProjectCheckResponse(passed: false, diagnostics: [
             ProjectDiagnostic(code: "project.invalid", severity: .error, message: "unknown member", file: "luros-project.json", field: "/configurations/Debug/linkerFlags"),
@@ -207,7 +207,7 @@ struct EnvironmentBackendTests {
         let opened = try await fixture.backend.conversationCreate(ConversationCreateToolRequest(context: fixture.context(), prompt: "Build it", target: byName))
         let open = try #require(fixture.host.requests(AgentOpenRequest.self).first)
         #expect(open.projectID == "far-id" && open.projectName == "Far")
-        #expect(opened.link == "lurosdev://conversation/child" && opened.projectLink == "lurosdev://project/far-id" && opened.project == "Far")
+        #expect(opened.link == "apelintest://conversation/child" && opened.projectLink == "apelintest://project/far-id" && opened.project == "Far")
         #expect(opened.projectID == "far-id" && !opened.isThisProject && opened.note == nil)
         fixture.host.on(.agentList, reply: AgentListResponse(sessions: []))
         _ = try await fixture.backend.conversationList(ConversationListToolRequest(context: fixture.context(), target: byName))
@@ -240,7 +240,7 @@ struct EnvironmentBackendTests {
         let reach = detail(.otherProject(OtherProjectApproval(action: "send", projectID: "far-id", projectName: "Far", sessionID: "s", text: "go")))
         #expect(reach?["otherProject"]?["action"]?.stringValue == "send" && reach?["otherProject"]?["projectID"]?.stringValue == "far-id")
         #expect(reach?["otherProject"]?["sessionID"]?.stringValue == "s" && reach?["otherProject"]?["text"]?.stringValue == "go")
-        let build = detail(.externalBuild(ExternalBuildApproval(projectID: "w", script: "luros/build.sh", configuration: "debug", bootstrap: nil)))
+        let build = detail(.externalBuild(ExternalBuildApproval(projectID: "w", script: "apelintest/build.sh", configuration: "debug", bootstrap: nil)))
         #expect(build?["externalBuild"]?["projectID"]?.stringValue == "w" && build?["externalBuild"]?["configuration"]?.stringValue == "debug")
         #expect(build?["externalBuild"]?["bootstrap"] == nil, "no bootstrap named, none written: the host matches it to none")
     }

@@ -28,20 +28,20 @@ enum BuiltInSkills {
         packageDepiction,
     ]
 
-    /// Every built-in's name begins `luros-` (owner, 2026-10-25), so none
+    /// Every built-in's name begins `apelintest-` (owner, 2026-10-25), so none
     /// is taken for a user's skill of the same subject. Transcripts,
     /// memories and project instructions from before name them without it;
     /// `luros_skill_read` still finds them by the old name when no skill
     /// has it now.
     static let legacyNames: [String: String] = [
-        "tweak-development": "luros-tweak-development",
-        "bootstrap-paths": "luros-bootstrap-paths",
-        "tweak-runtime": "luros-tweak-runtime",
-        "preference-bundle": "luros-preference-bundle",
+        "tweak-development": "apelintest-tweak-development",
+        "bootstrap-paths": "apelintest-bootstrap-paths",
+        "tweak-runtime": "apelintest-tweak-runtime",
+        "preference-bundle": "apelintest-preference-bundle",
         "project-description": "luros-project-description",
-        "external-build": "luros-external-build",
-        "packaging-and-install": "luros-packaging-and-install",
-        "package-dependencies": "luros-package-dependencies",
-        "crash-triage": "luros-crash-triage",
+        "external-build": "apelintest-external-build",
+        "packaging-and-install": "apelintest-packaging-and-install",
+        "package-dependencies": "apelintest-package-dependencies",
+        "crash-triage": "apelintest-crash-triage",
     ]
 }

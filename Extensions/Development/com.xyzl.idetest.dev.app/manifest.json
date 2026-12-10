@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "com.fluoxetine.luros.dev.app",
+  "id": "com.xyzl.idetest.dev.app",
   "version": "0.1.1",
   "kind": "app",
   "displayName": "App Development",
@@ -86,7 +86,7 @@
         "Kept: the manual main that deletes this bundle's .savedState before UIApplicationMain, the first screen's layout, the GPU IOKit user-client list with its reason, platform-application and no-sandbox. Registration is Luros's bundled icli, not a template dependency.",
         "Changed: SceneRestorationReset is folded into main.swift; the Info.plist keys the Xcode project generated (INFOPLIST_KEY_*) are written out in Resources/Info.plist; the scene delegate gets a fixed Objective-C name because there is no Xcode module prefix.",
         "Added: package.icon, this extension's icon on Luros's Pages, written as the control's Icon so a package manager shows it beside the package; it is not the app's own icon.",
-        "Dropped: the daemon, the XPC client and its entitlements, the App Group, the storage entitlements, ExecutableWatch, QuietExit, the string catalogue and the Xcode project (luros-build has no Xcode)."
+        "Dropped: the daemon, the XPC client and its entitlements, the App Group, the storage entitlements, ExecutableWatch, QuietExit, the string catalogue and the Xcode project (apelintest-build has no Xcode)."
       ]
     },
     {

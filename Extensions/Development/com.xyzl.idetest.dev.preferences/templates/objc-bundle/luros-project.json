@@ -30,7 +30,7 @@
       "infoPlist": "Resources/Info.plist",
       "objcARC": true,
       "frameworks": ["Foundation", "UIKit", "Preferences"],
-      "extensionSupport": [{ "extension": "com.fluoxetine.luros.dev.preferences", "component": "preferences" }]
+      "extensionSupport": [{ "extension": "com.xyzl.idetest.dev.preferences", "component": "preferences" }]
     }
   ],
   "build": {

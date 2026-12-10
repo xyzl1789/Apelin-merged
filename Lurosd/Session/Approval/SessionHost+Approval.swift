@@ -5,17 +5,17 @@ import Foundation
 /// The host's own Confirm-mode decision (Milestone 1 §7, 宿主执行策略): the
 /// agent's gate asks the user, and the host checks again, from its private
 /// ledger, whatever the agent concluded. Install and removal are checked in
-/// InstallBridge; a build here, before the request reaches luros-build.
+/// InstallBridge; a build here, before the request reaches apelintest-build.
 ///
-/// The digests come from luros-build, the one process that reads the
+/// The digests come from apelintest-build, the one process that reads the
 /// project's description, never from the agent:
 /// - `projectCreate`'s answer carries `descriptionDigests` {build, packaging}
 ///   for the project exactly as the template made it; the host records them
 ///   as the template baseline (`observe`).
-/// - Before an agent's `buildStart` under Confirm, the host asks luros-build
+/// - Before an agent's `buildStart` under Confirm, the host asks apelintest-build
 ///   for `projectCheck` and reads `descriptionDigests.build` from its answer,
 ///   then forwards the build with that digest as `approvedBuildDigest`, which
-///   luros-build holds the description it runs to.
+///   apelintest-build holds the description it runs to.
 /// - A build's `artifact` event carries `packagingDigest`, which an install
 ///   is judged by (ArtifactRegistry).
 /// A digest the host cannot get is a change: the run is refused until the
@@ -44,7 +44,7 @@ extension SessionHost {
         return nil
     }
 
-    /// Confirm's build check: the description luros-build reports now must
+    /// Confirm's build check: the description apelintest-build reports now must
     /// be the template's or approved; `build` then carries its digest. A
     /// workspace has no description: its build spends the one approval the
     /// user gave for it (AgentExternalBuildRules).

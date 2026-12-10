@@ -34,7 +34,7 @@ func rootRunChecks(scratch: URL, scratchPath: String) async {
     }
     let install = ["irisin-cli", "install", "--yes", "mobilesubstrate"]
     let argv: (([String]) -> JSONValue) = { .object(["argv": .object(["_0": .array($0.map { .string($0) })])]) }
-    // What luros-agent writes for a root request (`rootCommand`) or an
+    // What apelintest-agent writes for a root request (`rootCommand`) or an
     // ordinary one (`command`).
     func ask(
         _ entry: AgentSessionTable.Entry,
@@ -334,7 +334,7 @@ func rootRunChecks(scratch: URL, scratchPath: String) async {
     let normSame = await identity(norm, install, .user(approvalID: "norm-sources"), in: "Sources")
     check(normSame == .root, "and runs it in the directory it named")
 
-    // The exact JSON luros-agent writes under detail.rootCommand (the same
+    // The exact JSON apelintest-agent writes under detail.rootCommand (the same
     // shapes as Packages/LurosAgent/.../RootRequestWireTests.swift): the host
     // decodes each to the spec it compares with the run, so the command the
     // card shows is the command that runs. The app's approval is recorded

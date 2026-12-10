@@ -5,24 +5,24 @@
 	It draws what it is given and opens nothing else: the Live Activity's
 	state comes from ActivityKit, and the home screen widget reads the one
 	snapshot the app writes into the App Group container both carry
-	(`group.com.fluoxetine.luros`, Widgets/Shared/ChatWidgetSnapshot.swift), the
+	(`group.com.xyzl.idetest`, Widgets/Shared/ChatWidgetSnapshot.swift), the
 	way Fila's save action shares Fila's. The sandbox keeps it out of
 	mobile's Documents, where the app keeps everything else, and the app has
 	no container of its own to share.
 
 	Nothing that widens it: no `no-sandbox`, `platform-application`,
 	container or storage keys, no mach lookup and above all no
-	`com.fluoxetine.luros.client` — lurosd must never accept a connection from
+	`com.xyzl.idetest.client` — apelintestd must never accept a connection from
 	anything but the app. Scripts/package-deb.sh reads the signed
 	entitlements back and fails on any of them.
 -->
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>com.fluoxetine.luros.widgets</string>
+	<string>com.xyzl.idetest.widgets</string>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.fluoxetine.luros</string>
+		<string>group.com.xyzl.idetest</string>
 	</array>
 </dict>
 </plist>

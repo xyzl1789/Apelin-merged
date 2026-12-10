@@ -22,7 +22,7 @@ struct HostRequest: Sendable {
         do {
             return try request.decode(type)
         } catch {
-            NSLog("lurosd-session: could not read %@", operation.rawValue)
+            NSLog("apelintestd-session: could not read %@", operation.rawValue)
             throw LurosError(
                 .badRequest,
                 """
@@ -42,7 +42,7 @@ extension HostRequest {
         if let error = error as? LurosError {
             return (.failure(requestID, error), [])
         }
-        NSLog("lurosd-session: %@ failed: %@", operation.rawValue, String(describing: error))
+        NSLog("apelintestd-session: %@ failed: %@", operation.rawValue, String(describing: error))
         return (.failure(requestID, LurosError(.internal)), [])
     }
 
@@ -83,8 +83,8 @@ enum Dispatcher {
 
     private static func route(_ request: HostRequest, host: SessionHost) async -> HostReply {
         switch request.operation.domain {
-        // lurosd answers hello itself; one that reaches the host is a bug.
-        case .hello: request.fail(LurosError(.badRequest, "hello is answered by lurosd"))
+        // apelintestd answers hello itself; one that reaches the host is a bug.
+        case .hello: request.fail(LurosError(.badRequest, "hello is answered by apelintestd"))
         case .toolchain: await ToolchainHandler.handle(request, host: host)
         case .sdk: await SDKHandler.handle(request, host: host)
         case .environment: await EnvironmentHandler.handle(request, host: host)

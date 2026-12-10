@@ -262,7 +262,7 @@ enum ApprovalCardText {
         return (try? JSONCoding.encode(JSONValue.object(shown))).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    /// A bound invocation, in the shape luros-agent writes it
+    /// A bound invocation, in the shape apelintest-agent writes it
     /// (`RunCodeInvocation`'s synthesized Codable), as the arguments it came
     /// from: an argv as its command line, shell text as `command`, a script
     /// with its interpreter. Nil for a shape it does not know.

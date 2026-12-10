@@ -9,7 +9,7 @@ import Foundation
 /// the app gave this session whose own `approvalRequested` names exactly
 /// that repository and issue (`detail.issueCreate` {repository, title,
 /// body}), once, never for the session; Relaxed and Full open it without
-/// asking. luros-environment checks the text again (`FeedbackRules`) and
+/// asking. apelintest-environment checks the text again (`FeedbackRules`) and
 /// writes the footer itself.
 enum AgentIssueCreateRules {
     static let detailKey = "issueCreate"

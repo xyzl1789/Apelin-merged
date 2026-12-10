@@ -20,7 +20,7 @@ extension FakeBackend {
         return PreparedToolchain(
             id: Self.id, product: product, components: [.c], tree: tree,
             files: ["usr/bin/clang": "digest"],
-            installRelativePath: "usr/lib/luros/toolchains/\(Self.id)",
+            installRelativePath: "usr/lib/apelintest/toolchains/\(Self.id)",
             manifest: Data(facts.utf8),
         )
     }
@@ -220,9 +220,9 @@ final class TransferTests: XCTestCase {
         let imported = try XCTUnwrap(result["toolchain"]).decode(ToolchainRecord.self)
         XCTAssertEqual(imported.id, record.id)
         XCTAssertEqual(imported.installationID, "inst-1")
-        XCTAssertEqual(imported.path, second.layout.installRoot + "/usr/lib/luros/toolchains/" + FakeBackend.id)
+        XCTAssertEqual(imported.path, second.layout.installRoot + "/usr/lib/apelintest/toolchains/" + FakeBackend.id)
         XCTAssertEqual(imported.components, [ToolchainComponent(kind: .c, selfCheckPassed: true)])
-        XCTAssertEqual(installer.installed.map(\.packageID), ["com.fluoxetine.luros.toolchain.\(FakeBackend.id)"])
+        XCTAssertEqual(installer.installed.map(\.packageID), ["com.xyzl.idetest.toolchain.\(FakeBackend.id)"])
         let stages = log.events.filter { $0.0 == "stage" }.compactMap { $0.1?["stage"]?.stringValue }
         XCTAssertEqual(stages, ["reading", "packaging", "installing", "validating"])
         XCTAssertEqual(ToolchainService(layout: second.layout, backend: FakeBackend()).status(activeTasks: []).toolchains.map(\.id), [record.id])
@@ -296,7 +296,7 @@ final class TransferTests: XCTestCase {
         _ = try await transfers.runImport(prepared, staging: layout.makeStaging("i"), taskID: TaskID("i"), installer: installer, reporter: log.reporter)
         XCTAssertEqual(installer.installed.count, 1)
         // The deb this device built: roothide's architecture.
-        XCTAssertEqual(log.last("artifact")?["packageID"]?.stringValue, "com.fluoxetine.luros.toolchain.\(FakeBackend.id)")
+        XCTAssertEqual(log.last("artifact")?["packageID"]?.stringValue, "com.xyzl.idetest.toolchain.\(FakeBackend.id)")
     }
 
     /// A toolchain brought to roothide Bootstrap would fail its self-test
@@ -459,7 +459,7 @@ final class TransferTests: XCTestCase {
         try Data("int main(void) { return 0; }\n".utf8).write(to: root.appendingPathComponent("main.c"))
         try Data("build/\n*.o\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
         try repository.stage(["luros-project.json", "main.c", ".gitignore"])
-        _ = try repository.commit(message: "Start", author: GitSignature(name: "A", email: "a@luros.invalid"))
+        _ = try repository.commit(message: "Start", author: GitSignature(name: "A", email: "a@apelintest.invalid"))
         // Work in progress, and what the ignore rules name.
         try Data("// new\n".utf8).write(to: root.appendingPathComponent("new.c"))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("build"), withIntermediateDirectories: true)

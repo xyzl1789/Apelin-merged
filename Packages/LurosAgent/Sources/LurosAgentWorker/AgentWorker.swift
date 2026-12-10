@@ -5,7 +5,7 @@ import Darwin
 import Foundation
 import KWWKAI
 
-/// `luros-agent`: one agent session per process. The session host spawns
+/// `apelintest-agent`: one agent session per process. The session host spawns
 /// it as mobile for `agentOpen` (instance = session id) and forwards the
 /// session's prompt, steer, abort, approve and close to it; the same
 /// executable, spawned as the `credential-import` instance, serves
@@ -16,7 +16,7 @@ import KWWKAI
 /// The session's events go to the host as the events of its `agent` task.
 public enum AgentWorker {
     /// Luros's own keychain items, shared by nothing else.
-    public static let keychainAccessGroup = "com.fluoxetine.luros.agent"
+    public static let keychainAccessGroup = "com.xyzl.idetest.agent"
     public static let defaultCopilotModel = "claude-sonnet-5.5"
 
     /// Sign-ins and the accounts list, against the keychain the sessions read.

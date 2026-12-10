@@ -8,11 +8,11 @@
 // repository made before gets it on a git call once the project has an
 // `Attachments` folder. A project that is not a repository is `notFound`
 // with reason `notARepository`.
-// Served by luros-environment (Workers/Environment; LurosGit, libgit2).
+// Served by apelintest-environment (Workers/Environment; LurosGit, libgit2).
 //
 // `projectID` is the `projectID` in a project's luros-project.json, or, for
 // a folder that has none yet (a fresh clone), the project's folder name.
-// The worker resolves it to `~/Documents/com.fluoxetine.luros/Projects/<name>/`
+// The worker resolves it to `~/Documents/com.xyzl.idetest/Projects/<name>/`
 // with realpath and a component compare, and every path is relative to it.
 // A workspace may keep a repository in a subdirectory rather than at its
 // root; `projectID` then names it as `<project>/<folder>[/<folder>…]`, and
@@ -347,7 +347,7 @@ public extension LurosError.Reason {
 // MARK: Settings and credentials (the app's only)
 
 /// A saved HTTPS credential as the settings list shows it; the token never
-/// leaves luros-environment's keychain item.
+/// leaves apelintest-environment's keychain item.
 public struct GitCredentialSummary: Codable, Sendable, Equatable, Hashable {
     /// Lowercased, with `:port` when the URL names one: what a remote's
     /// host must equal for the credential to be offered to it.
@@ -395,7 +395,7 @@ public struct GitAuthorSetRequest: OperationRequest {
 
 /// Saves, or replaces, the credential for one host: a username and a token
 /// (a personal access token, used as the HTTPS password). Kept in
-/// luros-environment's keychain group, this device only, never
+/// apelintest-environment's keychain group, this device only, never
 /// synchronised; no reply, event or log carries the token, and the console
 /// refuses this operation before sending it.
 public struct GitCredentialSetRequest: OperationRequest {

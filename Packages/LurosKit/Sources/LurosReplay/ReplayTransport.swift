@@ -3,7 +3,7 @@ import LurosProtocol
 import Foundation
 
 /// An `LurosTransport` that answers from `ReplayFixtures`, for the UI where
-/// no lurosd runs (a vphone or device without the package). Behind
+/// no apelintestd runs (a vphone or device without the package). Behind
 /// `LurosService` it looks like the session host:
 ///
 /// - A plain operation answers the latest recorded reply whose request is
