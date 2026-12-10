@@ -64,13 +64,6 @@ public enum AndroidGradleBuild {
         reporter: BuildReporter,
         cancellation: BuildCancellation
     ) throws -> ArtifactRecord {
-        let projectLease = try ProjectWorkspaceLock.wait(
-            root: inputs.project.root,
-            cancelled: { cancellation.isCancelled },
-            waiting: { reporter.log("Waiting for active project edits to finish.") }
-        )
-        defer { projectLease.finish() }
-
         let dataFolder = store.dataFolder
         let runtime = try resolveRuntime(dataFolder: dataFolder, installRoot: inputs.installRoot)
 
