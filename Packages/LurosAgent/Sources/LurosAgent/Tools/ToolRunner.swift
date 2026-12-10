@@ -1409,18 +1409,18 @@ actor ToolRunner {
 
         case .androidInstallAPK:
             return try await json(backend.androidInstallAPK(AndroidInstallAPKRequest(
-                serial: arguments.optionalString("serial"),
-                artifactID: arguments.optionalString("artifact_id"),
-                apkPath: arguments.optionalString("apk_path"),
-                launchComponent: arguments.optionalString("launch_component")
+                serial: arguments.argString("serial"),
+                artifactID: arguments.argString("artifact_id"),
+                apkPath: arguments.argString("apk_path"),
+                launchComponent: arguments.argString("launch_component")
             ), context: context))
 
         case .androidLogcat:
             return try await json(backend.androidLogcat(AndroidLogcatRequest(
-                serial: arguments.optionalString("serial"),
-                filterSpec: arguments.optionalString("filter_spec"),
-                lines: arguments.optionalInt("lines") ?? 200,
-                clearBeforeRead: arguments.optionalBool("clear_before_read") ?? false
+                serial: arguments.argString("serial"),
+                filterSpec: arguments.argString("filter_spec"),
+                lines: arguments.argInt("lines") ?? 200,
+                clearBeforeRead: arguments.argBool("clear_before_read") ?? false
             ), context: context))
 
         case .feedbackSend:
