@@ -416,6 +416,8 @@ enum ToolSymbol {
             "externaldrive"
         case .skillList, .skillRead, .skillSave, .skillRemove:
             "book"
+        case .teamRead, .teamUpdate, .teamMessage, .teamControl:
+            "person.3"
         case .conversationCreate, .conversationSend, .conversationList, .conversationRead,
              .conversationStop:
             "bubble.left.and.bubble.right"
