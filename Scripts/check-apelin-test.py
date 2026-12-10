@@ -68,6 +68,8 @@ def source_checks():
     for relative, domains in [('Packages/LurosKit/Sources/LurosProject/Extensions/Templates.swift', ['luros.template']), ('Packages/LurosKit/Sources/LurosProject/Project/ApprovalDigests.swift', ['luros.build', 'luros.packaging'])]:
         for domain in domains:
             require('"' + domain + '"' in read(relative), '摘要协议兼容：' + domain)
+    for name in ['Project', 'Applications', 'Transfer']:
+        require('case apelintest = "luros"' in read('Packages/LurosKit/Sources/LurosProtocol/Operations/' + name + '.swift'), '既有编码值：' + name)
     make = read('Makefile')
     require('ApelinTest.app' in make and 'apelintestd' in make, '构建产品引用')
     for path in list((ROOT / 'Packaging').rglob('*.plist')) + list((ROOT / 'Packaging').rglob('*.entitlements')):

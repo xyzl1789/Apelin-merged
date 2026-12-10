@@ -323,7 +323,7 @@ public enum TransferSource: Codable, Sendable, Equatable {
 /// or a zip of its sources for any other tool — a Mac, an editor, a person
 /// with no Luros at all.
 public enum ProjectExportVariant: String, Codable, Sendable, CaseIterable {
-    case apelintest
+    case apelintest = "luros"
     case sources
 }
 
