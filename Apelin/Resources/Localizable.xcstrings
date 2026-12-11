@@ -205827,6 +205827,160 @@
           }
         }
       }
+    },
+    "Connecting to VM display (127.0.0.1:5900)…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ الاتصال بشاشة الآلة الافتراضية (127.0.0.1:5900)…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung zur VM-Anzeige (127.0.0.1:5900) wird hergestellt…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectando con la pantalla de la VM (127.0.0.1:5900)…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion à l’affichage de la VM (127.0.0.1:5900)…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connessione al display della VM (127.0.0.1:5900)…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VM ディスプレイ（127.0.0.1:5900）に接続中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VM 디스플레이(127.0.0.1:5900)에 연결 중…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectando à tela da VM (127.0.0.1:5900)…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключение к экрану ВМ (127.0.0.1:5900)…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang kết nối với màn hình máy ảo (127.0.0.1:5900)…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在连接虚拟机显示器（127.0.0.1:5900）…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在連線至虛擬機顯示器（127.0.0.1:5900）…"
+          }
+        }
+      }
+    },
+    "Live VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) console.\nTap Start or Run to boot the Android ARM64 virtual machine." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وحدة تحكم VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) المباشرة.\nاضغط على بدء أو تشغيل لإقلاع آلة Android الافتراضية ARM64."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-VNC- (127.0.0.1:5900) + ADB-Konsole (127.0.0.1:15555).\nAuf Start oder Ausführen tippen, um die Android-ARM64-VM zu starten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consola VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) en directo.\nToca Iniciar o Ejecutar para arrancar la VM ARM64 de Android."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) en direct.\nTouchez Démarrer ou Exécuter pour démarrer la VM Android ARM64."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) dal vivo.\nTocca Avvia o Esegui per avviare la VM Android ARM64."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブ VNC（127.0.0.1:5900）+ ADB（127.0.0.1:15555）コンソール。\n開始または実行をタップして Android ARM64 仮想マシンを起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간 VNC(127.0.0.1:5900) + ADB(127.0.0.1:15555) 콘솔입니다.\n시작 또는 실행을 눌러 Android ARM64 VM을 부팅하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Console VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) ao vivo.\nToque em Iniciar ou Executar para inicializar a VM ARM64 do Android."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Консоль VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) в реальном времени.\nНажмите «Запустить» или «Выполнить», чтобы загрузить ВМ Android ARM64."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bảng điều khiển VNC (127.0.0.1:5900) + ADB (127.0.0.1:15555) trực tiếp.\nChạm Bắt đầu hoặc Chạy để khởi động máy ảo Android ARM64."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时 VNC（127.0.0.1:5900）+ ADB（127.0.0.1:15555）控制台。\n点击“开始”或“运行”启动 Android ARM64 虚拟机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時 VNC（127.0.0.1:5900）+ ADB（127.0.0.1:15555）主控台。\n點選「開始」或「執行」以啟動 Android ARM64 虛擬機。"
+          }
+        }
+      }
     }
   },
   "Theme" : {
