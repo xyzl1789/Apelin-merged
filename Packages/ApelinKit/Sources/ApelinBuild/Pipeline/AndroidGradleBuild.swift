@@ -284,10 +284,15 @@ public enum AndroidGradleBuild {
         guard launchers.count == 1, let name = launchers.first else {
             throw BuildFailure("Gradle 启动器缺失或存在多个不明确版本。")
         }
-        var environment = try AndroidToolEnvironment.make(
-            dataFolder: dataFolder, installRoot: installRoot,
-            home: dataFolder.root.deletingLastPathComponent().deletingLastPathComponent().path
-        )
+        var environment: [String: String]
+        do {
+            environment = try AndroidToolEnvironment.make(
+                dataFolder: dataFolder, installRoot: installRoot,
+                home: dataFolder.root.deletingLastPathComponent().deletingLastPathComponent().path
+            )
+        } catch let error as AndroidToolEnvironmentFailure {
+            throw BuildFailure(error.message)
+        }
         environment["PATH"] = [
             java.deletingLastPathComponent().path,
             gradle.deletingLastPathComponent().path,

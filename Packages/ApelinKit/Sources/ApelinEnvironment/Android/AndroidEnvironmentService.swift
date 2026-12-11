@@ -618,7 +618,11 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
     }
 
     private func runtimeEnv() throws -> [String: String] {
-        try AndroidToolEnvironment.make(dataFolder: layout.data, installRoot: layout.installRoot, home: layout.home)
+        do {
+            return try AndroidToolEnvironment.make(dataFolder: layout.data, installRoot: layout.installRoot, home: layout.home)
+        } catch let error as AndroidToolEnvironmentFailure {
+            throw ApelinError(.unavailable, error.message)
+        }
     }
 
     private func loadRegistry() -> RegistryDocument {
