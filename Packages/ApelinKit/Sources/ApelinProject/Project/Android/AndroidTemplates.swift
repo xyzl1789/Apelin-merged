@@ -38,12 +38,12 @@ public extension AndroidProject {
         name: String,
         applicationId: String,
         config: AndroidProjectConfig? = nil,
-        into staging: URL,
+        into staging: URL
     ) throws {
         let config = config ?? AndroidProjectConfig(
             templateID: template.rawValue,
             applicationId: applicationId,
-            ndkEnabled: template.requiresNDK,
+            ndkEnabled: template.requiresNDK
         )
         guard config.applicationId == applicationId, config.module == "app",
               config.ndkEnabled == template.requiresNDK
