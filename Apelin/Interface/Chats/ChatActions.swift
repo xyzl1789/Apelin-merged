@@ -3,13 +3,9 @@ import ApelinProtocol
 import SPIndicator
 import UIKit
 
-/// The chat page's `…` menu: Rename… and Compact… for the conversation,
-/// then its project's actions (`ProjectActions`). General Chat has no
-/// project, so after them come Open Terminal and Browse Files for the
-/// conversation's own working folder, `Temporary/<conversation>/`, which
-/// stands in for the project root a project's chat hands over. Last,
-/// in a group of its own, Delete Conversation…, which `onDelete` asks
-/// about and carries out as the sidebar's Delete does (`ChatDeletion`).
+/// 聊天页的更多菜单按单层动作排列，统一使用系统行间细分隔线。
+/// 项目动作保持原顺序，普通聊天使用自己的临时目录；
+/// 末尾依次是团队与删除会话，删除通过侧栏共用的确认框执行。
 @MainActor
 enum ChatActions {
     static func menu(
@@ -19,6 +15,7 @@ enum ChatActions {
         anchor: UIBarButtonItem,
         onOpenGit: @escaping () -> Void,
         onNewChat: @escaping () -> Void,
+        onShowTeam: @escaping () -> Void,
         onPrepareDistribution: @escaping (String) -> Void,
         onDelete: @escaping (UUID) -> Void,
         completion: @escaping ([UIMenuElement]) -> Void,
@@ -41,7 +38,11 @@ enum ChatActions {
         // 因为这正是读者常改的一项——比子菜单少一层。
         let chatID = chat.id
         let assistant = assistantActions(for: chatID, from: presenter)
-        let deletion = UIMenu(options: .displayInline, children: [deleteAction(for: chat.id, onDelete: onDelete)])
+        let team = UIKit.UIAction(
+            title: String(localized: "Team"),
+            image: UIImage(systemName: "person.3"),
+        ) { _ in onShowTeam() }
+        let ending: [UIMenuElement] = [team, deleteAction(for: chat.id, onDelete: onDelete)]
         guard let projectName = chat.projectName else {
             let folders = ProjectActions.folderActions(from: presenter, failureTitle: "Unable to Open Folder") {
                 ProjectActions.FolderTarget(
@@ -50,10 +51,7 @@ enum ChatActions {
                 )
             }
             completion(
-                assistant
-                    + [UIMenu(options: .displayInline, children: chatActions)]
-                    + [UIMenu(options: .displayInline, children: [git] + folders)]
-                    + [deletion]
+                assistant + chatActions + [git] + folders + ending
             )
             return
         }
@@ -74,7 +72,18 @@ enum ChatActions {
                 leadingFolderActions: [git],
                 onPrepareDistribution: onPrepareDistribution,
             )
-            completion(assistant + projectActions.children + [deletion])
+            completion(assistant + ungrouped(projectActions.children) + ending)
+        }
+    }
+
+    /// 只展开聊天更多菜单的内联分组；真正的子菜单原样保留，
+    /// 不改共享的项目菜单，也不引入私有 UIKit 分隔线接口。
+    private static func ungrouped(_ elements: [UIMenuElement]) -> [UIMenuElement] {
+        elements.flatMap { element -> [UIMenuElement] in
+            guard let menu = element as? UIMenu, menu.options.contains(.displayInline) else {
+                return [element]
+            }
+            return ungrouped(menu.children)
         }
     }
 
@@ -84,7 +93,7 @@ enum ChatActions {
     private static func assistantActions(
         for id: UUID,
         from presenter: UIViewController,
-    ) -> [UIDeferredMenuElement] {
+    ) -> [UIMenuElement] {
         [UIDeferredMenuElement.uncached { [weak presenter] (completion: @escaping ([UIMenuElement]) -> Void) in
             MainActor.assumeIsolated {
                 guard let presenter else {

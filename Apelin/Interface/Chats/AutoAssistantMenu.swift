@@ -14,7 +14,7 @@ enum AutoAssistantMenu {
     /// shows and the exclusions push their pages from; the action keeps it
     /// weakly.
     @MainActor
-    static func actions(for id: UUID, in controller: UIViewController) -> [UIMenu] {
+    static func actions(for id: UUID, in controller: UIViewController) -> [UIKit.UIAction] {
         let entry = UIAction(
             title: String(localized: "Auto Assistant…"),
             image: UIImage(systemName: "wand.and.stars"),
@@ -26,7 +26,8 @@ enum AutoAssistantMenu {
             let navigation = UINavigationController(rootViewController: sheet)
             controller.present(navigation, animated: true)
         }
-        return [UIMenu(options: .displayInline, children: [entry])]
+        // 与其他动作同层，让系统绘制一致的行间细线。
+        return [entry]
     }
 }
 

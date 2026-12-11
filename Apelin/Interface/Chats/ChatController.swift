@@ -222,20 +222,11 @@ final class ChatController: UIViewController {
                 anchor: more,
                 onOpenGit: { [weak self] in self?.onOpenGit?() },
                 onNewChat: { [weak self] in self?.onNewChat?() },
+                onShowTeam: { [weak self] in self?.showTeam() },
                 onPrepareDistribution: { [weak self] prompt in self?.sendPrompt(prompt) },
                 onDelete: { [weak self] id in self?.onDelete?(id) },
-                // The conversation's team is read here and nowhere else, so
-                // its item rides beside the others rather than replacing them.
                 completion: { [weak self] items in
                     var items = items
-                    if let self {
-                        items.append(UIAction(
-                            title: String(localized: "Team"),
-                            image: UIImage(systemName: "person.3"),
-                        ) { [weak self] _ in
-                            self?.showTeam()
-                        })
-                    }
                     var payload: [String: JSONValue] = [:]
                     payload["chatID"] = .string(chat.id.uuidString)
                     if let project = chat.projectName { payload["project"] = .string(project) }

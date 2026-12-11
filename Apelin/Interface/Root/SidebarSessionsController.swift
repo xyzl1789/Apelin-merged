@@ -244,10 +244,7 @@ final class SidebarSessionsController: UIViewController {
         onDeleted: @escaping () -> Void,
     ) {
         guard let chat = runtime.summary(id) else { return }
-        guard let confirmation = ChatDeletion.confirmation(for: chat, from: origin) else {
-            delete(id, onDeleted: onDeleted)
-            return
-        }
+        let confirmation = ChatDeletion.confirmation(for: chat, from: origin)
         let name = chat.displayTitle
         switch confirmation {
         case .delete:
@@ -468,7 +465,7 @@ extension SidebarSessionsController: UITableViewDelegate {
         let actions = UISwipeActionsConfiguration(
             actions: ChatRowAction.trailingSwipe(for: chat).map { swipeAction($0, for: id) },
         )
-        // a full swipe deletes one at rest; one that works keeps Stop beside Delete
+        // 完整左滑也只触发确认；工作中的会话仍保留旁边的停止按钮。
         actions.performsFirstActionWithFullSwipe = !chat.isWorking
         return actions
     }

@@ -1,10 +1,8 @@
 import ApelinProtocol
 import Foundation
 
-/// Every conversation the sidebar lists offers Delete, whatever it is
-/// called or holds, with Stop beside it while it works (`ChatRowAction`);
-/// Delete asks first from the More menu always and from a row only while
-/// the conversation works, which it then stops first (`ChatDeletion`).
+/// 会话列表的左滑、长按和更多菜单始终询问同一删除确认；
+/// 工作中的会话在确认后先停止，再删除。
 func checkChatDeletion() {
     let untitled = ChatSummary.untitled(lastInteraction: Date(), projectName: "Clock")
     var pinnedUntitled = untitled
@@ -40,13 +38,13 @@ func checkChatDeletion() {
     precondition(ChatRowAction.leadingSwipe(for: pinnedUntitled) == [.unpin])
     precondition(ChatRowAction.leadingSwipe(for: untitled) == [.pin])
 
-    var working = named.summary
-    working.isWorking = true
-    precondition(ChatDeletion.confirmation(for: named.summary, from: .sidebarRow) == nil, "a row at rest deletes at once")
-    precondition(ChatDeletion.confirmation(for: untitled, from: .sidebarRow) == nil)
-    precondition(ChatDeletion.confirmation(for: named.summary, from: .moreMenu) == .delete, "the More menu always asks")
-    precondition(ChatDeletion.confirmation(for: untitled, from: .moreMenu) == .delete)
-    precondition(ChatDeletion.confirmation(for: working, from: .sidebarRow) == .stopAndDelete, "a working one is stopped first")
-    precondition(ChatDeletion.confirmation(for: working, from: .moreMenu) == .stopAndDelete)
-    print("ok: every conversation offers Delete, and one still working is stopped first")
+    for chat in [untitled, pinnedUntitled, named.summary, adopted] {
+        var working = chat
+        working.isWorking = true
+        for origin in [ChatDeletion.Origin.sidebarRow, .moreMenu] {
+            precondition(ChatDeletion.confirmation(for: chat, from: origin) == .delete, "所有空闲会话的删除入口都先确认")
+            precondition(ChatDeletion.confirmation(for: working, from: origin) == .stopAndDelete, "工作中的会话确认后先停止再删除")
+        }
+    }
+    print("ok: 所有会话删除入口均先确认，工作中的会话确认后先停止")
 }
