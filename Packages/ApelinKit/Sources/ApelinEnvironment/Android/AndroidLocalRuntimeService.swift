@@ -1,6 +1,7 @@
 import ApelinCore
 import ApelinProject
 import ApelinProtocol
+import ApelinToolchain
 import Darwin
 import Foundation
 
@@ -303,8 +304,9 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
         if let wx = resolveWXJITDylib() { environment["DYLD_INSERT_LIBRARIES"] = wx.path }
         if let library = resolvePaths().qemuLibrary, FileManager.default.fileExists(atPath: library.path) { environment["DYLD_LIBRARY_PATH"] = library.path }
         let argv = [executable.path] + arguments
-        let cArgv = argv.map { strdup($0) } + [nil]
-        let cEnv = environment.map { "\($0.key)=\($0.value)" }.map { strdup($0) } + [nil]
+        let cArgv: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
+        let envStrings = environment.map { "\($0.key)=\($0.value)" }
+        let cEnv: [UnsafeMutablePointer<CChar>?] = envStrings.map { strdup($0) } + [nil]
         defer { cArgv.forEach { free($0) }; cEnv.forEach { free($0) } }
         var pid: pid_t = 0
         let result = posix_spawn(&pid, executable.path, &actions, nil, cArgv, cEnv)
@@ -350,7 +352,13 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
 
     private func resolveLaunchComponent(apk: URL) -> String? {
         let tools = layout.data.androidSDK.appendingPathComponent("build-tools", isDirectory: true)
-        let versions = ((try? FileManager.default.contentsOfDirectory(atPath: tools.path)) ?? []).sorted(by: { AndroidCatalog.compareVersions($0, $1) == .orderedDescending })
+        let entries: [String]
+        do {
+            entries = try FileManager.default.contentsOfDirectory(atPath: tools.path)
+        } catch {
+            entries = []
+        }
+        let versions = entries.sorted(by: { AndroidCatalog.compareVersions($0, $1) == .orderedDescending })
         guard let aapt = versions.map({ tools.appendingPathComponent("\($0)/aapt2") }).first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else { return nil }
         let result = runCaptured(aapt.path, ["dump", "badging", apk.path], timeout: 10)
         guard result.status == 0 else { return nil }
