@@ -15,6 +15,10 @@ struct EnvironmentTaskProgress {
         /// Self-Tests ▸ Run Again.
         case toolchainSelfTest
         case sdkImport
+        /// Android 环境安装、移除与自检；只复用任务进度，不改变 iOS 工具链任务。
+        case androidSetup
+        case androidRemoval
+        case androidSelfTest
         /// Writing a transfer file (`.apetc`, `.apesdk`, `.apeproj`).
         case transferExport
         /// Reading one and bringing in what it holds.
@@ -31,7 +35,7 @@ struct EnvironmentTaskProgress {
 
         var includesDownload: Bool {
             switch self {
-            case .toolchainSetup, .sdkImport, .transferImport(.toolchain), .distributionLink, .distributionPublish,
+            case .toolchainSetup, .sdkImport, .androidSetup, .transferImport(.toolchain), .distributionLink, .distributionPublish,
                  .distributionRelease, .repositoryImport: true
             default: false
             }
@@ -50,6 +54,12 @@ struct EnvironmentTaskProgress {
                 ["validating"]
             case .sdkImport:
                 ["fetching", "extracting", "inspecting", "registering"]
+            case .androidSetup:
+                ["install", "downloading", "ndk", "extracting", "validating"]
+            case .androidRemoval:
+                ["remove"]
+            case .androidSelfTest:
+                ["selftest"]
             case .transferExport:
                 ["collecting", "hashing", "packing", "verifying"]
             case .transferImport(.toolchain):
@@ -136,13 +146,13 @@ struct EnvironmentTaskProgress {
     }
 
     var isDownloading: Bool {
-        stage == "downloading" || stage == "fetching" || stage == "sdk" && phase == "fetching"
+        stage == "downloading" || stage == "ndk" || stage == "fetching" || stage == "sdk" && phase == "fetching"
     }
 
     /// Whether `completed` and `total` are bytes.
     var countsBytes: Bool {
         guard let stage else { return false }
-        return ["downloading", "fetching", "extracting", "reading", "hashing", "packing", "verifying"]
+        return ["downloading", "fetching", "ndk", "extracting", "reading", "hashing", "packing", "verifying"]
             .contains(stage == "sdk" ? phase ?? "" : stage)
     }
 
@@ -219,9 +229,16 @@ struct EnvironmentTaskProgress {
         if work == .toolchainSetup, name == "removing" {
             work = .toolchainRemoval
         }
-        stage = name
+        // Android 多组件任务会重复进入下载与提取，按类别折叠阶段但保留原事件全文。
+        let stageName: String
+        if work == .androidSetup || work == .androidRemoval || work == .androidSelfTest {
+            stageName = String(name.split(separator: ":", maxSplits: 1).first ?? Substring(name))
+        } else {
+            stageName = name
+        }
+        stage = stageName
         phase = nil
-        reached.insert(name)
+        reached.insert(stageName)
         completed = 0
         total = nil
         detail = nil
@@ -232,7 +249,7 @@ struct EnvironmentTaskProgress {
     /// Bytes over the last few seconds, by the times the worker stamped on
     /// its events, so a replayed download shows the speed it had then.
     private mutating func sample(at time: Date) {
-        guard stage == "downloading" || stage == "fetching" || stage == "sdk" && phase == "fetching" else { return }
+        guard isDownloading else { return }
         if let last = samples.last, completed < last.bytes {
             // a download that started over
             samples.removeAll()
@@ -257,9 +274,10 @@ extension EnvironmentTaskProgress {
         case "extracting": String(localized: "Extracting")
         case "adapting": String(localized: "Adapting for iOS")
         case "packaging": String(localized: "Building Package")
-        case "installing": String(localized: "Installing")
-        case "validating": String(localized: "Running Self-Tests")
-        case "removing": String(localized: "Removing")
+        case "install", "installing": String(localized: "Installing")
+        case "validating", "selftest": String(localized: "Running Self-Tests")
+        case "remove", "removing": String(localized: "Removing")
+        case "ndk": String(localized: "Downloading NDK")
         case "inspecting": String(localized: "Checking SDK")
         case "registering": String(localized: "Registering")
         case "collecting": String(localized: "Collecting Files")

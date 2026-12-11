@@ -1,0 +1,127 @@
+name: Android VM Runtime (QEMU iOS ARM64)
+
+on:
+  push:
+    branches:
+      - feat/android-local-runtime
+      - main
+    tags:
+      - "android-vm-runtime*"
+    paths:
+      - "Tools/QEMUiOS/**"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Upload luros-qemu-aarch64-ios-arm64.tar.zst to android-vm-runtime release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apelin-android-vm-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-qemu-ios:
+    name: Build iOS ARM64 QEMU (aarch64-softmmu)
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify Xcode & install cross-build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          TOOLS_BIN="$RUNNER_TEMP/tools/bin"
+          mkdir -p "$TOOLS_BIN"
+          PY_USER_BIN="$(python3 -m site --user-base)/bin"
+          export PATH="$TOOLS_BIN:$PY_USER_BIN:$PATH"
+          echo "$TOOLS_BIN" >> "$GITHUB_PATH"
+          echo "$PY_USER_BIN" >> "$GITHUB_PATH"
+
+          PIP_PKGS=(meson packaging)
+          if ! command -v ninja >/dev/null 2>&1; then
+            PIP_PKGS+=(ninja)
+          fi
+          python3 -m pip install --user --break-system-packages "${PIP_PKGS[@]}"
+
+          LDID_ARCH="x86_64"
+          if [ "$(uname -m)" = "arm64" ]; then
+            LDID_ARCH="arm64"
+          fi
+          curl -fsSL --retry 4 --retry-delay 3 \
+            "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_${LDID_ARCH}" \
+            -o "$TOOLS_BIN/ldid"
+          chmod +x "$TOOLS_BIN/ldid"
+
+          echo "meson: $(meson --version)"
+          echo "ninja: $(ninja --version)"
+          echo "pkg-config: $(command -v pkg-config || command -v pkgconf)"
+          echo "zstd: $(zstd --version)"
+          ls -lh "$TOOLS_BIN/ldid"
+
+      - name: Cross-compile & sign qemu-system-aarch64 for iOS arm64
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/build/qemu-ios-dist"
+          LOG="$RUNNER_TEMP/qemu-build.log"
+          set +e
+          bash Tools/QEMUiOS/build-ios-qemu.sh \
+            "$GITHUB_WORKSPACE/build/qemu-ios-dist/luros-qemu-aarch64-ios-arm64.tar.zst" 2>&1 | tee "$LOG"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            summary="$(tail -n 45 "$LOG" | tr '\r\n' ' ' | sed 's/  */ /g' | cut -c1-2400)"
+            echo "::error::QEMU iOS build failed (rc=$rc): $summary"
+            exit "$rc"
+          fi
+
+      - name: Upload QEMU iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luros-qemu-aarch64-ios-arm64
+          path: |
+            build/qemu-ios-dist/luros-qemu-aarch64-ios-arm64.tar.zst
+            build/qemu-ios-dist/SHA256SUMS
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Android VM Runtime Release
+    needs: [build-qemu-ios]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download QEMU iOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: luros-qemu-aarch64-ios-arm64
+          path: dist
+
+      - name: Upload artifact to android-vm-runtime GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release view android-vm-runtime --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create android-vm-runtime --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" --prerelease \
+              --title "Android VM Runtime (QEMU ARM64 for iOS)" \
+              --notes "Optional downloadable QEMU aarch64 VM engine + UEFI firmware for Apelin."
+          gh release upload android-vm-runtime --repo "${{ github.repository }}" \
+            dist/luros-qemu-aarch64-ios-arm64.tar.zst dist/SHA256SUMS --clobber

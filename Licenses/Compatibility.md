@@ -42,6 +42,7 @@ Rules for what comes next:
 
 | Component | Finding and distribution action |
 | --- | --- |
+| Luros 安卓开发模块 | 固定上游 `c440cad6527cf8c0ed8834ce7bc82dac0958c478`，MIT，保留 OwnGoal Studio 与 Luros contributors 版权；完整许可在安卓模板源码旁及 `Licenses/LurosAndroid/`。本轮仅选择性接入安卓模块，不引入其他上游功能；源码接入不代表构建或设备验收通过。 |
 | Luros 桌宠绘制与独立窗口 | 固定上游 `04b7ef0d88eb61724de28a4502a2b5107149506d` 的 MIT 源码，保留 OwnGoal Studio 与 Luros contributors 署名。完整许可在 `Apelin/PetHUD/LICENSE` 及 `Licenses/LurosPetHUD/`；仅链接应用，未迁入旧同用户控制协议和直接启动器。源码接入不代表独立 HUD 已运行验收。 |
 | Ark Pixel Font（中文像素字体） | 固定上游同提交随附的未改动字体，OFL-1.1。完整 TakWolf 署名与许可在 `Licenses/ark-pixel-font/`；只随应用捆绑，不单独售卖、不更改字体或保留名称。许可证通过统一收集器进入离线关于页，字体本体保持上游原始字节。 |
 | Apelin | MIT, `LICENSE`. |

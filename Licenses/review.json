@@ -24,6 +24,10 @@
       "sha256": "3ab41567e68e3988ba1ef16dd2644eca95ca5648ea12e7d46e6287fc0bbe5aee",
       "license": "OFL-1.1"
     },
+    "vendored/LurosAndroid": {
+      "sha256": "a24a20a63c7685ab69ff7eab013e89e19cd9bdd3e81d14e847cadd14423df320",
+      "license": "MIT"
+    },
     "vendored/LurosPetHUD": {
       "sha256": "a24a20a63c7685ab69ff7eab013e89e19cd9bdd3e81d14e847cadd14423df320",
       "license": "MIT"

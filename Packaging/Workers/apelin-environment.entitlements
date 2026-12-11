@@ -27,6 +27,8 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>wiki.qaq.apelin.git</string>
+		<!-- Android 签名组与构建 worker 共享，Git 组仍只属于环境 worker。 -->
+		<string>wiki.qaq.apelin.android-signing</string>
 	</array>
 </dict>
 </plist>

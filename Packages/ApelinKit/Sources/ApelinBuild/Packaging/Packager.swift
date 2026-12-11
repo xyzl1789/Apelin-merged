@@ -19,7 +19,7 @@ public struct ArtifactRecord: Codable, Sendable, Equatable {
     public var projectID: String
     public var configuration: String
     public var bootstrap: String
-    /// The package: the deb, or the `.ipa`.
+    /// 构建产物：deb、`.ipa` 或 `.apk`。
     public var path: String
     /// `sha256:` of the package's bytes.
     public var digest: String
@@ -53,6 +53,11 @@ public struct ArtifactRecord: Codable, Sendable, Equatable {
     /// Whether this is an `.ipa`, which no package manager installs.
     public var isIPA: Bool {
         format == BuildArtifact.ipaFormat
+    }
+
+    /// 是否为必须发送到安卓设备的 `.apk`。
+    public var isAPK: Bool {
+        format == BuildArtifact.apkFormat
     }
 
     public var wireArtifact: BuildArtifact {

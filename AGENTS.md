@@ -390,6 +390,12 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `toolchainStatus`, `toolchainCatalog`, `toolchainSetup`, `toolchainRemove`,
   `toolchainSelfTest`, `toolchainSetDefault`; `sdkList`,
   `sdkImport`, `sdkRemove`; `environmentAttach`, `environmentCancel`;
+  `androidStatus`, `androidCatalog`, `androidInstall`, `androidRemove`,
+  `androidSelfTest`, `androidDevices`, `androidPair`, `androidConnect`,
+  `androidInstallAPK`, `androidLogcat`, `androidKeystoreList`, `androidKeystoreCreate`,
+  `androidSetDefaults`, `androidLocalRuntimeStatus`, `androidLocalRuntimeControl`,
+  `androidLocalRuntimeImport`（环境域、目前仅主应用；安装／移除／自检／导入为任务，
+  其他转发环境 worker；未加入 agentOperations，不复用旧审批扩大授权）；
   `extensionList`, `projectCreate`, `projectCheck`, `projectRename`,
   `projectConfigureObfuscation`（仅应用手工设置页，工作进程无权调用）, `projectDelete`; `buildStart`,
   `buildAttach`, `buildCancel`; `installPackage`, `removePackage`,

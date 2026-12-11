@@ -6,6 +6,12 @@ import ApelinProtocol
 enum EnvironmentHandler: DomainHandler {
     static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply {
         switch request.operation {
+        case .androidStatus, .androidCatalog, .androidDevices, .androidPair, .androidConnect,
+             .androidInstallAPK, .androidLogcat, .androidKeystoreList, .androidKeystoreCreate,
+             .androidSetDefaults, .androidLocalRuntimeStatus, .androidLocalRuntimeControl:
+            return await host.forward(request, to: .environment)
+        case .androidInstall, .androidRemove, .androidSelfTest, .androidLocalRuntimeImport:
+            return await host.startTask(request, kind: .environment, role: .environment, resumable: false)
         case .environmentAttach:
             if case let .worker(.agent, instance) = request.caller {
                 guard let instance, let attach = try? request.decode(EnvironmentAttachRequest.self),

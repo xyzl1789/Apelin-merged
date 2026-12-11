@@ -303,6 +303,17 @@ strip_and_check_private_paths() {
     done
 }
 
+# Android 工具专用兼容库；随现有嵌入库循环剥离、校验并签名。
+android_shim_source="${repository_root:?}/Shared/AndroidRuntimeShim/wx_jit.c"
+[[ -f "$android_shim_source" ]] || { echo "error: Android runtime shim source is missing" >&2; exit 65; }
+mkdir -p "${installed_app:?}/Frameworks"
+android_shim_min_ios="$(awk -F= '/^[[:space:]]*IPHONEOS_DEPLOYMENT_TARGET[[:space:]]*=/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "${repository_root:?}/Configuration/Base.xcconfig")"
+: "${android_shim_min_ios:?Android shim deployment target is missing}"
+xcrun --sdk iphoneos clang -arch arm64 "-miphoneos-version-min=$android_shim_min_ios" \
+    -Wall -Wextra -Werror -O2 "-ffile-prefix-map=${repository_root:?}=." \
+    -install_name "@rpath/libwx_jit.dylib" -dynamiclib "$android_shim_source" \
+    -o "${installed_app:?}/Frameworks/libwx_jit.dylib"
+
 # Every embedded library, inside out, before the app that loads it. The Swift
 # compatibility dylibs the toolchain copies in keep Apple's own signature,
 # which a jailbroken iOS refuses outside the system ("code signature

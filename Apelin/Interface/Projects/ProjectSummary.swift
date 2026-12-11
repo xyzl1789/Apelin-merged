@@ -23,12 +23,18 @@ struct ProjectSummary: Hashable, Sendable {
                       let document = try? JSONCoding.decode(JSONValue.self, from: data),
                       document["projectID"]?.stringValue != nil
                 else { return nil }
-                let kind: DevelopmentExtensionKind = switch document["kind"]?.stringValue {
-                case "app": .app
-                case "tweak": .tweak
-                case "cli": .commandLineTool
-                case "preferences": .preferenceBundle
-                default: .workspace
+                let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+                let isAndroid = isAndroidProject(root: rootURL, manifest: document)
+                let kind: DevelopmentExtensionKind = if isAndroid {
+                    .app
+                } else {
+                    switch document["kind"]?.stringValue {
+                    case "app": .app
+                    case "tweak": .tweak
+                    case "cli": .commandLineTool
+                    case "preferences": .preferenceBundle
+                    default: .workspace
+                    }
                 }
                 return ProjectSummary(
                     name: name,
@@ -37,10 +43,32 @@ struct ProjectSummary: Hashable, Sendable {
                     projectID: document["projectID"]?.stringValue,
                     automaticallyNamed: document["autoName"]?.boolValue == true,
                     buildMethod: ProjectBuildMethod(manifest: document),
+                    isAndroid: isAndroid,
                     created: (try? FileManager.default.attributesOfItem(atPath: root))?[.creationDate] as? Date,
                 )
             }
         }.value
+    }
+
+    static func isAndroidProject(root: URL, manifest: JSONValue) -> Bool {
+        if manifest["kind"]?.stringValue == "android" || manifest["buildSystem"]?.stringValue == "gradle" {
+            return true
+        }
+        let fileManager = FileManager.default
+        let hasSettings = ["settings.gradle.kts", "settings.gradle"].contains { name in
+            fileManager.fileExists(atPath: root.appendingPathComponent(name).path)
+        }
+        guard hasSettings else { return false }
+        let buildFiles = ["app/build.gradle.kts", "app/build.gradle"].map {
+            root.appendingPathComponent($0)
+        }
+        for file in buildFiles where fileManager.fileExists(atPath: file.path) {
+            guard let contents = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            if contents.contains("com.android.application") || contents.contains("android {") {
+                return true
+            }
+        }
+        return false
     }
 
     let name: String
@@ -50,6 +78,9 @@ struct ProjectSummary: Hashable, Sendable {
     var automaticallyNamed = false
     /// How its package is built, if it can be yet (`ProjectBuildMethod`).
     var buildMethod = ProjectBuildMethod.missingDescription
+    /// True only when the manifest or standard Gradle files identify an Android app.
+    /// This is a display classification; it does not claim that the build pipeline is ready.
+    var isAndroid = false
     /// When its folder was made, which the project menu counts as its
     /// first use (`ProjectMenuOrder`); nil when it could not be read.
     var created: Date?
@@ -59,7 +90,7 @@ struct ProjectSummary: Hashable, Sendable {
     }
 
     var kindName: String {
-        kind.displayName
+        isAndroid ? String(localized: "Android App") : kind.displayName
     }
 }
 
@@ -94,7 +125,61 @@ enum ProjectIcon {
         {
             return rounded(own)
         }
+        if project.isAndroid {
+            return androidImage(side: 36)
+        }
         return image(for: project.kind)
+    }
+
+    /// A compact Android robot mark, used only for projects recognized as
+    /// Gradle Android apps; it does not change the icon of ordinary iOS apps.
+    static func androidImage(side: CGFloat) -> UIImage {
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { context in
+            let cg = context.cgContext
+            UIBezierPath(roundedRect: bounds, cornerRadius: side * 0.23).addClip()
+            UIColor.systemGreen.setFill()
+            cg.fill(bounds)
+
+            UIColor.white.setFill()
+            UIColor.white.setStroke()
+            let centerX = side * 0.5
+            let baseY = side * 0.67
+            let radius = side * 0.27
+            let head = UIBezierPath(
+                arcCenter: CGPoint(x: centerX, y: baseY),
+                radius: radius,
+                startAngle: .pi,
+                endAngle: 0,
+                clockwise: true,
+            )
+            head.close()
+            head.fill()
+
+            let antennae = UIBezierPath()
+            antennae.lineWidth = max(1.5, side * 0.055)
+            antennae.lineCapStyle = .round
+            antennae.move(to: CGPoint(x: centerX - radius * 0.45, y: baseY - radius * 0.82))
+            antennae.addLine(to: CGPoint(x: centerX - radius * 0.78, y: baseY - radius * 1.28))
+            antennae.move(to: CGPoint(x: centerX + radius * 0.45, y: baseY - radius * 0.82))
+            antennae.addLine(to: CGPoint(x: centerX + radius * 0.78, y: baseY - radius * 1.28))
+            antennae.stroke()
+
+            UIColor.systemGreen.withAlphaComponent(0.85).setFill()
+            let eyeRadius = max(1.1, side * 0.042)
+            let eyeY = baseY - radius * 0.42
+            let eyeOffset = radius * 0.40
+            for eyeX in [centerX - eyeOffset, centerX + eyeOffset] {
+                UIBezierPath(ovalIn: CGRect(
+                    x: eyeX - eyeRadius,
+                    y: eyeY - eyeRadius,
+                    width: eyeRadius * 2,
+                    height: eyeRadius * 2,
+                )).fill()
+            }
+        }.withRenderingMode(.alwaysOriginal)
     }
 
     /// Decoded at the most it is drawn, the picker's 36 pt at 3x, never
@@ -139,6 +224,8 @@ enum ProjectIcon {
         {
             image = rounded(own)
             side = 24
+        } else if project.isAndroid {
+            return androidImage(side: 24)
         } else {
             guard let fallback = self.image(for: project.kind) else { return nil }
             image = fallback

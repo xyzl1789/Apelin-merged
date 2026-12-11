@@ -79,10 +79,23 @@ enum ProjectActions {
                 ProjectDistributionController(projectName: projectName, onPrepare: onPrepareDistribution),
             )
         }
+        var androidActions: [UIMenuElement] = []
+        if let path = try? directory(named: projectName),
+           let data = try? Data(contentsOf: URL(fileURLWithPath: path).appendingPathComponent("apelin-project.json")),
+           let manifest = try? JSONCoding.decode(JSONValue.self, from: data),
+           ProjectSummary.isAndroidProject(root: URL(fileURLWithPath: path), manifest: manifest)
+        {
+            androidActions = [UIAction(
+                title: String(localized: "Run on This iPhone (Android 15)"),
+                image: UIImage(systemName: "play.rectangle")
+            ) { [weak presenter] _ in
+                presenter?.present(AndroidLocalPreviewController(projectName: projectName, autoBuildAndRun: true), animated: true)
+            }]
+        }
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: chatActions),
             UIMenu(options: .displayInline, children: leadingFolderActions + folders),
-            UIMenu(title: String(localized: "Project"), options: .displayInline, children: [renameAction, instructions, export, distribute]),
+            UIMenu(title: String(localized: "Project"), options: .displayInline, children: [renameAction, instructions, export, distribute] + androidActions),
         ])
     }
 

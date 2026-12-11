@@ -5,10 +5,9 @@
 name: CI
 
 on:
-  # Automatic runs are off (2026-11-02, owner): a push no longer starts the
-  # whole chain. `Debug build` packages one bootstrap, `Publish release`
-  # publishes a finished build, and this workflow stays for the day the
-  # release pipeline is wanted back.
+  # 安卓集成分支只验证，不触发下方仅 main 可进入的正式发布。
+  push:
+    branches: [integrate/android-only-20261210]
   workflow_dispatch:
 
 permissions:

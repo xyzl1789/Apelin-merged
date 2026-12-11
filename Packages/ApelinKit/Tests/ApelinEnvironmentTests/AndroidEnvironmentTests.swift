@@ -1,0 +1,76 @@
+import ApelinCore
+import ApelinProtocol
+@testable import ApelinEnvironment
+import Foundation
+import XCTest
+
+final class AndroidEnvironmentTests: XCTestCase {
+    func testCatalogOffersReviewedBaseAndNDKComponents() throws {
+        let home = try TemporaryHome(self)
+        let catalog = AndroidEnvironmentService(layout: home.layout).catalog().items
+        XCTAssertEqual(catalog.map(\.id), [
+            "jdk-17", "platform-35", "build-tools-35.0.1", "platform-tools-37.0.3",
+            "gradle-8.7", "cmake-3.22.1", "ndk-27.3.13750724",
+            "android-vm-qemu-ios", "android-vm-lineage-arm64",
+            "android-vm-kernarium-ios17", "android-vm-kernarium-lineage24",
+        ])
+        XCTAssertEqual(catalog.filter(\.requiredForBase).count, 5)
+        XCTAssertEqual(catalog.first(where: { $0.id == "ndk-27.3.13750724" })?.kind, .ndk)
+    }
+
+    func testStatusUsesSafeEmptyDefaults() throws {
+        let home = try TemporaryHome(self)
+        let status = AndroidEnvironmentService(layout: home.layout).status()
+        XCTAssertFalse(status.baseReady)
+        XCTAssertFalse(status.ndkReady)
+        XCTAssertTrue(status.components.isEmpty)
+        XCTAssertEqual(status.buildPerformanceProfile, .balanced)
+        XCTAssertEqual(AndroidLocalRuntimeService(layout: home.layout).status().adbPort, 15555)
+        XCTAssertFalse(status.localRuntimeReady ?? true)
+    }
+
+    func testDefaultsRejectVersionsThatAreNotInstalled() throws {
+        let home = try TemporaryHome(self)
+        let service = AndroidEnvironmentService(layout: home.layout)
+        XCTAssertThrowsError(try service.setDefaults(AndroidSetDefaultsRequest(defaultVersions: ["gradle": "8.7"])))
+    }
+
+    func testPerformanceProfileCanBeSavedWithoutInstalledComponents() throws {
+        let home = try TemporaryHome(self)
+        let service = AndroidEnvironmentService(layout: home.layout)
+        let status = try service.setDefaults(AndroidSetDefaultsRequest(buildPerformanceProfile: .conservative))
+        XCTAssertEqual(status.buildPerformanceProfile, .conservative)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.layout.data.androidRegistry.path))
+    }
+
+    func testLocalRuntimeReadyRequiresEngineFirmwareAndEveryImage() throws {
+        let home = try TemporaryHome(self)
+        let runtime = home.layout.data.androidRuntime
+        let qemu = runtime.appendingPathComponent("qemu", isDirectory: true)
+        let vm = runtime.appendingPathComponent("vm-image", isDirectory: true)
+        try home.layout.make(qemu.appendingPathComponent("bin", isDirectory: true))
+        try home.layout.make(qemu.appendingPathComponent("share/qemu", isDirectory: true))
+        try home.layout.make(vm)
+        let executable = qemu.appendingPathComponent("bin/qemu-system-aarch64")
+        try Data([0x7F, 0x45, 0x4C, 0x46]).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        try Data().write(to: qemu.appendingPathComponent("share/qemu/edk2-aarch64-code.fd"))
+        try Data().write(to: vm.appendingPathComponent("vda.qcow2"))
+        try Data().write(to: vm.appendingPathComponent("efi_vars.fd"))
+        XCTAssertFalse(AndroidEnvironmentService(layout: home.layout).status().localRuntimeReady ?? true)
+        try Data().write(to: vm.appendingPathComponent("vdb.qcow2"))
+        XCTAssertTrue(AndroidEnvironmentService(layout: home.layout).status().localRuntimeReady ?? false)
+    }
+
+    func testMalformedRuntimeStateIsSetAsideWithoutStartingAnything() throws {
+        let home = try TemporaryHome(self)
+        try home.layout.make(home.layout.data.androidRuntime)
+        let state = home.layout.data.androidRuntime.appendingPathComponent("state.json")
+        try Data("{not json".utf8).write(to: state)
+        let response = AndroidLocalRuntimeService(layout: home.layout).status()
+        XCTAssertEqual(response.state, .notInstalled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: state.path))
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: state.deletingLastPathComponent().path)
+        XCTAssertTrue(siblings.contains(where: { $0.hasPrefix("state.json.unreadable-") }))
+    }
+}

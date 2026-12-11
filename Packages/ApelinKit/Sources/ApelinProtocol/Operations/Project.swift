@@ -406,6 +406,7 @@ public struct ProjectCheckResponse: Codable, Sendable, Equatable {
 /// workspace's own script.
 public enum BuildSystemKind: String, Codable, Sendable {
     case apelin
+    case android
     case external
 }
 

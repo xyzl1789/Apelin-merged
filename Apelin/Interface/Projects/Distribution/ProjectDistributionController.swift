@@ -116,7 +116,7 @@ final class ProjectDistributionController: TableController {
             case .packages:
                 String(localized: "Publish the selected packages together to your package repository or as a GitHub release, or share one. Each is the file its build made, unchanged.")
             case .target:
-                self?.isIPA == true
+                self?.isIPA == true || self?.method == .android
                     ? String(localized: "Choose Debug or Release, then tap “Build”.")
                     : String(localized: "Choose one target, then tap “Build”. To build the other target, come back and build again.")
             case .readiness:
@@ -167,7 +167,7 @@ final class ProjectDistributionController: TableController {
             refreshCheck()
         case let .configuration(configuration) where configuration != selectedConfiguration:
             selectedConfiguration = configuration
-            updateRows()
+            if method == .android { refreshCheck() } else { updateRows() }
         case let .obfuscation(configuration):
             navigationController?.pushViewController(
                 ProjectObfuscationController(projectName: projectName, configuration: configuration),
@@ -334,7 +334,7 @@ final class ProjectDistributionController: TableController {
             sections.append((.packages, rows + [publish, release]))
         }
         if canBuild {
-            sections.append((.target, isIPA
+            sections.append((.target, isIPA || method == .android
                 ? [BuildConfiguration.debug, .release].map { configuration in
                     RowContent(
                         row: .configuration(configuration),
@@ -397,7 +397,7 @@ final class ProjectDistributionController: TableController {
                 }
                 let response = try await ApelinService.app.projectCheck(
                     projectID: project.id,
-                    purpose: .distribution,
+                    purpose: project.method == .android && selectedConfiguration == .debug ? nil : .distribution,
                     bootstrap: target,
                 )
                 guard !Task.isCancelled else { return }
@@ -582,7 +582,7 @@ enum DistributionProject {
             guard let id = value["projectID"]?.stringValue else {
                 throw ApelinError(.notFound, String(localized: "This project is no longer available."))
             }
-            let method = ProjectBuildMethod(manifest: value)
+            let method = ProjectSummary.isAndroidProject(root: root, manifest: value) ? .android : ProjectBuildMethod(manifest: value)
             var package: (id: String, version: String)?
             if method == .description, let packageID = value["package"]?["id"]?.stringValue,
                let version = value["package"]?["version"]?.stringValue

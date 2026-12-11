@@ -64,6 +64,11 @@ final class BuildWorkerTests: XCTestCase {
         let worker = BuildWorker(installRoot: "/nonexistent", home: home.path, extensionDirectory: Repository.extensions)
         let catalog = ExtensionCatalog(directory: Repository.extensions)
         for item in worker.extensionList().extensions where item.kind != .workspace && item.problems.isEmpty {
+            if item.id == AndroidTemplateID.extensionID {
+                XCTAssertEqual(Set(item.templates.map(\.id)), Set(AndroidTemplateID.allCases.map(\.rawValue)))
+                XCTAssertTrue(item.templates.allSatisfy { $0.byteCount == nil }, "内置动态模板没有未替换文件大小")
+                continue
+            }
             for template in item.templates {
                 let (found, _, definition) = try XCTUnwrap(catalog.template(template.id))
                 let directory = found.root.appendingPathComponent(definition.directory)

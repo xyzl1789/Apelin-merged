@@ -1,0 +1,93 @@
+name: Android VM Runtime (Kernarium Linux 6.18 iOS 17 Backport Beta)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Upload Kernarium iOS 17 beta archive to android-vm-runtime release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apelin-android-kernarium-ios17-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-kernarium-ios17:
+    name: Build Kernarium Linux 6.18 UML (iOS 17 Software Renderer Beta)
+    runs-on: macos-15
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install CI dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          brew update
+          brew install cmake ninja meson pkg-config gettext glib bison autoconf automake libtool ldid zstd python@3.12
+
+      - name: Build Kernarium headless launcher for iOS 17 arm64
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/build/kernarium-ios17-dist"
+          LOG="$RUNNER_TEMP/kernarium-build.log"
+          set +e
+          bash Tools/KernariumiOS17/build-kernarium-ios17.sh \
+            "$GITHUB_WORKSPACE/build/kernarium-ios17-dist/luros-kernarium-ios17-arm64.tar.zst" 2>&1 | tee "$LOG"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            summary="$(tail -n 30 "$LOG" | tr '\r\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
+            echo "::error::Kernarium iOS 17 build failed (rc=$rc): $summary"
+            exit "$rc"
+          fi
+
+      - name: Upload Kernarium iOS 17 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luros-kernarium-ios17-arm64
+          path: |
+            build/kernarium-ios17-dist/luros-kernarium-ios17-arm64.tar.zst
+            build/kernarium-ios17-dist/SHA256SUMS
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Kernarium iOS 17 Beta to android-vm-runtime
+    needs: [build-kernarium-ios17]
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Kernarium iOS 17 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: luros-kernarium-ios17-arm64
+          path: dist
+
+      - name: Upload beta tarball to android-vm-runtime GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release view android-vm-runtime >/dev/null 2>&1 || \
+            gh release create android-vm-runtime --prerelease \
+              --target "${{ github.sha }}" \
+              --title "Android VM Runtime (QEMU + Kernarium iOS)" \
+              --notes "Optional downloadable Android VM runtimes for Apelin."
+          gh release upload android-vm-runtime dist/luros-kernarium-ios17-arm64.tar.zst --clobber

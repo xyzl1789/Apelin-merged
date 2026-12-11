@@ -56,6 +56,21 @@ struct ToolchainTests {
         #expect(rebuilt + Data(count: (16 - rebuilt.count % 16) % 16) == blob)
     }
 
+    @Test func `Android retargeter flattens framework paths and signs for dynamic code`() throws {
+        let root = URL(fileURLWithPath: "/private/tmp/apelin-android-retarget-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let binary = root.appendingPathComponent("fixture.dylib")
+        try FileManager.default.copyItem(at: fixture("input/Fixture.dylib"), to: binary)
+
+        #expect(try AndroidMachORetargeter.retargetFile(at: binary))
+        let data = try Data(contentsOf: binary)
+        #expect(String(decoding: data, as: UTF8.self).contains("dynamic-codesigning"))
+        let image = try MachOImage(data)
+        let platform = try #require(image.commands.first { $0.kind == 0x32 })
+        #expect(try platform.bytes.number(12, as: UInt32.self) == 0x0010_0000)
+    }
+
     @Test func `retarget and sign`() throws {
         var image = try MachOImage(Data(contentsOf: fixture("input/FixtureBundle")))
         try image.retarget(minimumOS: 0x100000) { name, _ in name }
@@ -76,6 +91,17 @@ struct ToolchainTests {
             // also verifies that compiler and library signatures do not gain it.
             let xml = String(decoding: data, as: UTF8.self)
             #expect(xml.contains("get-task-allow") == (selfTest && image.fileType == 2))
+        }
+    }
+
+    @Test(arguments: ["fixture-tool", "Fixture.dylib"])
+    func `Android JIT permission is opt in and executable only`(name: String) throws {
+        for jit in [false, true] {
+            var image = try MachOImage(Data(contentsOf: fixture("input/" + name)))
+            let data = try image.signed(identifier: name, dynamicCodesigning: jit)
+            let xml = String(decoding: data, as: UTF8.self)
+            #expect(xml.contains("dynamic-codesigning") == (jit && image.fileType == 2))
+            #expect(!xml.contains("get-task-allow"))
         }
     }
 

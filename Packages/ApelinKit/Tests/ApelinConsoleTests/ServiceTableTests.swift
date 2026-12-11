@@ -54,6 +54,40 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: batch) { _ = try await $0.environmentAttach(EnvironmentAttachRequest(taskID: id)) }
         case .environmentCancel:
             return Row(reply: ack) { try await $0.environmentCancel(taskID: id) }
+        case .androidStatus:
+            return Row(reply: AndroidStatusResponse(baseReady: false, ndkReady: false, components: [])) { _ = try await $0.androidStatus() }
+        case .androidCatalog:
+            return Row(reply: AndroidCatalogResponse(items: [])) { _ = try await $0.androidCatalog() }
+        case .androidInstall:
+            return Row(reply: handle) { _ = try await $0.androidInstall(componentIDs: ["base"]) }
+        case .androidRemove:
+            return Row(reply: handle) { _ = try await $0.androidRemove(componentIDs: ["base"]) }
+        case .androidSelfTest:
+            return Row(reply: handle) { _ = try await $0.androidSelfTest(includeNDK: true) }
+        case .androidDevices:
+            return Row(reply: AndroidDevicesResponse(devices: [])) { _ = try await $0.androidDevices() }
+        case .androidPair:
+            return Row(reply: AndroidADBCommandResponse(succeeded: true, output: "paired")) { _ = try await $0.androidPair(address: "localhost:37123", pairingCode: "123456") }
+        case .androidConnect:
+            return Row(reply: AndroidADBCommandResponse(succeeded: true, output: "connected")) { _ = try await $0.androidConnect(address: "localhost:15555") }
+        case .androidInstallAPK:
+            return Row(reply: AndroidInstallAPKResponse(serial: "localhost:15555", output: "Success", launched: true)) { _ = try await $0.androidInstallAPK(serial: "localhost:15555", artifactID: "apk", launchComponent: "com.example.app/.MainActivity") }
+        case .androidLogcat:
+            return Row(reply: AndroidLogcatResponse(serial: "localhost:15555", text: "fixture")) { _ = try await $0.androidLogcat(serial: "localhost:15555", lines: 20) }
+        case .androidKeystoreList:
+            return Row(reply: AndroidKeystoreListResponse(keystores: [])) { _ = try await $0.androidKeystoreList() }
+        case .androidKeystoreCreate:
+            return Row(reply: AndroidKeystoreSummary(id: "release", alias: "release", relativePath: "keystores/release.jks", managed: true, createdAt: Date())) { _ = try await $0.androidKeystoreCreate(id: "release", storePassword: "fixture-store", keyPassword: "fixture-key") }
+        case .androidSetDefaults:
+            return Row(reply: AndroidStatusResponse(baseReady: false, ndkReady: false, components: [], buildPerformanceProfile: .conservative)) { _ = try await $0.androidSetDefaults(buildPerformanceProfile: .conservative) }
+        case .androidLocalRuntimeStatus, .androidLocalRuntimeControl:
+            let status = AndroidLocalRuntimeStatus(state: .stopped, engineInstalled: true, rootfsInstalled: true, highVaArtInstalled: false)
+            if operation == .androidLocalRuntimeStatus {
+                return Row(reply: status) { _ = try await $0.androidLocalRuntimeStatus() }
+            }
+            return Row(reply: AndroidLocalRuntimeControlResponse(status: status)) { _ = try await $0.androidLocalRuntimeControl(action: .configure, autoPauseDuringBuild: true) }
+        case .androidLocalRuntimeImport:
+            return Row(reply: handle) { _ = try await $0.androidLocalRuntimeImport(componentID: "android-vm-qemu-ios", archivePath: "/fixture/runtime.tar.zst") }
         case .extensionList:
             return Row(reply: ExtensionListResponse()) { _ = try await $0.extensionList() }
         case .projectCreate:

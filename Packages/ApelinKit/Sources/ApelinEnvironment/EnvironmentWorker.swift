@@ -38,6 +38,9 @@ public final class EnvironmentWorker: @unchecked Sendable {
     var issues: GitHubIssueService
     let toolchains: ToolchainService
     let transfers: TransferService
+    let android: AndroidEnvironmentService
+    let adb: AndroidADBService
+    let localRuntime: AndroidLocalRuntimeService
     let installer: any PackageInstaller
     private let emit: Emit
 
@@ -64,6 +67,9 @@ public final class EnvironmentWorker: @unchecked Sendable {
         issues = GitHubIssueService(layout: layout, credentials: credentials)
         toolchains = ToolchainService(layout: layout, backend: backend)
         transfers = TransferService(layout: layout, toolchains: toolchains, sdk: sdk)
+        android = AndroidEnvironmentService(layout: layout)
+        adb = AndroidADBService(layout: layout)
+        localRuntime = AndroidLocalRuntimeService(layout: layout)
         // Nothing runs yet: a tree with no record is an interrupted import,
         // staging and local packages belong to tasks that no longer exist
         // (a setup packages its tree again when it resumes), and a marked
@@ -360,6 +366,58 @@ public final class EnvironmentWorker: @unchecked Sendable {
                         reporter: reporter,
                     )
                     reporter.emit("result", result)
+                }
+            }
+        case .androidStatus:
+            await WorkerMain.serve(AndroidStatusRequest.self, request) { [self] _ in android.status() }
+        case .androidCatalog:
+            await WorkerMain.serve(AndroidCatalogRequest.self, request) { [self] _ in android.catalog() }
+        case .androidInstall:
+            await startTask(AndroidInstallRequest.self, request, resultInState: true) { [self] typed, _ in
+                { reporter, staging in
+                    let result = try await self.android.install(typed, staging: staging, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: result))
+                }
+            }
+        case .androidRemove:
+            await startTask(AndroidRemoveRequest.self, request, resultInState: true) { [self] typed, _ in
+                { reporter, _ in
+                    let result = try self.android.remove(typed, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: result))
+                }
+            }
+        case .androidSelfTest:
+            await startTask(AndroidSelfTestRequest.self, request, resultInState: true) { [self] typed, _ in
+                { reporter, _ in
+                    let result = try self.android.selfTest(includeNDK: typed.includeNDK, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: result))
+                }
+            }
+        case .androidDevices:
+            await WorkerMain.serve(AndroidDevicesRequest.self, request) { [self] _ in try adb.devices() }
+        case .androidPair:
+            await WorkerMain.serve(AndroidPairRequest.self, request) { [self] typed in try adb.pair(typed) }
+        case .androidConnect:
+            await WorkerMain.serve(AndroidConnectRequest.self, request) { [self] typed in try adb.connect(typed) }
+        case .androidInstallAPK:
+            await WorkerMain.serve(AndroidInstallAPKRequest.self, request) { [self] typed in try adb.installAPK(typed) }
+        case .androidLogcat:
+            await WorkerMain.serve(AndroidLogcatRequest.self, request) { [self] typed in try adb.logcat(typed) }
+        case .androidKeystoreList:
+            await WorkerMain.serve(AndroidKeystoreListRequest.self, request) { [self] _ in android.listKeystores() }
+        case .androidKeystoreCreate:
+            await WorkerMain.serve(AndroidKeystoreCreateRequest.self, request) { [self] typed in try android.createKeystore(typed) }
+        case .androidSetDefaults:
+            await WorkerMain.serve(AndroidSetDefaultsRequest.self, request) { [self] typed in try android.setDefaults(typed) }
+        case .androidLocalRuntimeStatus:
+            await WorkerMain.serve(AndroidLocalRuntimeStatusRequest.self, request) { [self] _ in localRuntime.status() }
+        case .androidLocalRuntimeControl:
+            await WorkerMain.serve(AndroidLocalRuntimeControlRequest.self, request) { [self] typed in try localRuntime.control(typed) }
+        case .androidLocalRuntimeImport:
+            await startTask(AndroidLocalRuntimeImportRequest.self, request, resultInState: true) { [self] typed, _ in
+                { reporter, staging in
+                    let result = try self.android.importLocalRuntime(typed, staging: staging, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: result))
                 }
             }
         default:

@@ -11,6 +11,7 @@ import Foundation
 /// declaration itself.
 enum ProjectBuildMethod: Equatable {
     case description
+    case android
     case script
     case missingDescription
     case missingScript
@@ -20,7 +21,9 @@ enum ProjectBuildMethod: Equatable {
 
     init(manifest: JSONValue) {
         let kind = manifest["kind"]?.stringValue
-        if kind == "workspace" || manifest["buildSystem"]?.stringValue == "external" {
+        if kind == "android" || manifest["buildSystem"]?.stringValue == "gradle" {
+            self = .android
+        } else if kind == "workspace" || manifest["buildSystem"]?.stringValue == "external" {
             self = manifest["external"]?["script"]?.stringValue?.isEmpty == false ? .script : .missingScript
         } else if let kind, Self.buildableKinds.contains(kind), case .object? = manifest["build"] {
             self = .description
@@ -30,13 +33,13 @@ enum ProjectBuildMethod: Equatable {
     }
 
     var canBuild: Bool {
-        self == .description || self == .script
+        self == .description || self == .android || self == .script
     }
 
     /// Why Distribute… is not offered, in a menu item's few words.
     var shortBlocker: String? {
         switch self {
-        case .description, .script: nil
+        case .description, .android, .script: nil
         case .missingDescription: String(localized: "Needs a build description")
         case .missingScript: String(localized: "Needs a build script")
         }
@@ -45,7 +48,7 @@ enum ProjectBuildMethod: Equatable {
     /// Why the distribution page has no target, and what to do about it.
     var blocker: String? {
         switch self {
-        case .description, .script: nil
+        case .description, .android, .script: nil
         case .missingDescription:
             String(localized: "This project needs a build description before it can be distributed. Ask your agent to add one.")
         case .missingScript:

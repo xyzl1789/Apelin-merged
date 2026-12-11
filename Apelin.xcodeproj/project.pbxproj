@@ -167,6 +167,7 @@
 		AA0000000000000000000016 /* Exceptions for "Shared" folder in "Apelin" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				AndroidRuntimeShim/wx_jit.c,
 				XPCShim/module.modulemap,
 				XPCShim/shim.h,
 				ProcessIdentity/module.modulemap,
@@ -179,6 +180,7 @@
 		AA0000000000000000000017 /* Exceptions for "Shared" folder in "Apelind" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				AndroidRuntimeShim/wx_jit.c,
 				XPCShim/module.modulemap,
 				XPCShim/shim.h,
 				ProcessIdentity/module.modulemap,

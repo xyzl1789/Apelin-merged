@@ -24,6 +24,24 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case environmentAttach
     case environmentCancel
 
+    /// 安卓环境、无线 ADB 与本地运行时操作。
+    case androidStatus
+    case androidCatalog
+    case androidInstall
+    case androidRemove
+    case androidSelfTest
+    case androidDevices
+    case androidPair
+    case androidConnect
+    case androidInstallAPK
+    case androidLogcat
+    case androidKeystoreList
+    case androidKeystoreCreate
+    case androidSetDefaults
+    case androidLocalRuntimeStatus
+    case androidLocalRuntimeControl
+    case androidLocalRuntimeImport
+
     case extensionList
     case projectCreate
     case projectCheck
@@ -220,7 +238,12 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .hello: .hello
         case .toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainRemove, .toolchainSelfTest, .toolchainSetDefault: .toolchain
         case .sdkList, .sdkImport, .sdkRemove: .sdk
-        case .environmentAttach, .environmentCancel: .environment
+        case .environmentAttach, .environmentCancel,
+             .androidStatus, .androidCatalog, .androidInstall, .androidRemove, .androidSelfTest,
+             .androidDevices, .androidPair, .androidConnect, .androidInstallAPK, .androidLogcat,
+             .androidKeystoreList, .androidKeystoreCreate, .androidSetDefaults,
+             .androidLocalRuntimeStatus, .androidLocalRuntimeControl, .androidLocalRuntimeImport:
+            .environment
         case .extensionList, .projectCreate, .projectCheck, .projectRename, .projectConfigureObfuscation, .projectDelete: .project
         case .buildStart, .buildAttach, .buildCancel: .build
         case .installPackage, .removePackage, .installationList, .applicationList, .applicationRemove,
@@ -279,6 +302,22 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .sdkRemove: SDKRemoveRequest.self
         case .environmentAttach: EnvironmentAttachRequest.self
         case .environmentCancel: EnvironmentCancelRequest.self
+        case .androidStatus: AndroidStatusRequest.self
+        case .androidCatalog: AndroidCatalogRequest.self
+        case .androidInstall: AndroidInstallRequest.self
+        case .androidRemove: AndroidRemoveRequest.self
+        case .androidSelfTest: AndroidSelfTestRequest.self
+        case .androidDevices: AndroidDevicesRequest.self
+        case .androidPair: AndroidPairRequest.self
+        case .androidConnect: AndroidConnectRequest.self
+        case .androidInstallAPK: AndroidInstallAPKRequest.self
+        case .androidLogcat: AndroidLogcatRequest.self
+        case .androidKeystoreList: AndroidKeystoreListRequest.self
+        case .androidKeystoreCreate: AndroidKeystoreCreateRequest.self
+        case .androidSetDefaults: AndroidSetDefaultsRequest.self
+        case .androidLocalRuntimeStatus: AndroidLocalRuntimeStatusRequest.self
+        case .androidLocalRuntimeControl: AndroidLocalRuntimeControlRequest.self
+        case .androidLocalRuntimeImport: AndroidLocalRuntimeImportRequest.self
         case .extensionList: ExtensionListRequest.self
         case .projectCreate: ProjectCreateRequest.self
         case .projectCheck: ProjectCheckRequest.self

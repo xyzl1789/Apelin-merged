@@ -568,7 +568,8 @@ do {
         $0.domain == .toolchain || $0.domain == .sdk || $0.domain == .environment
     }
     check(
-        agentEnvironmentOperations == [.toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest, .sdkList, .sdkImport, .environmentAttach],
+        agentEnvironmentOperations == [.toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest, .sdkList, .sdkImport, .environmentAttach,
+                                       .androidStatus, .androidDevices, .androidPair, .androidConnect, .androidInstallAPK, .androidLogcat],
         "and exactly those of the environment domains: \(agentEnvironmentOperations.map(\.rawValue).sorted())",
     )
     // The project's other conversations: AgentHandler narrows each one.
@@ -2046,6 +2047,21 @@ do {
         "packagingDigest": .string(packaging),
     ]), buildID: buildTask.taskID)
     check(recorded?.buildID == buildTask.taskID.rawValue, "an artifact event is recorded with its build")
+    let apkRecorded = await artifacts.record(event: .object([
+        "artifactID": .string("android-apk"),
+        "digest": .string(digest),
+        "packageID": .string("com.example.android"),
+        "version": .string("1.0"),
+        "path": .string(deb),
+        "format": .string(BuildArtifact.apkFormat),
+    ]), buildID: buildTask.taskID)
+    check(apkRecorded?.isAPK == true, "an APK artifact keeps its non-Debian format")
+    await expectErrorAsync("an APK is not sent to the Debian installer", code: .badRequest) {
+        _ = try await install.install(
+            InstallPackageRequest(artifactID: "android-apk", digest: digest),
+            caller: .app,
+        )
+    }
     let missing = await artifacts.record(event: .object(["artifactID": .string("x")]), buildID: buildTask.taskID)
     check(missing == nil, "an artifact event without path and digest is not recorded")
 

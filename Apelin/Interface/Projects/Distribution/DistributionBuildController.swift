@@ -138,7 +138,7 @@ final class DistributionBuildController: TableController {
             guard let anchor else { return }
             self?.sharePackage(from: anchor)
         }
-        guard artifact?.isIPA != true else { return [share] }
+        guard artifact?.isIPA != true, artifact?.isAPK != true else { return [share] }
         return [
             share,
             UIAction(
@@ -180,7 +180,7 @@ final class DistributionBuildController: TableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = isIPA
+        title = isIPA || method == .android
             ? (configuration == .debug ? String(localized: "Debug") : String(localized: "Release"))
             : target.rawValue
         navigationItem.largeTitleDisplayMode = .never

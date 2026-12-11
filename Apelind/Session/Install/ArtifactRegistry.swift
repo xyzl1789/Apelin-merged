@@ -27,14 +27,15 @@ actor ArtifactRegistry {
         var buildID: String?
         var packagingDigest: String?
         var recordedAt: Date
-        /// `deb` or `ipa`; nil in a record from before an ipa could be built.
+        /// `deb`、`ipa` 或 `apk`；旧记录中可能没有该字段。
         var format: String?
         /// The deb's files as dpkg lists them, for explaining a refused install.
         var packageFiles: [String]?
 
-        /// Whether this is an `.ipa`: an app no package manager installs, and
-        /// the one the bridge puts on the device itself.
+        /// 是否为由宿主直接安装的 `.ipa` 应用。
         var isIPA: Bool { format == BuildArtifact.ipaFormat }
+        /// 是否为安卓应用包 `.apk`；它不是 Debian 软件包。
+        var isAPK: Bool { format == BuildArtifact.apkFormat }
     }
 
     static let maximumCount = 256

@@ -466,7 +466,7 @@ struct MachOImage {
         guard hasPlatform else { throw ToolchainFailure("Mach-O has no platform command") }
     }
 
-    mutating func signed(identifier: String, forSelfTest: Bool = false) throws -> Data {
+    mutating func signed(identifier: String, forSelfTest: Bool = false, dynamicCodesigning: Bool = false) throws -> Data {
         var codeEnd = bytes.count
         if let signature = commands.first(where: { $0.kind == 0x1D }) {
             guard signature.bytes.count == 16 else { throw ToolchainFailure("Invalid code-signature command") }
@@ -489,6 +489,10 @@ struct MachOImage {
             // need this; installed compiler binaries keep their usual signature.
             if forSelfTest {
                 entitlements.merge(["get-task-allow"])
+            }
+            // 只由 Android 重定位器显式开启，现有编译器及自检产物不扩权。
+            if dynamicCodesigning {
+                entitlements.merge(["dynamic-codesigning"])
             }
             signature.entitlements = try (entitlements.xml(), entitlements.der)
             signature.executableSegmentFlags = entitlements.executableSegmentFlags(mainBinary: true)

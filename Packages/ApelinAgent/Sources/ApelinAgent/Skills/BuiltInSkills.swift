@@ -29,6 +29,7 @@ enum BuiltInSkills {
         packageRepository,
         packageDepiction,
         grillMe,
+        androidDevelopment,
     ]
 
     /// 内置技能通常以 `apelin-` 开头；`grill-me` 保留用户输入时的名称。

@@ -131,6 +131,33 @@ public final class BuildWorker: @unchecked Sendable {
                         ),
                     ],
                 ),
+                DevelopmentExtension(
+                    id: AndroidTemplateID.extensionID,
+                    version: "1",
+                    kind: .app,
+                    displayName: "安卓（Gradle + Kotlin）",
+                    templates: AndroidTemplateID.allCases.map { template in
+                        TemplateSummary(
+                            id: template.rawValue,
+                            displayName: template.displayName,
+                            summary: template.summary,
+                            parameters: [
+                                TemplateParameter(
+                                    name: "applicationId", kind: "string",
+                                    summary: "安卓应用标识，例如 com.example.myapp。",
+                                ),
+                                TemplateParameter(name: "compileSdk", kind: "string", summary: "编译 API 级别。", defaultValue: .string("35")),
+                                TemplateParameter(name: "minSdk", kind: "string", summary: "最低 API 级别。", defaultValue: .string("24")),
+                                TemplateParameter(name: "targetSdk", kind: "string", summary: "目标 API 级别；缺省使用编译 API。"),
+                                TemplateParameter(name: "buildToolsVersion", kind: "string", summary: "构建工具版本；缺省使用模板版本。"),
+                                TemplateParameter(name: "gradleVersion", kind: "string", summary: "Gradle 版本；缺省使用环境默认版本。"),
+                            ] + (template.requiresNDK ? [
+                                TemplateParameter(name: "ndkVersion", kind: "string", summary: "NDK 版本；缺省使用模板版本。"),
+                                TemplateParameter(name: "cmakeVersion", kind: "string", summary: "CMake 版本；缺省使用模板版本。"),
+                            ] : []),
+                        )
+                    },
+                ),
             ] + catalog.extensions.map { found in
                 guard let manifest = found.manifest else {
                     return DevelopmentExtension(
@@ -203,6 +230,9 @@ public final class BuildWorker: @unchecked Sendable {
         if request.templateID == Self.emptyWorkspaceTemplateID {
             return try store.createEmpty(name: request.name, automaticallyName: request.automaticallyName == true)
         }
+        if let template = AndroidTemplateID(rawValue: request.templateID) {
+            return try store.createAndroid(request, template: template)
+        }
         let values = request.values.mapValues(JSONDocument.init)
         let created = try store.create(
             templateID: request.templateID,
@@ -226,8 +256,21 @@ public final class BuildWorker: @unchecked Sendable {
     /// registered is `notFound`. A project file that does not read has no
     /// binding to switch: its check answers, field by field, with none.
     public func projectCheck(_ request: ProjectCheckRequest) throws -> ProjectCheckResponse {
-        if let (_, root) = try? store.root(of: request.projectID), let manifest = Workspace.manifest(at: root) {
-            return Self.workspaceCheck(manifest, root: root)
+        if let (name, root) = try? store.root(of: request.projectID) {
+            do {
+                if let android = try AndroidProject.resolveChecked(projectID: request.projectID, name: name, root: root) {
+                    return androidCheck(android, purpose: request.purpose)
+                }
+            } catch {
+                return ProjectCheckResponse(
+                    passed: false,
+                    diagnostics: [ProjectDiagnostic(code: "android.manifest", severity: .error, message: String(describing: error), field: "/android")],
+                    buildSystem: .android,
+                )
+            }
+            if let manifest = Workspace.manifest(at: root) {
+                return Self.workspaceCheck(manifest, root: root)
+            }
         }
         let check = ProjectCheck(store: store, catalog: catalog, registry: registry, installRoot: installRoot)
         var candidate: ProjectDocument.EnvironmentBinding?
@@ -254,6 +297,54 @@ public final class BuildWorker: @unchecked Sendable {
                     sdk: ProjectComponentBinding(id: $0.environment.sdk.id, digest: $0.environment.sdk.digest),
                 )
             },
+        )
+    }
+
+    private func androidCheck(_ project: ResolvedAndroidProject, purpose: ProjectCheckPurpose?) -> ProjectCheckResponse {
+        var diagnostics: [ProjectDiagnostic] = []
+        do {
+            let runtime = try AndroidGradleBuild.resolveRuntime(dataFolder: dataFolder, installRoot: installRoot, project: project)
+            let platform = runtime.sdkRoot.appendingPathComponent("platforms/android-\(project.config.compileSdk)/android.jar")
+            if !FileManager.default.isReadableFile(atPath: platform.path) {
+                diagnostics.append(ProjectDiagnostic(
+                    code: "android.platform.missing", severity: .error,
+                    message: "Android SDK Platform API \(project.config.compileSdk) 未安装。",
+                    field: "/android/compileSdk", fixes: ["androidInstall"],
+                ))
+            }
+            if project.config.ndkEnabled, let problem = AndroidGradleBuild.validateNDKAndCMake(for: project, sdkRoot: runtime.sdkRoot) {
+                diagnostics.append(ProjectDiagnostic(
+                    code: "android.ndk.missing", severity: .error, message: problem,
+                    field: "/android/ndkEnabled", fixes: ["androidInstall"],
+                ))
+            }
+            if purpose == .distribution {
+                do {
+                    let signing = try AndroidGradleBuild.resolveSigning(for: project, dataFolder: dataFolder)
+                    if signing == nil, !AndroidGradleBuild.projectHasOwnReleaseSigning(project: project) {
+                        diagnostics.append(ProjectDiagnostic(
+                            code: "android.signing.missing", severity: .error,
+                            message: "Release APK 尚未配置签名。",
+                            field: "/android/keystoreID", fixes: ["androidKeystoreCreate"],
+                        ))
+                    }
+                } catch {
+                    diagnostics.append(ProjectDiagnostic(
+                        code: "android.signing.invalid", severity: .error, message: error.localizedDescription,
+                        field: "/android/keystoreID", fixes: ["androidKeystoreCreate"],
+                    ))
+                }
+            }
+        } catch {
+            diagnostics.append(ProjectDiagnostic(
+                code: "android.runtime.missing", severity: .error, message: String(describing: error),
+                field: "/android", fixes: ["androidCatalog", "androidInstall"],
+            ))
+        }
+        return ProjectCheckResponse(
+            passed: diagnostics.allSatisfy { $0.severity != .error },
+            diagnostics: diagnostics,
+            buildSystem: .android,
         )
     }
 
@@ -288,9 +379,15 @@ public final class BuildWorker: @unchecked Sendable {
             // heard; this run writes its own.
             try? FileManager.default.removeItem(at: ArtifactStore(store: store).url(of: taskID.rawValue))
         }
-        if let (_, root) = try? store.root(of: request.projectID), let manifest = Workspace.manifest(at: root) {
-            try externalBuildStart(request, manifest: manifest, root: root, taskID: taskID, emit: emit)
-            return
+        if let (name, root) = try? store.root(of: request.projectID) {
+            if let android = try AndroidProject.resolveChecked(projectID: request.projectID, name: name, root: root) {
+                try androidBuildStart(request, project: android, taskID: taskID, emit: emit)
+                return
+            }
+            if let manifest = Workspace.manifest(at: root) {
+                try externalBuildStart(request, manifest: manifest, root: root, taskID: taskID, emit: emit)
+                return
+            }
         }
         var resolved = try BuildInputs.resolve(
             buildID: taskID.rawValue,
@@ -311,6 +408,33 @@ public final class BuildWorker: @unchecked Sendable {
         let store = store
         run(taskID, emit: emit) { reporter, cancellation in
             try BuildService.build(inputs: inputs, store: store, reporter: reporter, cancellation: cancellation).record
+        }
+    }
+
+    private func androidBuildStart(
+        _ request: BuildStartRequest,
+        project: ResolvedAndroidProject,
+        taskID: TaskID,
+        emit: @escaping Emit,
+    ) throws {
+        let signing = request.configuration == .release
+            ? try AndroidGradleBuild.resolveSigning(for: project, dataFolder: dataFolder) : nil
+        let inputs = AndroidGradleBuild.Inputs(
+            buildID: taskID.rawValue,
+            project: project,
+            configuration: request.configuration == .debug ? .debug : .release,
+            bootstrap: request.bootstrap.flatMap { Bootstrap(rawValue: $0.rawValue) }
+                ?? BootstrapResolution.bootstrap(installRoot: installRoot, home: home),
+            workDirectory: store.buildsDirectory
+                .appendingPathComponent(project.projectID, isDirectory: true)
+                .appendingPathComponent(taskID.rawValue, isDirectory: true),
+            installRoot: installRoot,
+            home: home,
+            signing: signing,
+        )
+        let store = store
+        run(taskID, emit: emit) { reporter, cancellation in
+            try AndroidGradleBuild.run(inputs: inputs, store: store, reporter: reporter, cancellation: cancellation)
         }
     }
 

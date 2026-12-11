@@ -16,5 +16,10 @@
 	<true/>
 	<key>platform-application</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<!-- 仅 Android 密钥密码；不读取 Git 或账号凭据。 -->
+		<string>wiki.qaq.apelin.android-signing</string>
+	</array>
 </dict>
 </plist>

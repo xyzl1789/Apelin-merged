@@ -125,6 +125,10 @@ actor InstallBridge {
             guard caller == .app || caller.isAgent else {
                 throw ApelinError(.denied, "build artifacts are installed by the app or the agent")
             }
+            // APK 不是 Debian 软件包，不能在这里暂存。
+            if found.isAPK {
+                throw ApelinError(.badRequest, "APK 不是 Debian 软件包，不能通过 iOS 软件包安装器安装。")
+            }
             // An `.ipa` is an app, not a package: it is unpacked and put on
             // the device here, and dpkg never sees it.
             if found.isIPA {

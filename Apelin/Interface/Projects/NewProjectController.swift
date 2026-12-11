@@ -246,6 +246,7 @@ final class NewProjectController: TableController, UITextFieldDelegate {
     /// what it says in its own description.
     private var isAppTemplate: Bool {
         choices.first { $0.template.id == selectedID }?.kind == .app
+            && !selectedID.hasPrefix("wiki.qaq.apelin.android/")
     }
 
     /// The address typed, when the empty workspace takes one; nil when
@@ -372,6 +373,7 @@ final class NewProjectController: TableController, UITextFieldDelegate {
                     displayName: created.name,
                     projectID: created.projectID,
                     automaticallyNamed: automaticallyName,
+                    isAndroid: entry.template.id.hasPrefix("wiki.qaq.apelin.android/"),
                 )
                 if dismissesOnCreate {
                     dismiss(animated: true) { [onCreate] in onCreate?(project, firstPrompt) }

@@ -7,7 +7,7 @@ enum SettingsGlyph {
 
     case preferences, modelProviders, defaultModels, permissionMode, promptInjection
     case mcpServers, autoAssistant, usageStats, checkIn, memories, skills
-    case toolchains, sdks, apps, templates, storage, background, petHUD, channel, plugins, git
+    case toolchains, sdks, android, apps, templates, storage, background, petHUD, channel, plugins, git
     case version, licenses, logs
 
     // MARK: - 偏好与权限
@@ -47,6 +47,7 @@ enum SettingsGlyph {
         case .skills: UIImage(systemName: "puzzlepiece.extension", withConfiguration: configuration)
         case .toolchains: UIImage(systemName: "hammer", withConfiguration: configuration)
         case .sdks: UIImage(systemName: "shippingbox", withConfiguration: configuration)
+        case .android: UIImage(systemName: "cpu", withConfiguration: configuration)
         case .apps: UIImage(systemName: "square.grid.2x2", withConfiguration: configuration)
         case .templates: UIImage(systemName: "rectangle.stack", withConfiguration: configuration)
         case .storage: UIImage(systemName: "internaldrive", withConfiguration: configuration)
