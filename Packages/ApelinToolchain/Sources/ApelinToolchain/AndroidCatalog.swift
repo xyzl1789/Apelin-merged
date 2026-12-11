@@ -119,10 +119,52 @@ public enum AndroidCatalog {
             notes: "NDK 项目的 externalNativeBuild 依赖"
         ),
         Release(
+            id: "ndk-30.0.16248370", kind: "ndk", displayName: "Android NDK r30（arm64-v8a）", version: "30.0.16248370",
+            requiredForBase: false, archiveKind: .selectiveNDKZip,
+            urls: ["https://dl.google.com/android/repository/android-ndk-r30-darwin.zip"],
+            relativeDestination: "sdk/ndk/30.0.16248370", downloadBytes: 323_000_000, needsMachORetarget: true,
+            notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
+        ),
+        Release(
+            id: "ndk-29.0.14206865", kind: "ndk", displayName: "Android NDK r29（arm64-v8a）", version: "29.0.14206865",
+            requiredForBase: false, archiveKind: .selectiveNDKZip,
+            urls: ["https://dl.google.com/android/repository/android-ndk-r29-darwin.zip"],
+            relativeDestination: "sdk/ndk/29.0.14206865", downloadBytes: 347_000_000, needsMachORetarget: true,
+            notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
+        ),
+        Release(
+            id: "ndk-28.2.13676358", kind: "ndk", displayName: "Android NDK r28c（arm64-v8a）", version: "28.2.13676358",
+            requiredForBase: false, archiveKind: .selectiveNDKZip,
+            urls: ["https://dl.google.com/android/repository/android-ndk-r28c-darwin.zip"],
+            relativeDestination: "sdk/ndk/28.2.13676358", downloadBytes: 314_000_000, needsMachORetarget: true,
+            notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
+        ),
+        Release(
+            id: "ndk-27.2.12479018", kind: "ndk", displayName: "Android NDK r27c（arm64-v8a）", version: "27.2.12479018",
+            requiredForBase: false, archiveKind: .selectiveNDKZip,
+            urls: ["https://dl.google.com/android/repository/android-ndk-r27c-darwin.zip"],
+            relativeDestination: "sdk/ndk/27.2.12479018", downloadBytes: 276_000_000, needsMachORetarget: true,
+            notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
+        ),
+        Release(
             id: "ndk-27.3.13750724", kind: "ndk", displayName: "Android NDK r27d（arm64-v8a）", version: "27.3.13750724",
             requiredForBase: false, archiveKind: .selectiveNDKZip,
             urls: ["https://dl.google.com/android/repository/android-ndk-r27d-darwin.zip"],
             relativeDestination: "sdk/ndk/27.3.13750724", downloadBytes: 279_000_000, needsMachORetarget: true,
+            notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
+        ),
+        Release(
+            id: "ndk-26.3.11579264", kind: "ndk", displayName: "Android NDK r26d（arm64-v8a）", version: "26.3.11579264",
+            requiredForBase: false, archiveKind: .selectiveNDKZip,
+            urls: ["https://dl.google.com/android/repository/android-ndk-r26d-darwin.zip"],
+            relativeDestination: "sdk/ndk/26.3.11579264", downloadBytes: 327_000_000, needsMachORetarget: true,
+            notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
+        ),
+        Release(
+            id: "ndk-25.2.9519653", kind: "ndk", displayName: "Android NDK r25c（arm64-v8a）", version: "25.2.9519653",
+            requiredForBase: false, archiveKind: .selectiveNDKZip,
+            urls: ["https://dl.google.com/android/repository/android-ndk-r25c-darwin.zip"],
+            relativeDestination: "sdk/ndk/25.2.9519653", downloadBytes: 237_000_000, needsMachORetarget: true,
             notes: "按 HTTP Range 仅下载 arm64-v8a 工具链条目"
         ),
         Release(
@@ -200,7 +242,9 @@ public enum AndroidCatalog {
         if subpath.hasPrefix("bin/") {
             let binary = String(subpath.dropFirst(4))
             let required: Set<String> = ["clang", "clang++", "clang-18", "lld", "ld.lld", "ld", "llvm-ar", "llvm-ranlib", "llvm-strip", "llvm-objcopy", "llvm-objdump", "llvm-readelf", "llvm-readobj", "llvm-nm", "llvm-strings", "llvm-size", "llvm-symbolizer"]
-            return required.contains(binary) || binary.hasPrefix("aarch64-linux-android")
+            let versionedClang = binary.hasPrefix("clang-") && Int(binary.dropFirst("clang-".count)) != nil
+                || binary.hasPrefix("clang++-") && Int(binary.dropFirst("clang++-".count)) != nil
+            return required.contains(binary) || versionedClang || binary.hasPrefix("aarch64-linux-android")
         }
         if subpath.hasPrefix("lib/") {
             let excluded = ["/i386/", "/x86_64/", "/arm/", "/riscv64/", "libclang.dylib", "liblldb", "libLTO", "python3"]

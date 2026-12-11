@@ -19,9 +19,11 @@ final class AndroidCatalogTests: XCTestCase {
 
     func testNDKFilterSelectsArm64ToolsAndSysroot() {
         XCTAssertTrue(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang"))
+        XCTAssertTrue(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r30/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang-19"))
+        XCTAssertTrue(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r30/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++-19"))
         XCTAssertTrue(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/libc.so"))
         XCTAssertFalse(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/x86_64-linux-android/libc.so"))
-        XCTAssertFalse(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin/clangd"))
+        XCTAssertFalse(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r30/toolchains/llvm/prebuilt/darwin-x86_64/bin/clangd"))
         XCTAssertFalse(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/lib/linux/host/libclang_rt.a"))
         XCTAssertFalse(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d//toolchains/llvm/prebuilt/darwin-x86_64/bin/clang"))
         XCTAssertFalse(AndroidCatalog.shouldIncludeNDKEntry("android-ndk-r27d/toolchains/llvm/./bin/clang"))

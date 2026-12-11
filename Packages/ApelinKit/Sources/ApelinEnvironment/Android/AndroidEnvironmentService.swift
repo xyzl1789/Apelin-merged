@@ -411,12 +411,13 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
         guard !batches.isEmpty else { throw ApelinError(.badRequest, "NDK ZIP 没有可下载的数据段") }
         let byteTotal = batches.reduce(Int64(0)) { $0 + Int64($1.end - $1.start + 1) }
         var fetched: Int64 = 0
+        reporter.progress("ndk", completed: 0, total: byteTotal, detail: "NDK（选择性 arm64-v8a）")
         for (index, batch) in batches.enumerated() {
             try reporter.checkCancelled()
             let bytes = try await fetchRange(from: url, start: batch.start, end: batch.end, total: total)
             try AndroidRemoteZip.extractBatch(batch, data: bytes, into: destination)
             fetched += Int64(bytes.count)
-            reporter.progress("ndk", completed: fetched, total: byteTotal, detail: "NDK r27d arm64-v8a（\(index + 1)/\(batches.count)）")
+            reporter.progress("ndk", completed: fetched, total: byteTotal, detail: "NDK（选择性 arm64-v8a，\(index + 1)/\(batches.count)）")
         }
     }
 
@@ -441,11 +442,18 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
         try reporter.checkCancelled()
         reporter.stage("downloading")
         let progress = AndroidDownloadProgress(reporter: reporter, detail: url.lastPathComponent)
+        reporter.progress("downloading", completed: 0, total: nil, detail: url.lastPathComponent)
         let (temporary, response) = try await URLSession.shared.download(for: request, delegate: progress)
         try reporter.checkCancelled()
         guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
             throw ApelinError(.unavailable, "下载失败：\(url.lastPathComponent)")
         }
+        let downloaded = (try? FileManager.default.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber)?.int64Value ?? 0
+        reporter.progress(
+            "downloading", completed: downloaded,
+            total: http.expectedContentLength > 0 ? http.expectedContentLength : nil,
+            detail: url.lastPathComponent
+        )
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: temporary, to: destination)
         reporter.stage("extracting")
@@ -462,7 +470,8 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
             guard !CanonicalPath.containsNUL(raw) else { throw ApelinError(.badRequest, "Debian 归档包含 NUL 路径") }
             let value = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
             let parts = value.split(separator: "/", omittingEmptySubsequences: false)
-            guard !value.isEmpty, !parts.contains(".."), !parts.contains(".") else {
+            guard !value.isEmpty,
+                  parts.allSatisfy({ !$0.isEmpty && $0 != ".." && $0 != "." }) else {
                 throw ApelinError(.badRequest, "Debian 归档路径越界：\(raw)")
             }
             return value
@@ -489,9 +498,13 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
 
         for entry in contents.entries {
             let relative = try safeRelative(entry.path)
-            let target = destination.appendingPathComponent(relative)
-            guard CanonicalPath.isCanonical(target.path, inside: root) else {
-                throw ApelinError(.denied, "Debian 归档路径不在组件目录中")
+            let relativeParts = relative.split(separator: "/", omittingEmptySubsequences: false)
+            let targetPath = relativeParts.reduce(root) { current, part in
+                current + "/" + part
+            }
+            let target = URL(fileURLWithPath: targetPath)
+            guard CanonicalPath.isCanonical(targetPath, inside: root) else {
+                throw ApelinError(.denied, "Debian 归档路径不在组件目录中：\(relative)")
             }
             try safeParents(of: target)
             switch entry.kind {
