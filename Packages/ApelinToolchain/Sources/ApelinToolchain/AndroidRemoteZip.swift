@@ -271,6 +271,7 @@ public enum AndroidRemoteZip {
         guard status == Z_OK else { throw ToolchainFailure("zlib 初始化失败") }
         defer { inflateEnd(&stream) }
         var result = Data(count: max(expected, 1))
+        let outputCapacity = result.count
         let inflateStatus = try input.withUnsafeBytes { source -> Int32 in
             guard let source = source.bindMemory(to: Bytef.self).baseAddress else { return Z_DATA_ERROR }
             stream.next_in = UnsafeMutablePointer(mutating: source)
@@ -278,7 +279,7 @@ public enum AndroidRemoteZip {
             return result.withUnsafeMutableBytes { target in
                 guard let target = target.bindMemory(to: Bytef.self).baseAddress else { return Z_MEM_ERROR }
                 stream.next_out = target
-                stream.avail_out = uInt(result.count)
+                stream.avail_out = uInt(outputCapacity)
                 return inflate(&stream, Z_FINISH)
             }
         }
