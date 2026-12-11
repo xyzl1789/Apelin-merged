@@ -386,14 +386,7 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
     }
 
     private func installSelectiveNDK(from url: URL, into destination: URL, reporter: TaskReporter) async throws {
-        var head = URLRequest(url: url)
-        head.httpMethod = "HEAD"
-        head.timeoutInterval = 60
-        let (_, response) = try await URLSession.shared.data(for: head)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.expectedContentLength > 65_536 else {
-            throw ApelinError(.unavailable, "NDK 服务器未提供可用于 Range 下载的归档大小")
-        }
-        let total = UInt64(http.expectedContentLength)
+        let total = try await probeRemoteArchiveSize(url: url)
         let tailSize: UInt64 = min(total, 65_557)
         let tail = try await fetchRange(from: url, start: total - tailSize, end: total - 1, total: total)
         let directory = try AndroidRemoteZip.parseEOCD(tail: tail)
@@ -421,16 +414,68 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
         }
     }
 
+    /// iOS 的 URLSession 对部分 HEAD 响应会把 expectedContentLength 报为 -1，
+    /// 即使服务器实际返回了 Content-Length。先读取原始响应头，失败后用
+    /// 一个字节的 Range GET 从 Content-Range 取得 ZIP 总大小。
+    private func probeRemoteArchiveSize(url: URL) async throws -> UInt64 {
+        var head = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 60
+        )
+        head.httpMethod = "HEAD"
+        head.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        if let (_, response) = try? await URLSession.shared.data(for: head),
+           let http = response as? HTTPURLResponse,
+           (200 ... 299).contains(http.statusCode)
+        {
+            if let raw = http.value(forHTTPHeaderField: "Content-Length"),
+               let length = UInt64(raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+               length > 65_536
+            {
+                return length
+            }
+            if http.expectedContentLength > 65_536 {
+                return UInt64(http.expectedContentLength)
+            }
+        }
+
+        var range = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 60
+        )
+        range.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let (_, response) = try await URLSession.shared.data(for: range)
+        if let http = response as? HTTPURLResponse,
+           http.statusCode == 206,
+           let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+           let slash = contentRange.lastIndex(of: "/"),
+           let total = UInt64(contentRange[contentRange.index(after: slash)...].trimmingCharacters(in: .whitespacesAndNewlines)),
+           total > 65_536
+        {
+            return total
+        }
+
+        throw ApelinError(.unavailable, "NDK 服务器未提供可用于 Range 下载的归档大小：\(url.host ?? "")")
+    }
+
     private func fetchRange(from url: URL, start: UInt64, end: UInt64, total: UInt64) async throws -> Data {
         guard start <= end, end < total else { throw ApelinError(.badRequest, "NDK ZIP Range 越界") }
-        var request = URLRequest(url: url)
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 180
+        )
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-        request.timeoutInterval = 180
         let (data, response) = try await URLSession.shared.data(for: request)
         let expected = end - start + 1
-        guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+        guard let http = response as? HTTPURLResponse,
+              (http.statusCode == 206 || http.statusCode == 200),
               UInt64(data.count) == expected,
-              http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes \(start)-\(end)/") == true else {
+              http.statusCode != 206 || http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes \(start)-\(end)/") == true else {
             throw ApelinError(.unavailable, "NDK 服务器未返回完整的指定 Range：\(start)-\(end)")
         }
         return data
