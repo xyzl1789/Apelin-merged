@@ -1256,9 +1256,9 @@ final class ChatController: UIViewController {
                 isCompacting: transcript.isCompacting,
             )
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
+            // 任务状态可以改变而消息行不变，批准面板每次刷新都重新核对。
+            showApproval(runtime.pendingApproval(in: chat.id, among: messages))
             if summary.isWorking != chat.isWorking {
-                // the session stopped (or came back) with no event that redraws the request
-                showApproval(runtime.runsTurn(chat.id) ? messages.first { $0.role.needsApproval } : nil)
                 // 一轮刚结束：这次用掉的额度已经发生，等 5 分钟的自动间隔太慢。
                 if !summary.isWorking {
                     refreshBalancesAfterRun()
@@ -1547,8 +1547,8 @@ final class ChatController: UIViewController {
             applyRows(visible, animated: moves)
         }
         updateMessageRuler(visible)
-        // a request its stopped session left can no longer be answered
-        showApproval(chat.map { runtime.runsTurn($0.id) } == true ? items.first { $0.role.needsApproval } : nil)
+        // 当前有效审批独立显示；已停止、结束和回放中的旧请求仍被排除。
+        showApproval(chat.flatMap { runtime.pendingApproval(in: $0.id, among: items) })
     }
 
     /// 内容变化在一次批次内逐行更新，增删或移动仍交给列表 diff。

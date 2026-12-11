@@ -5,6 +5,7 @@ import Foundation
 /// 重叠读取、分批接收和冷启动重建都只显示同一审批一次；
 /// 决策后的迟到请求不能恢复旧卡片，不同审批 ID 仍各自等待。
 func checkDuplicateApprovals() {
+    checkPrePromptApprovalSelection()
     let promptID = UUID()
     let requested = event(4, "approvalRequested", [
         "approvalID": .string("重复审批-a"), "toolCallID": .string("调用-a"),
@@ -72,4 +73,75 @@ func checkDuplicateApprovals() {
         }
     }
     print("ok: 重复审批按原 ID 去重，决策后重放不复活，冷读与全部分批边界一致")
+}
+
+private func checkPrePromptApprovalSelection() {
+    func asked(_ seq: UInt64, _ id: String, tool: String = "plugin_hook_BeforePrompt") -> TaskEvent {
+        event(seq, "approvalRequested", ["approvalID": .string(id), "tool": .string(tool)])
+    }
+    func state(_ seq: UInt64, _ value: TaskState) -> TaskEvent {
+        event(seq, TaskEvent.stateKind, ["state": .string(value.rawValue)])
+    }
+    func settled(_ seq: UInt64, _ id: String, _ decision: String) -> TaskEvent {
+        event(seq, "approvalResolved", ["approvalID": .string(id), "decision": .string(decision)])
+    }
+    let prefix = [event(1, "prompt"), event(2, "finished")]
+    let request = asked(3, "提示前请求")
+    let waiting = state(4, .waitingForApproval)
+    var record = ChatRecord(summary: ChatSummary(title: "提示前批准", lastInteraction: Date()))
+    record.sessionID = "测试会话"
+    record.task = TaskHandle(taskID: .make(), kind: .agent)
+    record.run = .running
+    record.events = prefix + [request, waiting]
+    precondition(record.pendingApprovalID(isFollowed: true) == "提示前请求")
+    precondition(record.pendingApprovalID(isFollowed: false) == nil)
+    let transcript = ChatTranscript(events: record.events) { _ in nil }
+    precondition(!transcript.isWorking && !transcript.isCompacting, "等待批准不能伪装成模型回合已运行")
+    precondition(transcript.messages.contains {
+        $0.role.needsApproval && transcript.approvalIDs[$0.id] == "提示前请求"
+    }, "原卡片与原批准 ID 必须仍能对应")
+    record.events = [request, waiting]
+    precondition(record.pendingApprovalID(isFollowed: true) == "提示前请求", "没有历史 prompt 的新子会话也能显示")
+    record.events = [request]
+    precondition(record.pendingApprovalID(isFollowed: true) == nil, "等到宿主等待状态到达才展示")
+    record.events.append(waiting)
+    precondition(record.pendingApprovalID(isFollowed: true) == "提示前请求", "分批到达后能够展示")
+    for decision in ["approve", "deny"] {
+        record.events = prefix + [request, waiting, settled(5, "提示前请求", decision)]
+        precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    }
+    for boundary in [event(5, "finished"), event(5, "prompt"), event(5, "steer"),
+                     event(5, "messageStarted"), state(5, .running), state(5, .interrupted)] {
+        record.events = prefix + [request, waiting, boundary]
+        precondition(record.pendingApprovalID(isFollowed: true) == nil, "旧请求不得跨越等待区间")
+    }
+    record.events = prefix + [request, waiting]
+    for run in [ChatRunState.stopping, .ended] {
+        record.run = run
+        precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    }
+    record.run = .running
+    record.replay = SessionReplay(of: record.events)
+    precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    record.replay = nil
+    record.sessionID = nil
+    precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    record.sessionID = "测试会话"
+    let task = record.task
+    record.task = nil
+    precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    record.task = task
+    record.events = prefix + [
+        event(3, "approvalRequested", ["approvalID": .string("旧历史"), "historical": .bool(true)]),
+        event(4, TaskEvent.stateKind, ["state": .string("waitingForApproval"), "historical": .bool(true)]),
+    ]
+    precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    record.events = [event(1, "prompt"), asked(2, "普通工具", tool: "shell_run"), state(3, .waitingForApproval)]
+    precondition(record.pendingApprovalID(isFollowed: true) == "普通工具")
+    // 并行请求解决较新一张后，仍显示尚未解决的原请求。
+    record.events += [asked(4, "另一请求"), state(5, .waitingForApproval), settled(6, "另一请求", "deny")]
+    precondition(record.pendingApprovalID(isFollowed: true) == "普通工具")
+    record.events += [settled(7, "普通工具", "approve"), state(8, .running)]
+    precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    print("通过：提示前与普通批准独立选择，分批、多请求、解决、停止、结束及回放边界正确")
 }

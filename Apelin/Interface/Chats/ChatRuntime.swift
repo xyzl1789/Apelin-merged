@@ -1335,6 +1335,13 @@ final class ChatRuntime {
         return current.isWorking || current.isCompacting
     }
 
+    /// 提示前审批尚无模型回合；只向面板交付当前有效请求对应的原卡片。
+    func pendingApproval(in id: UUID, among messages: [ChatMessage]) -> ChatMessage? {
+        guard let approvalID = records[id]?.pendingApprovalID(isFollowed: readers[id] != nil) else { return nil }
+        let current = transcript(id)
+        return messages.first { $0.role.needsApproval && current.approvalIDs[$0.id] == approvalID }
+    }
+
     /// 此会话是否真的已有运行中的 host turn（与尚未确认的发送区分）。
     func runsTurn(_ id: UUID) -> Bool {
         guard records[id]?.summary.isWorking == true, readers[id] != nil else { return false }

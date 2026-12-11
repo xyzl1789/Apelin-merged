@@ -87,6 +87,37 @@ struct SharedHistoryFile: Codable, Sendable, Identifiable {
     }
 }
 
+extension ChatRecord {
+    /// 批准可以发生在 prompt 之前；显示入口只依赖当前任务的真实等待区间。
+    /// 模型回合、发送乐观状态和插件执行许可均不由此改变。
+    func pendingApprovalID(isFollowed: Bool) -> String? {
+        guard isFollowed, sessionID != nil, task != nil, replay == nil,
+              run != .ended, run != .stopping else { return nil }
+        var waiting = false
+        var resolved: Set<String> = []
+        for event in events.reversed() where !ChatFork.isHistorical(event) {
+            let payload = event.payload
+            switch event.kind {
+            case TaskEvent.stateKind:
+                guard let raw = payload?["state"]?.stringValue,
+                      let state = TaskState(rawValue: raw) else { continue }
+                guard state == .waitingForApproval else { return nil }
+                waiting = true
+            case "finished", "prompt", "steer", "messageStarted":
+                return nil
+            case "approvalResolved":
+                if let id = payload?["approvalID"]?.stringValue { resolved.insert(id) }
+            case "approvalRequested":
+                guard waiting else { return nil }
+                if let id = payload?["approvalID"]?.stringValue, !resolved.contains(id) { return id }
+            default:
+                break
+            }
+        }
+        return nil
+    }
+}
+
 /// What the app knows about the run a conversation's last turn belongs to.
 /// Missing from older records, which read it from their events.
 enum ChatRunState: String, Codable, Sendable {
