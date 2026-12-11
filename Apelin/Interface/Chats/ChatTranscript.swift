@@ -130,6 +130,8 @@ struct ChatTranscript {
         var messageID: UUID?
         var began: Date
         var ended: Date?
+        // 运行中的宿主自动报告只延续文件交付；视觉回合与统计仍各自保留。
+        var continuesDelivery = false
         var stats = ChatTurnStats()
     }
     /// Where the message streaming now began among `rows`, and the row it
@@ -267,8 +269,12 @@ struct ChatTranscript {
                         receivedTokens = nil
                         let named = payload?["from"]?.stringValue == nil ? Self.userMessageID(of: event) : nil
                         message.turnMessageID = named
+                        let continuesDelivery = ChatHistory.isAutomaticReport(event) && turns.last?.ended == nil && !turns.isEmpty
                         endTurn(at: event.time)
-                        turns.append(Turn(start: rows.count, messageID: named, began: event.time))
+                        turns.append(Turn(
+                            start: rows.count, messageID: named, began: event.time,
+                            continuesDelivery: continuesDelivery,
+                        ))
                     }
                     add(message)
                 }
@@ -603,11 +609,14 @@ struct ChatTranscript {
             messages[header].headerReceivedTokens = receivedTokens
             messages[header].headerReceivedSettles = assistant != nil
         }
-        // 交付文件留在原始事件折叠里；只有回合结束且最后一条可见消息是助手最终答复，才进入可见消息。
-        let turnStarts = Set(turns.compactMap { rows.indices.contains($0.start) ? rows[$0.start].id : nil })
-        let completedSummaryTurnStarts: Set<UUID> = Set(turns.enumerated().compactMap { index, turn -> UUID? in
-            guard turn.ended != nil, rows.indices.contains(turn.start) else { return nil }
-            let end = turns.indices.contains(index + 1) ? turns[index + 1].start : rows.count
+        // 自动报告保留自己的视觉回合，但运行结束前的报告链共享一次文件交付。
+        let deliveries = turns.indices.filter { !turns[$0].continuesDelivery }
+        let turnStarts = Set(deliveries.compactMap { rows.indices.contains(turns[$0].start) ? rows[turns[$0].start].id : nil })
+        let completedSummaryTurnStarts: Set<UUID> = Set(deliveries.enumerated().compactMap { index, firstTurn -> UUID? in
+            let turn = turns[firstTurn]
+            let nextTurn = deliveries.indices.contains(index + 1) ? deliveries[index + 1] : turns.count
+            guard turns[nextTurn - 1].ended != nil, rows.indices.contains(turn.start) else { return nil }
+            let end = nextTurn < turns.count ? turns[nextTurn].start : rows.count
             let rangeEnd = min(end, rows.count)
             guard turn.start < rangeEnd else { return nil }
             let turnRows = turn.start ..< rangeEnd

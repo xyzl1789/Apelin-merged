@@ -439,6 +439,96 @@ do {
 }
 print("通过：每个构建目标只显示最后生成的产物")
 
+// 自动报告不切断同次交付；真实新请求、finished 和终止状态仍是边界。
+do {
+    let owner = UUID()
+    let request = event(1, "prompt", ["id": .string(owner.uuidString), "text": .string("构建双目标")])
+    func build(_ seq: UInt64, _ id: String, _ target: String) -> TaskEvent {
+        event(seq, "toolResult", [
+            "tool": .string(AgentToolName.projectBuild.rawValue),
+            "output": .string("{\"succeeded\":true,\"artifacts\":[{\"id\":\"\(id)\",\"name\":\"\(id).deb\",\"bootstrap\":\"\(target)\"}]}"),
+        ])
+    }
+    func report(_ seq: UInt64) -> TaskEvent {
+        event(seq, "prompt", [
+            "id": .string(UUID().uuidString), "from": .string("host-session"),
+            "reports": seq == 4 ? .array([.object(["childSessionID": .string("child-session")])]) : .array([]),
+            "text": .string("团队状态报告"),
+        ])
+    }
+    let events = [
+        request, build(2, "hide-old", "roothide"), build(3, "less", "rootless"),
+        report(4), build(5, "hide-last", "roothide"), report(6),
+        event(7, "messageStarted"), event(8, "text", ["text": .string("  ")]),
+        event(9, "thinking", ["text": .string("整理最终说明")]),
+        event(10, "message", ["text": .string("双目标已构建。")]), event(11, "finished"),
+    ]
+    var incremental = ChatTranscript(events: []) { _ in nil }
+    for (index, item) in events.enumerated() {
+        incremental.append([item]) { _ in nil }
+        let replay = ChatTranscript(events: Array(events.prefix(index + 1))) { _ in nil }
+        precondition(incremental.messages == replay.messages, "团队报告交错时增量与全量一致")
+        if index < events.count - 1 {
+            precondition(!incremental.messages.contains(where: \.isGeneratedFiles), "报告到达及最终总结流式写入期间均不提前交付")
+        }
+    }
+    let rows = incremental.messages
+    let files = rows.filter(\.isGeneratedFiles)
+    precondition(files.count == 1 && rows.last?.isGeneratedFiles == true, "自动报告链在最终总结后只交付一张文件卡片")
+    precondition(files[0].text.contains("hide-last") && files[0].text.contains("less.deb") && !files[0].text.contains("hide-old"), "报告之间同目标去重，双目标均保留")
+    precondition(rows.filter { $0.role == .user }.count == 3, "团队报告本身不被删除")
+    precondition(rows.filter { $0.role == .user && $0.isCooperating }.count == 2, "保留团队报告的协作来源标识")
+    precondition(ChatProcessPresentation.rows(rows, isExpanded: { _ in false }).last?.isGeneratedFiles == true, "文件卡片通过列表投影")
+    let start = ChatHistory.start(of: events, keeping: 1)
+    precondition(start == 0, "分页不能从团队报告中途截断安装包")
+    let paged = ChatTranscript(events: Array(events[start...]), firstEvent: start) { _ in nil }
+    precondition(paged.messages == rows, "分页重开仍保留双目标交付")
+
+    let prefix = [
+        event(1, "prompt", ["id": .string(UUID().uuidString), "text": .string("更早的一轮")]),
+        event(2, "finished"),
+    ]
+    let windowedEvents = prefix + events
+    let windowStart = ChatHistory.start(of: windowedEvents, keeping: 1)
+    precondition(windowStart == prefix.count, "分页从原请求开始，既不截断报告链也不多读上一轮")
+    let windowed = ChatTranscript(events: Array(windowedEvents[windowStart...]), firstEvent: windowStart) { _ in nil }
+    let completeWindow = ChatTranscript(events: windowedEvents) { _ in nil }
+    precondition(windowed.messages.filter(\.isGeneratedFiles) == completeWindow.messages.filter(\.isGeneratedFiles), "非零分页起点保留稳定文件标识")
+    var cache = ChatTranscriptCache()
+    var record = ChatRecord(summary: ChatSummary(title: "报告交付", lastInteraction: Date()))
+    for (index, item) in events.enumerated() {
+        record.events.append(item)
+        let cached = cache.transcript(of: record, now: Date(timeIntervalSince1970: Double(index + 1)),
+                                     isFollowed: { _ in true }, conversationTitle: { _ in nil }, attachment: { _ in nil })
+        let rebuilt = ChatTranscript(events: record.events) { _ in nil }
+        precondition(cached.messages == rebuilt.messages, "缓存逐批刷新与全量回放一致")
+    }
+
+    let next = event(12, "prompt", ["id": .string(UUID().uuidString), "text": .string("下一轮")])
+    let afterNext = events + [next, event(13, "message", ["text": .string("新回复")]), event(14, "finished")]
+    let nextRows = ChatTranscript(events: afterNext) { _ in nil }.messages
+    precondition(nextRows.firstIndex(where: \.isGeneratedFiles)! < nextRows.firstIndex { $0.text == "下一轮" }!, "上一轮文件不得移到新用户回合")
+    precondition(ChatHistory.start(of: afterNext, keeping: 1) == events.count, "真正新请求仍按正常分页计数")
+
+    let plain = event(3, "prompt", ["id": .string(UUID().uuidString), "from": .string("other"), "text": .string("普通协作请求")])
+    for boundary in [plain, event(3, "prompt", ["id": .string(UUID().uuidString), "text": .string("新用户请求")])] {
+        let isolated = ChatTranscript(events: [request, build(2, "isolated", "roothide"), boundary,
+            event(4, "message", ["text": .string("只回答新请求")]), event(5, "finished")]) { _ in nil }
+        precondition(!isolated.messages.contains(where: \.isGeneratedFiles), "非自动报告的新请求不能继承上一轮无总结的文件")
+    }
+    for ending in [event(3, "finished"), event(3, TaskEvent.stateKind, ["state": .string(TaskState.interrupted.rawValue)])] {
+        let isolated = ChatTranscript(events: [request, build(2, "ended", "roothide"), ending, report(4),
+            event(5, "message", ["text": .string("下一次报告的回复")]), event(6, "finished")]) { _ in nil }
+        precondition(!isolated.messages.contains(where: \.isGeneratedFiles), "已结束或已中断的交付不能被后来的报告复活")
+    }
+    precondition(!ChatHistory.isAutomaticReport(event(1, "prompt", ["from": .string("other"), "reports": .string("invalid")])), "错误的 reports 类型不识别为报告")
+    precondition(!ChatHistory.isAutomaticReport(event(1, "prompt", ["reports": .array([])])), "缺少来源不识别为报告")
+    var rewound = incremental
+    rewound.append([event(12, "historyRewound", ["id": .string(owner.uuidString)])]) { _ in nil }
+    precondition(!rewound.messages.contains(where: \.isGeneratedFiles), "回退原始请求同时撤回其报告链文件")
+}
+print("通过：团队报告交付连续性、流式隐藏、双目标去重、分页、回退和真实新回合隔离")
+
 // 不同类型交付文件汇总到各轮最后；流式追加与重放得到同一分组。
 do {
     let first = UUID()

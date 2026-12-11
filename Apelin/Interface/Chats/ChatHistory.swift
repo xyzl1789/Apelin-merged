@@ -15,14 +15,22 @@ enum ChatHistory {
     /// Turns folded in each time the reader loads earlier ones.
     static let step = 20
 
-    /// The index among `events` the fold should start at to keep `turns`
-    /// prompts and everything after them; 0 when it holds no more than that.
+    /// 宿主报告由结构字段识别，不依赖正文，也不把普通协作消息当报告。
+    static func isAutomaticReport(_ event: TaskEvent) -> Bool {
+        guard event.kind == "prompt",
+              let sender = event.payload?["from"]?.stringValue, !sender.isEmpty,
+              case .array? = event.payload?["reports"]
+        else { return false }
+        return true
+    }
+
+    /// 分页从非自动报告的请求开始，避免从同次交付中途截断。
     static func start(of events: [TaskEvent], keeping turns: Int) -> Int {
         guard turns > 0 else { return 0 }
         var seen = 0
         var index = events.count - 1
         while index >= 0 {
-            if events[index].kind == "prompt" {
+            if events[index].kind == "prompt", !isAutomaticReport(events[index]) {
                 seen += 1
                 if seen >= turns {
                     return index
