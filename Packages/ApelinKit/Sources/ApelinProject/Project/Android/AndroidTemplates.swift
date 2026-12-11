@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // 安卓模板移植自 c440cad6527cf8c0ed8834ce7bc82dac0958c478；完整许可见本目录 LICENSE。
 import ApelinCore
+import ApelinProtocol
 import Foundation
 
 /// 内置安卓模板；标识属于正式产品，不使用上游测试安装身份。

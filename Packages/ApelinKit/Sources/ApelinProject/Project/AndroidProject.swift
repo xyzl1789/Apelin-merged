@@ -1,4 +1,5 @@
 import ApelinCore
+import ApelinProtocol
 import Foundation
 
 /// Gradle Android 项目的构建参数。与 iOS 的 `ProjectDocument` 分开，避免把安卓工程伪装成 iOS 产品。
@@ -32,7 +33,7 @@ public struct AndroidProjectConfig: Codable, Sendable, Equatable {
         cmakeVersion: String? = nil,
         maxHeapMB: Int? = nil,
         keystoreID: String? = nil,
-        extraGradleArgs: [String]? = nil,
+        extraGradleArgs: [String]? = nil
     ) {
         self.templateID = templateID
         self.applicationId = applicationId
@@ -91,7 +92,7 @@ public struct AndroidProjectManifest: Codable, Sendable, Equatable {
         buildSystem: String = AndroidProject.buildSystemName,
         displayName: String? = nil,
         autoName: Bool? = nil,
-        android: AndroidProjectConfig,
+        android: AndroidProjectConfig
     ) {
         self.schemaVersion = schemaVersion
         self.projectID = projectID
@@ -155,7 +156,7 @@ public enum AndroidProject {
             }
             return ResolvedAndroidProject(
                 projectID: projectID, name: manifest.displayName ?? name, root: root,
-                config: manifest.android, autoDetected: false,
+                config: manifest.android, autoDetected: false
             )
         }
         // 不让仓库里附带的 Gradle 示例覆盖既有 iOS 项目或显式外部构建脚本。
@@ -186,7 +187,7 @@ public enum AndroidProject {
             buildToolsVersion: extractQuotedValue(keys: ["buildToolsVersion"], in: text),
             gradleVersion: extractWrapperGradleVersion(in: root),
             ndkVersion: extractQuotedValue(keys: ["ndkVersion"], in: text),
-            cmakeVersion: extractCMakeVersion(in: text),
+            cmakeVersion: extractCMakeVersion(in: text)
         )
         try config.validate()
         return ResolvedAndroidProject(projectID: projectID, name: name, root: root, config: config, autoDetected: true)

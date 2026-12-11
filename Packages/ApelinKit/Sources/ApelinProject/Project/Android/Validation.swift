@@ -1,6 +1,7 @@
 // Copyright (c) 2026 OwnGoal Studio and the Luros contributors
 // SPDX-License-Identifier: MIT
 import ApelinCore
+import ApelinProtocol
 import Foundation
 
 public extension AndroidProjectConfig {

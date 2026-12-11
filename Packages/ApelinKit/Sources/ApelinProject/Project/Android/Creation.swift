@@ -19,7 +19,7 @@ public extension ProjectStore {
         gradleVersion: String? = nil,
         ndkVersion: String? = nil,
         cmakeVersion: String? = nil,
-        automaticallyName: Bool = false,
+        automaticallyName: Bool = false
     ) throws -> ProjectCreateResponse {
         if let problem = ProjectName.validate(name) { throw ApelinError(.badRequest, problem.reason) }
         let config = AndroidProjectConfig(
@@ -32,7 +32,7 @@ public extension ProjectStore {
             buildToolsVersion: buildToolsVersion,
             gradleVersion: gradleVersion,
             ndkVersion: template.requiresNDK ? ndkVersion : nil,
-            cmakeVersion: template.requiresNDK ? cmakeVersion : nil,
+            cmakeVersion: template.requiresNDK ? cmakeVersion : nil
         )
         try config.validate()
         guard template.requiresNDK || (ndkVersion == nil && cmakeVersion == nil) else {
@@ -103,7 +103,7 @@ public extension ProjectStore {
             gradleVersion: string("gradleVersion"),
             ndkVersion: string("ndkVersion"),
             cmakeVersion: string("cmakeVersion"),
-            automaticallyName: request.automaticallyName == true,
+            automaticallyName: request.automaticallyName == true
         )
     }
 }
