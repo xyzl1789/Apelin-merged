@@ -135,7 +135,7 @@ public enum AndroidGradleBuild {
                 let line = String(raw)
                 if line.trimmingCharacters(in: .whitespaces).hasPrefix("sdk.dir=") {
                     replaced = true
-                    return "sdk.dir=\(dataFolder.androidSDK.path)"
+                    return "sdk.dir=\(store.dataFolder.androidSDK.path)"
                 }
                 return line
             }
@@ -144,13 +144,13 @@ public enum AndroidGradleBuild {
                 try Data(existing.utf8).write(to: localPropertiesURL, options: .atomic)
             } else {
                 let suffix = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
-                let contents = existing + suffix + "sdk.dir=\(dataFolder.androidSDK.path)\n"
+                let contents = existing + suffix + "sdk.dir=\(store.dataFolder.androidSDK.path)\n"
                 try Data(contents.utf8).write(to: localPropertiesURL, options: .atomic)
             }
         } else if localPropertiesExisted {
             throw BuildFailure("无法按 UTF-8 读取项目的 local.properties；为保护原文件，已停止构建。")
         } else {
-            try Data("sdk.dir=\(dataFolder.androidSDK.path)\n".utf8).write(to: localPropertiesURL, options: .atomic)
+            try Data("sdk.dir=\(store.dataFolder.androidSDK.path)\n".utf8).write(to: localPropertiesURL, options: .atomic)
         }
         defer {
             if let originalLocalProperties {
