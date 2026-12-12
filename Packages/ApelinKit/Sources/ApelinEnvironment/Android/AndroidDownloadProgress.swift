@@ -1,3 +1,5 @@
+import ApelinCore
+import ApelinProtocol
 import Foundation
 
 /// 显式持有 URLSession 的下载委托，持续上报大归档的已下载字节；不把归档读入内存。
