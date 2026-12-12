@@ -303,7 +303,7 @@ public enum AndroidGradleBuild {
         runtime: ResolvedRuntime,
         workDirectory: URL,
         environment: [String: String],
-        log: (String) -> Void
+        log: @escaping (String) -> Void
     ) {
         let arguments = [
             "-XX:ReservedCodeCacheSize=32m",
