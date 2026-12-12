@@ -79,8 +79,8 @@ final class AndroidDownloadProgress: NSObject, URLSessionDownloadDelegate, @unch
     }
 
     func urlSession(
-        _ session: URLSession
-        downloadTask: URLSessionDownloadTask
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
         guard !reporter.isCancelled else {
