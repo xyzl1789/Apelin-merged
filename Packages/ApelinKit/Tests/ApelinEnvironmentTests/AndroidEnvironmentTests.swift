@@ -1,6 +1,7 @@
 import ApelinCore
 import ApelinProtocol
 @testable import ApelinEnvironment
+import Darwin
 import Foundation
 import XCTest
 
@@ -45,6 +46,42 @@ final class AndroidEnvironmentTests: XCTestCase {
         let status = try service.setDefaults(AndroidSetDefaultsRequest(buildPerformanceProfile: .conservative))
         XCTAssertEqual(status.buildPerformanceProfile, .conservative)
         XCTAssertTrue(FileManager.default.fileExists(atPath: home.layout.data.androidRegistry.path))
+    }
+
+    func testQEMUArm64VirtioNetworkDisablesMissingPXEOptionROM() {
+        XCTAssertEqual(
+            AndroidLocalRuntimeService.qemuVirtioNetworkDeviceArgument,
+            "virtio-net-pci,netdev=net0,romfile="
+        )
+    }
+
+    func testVNCReadinessProbeDetectsLoopbackListener() throws {
+        let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(listener, 0)
+        defer { _ = Darwin.close(listener) }
+
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr = in_addr(s_addr: UInt32(0x7F000001).bigEndian)
+        let bindResult = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(bindResult, 0)
+
+        var boundAddress = sockaddr_in()
+        var addressLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &boundAddress) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(listener, $0, &addressLength)
+            }
+        }
+        XCTAssertEqual(nameResult, 0)
+        XCTAssertEqual(Darwin.listen(listener, 1), 0)
+        XCTAssertTrue(AndroidLocalRuntimeService.isLoopbackPortListening(port: UInt16(bigEndian: boundAddress.sin_port)))
     }
 
     func testLocalRuntimeReadyRequiresEngineFirmwareAndEveryImage() throws {

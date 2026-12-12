@@ -39,6 +39,9 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
     private let lock = PthreadLock()
     private var stateUnreadable = false
     public static let requiredEFIVarsBytes: UInt64 = 64 * 1024 * 1024
+    static let qemuVNCPort: UInt16 = 5900
+    static let qemuVNCStartupTimeoutSeconds: TimeInterval = 15
+    static let qemuVirtioNetworkDeviceArgument = "virtio-net-pci,netdev=net0,romfile="
 
     public init(layout: EnvironmentLayout) { self.layout = layout }
 
@@ -163,7 +166,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                     "-drive", "if=pflash,unit=1,file=\(vars.path),format=raw",
                     "-device", "virtio-blk-pci,drive=vda,bootindex=0", "-drive", "file=\(diskA.path),if=none,id=vda,discard=unmap,detect-zeroes=unmap",
                     "-device", "virtio-blk-pci,drive=vdb,bootindex=1", "-drive", "file=\(diskB.path),if=none,id=vdb,discard=unmap,detect-zeroes=unmap",
-                    "-device", "virtio-net-pci,netdev=net0", "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(state.adbPort)-:5555,hostfwd=tcp:127.0.0.1:15554-:5554",
+                    "-device", Self.qemuVirtioNetworkDeviceArgument, "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(state.adbPort)-:5555,hostfwd=tcp:127.0.0.1:15554-:5554",
                     "-device", "virtio-gpu-pci,xres=540,yres=1170", "-device", "qemu-xhci,id=usb-bus",
                     "-device", "usb-tablet,bus=usb-bus.0", "-device", "usb-kbd,bus=usb-bus.0", "-device", "virtio-rng-pci",
                     "-vnc", "127.0.0.1:0", "-serial", "file:\(paths.serialLog.path)",
@@ -172,10 +175,13 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                 pid = try spawn(executable: executable, arguments: arguments)
                 backend = "qemu"
             }
-            usleep(250_000)
-            guard isManagedProcess(pid, backend: backend) else {
+            guard waitForVNCListener(pid: pid, backend: backend) else {
+                terminateManagedProcess(pid, backend: backend)
                 let tail = runtimeLogTail()
-                throw ApelinError(.internal, tail.isEmpty ? "Android 虚拟机启动后立即退出" : "Android 虚拟机启动失败：\n\(tail)")
+                let detail = tail.isEmpty
+                    ? "VNC 端口 127.0.0.1:\(Self.qemuVNCPort) 未能在 \(Int(Self.qemuVNCStartupTimeoutSeconds)) 秒内就绪"
+                    : tail
+                throw ApelinError(.unavailable, "Android 虚拟机启动失败：\n\(detail)")
             }
             state.pid = pid
             state.backendKind = backend
@@ -183,6 +189,44 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
             try saveStateLocked(state)
             return AndroidLocalRuntimeControlResponse(status: snapshotLocked(), output: "Android ARM64 虚拟机已启动（PID \(pid)，VNC :5900，ADB :\(state.adbPort)）")
         }
+    }
+
+    private func waitForVNCListener(pid: Int32, backend: String) -> Bool {
+        let timeoutNanoseconds = UInt64(Self.qemuVNCStartupTimeoutSeconds * 1_000_000_000)
+        let deadline = DispatchTime.now().uptimeNanoseconds &+ timeoutNanoseconds
+        while DispatchTime.now().uptimeNanoseconds < deadline {
+            if Self.isLoopbackPortListening(port: Self.qemuVNCPort), isManagedProcess(pid, backend: backend) {
+                return true
+            }
+            guard Self.processExists(pid) else { return false }
+            usleep(100_000)
+        }
+        return false
+    }
+
+    static func isLoopbackPortListening(port: UInt16) -> Bool {
+        let descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { return false }
+        defer { _ = Darwin.close(descriptor) }
+
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr = in_addr(s_addr: UInt32(0x7F000001).bigEndian)
+        let result = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return result == 0
+    }
+
+    private func terminateManagedProcess(_ pid: Int32, backend: String) {
+        guard isManagedProcess(pid, backend: backend) else { return }
+        _ = Darwin.kill(pid, SIGTERM)
+        for _ in 0 ..< 20 where isManagedProcess(pid, backend: backend) { usleep(50_000) }
+        if isManagedProcess(pid, backend: backend) { _ = Darwin.kill(pid, SIGKILL) }
     }
 
     private func stop(paused: Bool) throws -> AndroidLocalRuntimeControlResponse {
