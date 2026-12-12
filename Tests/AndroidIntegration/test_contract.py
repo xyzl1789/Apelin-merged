@@ -81,6 +81,12 @@ class AndroidIntegrationContract(unittest.TestCase):
         self.assertIn("Applications/Apelin.app/Frameworks/libwx_jit.dylib", environment)
         self.assertIn("operatingSystemVersion.majorVersion >= 17", runtime)
 
+    def test_qemu_tcg_uses_split_wx_for_ios_jit(self):
+        runtime = read("Packages/ApelinKit/Sources/ApelinEnvironment/Android/AndroidLocalRuntimeService.swift")
+        self.assertIn('qemuTCGAcceleratorArgument = "tcg,tb-size=256,thread=multi,split-wx=on"', runtime)
+        self.assertIn('"-accel", Self.qemuTCGAcceleratorArgument', runtime)
+        self.assertNotIn('"-accel", "tcg,tb-size=256,thread=multi"', runtime)
+
     def test_vnc_input_and_memory_are_bounded(self):
         source = read("Apelin/Interface/Projects/Android/AndroidSurfaceViewportView.swift")
         self.assertIn("width * height <= 16_777_216", source)

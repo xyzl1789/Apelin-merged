@@ -7242,3 +7242,24 @@ waitpid 确认且启动配置代次仍一致时撤销旧 enabled，不能将任�
 不是 Swift 类型检查或执行。原 HEAD 的后台测试仍写死已移除的 `.background` 分组，
 只读 HEAD 单项复现同样失败；现改为检查后台运行是唯一独立行且跳转独立控制器，
 同时检查桌宠跳转独立控制器，没有改设置布局、后台策略或实时活动。
+
+## Android QEMU 固件入口停滞（2026-12-12，真机隔离诊断）
+
+QEMU 10.0.12-utm 的 iOS TCG 启动须显式设置 `split-wx=on`，使用自带的读写／执行
+双映射 JIT。当前 Android W^X shim 下，默认单映射只翻译固件地址 0 的首条跳转，
+CPU 不前进、串口为空；VNC 连接只显示占位画面。只取消 shim 则在 JIT 缓冲分配
+时报 Invalid argument。开启 split-WX、其他参数不变，本机约两秒产生超过 1 MiB
+固件指令跟踪，完整镜像能进入 Linux、Android init、APEX 解压、图形与开机动画
+服务启动；这不证明 Android 桌面或 ADB 可用。
+
+生产参数集中于 `AndroidLocalRuntimeService.qemuTCGAcceleratorArgument`，Swift
+断言与 `python3 -I -B Tests/AndroidIntegration/test_contract.py` 防止退回默认
+单映射；16 项源码契约通过。`make check` 通过 51 项清单后仍因本机没有
+xcodebuild 停止，Swift XCTest、完整构建与安装后预览仍欠验收。
+
+固件对照不挂载 Android 磁盘；完整测试用 snapshot、项目 .build 下的临时文件与
+独立 ADB 端口，不更改已安装引擎或服务。八分钟回归未取得 boot_completed=1，
+ADB 持续 offline；串口显示 system_server 看门狗输出及 zygote 重启，后续原因未
+定位，不能只当首次启动慢。测试进程与临时 ADB 已关闭；原 NVRAM 和两块磁盘的
+大小／修改时间未变。忽略的 .build/android-splitwx-acceptance.json 与
+.build/android-splitwx-serial.log 保存本轮诊断，继续调查从这些后续日志开始。

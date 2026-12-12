@@ -42,6 +42,8 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
     static let qemuVNCPort: UInt16 = 5900
     static let qemuVNCStartupTimeoutSeconds: TimeInterval = 15
     static let qemuVirtioNetworkDeviceArgument = "virtio-net-pci,netdev=net0,romfile="
+    // iOS 上使用 QEMU 自带的双映射 JIT；单映射与 W^X shim 会在首条固件指令处停滞。
+    static let qemuTCGAcceleratorArgument = "tcg,tb-size=256,thread=multi,split-wx=on"
     static let qemuKeymapText = """
     # Android ARM64 预览键盘映射，由宿主启动前补齐。
     Escape 0x01
@@ -206,7 +208,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                 try Self.prepareQEMUKeymap(at: qemuRoot)
                 var arguments = [
                     "-machine", "virt,gic-version=3", "-cpu", "max,pauth-impdef=on",
-                    "-accel", "tcg,tb-size=256,thread=multi", "-m", "1536", "-smp", "4",
+                    "-accel", Self.qemuTCGAcceleratorArgument, "-m", "1536", "-smp", "4",
                     "-drive", "if=pflash,unit=0,file=\(firmware.path),file.locking=off,format=raw,readonly=on",
                     "-drive", "if=pflash,unit=1,file=\(vars.path),format=raw",
                     "-device", "virtio-blk-pci,drive=vda,bootindex=0", "-drive", "file=\(diskA.path),if=none,id=vda,discard=unmap,detect-zeroes=unmap",

@@ -55,6 +55,13 @@ final class AndroidEnvironmentTests: XCTestCase {
         )
     }
 
+    func testQEMUTCGUsesSplitWXForIOSJIT() {
+        XCTAssertEqual(
+            AndroidLocalRuntimeService.qemuTCGAcceleratorArgument,
+            "tcg,tb-size=256,thread=multi,split-wx=on"
+        )
+    }
+
     func testVNCReadinessProbeDetectsLoopbackListener() throws {
         let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         XCTAssertGreaterThanOrEqual(listener, 0)
