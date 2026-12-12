@@ -116,6 +116,50 @@ public enum AndroidGradleBuild {
 
         let temporaryDirectory = inputs.workDirectory.appendingPathComponent("tmp", isDirectory: true)
         try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+
+        // Imported Gradle projects often require local.properties even when the
+        // SDK path is also exported in the environment. Create it only for this
+        // build and restore/remove it afterwards, because the roothide prefix can
+        // change after a reboot and must never persist in the project.
+        let localPropertiesURL = inputs.project.root.appendingPathComponent("local.properties")
+        let localPropertiesExisted = FileManager.default.fileExists(atPath: localPropertiesURL.path)
+        let originalLocalProperties = try? Data(contentsOf: localPropertiesURL)
+        if localPropertiesExisted && originalLocalProperties == nil {
+            throw BuildFailure("无法读取项目的 local.properties；为保护原文件，已停止构建。")
+        }
+        if let originalLocalProperties,
+           var existing = String(data: originalLocalProperties, encoding: .utf8)
+        {
+            var replaced = false
+            let lines = existing.split(separator: "\n", omittingEmptySubsequences: false).map { raw -> String in
+                let line = String(raw)
+                if line.trimmingCharacters(in: .whitespaces).hasPrefix("sdk.dir=") {
+                    replaced = true
+                    return "sdk.dir=\(dataFolder.androidSDK.path)"
+                }
+                return line
+            }
+            if replaced {
+                existing = lines.joined(separator: "\n")
+                try Data(existing.utf8).write(to: localPropertiesURL, options: .atomic)
+            } else {
+                let suffix = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
+                let contents = existing + suffix + "sdk.dir=\(dataFolder.androidSDK.path)\n"
+                try Data(contents.utf8).write(to: localPropertiesURL, options: .atomic)
+            }
+        } else if localPropertiesExisted {
+            throw BuildFailure("无法按 UTF-8 读取项目的 local.properties；为保护原文件，已停止构建。")
+        } else {
+            try Data("sdk.dir=\(dataFolder.androidSDK.path)\n".utf8).write(to: localPropertiesURL, options: .atomic)
+        }
+        defer {
+            if let originalLocalProperties {
+                try? originalLocalProperties.write(to: localPropertiesURL, options: .atomic)
+            } else if !localPropertiesExisted {
+                try? FileManager.default.removeItem(at: localPropertiesURL)
+            }
+        }
+
         let profile = savedPerformanceProfile(dataFolder: store.dataFolder)
         let isReleaseR8 = inputs.configuration == .release && projectUsesR8(project: inputs.project)
         let budget = buildBudget(
@@ -131,7 +175,7 @@ public enum AndroidGradleBuild {
             "-Pandroid.aapt2FromMavenOverride=\(runtime.aapt2.path)",
             "-Dorg.gradle.native=false", "-Dorg.gradle.vfs.watch=false",
             "-Dorg.gradle.jvmargs=\(gradleJVMArguments(budget: budget, temporaryDirectory: temporaryDirectory))",
-            "-Dkotlin.daemon.enabled=false", "-Pkotlin.compiler.execution.strategy=in-process",
+            "-Dkotlin.daemon.enabled=false", "-Pkotlin.compiler.execution.strategy=in-process"
         ]
         if isReleaseR8 || !hasGradleProperty("org.gradle.parallel", in: inputs.project.root) {
             arguments.append("-Dorg.gradle.parallel=false")
@@ -145,12 +189,30 @@ public enum AndroidGradleBuild {
         if inputs.signing != nil { arguments += ["--init-script", initScript.path] }
         var environment = signingEnvironment(inputs.signing, base: runtime.environment)
         environment["TMPDIR"] = temporaryDirectory.path
+        let launcherOptions = "-XX:ReservedCodeCacheSize=32m -XX:-UseCompressedClassPointers -XX:+UseCompressedOops -Xmx128m -XX:MaxMetaspaceSize=96m -Dorg.gradle.native=false -Djava.io.tmpdir=\(temporaryDirectory.path)"
+        environment["GRADLE_OPTS"] = launcherOptions
         let launcherArguments = [
             "-XX:ReservedCodeCacheSize=32m", "-XX:-UseCompressedClassPointers", "-XX:+UseCompressedOops",
             "-Xmx128m", "-XX:MaxMetaspaceSize=96m", "-Dorg.gradle.appname=gradle", "-Dorg.gradle.native=false",
             "-Djava.io.tmpdir=\(temporaryDirectory.path)",
-            "-classpath", runtime.gradleLauncherJar.path, "org.gradle.launcher.GradleMain",
+            "-classpath", runtime.gradleLauncherJar.path, "org.gradle.launcher.GradleMain"
         ] + arguments
+        stopGradleDaemons(
+            runtime: runtime,
+            workDirectory: inputs.workDirectory,
+            environment: environment,
+            log: log
+        )
+        defer {
+            if cancellation.isCancelled {
+                stopGradleDaemons(
+                    runtime: runtime,
+                    workDirectory: inputs.workDirectory,
+                    environment: environment,
+                    log: { _ in }
+                )
+            }
+        }
         reporter.stage("gradle", product: inputs.project.config.module)
         let invocation = ToolInvocation(
             executable: runtime.javaBin.path, arguments: launcherArguments,
@@ -237,11 +299,48 @@ public enum AndroidGradleBuild {
         return record
     }
 
+    private static func stopGradleDaemons(
+        runtime: ResolvedRuntime,
+        workDirectory: URL,
+        environment: [String: String],
+        log: (String) -> Void
+    ) {
+        let arguments = [
+            "-XX:ReservedCodeCacheSize=32m",
+            "-XX:-UseCompressedClassPointers",
+            "-XX:+UseCompressedOops",
+            "-Xmx128m",
+            "-XX:MaxMetaspaceSize=96m",
+            "-Dorg.gradle.appname=gradle",
+            "-Dorg.gradle.native=false",
+            "-Djava.io.tmpdir=\(workDirectory.appendingPathComponent("tmp", isDirectory: true).path)",
+            "-classpath", runtime.gradleLauncherJar.path,
+            "org.gradle.launcher.GradleMain",
+            "--stop"
+        ]
+        do {
+            let result = try ToolRunner.run(
+                ToolInvocation(
+                    executable: runtime.javaBin.path,
+                    arguments: arguments,
+                    workingDirectory: workDirectory.path,
+                    environment: environment
+                ),
+                cancellation: BuildCancellation(),
+                onLine: { line in log(line) }
+            )
+            if !result.succeeded {
+                log("停止旧 Gradle daemon 未成功（状态码 \(result.status)），继续使用独立构建。")
+            }
+        } catch {
+            log("无法请求停止旧 Gradle daemon，继续使用独立构建：\(error)")
+        }
+    }
     public static func resolveRuntime(dataFolder: DataFolder, installRoot: String, project: ResolvedAndroidProject? = nil) throws -> ResolvedRuntime {
         let fm = FileManager.default
         let jdkCandidates = [
             dataFolder.androidJDK.appendingPathComponent("17/bin/java"),
-            dataFolder.androidJDK.appendingPathComponent("17/usr/lib/jvm/java-17-openjdk/bin/java"),
+            dataFolder.androidJDK.appendingPathComponent("17/usr/lib/jvm/java-17-openjdk/bin/java")
         ]
         guard let java = jdkCandidates.first(where: { fm.isExecutableFile(atPath: $0.path) }) else {
             throw BuildFailure("OpenJDK 17 未安装。请先在安卓环境设置中安装基础工具链。")
@@ -297,7 +396,7 @@ public enum AndroidGradleBuild {
             java.deletingLastPathComponent().path,
             gradle.deletingLastPathComponent().path,
             dataFolder.androidSDK.appendingPathComponent("platform-tools").path,
-            environment["PATH"] ?? "",
+            environment["PATH"] ?? ""
         ].joined(separator: ":")
         environment["JAVA_HOME"] = java.deletingLastPathComponent().deletingLastPathComponent().path
         return ResolvedRuntime(
@@ -394,7 +493,7 @@ public enum AndroidGradleBuild {
     private static func gradleBinary(version: String, in root: URL) -> URL? {
         let candidates = [
             root.appendingPathComponent("\(version)/gradle-\(version)/bin/gradle"),
-            root.appendingPathComponent("\(version)/bin/gradle"),
+            root.appendingPathComponent("\(version)/bin/gradle")
         ]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }

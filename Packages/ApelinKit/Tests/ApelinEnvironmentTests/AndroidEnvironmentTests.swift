@@ -9,12 +9,14 @@ final class AndroidEnvironmentTests: XCTestCase {
         let home = try TemporaryHome(self)
         let catalog = AndroidEnvironmentService(layout: home.layout).catalog().items
         XCTAssertEqual(catalog.map(\.id), [
-            "jdk-17", "platform-35", "build-tools-35.0.1", "platform-tools-37.0.3",
-            "gradle-8.7", "cmake-3.22.1", "ndk-30.0.16248370", "ndk-29.0.14206865",
+            "jdk-17", "platform-36", "platform-34", "platform-33", "platform-35",
+            "build-tools-36.0.0", "build-tools-34.0.0", "build-tools-35.0.1",
+            "platform-tools-37.0.3", "gradle-8.13", "gradle-8.11.1", "gradle-8.9", "gradle-8.7",
+            "cmake-3.31.6", "cmake-3.22.1", "ndk-30.0.16248370", "ndk-29.0.14206865",
             "ndk-28.2.13676358", "ndk-27.2.12479018", "ndk-27.3.13750724",
             "ndk-26.3.11579264", "ndk-25.2.9519653",
             "android-vm-qemu-ios", "android-vm-lineage-arm64",
-            "android-vm-kernarium-ios17", "android-vm-kernarium-lineage24",
+            "android-vm-kernarium-ios17", "android-vm-kernarium-lineage24"
         ])
         XCTAssertEqual(catalog.filter(\.requiredForBase).count, 5)
         XCTAssertEqual(catalog.first(where: { $0.id == "ndk-27.3.13750724" })?.kind, .ndk)

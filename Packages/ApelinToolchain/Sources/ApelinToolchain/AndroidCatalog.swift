@@ -63,14 +63,14 @@ public enum AndroidCatalog {
     }
 
     public static let basePresetIDs = [
-        "jdk-17", "platform-35", "build-tools-35.0.1", "platform-tools-37.0.3", "gradle-8.7",
+        "jdk-17", "platform-35", "build-tools-35.0.1", "platform-tools-37.0.3", "gradle-8.7"
     ]
     public static let ndkPresetIDs = ["cmake-3.22.1", "ndk-27.3.13750724"]
     public static let localRuntimePresetIDs = ["android-vm-qemu-ios", "android-vm-lineage-arm64"]
 
     public static let recommendedDefaults: [String: String] = [
         "platform": "35", "buildTools": "35.0.1", "gradle": "8.7",
-        "cmake": "3.22.1", "ndk": "27.3.13750724",
+        "cmake": "3.22.1", "ndk": "27.3.13750724"
     ]
 
     public static let releases: [Release] = [
@@ -79,9 +79,30 @@ public enum AndroidCatalog {
             requiredForBase: true, archiveKind: .debPair,
             urls: [
                 "https://apt.procurs.us/pool/main/iphoneos-arm64/1700/openjdk-17-jre_17+16_iphoneos-arm.deb",
-                "https://apt.procurs.us/pool/main/iphoneos-arm64/1700/openjdk-17-jdk_17+16_iphoneos-arm.deb",
+                "https://apt.procurs.us/pool/main/iphoneos-arm64/1700/openjdk-17-jdk_17+16_iphoneos-arm.deb"
             ], relativeDestination: "jdk/17", downloadBytes: 166_000_000, needsMachORetarget: true,
             notes: "通过 libwx_jit.dylib 在 iOS 上运行"
+        ),
+        Release(
+            id: "platform-36", kind: "platform", displayName: "Android 16 SDK Platform（API 36）", version: "36",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://dl.google.com/android/repository/platform-36_r02.zip"],
+            relativeDestination: "sdk/platforms/android-36", downloadBytes: 65_878_410, needsMachORetarget: false,
+            notes: "Android 16（API 36）android.jar、资源和 build.prop"
+        ),
+        Release(
+            id: "platform-34", kind: "platform", displayName: "Android 14 SDK Platform（API 34）", version: "34",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://dl.google.com/android/repository/platform-34-ext7_r03.zip"],
+            relativeDestination: "sdk/platforms/android-34", downloadBytes: 63_180_081, needsMachORetarget: false,
+            notes: "Android 14（API 34）android.jar、资源和 build.prop"
+        ),
+        Release(
+            id: "platform-33", kind: "platform", displayName: "Android 13 SDK Platform（API 33）", version: "33",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://dl.google.com/android/repository/platform-33-ext3_r03.zip"],
+            relativeDestination: "sdk/platforms/android-33", downloadBytes: 67_334_237, needsMachORetarget: false,
+            notes: "Android 13（API 33）android.jar、资源和 build.prop"
         ),
         Release(
             id: "platform-35", kind: "platform", displayName: "Android 15 SDK Platform（API 35）", version: "35",
@@ -89,6 +110,20 @@ public enum AndroidCatalog {
             urls: ["https://dl.google.com/android/repository/platform-35_r02.zip"],
             relativeDestination: "sdk/platforms/android-35", downloadBytes: 64_273_788, needsMachORetarget: false,
             notes: "android.jar、资源和 build.prop"
+        ),
+        Release(
+            id: "build-tools-36.0.0", kind: "buildTools", displayName: "Android Build-Tools 36.0.0", version: "36.0.0",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://dl.google.com/android/repository/build-tools_r36_macosx.zip"],
+            relativeDestination: "sdk/build-tools/36.0.0", downloadBytes: 79_121_749, needsMachORetarget: true,
+            notes: "aapt2、zipalign、aidl、d8 和 apksigner（API 36）"
+        ),
+        Release(
+            id: "build-tools-34.0.0", kind: "buildTools", displayName: "Android Build-Tools 34.0.0", version: "34.0.0",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://dl.google.com/android/repository/build-tools_r34-macosx.zip"],
+            relativeDestination: "sdk/build-tools/34.0.0", downloadBytes: 76_559_180, needsMachORetarget: true,
+            notes: "aapt2、zipalign、aidl、d8 和 apksigner（API 34）"
         ),
         Release(
             id: "build-tools-35.0.1", kind: "buildTools", displayName: "Android Build-Tools 35.0.1", version: "35.0.1",
@@ -105,11 +140,39 @@ public enum AndroidCatalog {
             notes: "支持无线 pair、connect、install 和 logcat"
         ),
         Release(
+            id: "gradle-8.13", kind: "gradle", displayName: "Gradle 8.13", version: "8.13",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://services.gradle.org/distributions/gradle-8.13-bin.zip"],
+            relativeDestination: "gradle/8.13", downloadBytes: 136_983_045, needsMachORetarget: false,
+            notes: "适配 AGP 8.5–8.10 与 JDK 17"
+        ),
+        Release(
+            id: "gradle-8.11.1", kind: "gradle", displayName: "Gradle 8.11.1", version: "8.11.1",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"],
+            relativeDestination: "gradle/8.11.1", downloadBytes: 136_920_070, needsMachORetarget: false,
+            notes: "适配 AGP 8.5–8.9 与 JDK 17"
+        ),
+        Release(
+            id: "gradle-8.9", kind: "gradle", displayName: "Gradle 8.9", version: "8.9",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://services.gradle.org/distributions/gradle-8.9-bin.zip"],
+            relativeDestination: "gradle/8.9", downloadBytes: 136_114_148, needsMachORetarget: false,
+            notes: "适配 AGP 8.5–8.7 与 JDK 17"
+        ),
+        Release(
             id: "gradle-8.7", kind: "gradle", displayName: "Gradle 8.7", version: "8.7",
             requiredForBase: true, archiveKind: .zip,
             urls: ["https://services.gradle.org/distributions/gradle-8.7-bin.zip"],
             relativeDestination: "gradle/8.7", downloadBytes: 134_184_980, needsMachORetarget: false,
             notes: "适配 JDK 17 与 Android Gradle Plugin 8.5"
+        ),
+        Release(
+            id: "cmake-3.31.6", kind: "cmake", displayName: "CMake 3.31.6 与 Ninja", version: "3.31.6",
+            requiredForBase: false, archiveKind: .zip,
+            urls: ["https://dl.google.com/android/repository/cmake-3.31.6-darwin.zip"],
+            relativeDestination: "sdk/cmake/3.31.6", downloadBytes: 42_861_179, needsMachORetarget: true,
+            notes: "适用于 Gradle externalNativeBuild 的新版 CMake"
         ),
         Release(
             id: "cmake-3.22.1", kind: "cmake", displayName: "CMake 3.22.1 与 Ninja 1.10.2", version: "3.22.1",
@@ -194,7 +257,7 @@ public enum AndroidCatalog {
             urls: ["https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/lineage24-mainline6.18-4k-20261201-los24-r33.tar.gz"],
             relativeDestination: "runtime/kernarium-rootfs", downloadBytes: 1_096_000_000, needsMachORetarget: false,
             notes: "与 Kernarium 引擎配套的官方 LineageOS 24 客体镜像"
-        ),
+        )
     ]
 
     public static func release(id: String) -> Release? { releases.first { $0.id == id } }
@@ -267,7 +330,7 @@ public enum AndroidCatalog {
         let needles = [
             "APP_HOME=$( cd \"${APP_HOME:-./}..\" > /dev/null && pwd -P ) || exit",
             "APP_HOME=$( cd \"${APP_HOME:-./}\" > /dev/null && pwd -P ) || exit",
-            "APP_HOME=$( cd -P \"${APP_HOME:-./}\" > /dev/null && printf '%s\\n' \"$PWD\" ) || exit",
+            "APP_HOME=$( cd -P \"${APP_HOME:-./}\" > /dev/null && printf '%s\\n' \"$PWD\" ) || exit"
         ]
         guard let needle = needles.first(where: text.contains) else { return }
         text = text.replacingOccurrences(of: needle, with: needle + "\n" + line)

@@ -481,26 +481,44 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
         return data
     }
 
+    static func validateDownloadedResponse(
+        _ response: URLResponse,
+        downloadedURL: URL,
+        sourceURL: URL
+    ) throws -> HTTPURLResponse {
+        guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
+            try? FileManager.default.removeItem(at: downloadedURL)
+            throw ApelinError(.unavailable, "下载失败：\(sourceURL.lastPathComponent)")
+        }
+        return http
+    }
+
     private func download(_ url: URL, to destination: URL, reporter: TaskReporter) async throws {
         var request = URLRequest(url: url)
         request.timeoutInterval = 600
         try reporter.checkCancelled()
         reporter.stage("downloading")
-        let progress = AndroidDownloadProgress(reporter: reporter, detail: url.lastPathComponent)
-        reporter.progress("downloading", completed: 0, total: nil, detail: url.lastPathComponent)
-        let (temporary, response) = try await URLSession.shared.download(for: request, delegate: progress)
+        let temporary = destination.deletingLastPathComponent()
+            .appendingPathComponent(".download-\(UUID().uuidString)")
+        let (downloadedURL, response) = try await AndroidDownloadProgress.download(
+            request,
+            to: temporary,
+            reporter: reporter
+        )
         try reporter.checkCancelled()
-        guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
-            throw ApelinError(.unavailable, "下载失败：\(url.lastPathComponent)")
-        }
-        let downloaded = (try? FileManager.default.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let http = try Self.validateDownloadedResponse(
+            response,
+            downloadedURL: downloadedURL,
+            sourceURL: url
+        )
+        let downloaded = (try? FileManager.default.attributesOfItem(atPath: downloadedURL.path)[.size] as? NSNumber)?.int64Value ?? 0
         reporter.progress(
             "downloading", completed: downloaded,
             total: http.expectedContentLength > 0 ? http.expectedContentLength : nil,
             detail: url.lastPathComponent
         )
         try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        try FileManager.default.moveItem(at: downloadedURL, to: destination)
         reporter.stage("extracting")
     }
 
@@ -670,7 +688,7 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
     private func resolveJDKBinary(named name: String) -> URL? {
         let candidates = [
             layout.data.androidJDK.appendingPathComponent("17/bin/\(name)"),
-            layout.data.androidJDK.appendingPathComponent("17/usr/lib/jvm/java-17-openjdk/bin/\(name)"),
+            layout.data.androidJDK.appendingPathComponent("17/usr/lib/jvm/java-17-openjdk/bin/\(name)")
         ]
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
