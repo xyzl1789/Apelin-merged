@@ -338,7 +338,8 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
             return FileManager.default.isExecutableFile(atPath: destination.appendingPathComponent("bin/qemu-system-aarch64").path)
                 && FileManager.default.isReadableFile(atPath: destination.appendingPathComponent("share/qemu/edk2-aarch64-code.fd").path)
         case "android-vm-lineage-arm64":
-            return ["vda.qcow2", "vdb.qcow2", "efi_vars.fd"].allSatisfy { runtimeFile(named: $0, under: destination) != nil }
+            return ["vda.qcow2", "vdb.qcow2"].allSatisfy { runtimeFile(named: $0, under: destination) != nil }
+                && runtimeFile(named: "efi_vars.fd", under: destination).map(AndroidLocalRuntimeService.isUsableEFIVars(at:)) == true
         case "android-vm-kernarium-ios17":
             return FileManager.default.isExecutableFile(atPath: destination.appendingPathComponent("bin/kernarium-android").path)
         case "android-vm-kernarium-lineage24":
@@ -356,7 +357,7 @@ public final class AndroidEnvironmentService: @unchecked Sendable {
             && FileManager.default.fileExists(atPath: qemu.appendingPathComponent("share/qemu/edk2-aarch64-code.fd").path)
             && runtimeFile(named: "vda.qcow2", under: vm) != nil
             && runtimeFile(named: "vdb.qcow2", under: vm) != nil
-            && runtimeFile(named: "efi_vars.fd", under: vm) != nil
+            && runtimeFile(named: "efi_vars.fd", under: vm).map(AndroidLocalRuntimeService.isUsableEFIVars(at:)) == true
         let kernarium = root.appendingPathComponent("kernarium", isDirectory: true)
         let rootfs = root.appendingPathComponent("kernarium-rootfs", isDirectory: true)
         let kernariumReady = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 17

@@ -60,10 +60,38 @@ final class AndroidEnvironmentTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         try Data().write(to: qemu.appendingPathComponent("share/qemu/edk2-aarch64-code.fd"))
         try Data().write(to: vm.appendingPathComponent("vda.qcow2"))
-        try Data().write(to: vm.appendingPathComponent("efi_vars.fd"))
+        try Data([0xEF, 0x49]).write(to: vm.appendingPathComponent("efi_vars.fd"))
         XCTAssertFalse(AndroidEnvironmentService(layout: home.layout).status().localRuntimeReady ?? true)
         try Data().write(to: vm.appendingPathComponent("vdb.qcow2"))
         XCTAssertTrue(AndroidEnvironmentService(layout: home.layout).status().localRuntimeReady ?? false)
+    }
+
+    func testEfiVarsAreExpandedToQemuRequiredSize() throws {
+        let home = try TemporaryHome(self)
+        let vars = home.layout.data.androidRuntime.appendingPathComponent("efi_vars.fd")
+        try home.layout.make(vars.deletingLastPathComponent())
+        try Data([0xEF, 0x49]).write(to: vars)
+        try AndroidLocalRuntimeService.prepareEFIVars(at: vars)
+        XCTAssertTrue(AndroidLocalRuntimeService.isValidEFIVars(at: vars))
+        let handle = try FileHandle(forReadingFrom: vars)
+        defer { try handle.close() }
+        XCTAssertEqual(try handle.read(upToCount: 2), Data([0xEF, 0x49]))
+        let size = try FileManager.default.attributesOfItem(atPath: vars.path)[.size] as? NSNumber
+        XCTAssertEqual(size?.uint64Value, AndroidLocalRuntimeService.requiredEFIVarsBytes)
+    }
+
+    func testEfiVarsLargerThanQemuRequirementAreNotTruncated() throws {
+        let home = try TemporaryHome(self)
+        let vars = home.layout.data.androidRuntime.appendingPathComponent("efi_vars.fd")
+        try home.layout.make(vars.deletingLastPathComponent())
+        XCTAssertTrue(FileManager.default.createFile(atPath: vars.path, contents: Data()))
+        let handle = try FileHandle(forWritingTo: vars)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: AndroidLocalRuntimeService.requiredEFIVarsBytes + 1)
+        XCTAssertThrowsError(try AndroidLocalRuntimeService.prepareEFIVars(at: vars))
+        XCTAssertFalse(AndroidLocalRuntimeService.isUsableEFIVars(at: vars))
+        let size = try FileManager.default.attributesOfItem(atPath: vars.path)[.size] as? NSNumber
+        XCTAssertEqual(size?.uint64Value, AndroidLocalRuntimeService.requiredEFIVarsBytes + 1)
     }
 
     func testMalformedRuntimeStateIsSetAsideWithoutStartingAnything() throws {

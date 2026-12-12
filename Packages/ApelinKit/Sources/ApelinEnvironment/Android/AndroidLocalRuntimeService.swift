@@ -38,7 +38,49 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
     public let layout: EnvironmentLayout
     private let lock = PthreadLock()
     private var stateUnreadable = false
+    public static let requiredEFIVarsBytes: UInt64 = 64 * 1024 * 1024
+
     public init(layout: EnvironmentLayout) { self.layout = layout }
+
+    /// QEMU virt 的第二块 pflash 必须是完整的 64 MiB UEFI NVRAM。
+    /// 已导入的模板可能只有有效前缀，启动前补齐剩余的零字节。
+    static func prepareEFIVars(at url: URL) throws {
+        let descriptor = url.path.withCString { Darwin.open($0, O_RDWR | O_NOFOLLOW | O_CLOEXEC) }
+        guard descriptor >= 0 else {
+            throw ApelinError(.unavailable, "无法安全打开 UEFI NVRAM 文件：\(String(cString: strerror(errno)))")
+        }
+        defer { _ = Darwin.close(descriptor) }
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0,
+              metadata.st_mode & S_IFMT == S_IFREG,
+              metadata.st_size >= 0 else {
+            throw ApelinError(.badRequest, "UEFI NVRAM 文件不是普通文件")
+        }
+        guard metadata.st_size <= off_t(requiredEFIVarsBytes) else {
+            throw ApelinError(.badRequest, "UEFI NVRAM 文件超过 QEMU 要求的 64 MiB")
+        }
+        guard metadata.st_size < off_t(requiredEFIVarsBytes) else { return }
+        guard ftruncate(descriptor, off_t(requiredEFIVarsBytes)) == 0 else {
+            throw ApelinError(.unavailable, "无法扩展 UEFI NVRAM 文件：\(String(cString: strerror(errno)))")
+        }
+    }
+
+    private static func efiVarsSizeIfRegular(at url: URL) -> UInt64? {
+        var metadata = stat()
+        guard lstat(url.path, &metadata) == 0,
+              metadata.st_mode & S_IFMT == S_IFREG,
+              metadata.st_size >= 0 else { return nil }
+        return UInt64(metadata.st_size)
+    }
+
+    static func isUsableEFIVars(at url: URL) -> Bool {
+        guard let size = efiVarsSizeIfRegular(at: url) else { return false }
+        return size <= requiredEFIVarsBytes
+    }
+
+    static func isValidEFIVars(at url: URL) -> Bool {
+        efiVarsSizeIfRegular(at: url) == requiredEFIVarsBytes
+    }
 
     public func status() -> AndroidLocalRuntimeStatus { lock.withLock { snapshotLocked() } }
 
@@ -113,6 +155,7 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                       let diskA = paths.diskA, let diskB = paths.diskB, let vars = paths.efiVars else {
                     throw ApelinError(.unavailable, "Android 虚拟机引擎或镜像尚未导入")
                 }
+                try Self.prepareEFIVars(at: vars)
                 var arguments = [
                     "-machine", "virt,gic-version=3", "-cpu", "max,pauth-impdef=on",
                     "-accel", "tcg,tb-size=256,thread=multi", "-m", "1536", "-smp", "4",
@@ -217,7 +260,8 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
         if let pid = state.pid, !isManagedProcess(pid, backend: state.backendKind) { state.pid = nil }
         let kernReady = paths.kernarium != nil && paths.kernariumRootfs != nil
         let qemuReady = paths.qemu != nil && paths.uefi != nil
-        let imageReady = paths.diskA != nil && paths.diskB != nil && paths.efiVars != nil
+        let imageReady = paths.diskA != nil && paths.diskB != nil
+            && paths.efiVars.map(Self.isUsableEFIVars(at:)) == true
         let engine = kernReady || qemuReady
         let rootfs = kernReady || imageReady
         let running = state.pid != nil
