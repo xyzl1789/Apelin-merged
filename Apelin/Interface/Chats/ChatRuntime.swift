@@ -49,6 +49,15 @@ final class ChatRuntime {
     /// in front (`watchHostRuns`).
     private var runReconcile: Task<Void, Never>?
     private var opening: [UUID: Task<AgentOpenResponse, Error>] = [:]
+    private var noticeTitleUpdates: [UUID: Task<Void, Never>] = [:]
+    /// 只缓存已经确认的会话／任务／标题；本地标题仍由原 ChatStore 持久化。
+    private var noticeTitlesConfirmed: [UUID: NoticeTitleTarget] = [:]
+
+    private struct NoticeTitleTarget: Equatable {
+        var sessionID: String
+        var task: TaskHandle?
+        var title: String
+    }
     /// 提交后、host 回执前仍在途的发送；Stop 可先撤回草稿，不必等网络请求返回。
     private var pendingSends: [PendingSend] = []
     /// 由草稿触发、仍在进行的会话预热。它不创建第二个打开请求，
@@ -180,8 +189,7 @@ final class ChatRuntime {
         }
     }
 
-    /// Reads every saved conversation. An untouched one left by an earlier
-    /// launch is dropped, unless it is `selected`, the one to show again.
+    /// 读取已保存的会话。未触碰的空会话只保留全局选中项和各项目最后打开项。
     /// A folder that cannot be read leaves no saved conversation, says
     /// so, and still lets the reader start one: the list is loaded, empty
     /// (issue #33).
@@ -211,7 +219,10 @@ final class ChatRuntime {
         } catch {
             onError?(error)
         }
-        for record in records.values where isUntouched(record) && record.summary.id != selected {
+        // 各项目最后打开的空会话也必须保留，不能仅保留全局最后一条。
+        let remembered = WorkspaceChatSelection().rememberedIDs
+        for record in records.values where isUntouched(record) && record.summary.id != selected
+            && !remembered.contains(record.summary.id) {
             try? await removeRecord(record.summary.id)
             if record.summary.projectName == nil {
                 // the folder the menu's Open Terminal or Browse Files made,
@@ -277,6 +288,7 @@ final class ChatRuntime {
             petHUDHostCheckedAt = ProcessInfo.processInfo.systemUptime
             await reconcile(with: answer.sessions)
             if !isReconciled { finishInitialReconciliation(with: answer.sessions) }
+            synchronizeNoticeTitles()
         } catch let error as ApelinError where error.code == .backendUnavailable && !isReconciled {
             // 客户端宽限期已过，允许无特权模式正常使用；短暂断线或超时则继续等。
             await reconcile(with: [])
@@ -766,6 +778,45 @@ final class ChatRuntime {
            parent.projectName == chat.projectName { return }
         guard records[id]?.summary.rename(to: name) == true else { return }
         changed(id)
+        synchronizeNoticeTitles()
+    }
+
+    /// 分支仅投影标题，不改其落盘的创建时名称或继承关系。
+    private func noticeTitleTargets() -> [UUID: NoticeTitleTarget] {
+        var result: [UUID: NoticeTitleTarget] = [:]
+        for summary in summaries where summary.isNamedByReader == true || summary.relationship == .branch {
+            guard let record = records[summary.id], let sessionID = record.sessionID,
+                  !summary.isUntitled else { continue }
+            result[summary.id] = NoticeTitleTarget(sessionID: sessionID, task: record.task, title: summary.title)
+        }
+        return result
+    }
+
+    /// 仅发送封闭展示操作。失败不清除期望，下次前台／正常轮询会从持久化摘要重试。
+    @objc dynamic private func synchronizeNoticeTitles() {
+        for (id, target) in noticeTitleTargets() {
+            guard noticeTitleUpdates[id] == nil, noticeTitlesConfirmed[id] != target else { continue }
+            // 新意图一旦在途，旧确认就不再可靠：B 请求失联后又改回 A，
+            // 不能拿曾经确认过 A 的缓存跳过屏障，否则迟到的 B 仍可能生效。
+            noticeTitlesConfirmed[id] = nil
+            noticeTitleUpdates[id] = Task { [weak self] in
+                guard let self else { return }
+                defer { self.noticeTitleUpdates[id] = nil }
+                do {
+                    let title = try await ChatNoticeTitleSync.synchronize(sessionID: target.sessionID, desired: { [weak self] in
+                        guard let current = self?.noticeTitleTargets()[id],
+                              current.sessionID == target.sessionID, current.task == target.task else { return nil }
+                        return current.title
+                    }, send: { try await ApelinService.app.agentSetTitle($0) })
+                    if let title, let current = self.noticeTitleTargets()[id],
+                       current.sessionID == target.sessionID, current.task == target.task, current.title == title {
+                        self.noticeTitlesConfirmed[id] = current
+                    }
+                } catch {
+                    // 不重开、不重发 prompt，也不把失联当作成功。
+                }
+            }
+        }
     }
 
     func delete(_ id: UUID) async throws {
@@ -862,6 +913,8 @@ final class ChatRuntime {
             Task.detached { JournalFiles.removeConversation(session, in: journals) }
         }
         readers.removeValue(forKey: id)?.cancel()
+        noticeTitleUpdates.removeValue(forKey: id)?.cancel()
+        noticeTitlesConfirmed[id] = nil
         savesDeferred.removeValue(forKey: id)?.cancel()
         savedAt[id] = nil
         records.removeValue(forKey: id)
@@ -1839,6 +1892,7 @@ final class ChatRuntime {
         }
         records[id]?.sessionID = result.sessionID
         records[id]?.reopen(as: result.task)
+        synchronizeNoticeTitles()
         if isFreshSession {
             if initialPrompt?.isEmpty == false {
                 // worker 已在打开流程中接收首条消息；事件流随后会校准最终状态。
@@ -1966,6 +2020,7 @@ final class ChatRuntime {
                     }
                     if let title = realtime.last(where: { $0.kind == "title" })?.payload?["text"]?.stringValue {
                         records[id]?.summary.suggestTitle(title)
+                        synchronizeNoticeTitles()
                     }
                     if let proposed = realtime
                         .last(where: { $0.kind == "projectNameSuggested" })?.payload?["name"]?.stringValue,

@@ -932,6 +932,34 @@ public struct AgentQueueRequest: OperationRequest {
     }
 }
 
+/// 仅主应用的展示标题同步。两个可选字段均为空时只读版本；均有值时
+/// 比较版本再写入。随机版本避免超时请求、进程重启或状态修复的迟到写入。
+public struct AgentSetTitleRequest: OperationRequest {
+    public typealias Response = AgentSetTitleResponse
+    public static let operation = AppOperation.agentSetTitle
+    public var sessionID: String
+    public var title: String?
+    public var expectedRevision: UUID?
+
+    public init(sessionID: String, title: String? = nil, expectedRevision: UUID? = nil) {
+        self.sessionID = sessionID
+        self.title = title
+        self.expectedRevision = expectedRevision
+    }
+}
+
+public struct AgentSetTitleResponse: Codable, Sendable, Equatable {
+    public var title: String?
+    public var revision: UUID
+    public var applied: Bool
+
+    public init(title: String?, revision: UUID, applied: Bool) {
+        self.title = title
+        self.revision = revision
+        self.applied = applied
+    }
+}
+
 /// The model the next message will use, applied to an already-open session.
 /// The next prompt still carries this choice if this update does not arrive.
 public struct AgentConfigureRequest: OperationRequest {
@@ -1106,6 +1134,10 @@ public extension ApelinService {
 
     func agentCompact(sessionID: String, modelDefaults: AgentModelDefaults? = nil) async throws {
         _ = try await send(AgentCompactRequest(sessionID: sessionID, modelDefaults: modelDefaults))
+    }
+
+    func agentSetTitle(_ request: AgentSetTitleRequest) async throws -> AgentSetTitleResponse {
+        try await send(request)
     }
 
     @discardableResult

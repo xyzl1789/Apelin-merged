@@ -68,6 +68,7 @@ sources=(
     "$root/Apelin/Interface/Chats/ChatDeletion.swift"
     "$root/Apelin/Interface/Chats/TurnFollowing.swift"
     "$root/Apelin/Interface/Root/SidebarOrder.swift"
+    "$root/Apelin/Interface/Root/WorkspaceChatSelection.swift"
     "$root/Apelin/Interface/Root/SidebarTree.swift"
     "$root/Apelin/Interface/Root/ProjectMenuOrder.swift"
     "$root/Apelin/Interface/Root/ChatRowAction.swift"
@@ -96,6 +97,7 @@ sources=(
     "$root/Tests/ChatTranscript/CompletedBuildsCheck.swift"
     "$root/Tests/ChatTranscript/StarPromptStateCheck.swift"
     "$root/Tests/ChatTranscript/SidebarOrderCheck.swift"
+    "$root/Tests/ChatTranscript/WorkspaceChatSelectionCheck.swift"
     "$root/Tests/ChatTranscript/SidebarTreeCheck.swift"
     "$root/Tests/ChatTranscript/ChatLineageCheck.swift"
     "$root/Tests/ChatTranscript/ProjectMenuOrderCheck.swift"
@@ -117,6 +119,9 @@ sources=(
     "$root/Tests/ChatTranscript/ModelSwitchFitCheck.swift"
     "$root/Tests/ChatTranscript/main.swift"
 )
+
+# 独立偏好接线回归，不代替后面的 Swift 行为检查。
+python3 -I -B "$root/Tests/ChatTranscript/test_workspace_selection_contract.py"
 
 # The objects: one per module (the new build system) or one per source file.
 objects=()

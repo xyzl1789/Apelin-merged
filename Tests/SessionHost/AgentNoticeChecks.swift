@@ -88,7 +88,7 @@ func agentNoticeChecks() async {
         "a completed turn says its last message with text, under the session's title: \(String(describing: finished))",
     )
 
-    let continued = AgentNoticeTrack(sessionID: session)
+    var continued = AgentNoticeTrack(sessionID: session)
     _ = continued.take("prompt", payload: object(["text": .string("Continue the task")]), title: nil, posted: none)
     _ = continued.take("message", payload: object(["text": .string("The first attempt hit the provider turn limit.")]), title: nil, posted: none)
     _ = continued.take("recoveryContinues", payload: nil, title: nil, posted: none)
@@ -288,4 +288,77 @@ func agentNoticeChecks() async {
         "the replayed notice posts nothing, the new one does: \(sent.all.map(\.identifier))",
     )
     check(saved()?[notifier] == AgentNoticeMarks(turns: 1, approvals: 0, notices: 2), "a session's notices are on disk: \(String(describing: saved()))")
+    await agentDisplayTitleChecks(scratch: folder)
+}
+
+/// 使用真正的会话表和通知 relay，不依赖 worker，不创建第二个任务。
+private func agentDisplayTitleChecks(scratch: URL) async {
+    let session = UUID().uuidString
+    let state = scratch.appendingPathComponent("title-state")
+    let task = TaskHandle(taskID: .make(), kind: .agent)
+    let entry = AgentSessionTable.Entry(sessionID: session, task: task,
+                                       project: ResolvedProject(id: "p-titles", name: "Titles", path: scratch.path),
+                                       mode: .relaxed, title: "自动旧名", createdAt: Date())
+    let table = AgentSessionTable.shared
+    await table.add(entry)
+    for role: WorkerRole in [.agent, .environment, .diagnostics, .build, .logReader] {
+        check(!CallerPolicy.allows(.worker(role, instance: session), .agentSetTitle), "标题写入不授予任何 worker")
+    }
+    check(CallerPolicy.allows(.app, .agentSetTitle), "主应用可同步标题")
+    do {
+        let events = state.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: events.appendingPathComponent(session), withIntermediateDirectories: true)
+        let output = Posted()
+        let notices = AgentNotices(file: state.appendingPathComponent("marks.json"), sessions: events) { output.append($0) }
+        let record = TaskRegistry.Record(id: task.taskID, kind: .agent, state: .running, createdAt: Date(), updatedAt: Date(),
+                                         lastSeq: .start, owner: .agent, ownerKey: session, cancelRequested: false)
+        await notices.opened(session: session, task: task.taskID, headless: false)
+        await notices.relayed(record, kind: "approvalRequested", payload: object(["reason": .string("之前")]))
+        let before = output.all
+        let initial = try await table.synchronizeTitle(.init(sessionID: session), state: state)
+        let first = try await table.synchronizeTitle(.init(sessionID: session, title: "读者新名", expectedRevision: initial.revision), state: state)
+        check(first.applied && first.title == "读者新名", "运行中的会话可改展示标题")
+        await table.setTitle("迟到自动标题", session: session)
+        let after = await table.entry(session)
+        check(after?.title == "读者新名" && after?.task == task, "自动标题不能覆盖读者标题，任务不变")
+        check(output.all == before, "改名本身不重发或替换既有通知")
+        await notices.relayed(record, kind: "approvalRequested", payload: object(["reason": .string("之后")]))
+        await notices.relayed(record, kind: "notice", payload: object(["body": .string("一条新通知")]))
+        await notices.relayed(record, kind: "finished", payload: object(["reason": .string("completed")]))
+        check(output.all.first?.title == .verbatim("自动旧名"), "已发通知保留原标题")
+        check(output.all.dropFirst().allSatisfy { $0.title == .verbatim("读者新名") }, "之后的审批、普通及完成通知采用新标题")
+
+        let second = try await table.synchronizeTitle(.init(sessionID: session, title: "连续改名终值", expectedRevision: first.revision), state: state)
+        let stale = try await table.synchronizeTitle(.init(sessionID: session, title: "迟到旧写入", expectedRevision: first.revision), state: state)
+        check(second.applied && !stale.applied && stale.title == second.title, "迟到旧请求不能倒退连续改名")
+        let fence = try await table.synchronizeTitle(.init(sessionID: session, title: "连续改名终值", expectedRevision: second.revision), state: state)
+        let timedOut = try await table.synchronizeTitle(.init(sessionID: session, title: "尚未送达的超时旧名", expectedRevision: second.revision), state: state)
+        check(fence.revision != second.revision && !timedOut.applied, "同名重试也建立屏障，防止 A→B→A 迟到覆盖")
+
+        let restarted = AgentSessionTable()
+        try await restarted.restoreDisplayTitle(session: session, state: state)
+        await restarted.add(entry)
+        await restarted.setTitle("重放的自动标题", session: session)
+        let recovered = await restarted.entry(session)
+        let saved = try await restarted.synchronizeTitle(.init(sessionID: session), state: state)
+        check(recovered?.title == "连续改名终值" && saved.revision == fence.revision, "重启和旧 title 重放均保留持久化标题及版本")
+        let blocked = state.appendingPathComponent("not-a-directory")
+        try Data("x".utf8).write(to: blocked)
+        do {
+            _ = try await table.synchronizeTitle(.init(sessionID: session, title: "保存失败", expectedRevision: fence.revision), state: blocked)
+            check(false, "标题保存失败必须返回错误")
+        } catch {}
+        let unchanged = try await table.synchronizeTitle(.init(sessionID: session), state: state)
+        check(unchanged.revision == fence.revision && unchanged.title == fence.title, "保存失败不推进内存版本，可安全重试")
+        do {
+            _ = try await table.synchronizeTitle(.init(sessionID: session, title: "缺版本"), state: state)
+            check(false, "不带版本的写入必须拒绝")
+        } catch {}
+        do {
+            _ = try await table.synchronizeTitle(.init(sessionID: UUID().uuidString), state: state)
+            check(false, "未知会话不能通过改名打开")
+        } catch {}
+    } catch {
+        check(false, "标题同步回归抛错：\(error)")
+    }
 }

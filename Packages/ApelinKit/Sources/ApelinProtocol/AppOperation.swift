@@ -97,6 +97,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     /// The model the next message will use, applied to a session that is
     /// already open, so the total the ring draws is the new model's at once.
     case agentConfigure
+    /// 主应用同步手动／继承的通知标题；不启动或配置 worker。
+    case agentSetTitle
     /// 下一段运行采用的模式，告诉一个已经打开的会话：运行中改药丸不该打断
     /// 当前这轮，但排在它后面的消息要以读者选的模式开始。
     case agentSetRunMode
@@ -254,7 +256,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .confirmLoaded, .confirmLoadedAttach, .confirmLoadedCancel, .captureScreen, .readUITree, .uiAction,
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove:
             .diagnostics
-        case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetRunMode, .agentQueue, .agentApprove, .agentAttach, .agentList,
+        case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetTitle, .agentSetRunMode, .agentQueue, .agentApprove, .agentAttach, .agentList,
              .agentPluginCatalog, .agentPluginDispatch, .agentPluginSync, .agentPluginReply,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
              .agentRewritePrompt, .agentModelTest, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentMCPTools,
@@ -363,6 +365,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentCompact: AgentCompactRequest.self
         case .agentQueue: AgentQueueRequest.self
         case .agentConfigure: AgentConfigureRequest.self
+        case .agentSetTitle: AgentSetTitleRequest.self
         case .agentSetRunMode: AgentSetRunModeRequest.self
         case .agentApprove: AgentApproveRequest.self
         case .agentAttach: AgentAttachRequest.self

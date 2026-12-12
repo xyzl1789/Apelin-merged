@@ -79,6 +79,25 @@ final class SidebarController: UIViewController {
     /// The picked conversation, kept here because the sessions page rebuilds
     /// its list and would otherwise forget what the reader left on.
     private var selectedID: UUID?
+    private let chatSelection = WorkspaceChatSelection()
+
+    /// 由根控制器在实际显示会话后记录，不由列表刷新或后台消息驱动。
+    func rememberOpened(_ summary: ChatSummary) {
+        let identity = summary.projectName.flatMap { name in
+            projects.first(where: { $0.name == name })?.projectID
+        }
+        chatSelection.remember(summary, projectID: identity)
+    }
+
+    /// 启动恢复和工作区切换共用；不依赖列表视图是否已加载。
+    var preferredChat: ChatSummary? {
+        guard runtime.isLoaded else { return nil }
+        return chatSelection.preferred(
+            in: runtime.summaries,
+            projectName: project?.name,
+            projectID: project?.projectID,
+        )
+    }
 
     private lazy var tabs: UISegmentedControl = {
         let control = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) })
@@ -282,6 +301,7 @@ final class SidebarController: UIViewController {
     /// it has none. A delete does not put a row back into the list it was just
     /// taken out of, so no empty conversation is made here.
     func recovered(from id: UUID) {
+        chatSelection.forget(id, projectName: project?.name, projectID: project?.projectID)
         guard selectedID == id else { return }
         let next = SidebarOrder.newest(sessions.summaries.filter { $0.id != id })
         selectedID = next?.id
@@ -355,12 +375,11 @@ final class SidebarController: UIViewController {
     private func switchWorkspace(to summary: ProjectSummary?) {
         guard summary?.name != project?.name else { return }
         project = summary
-        // The workspace is opened on its most recent conversation, as the
-        // menu that used to switch them did.
-        let newest = SidebarOrder.newest(sessions.summaries)
-        selectedID = newest?.id
-        if let newest { sessions.select(newest) }
-        onSelect?(newest, false)
+        // 优先恢复这个工作区最后打开的会话，只有记忆失效才取最近交互项。
+        let next = preferredChat
+        selectedID = next?.id
+        if let next { sessions.select(next) }
+        onSelect?(next, false)
     }
 
     @objc private func projectsChanged() {
@@ -412,11 +431,18 @@ final class SidebarController: UIViewController {
 
     private func refreshProjects() async {
         do {
+            let previousProjects = projects
+            let previousProject = project
             projects = try await ProjectSummary.load()
             // A project whose folder went takes its conversations, and the
             // sidebar leaves it for General Chat, as Delete in All Projects
             // does.
             let deleted = await runtime.forgetDeletedProjects()
+            for name in deleted {
+                let identity = previousProjects.first(where: { $0.name == name })?.projectID
+                    ?? (previousProject?.name == name ? previousProject?.projectID : nil)
+                chatSelection.removeProject(named: name, projectID: identity)
+            }
             if let name = project?.name, deleted.contains(name) {
                 switchWorkspace(to: nil)
             } else if let name = project?.name, let resolved = projects.first(where: { $0.name == name }),
@@ -457,6 +483,7 @@ final class SidebarController: UIViewController {
                 guard let self else { return }
                 do {
                     try await runtime.deleteProject(summary.name)
+                    chatSelection.removeProject(named: summary.name, projectID: summary.projectID)
                     projects.removeAll { $0.name == summary.name }
                     if project?.name == summary.name { switchWorkspace(to: nil) }
                     workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])

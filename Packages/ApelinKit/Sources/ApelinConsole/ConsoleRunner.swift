@@ -225,6 +225,9 @@ public actor ConsoleRunner {
         guard let operation = AppOperation(rawValue: step.op) else {
             throw ApelinError(.unknownOperation, step.op)
         }
+        guard operation != .agentSetTitle else {
+            throw ApelinError(.denied, "会话标题只能由主应用的改名与继承同步提交。")
+        }
         guard operation != .agentQueue else {
             throw ApelinError(.denied, "Pending input is managed only in the conversation.")
         }

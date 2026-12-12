@@ -282,12 +282,9 @@ final class RootInterfaceController: UIViewController {
         if let saved = Self.savedChatID, let summary = chatRuntime.summary(saved) {
             restore(summary)
         } else if sidebar.hasLoadedProjects {
-            // Nothing was open last, or its record is gone: the conversation
-            // touched most recently is where the reader was.
-            if let recent = chatRuntime.records.values
-                .map(\.summary)
-                .max(by: { $0.lastInteraction < $1.lastInteraction })
-            {
+            // 全局选中项已失效：先按上次工作区的独立记忆恢复。
+            // 该工作区也没有会话时，才沿用原来的全局最近项回退。
+            if let recent = sidebar.preferredChat ?? SidebarOrder.newest(chatRuntime.summaries) {
                 restore(recent)
             } else {
                 restoredChat = true
@@ -650,6 +647,7 @@ final class RootInterfaceController: UIViewController {
         sidebar.highlight(chat)
         UserDefaults.standard.set(chat.id.uuidString, forKey: "chat.selectedID")
         chatController.use(chat)
+        sidebar.rememberOpened(chat)
         if navigator.viewControllers.first !== chatController {
             navigator.show(chatController)
         } else if navigator.topViewController !== chatController {

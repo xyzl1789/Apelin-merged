@@ -384,6 +384,8 @@ actor AgentSessionTable {
     }
 
     private var entries: [String: Entry] = [:]
+    /// 与 worker 的 session.json 分离，只由 App 专用操作修改。
+    private var displayTitles: [String: AgentDisplayTitle] = [:]
     /// Places held, per project ID, for sessions agents are opening.
     private var reservations: [String: Int] = [:]
 
@@ -393,7 +395,9 @@ actor AgentSessionTable {
         if releasingReservation {
             releaseChild(project: entry.project.id)
         }
-        entries[entry.sessionID] = entry
+        var resolved = entry
+        if let title = displayTitles[entry.sessionID]?.title { resolved.title = title }
+        entries[entry.sessionID] = resolved
     }
 
     func entry(_ sessionID: String) -> Entry? {
@@ -417,9 +421,51 @@ actor AgentSessionTable {
         return running
     }
 
-    /// The title the session's agent gave it (its `title` event).
+    /// worker 自动建议不能覆盖 App 已同步的读者／继承标题。
     func setTitle(_ title: String, session: String) {
+        guard displayTitles[session]?.title == nil else { return }
         entries[session]?.title = title
+    }
+
+    /// 在注册 worker／通知轨迹之前恢复覆盖值，不改任务、权限或通知标记。
+    @discardableResult
+    func restoreDisplayTitle(session: String, state: URL) throws -> String? {
+        if displayTitles[session] == nil {
+            displayTitles[session] = try AgentDisplayTitle.load(session: session, state: state)
+        }
+        let title = displayTitles[session]?.title
+        if let title { entries[session]?.title = title }
+        return title
+    }
+
+    /// 同一 actor 内比较、原子落盘和替换，不在中间 await，避免迟到写入倒退。
+    func synchronizeTitle(_ request: AgentSetTitleRequest, state: URL) throws -> AgentSetTitleResponse {
+        guard entries[request.sessionID] != nil else {
+            throw ApelinError(.notFound, "宿主尚未载入此会话；标题会在连接恢复后重试。")
+        }
+        _ = try restoreDisplayTitle(session: request.sessionID, state: state)
+        guard let current = displayTitles[request.sessionID] else {
+            throw ApelinError(.unavailable, "无法读取会话标题版本。")
+        }
+        guard let title = request.title, let expected = request.expectedRevision else {
+            guard request.title == nil, request.expectedRevision == nil else {
+                throw ApelinError(.badRequest, "写入标题必须携带已读取的版本。")
+            }
+            return current.response(applied: false)
+        }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !title.contains("\u{0000}"), title.utf8.count <= 65536 else {
+            throw ApelinError(.badRequest, "会话标题为空、过长或包含无效字符。")
+        }
+        guard expected == current.revision else { return current.response(applied: false) }
+        // 即使文字相同也推进版本，给重连后的最新意图建立屏障：
+        // 超时的旧请求可能仍持有当前版本，不能因读到相同标题就当作同步成功。
+        let next = AgentDisplayTitle(title: title)
+        // 保存失败不能确认成功，也不能只改内存；App 下次对账会重试。
+        try next.save(session: request.sessionID, state: state)
+        displayTitles[request.sessionID] = next
+        entries[request.sessionID]?.title = title
+        return next.response(applied: true)
     }
 
     /// Holds a place for one more session an agent opens in `project`,
@@ -549,6 +595,49 @@ actor AgentSessionTable {
             ))
         }
         return result
+    }
+}
+
+/// 宿主私有的展示标题，不含授权或 worker 配置。随机版本防止状态缺失后的 ABA。
+struct AgentDisplayTitle: Codable, Sendable {
+    var title: String?
+    var revision = UUID()
+
+    func response(applied: Bool) -> AgentSetTitleResponse {
+        AgentSetTitleResponse(title: title, revision: revision, applied: applied)
+    }
+
+    static func load(session: String, state: URL) throws -> AgentDisplayTitle {
+        let file = try file(session: session, state: state)
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            return AgentDisplayTitle(title: nil)
+        }
+        do {
+            return try JSONCoding.decode(Self.self, from: data)
+        } catch {
+            // 只隔离这一个会话；不可把损坏内容静默覆盖为空标题。
+            UnreadableFile.setAside(file)
+            throw error
+        }
+    }
+
+    func save(session: String, state: URL) throws {
+        let file = try Self.file(session: session, state: state)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                               withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        try JSONCoding.encode(self).write(to: file, options: .atomic)
+    }
+
+    private static func file(session: String, state: URL) throws -> URL {
+        guard UUID(uuidString: session) != nil else {
+            throw ApelinError(.badRequest, "会话标识无效。")
+        }
+        return state.appendingPathComponent("agent-display-titles", isDirectory: true)
+            .appendingPathComponent(session + ".json")
     }
 }
 

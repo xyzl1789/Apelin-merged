@@ -40,6 +40,13 @@ enum AgentHandler: DomainHandler {
         // between runs, and records the total that model reads.
         case .agentQueue:
             return await forward(request, AgentQueueRequest.self, host: host) { $0.sessionID }
+        case .agentSetTitle:
+            return await request.serve(AgentSetTitleRequest.self) { update in
+                guard request.caller == .app else {
+                    throw ApelinError(.denied, "会话标题只能由主应用同步。")
+                }
+                return try await AgentSessionTable.shared.synchronizeTitle(update, state: host.stateDirectory)
+            }
         case .agentConfigure:
             return await forward(request, AgentConfigureRequest.self, host: host) { $0.sessionID }
         case .agentSetRunMode:
@@ -366,6 +373,10 @@ enum AgentHandler: DomainHandler {
         // No other open of this session runs until this one has answered
         // (`AgentOpenTurns`), so none registers it between this lookup and
         // the add below, however long the worker takes to open it.
+        do {
+            // 必须先于任何 worker 事件恢复；已运行的任务也只恢复展示值。
+            try await AgentSessionTable.shared.restoreDisplayTitle(session: sessionID, state: host.stateDirectory)
+        } catch { return request.fail(error) }
         let existing = await AgentSessionTable.shared.entry(sessionID)
         // A session an agent opened, opened again after the host restarted.
         let saved = existing == nil && opener == nil && open.sessionID != nil

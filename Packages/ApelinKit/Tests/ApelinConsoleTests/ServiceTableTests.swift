@@ -209,6 +209,10 @@ final class ServiceTableTests: XCTestCase {
                     model: "test",
                 ))
             }
+        case .agentSetTitle:
+            return Row(reply: AgentSetTitleResponse(title: nil, revision: UUID(), applied: false)) {
+                _ = try await $0.agentSetTitle(AgentSetTitleRequest(sessionID: "s"))
+            }
         case .agentSetRunMode:
             return Row(reply: ack) { _ = try await $0.agentSetRunMode(sessionID: "s", mode: .plan) }
         case .agentApprove:

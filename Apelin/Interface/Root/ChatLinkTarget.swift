@@ -66,17 +66,19 @@ enum ChatLinkTarget {
         return record.flatMap(runtime.adoptLinked)
     }
 
-    /// By its manifest `projectID`, else its folder name: its most recent
-    /// conversation, or a new one when it has none.
+    /// 通过项目 ID 或固定文件夹名打开：优先恢复最后查看的会话；
+    /// 没有有效记忆才按最近交互回退，空项目才新建。
     private static func project(_ id: String, in runtime: ChatRuntime) async -> Destination? {
         guard let projects = try? await ProjectSummary.load(),
               let project = projects.first(where: { $0.projectID.map { sameID($0, id) } ?? false })
               ?? projects.first(where: { $0.name == id })
         else { return nil }
-        let latest = SidebarOrder.newest(
-            runtime.summaries.filter { $0.projectName == project.name },
+        let preferred = WorkspaceChatSelection().preferred(
+            in: runtime.summaries,
+            projectName: project.name,
+            projectID: project.projectID,
         )
-        return latest.map(Destination.chat) ?? .newChat(project: project.name)
+        return preferred.map(Destination.chat) ?? .newChat(project: project.name)
     }
 
     private static func summary(for id: String, in runtime: ChatRuntime) -> ChatSummary? {

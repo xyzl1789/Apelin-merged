@@ -405,6 +405,8 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `crashOpen`, `crashSymbolicate`; `confirmLoaded`, `confirmLoadedAttach`, `confirmLoadedCancel`, `captureScreen`,
   `readUITree`, `uiAction`; `agentOpen`, `agentPrompt`, `agentSteer`,
   `agentAbort`, `agentCompact`, `agentApprove`, `agentAttach`, `agentList`, `agentClose`, `agentDelegation`,
+  `agentSetTitle`（仅主应用更新展示标题，UUID 版本比较后持久化，不转发 worker；
+  后续新通知使用新名称，已发通知、任务、模型与权限不变）,
   `agentRunCode`, `agentCredentialImport`, `agentAccountList`, `agentProviderBalances`, `agentCheckIn`,
   `agentMCPTools`, `agentSkillList`, `agentAPIConfiguration`, `agentModelList`, `agentModelTest`, `agentModelActivate`, `agentSignIn`,
   `agentSignInRespond`, `agentSignInCancel`, `agentSignOut`, `agentRewind`, `agentEditMessage`,
@@ -3652,9 +3654,11 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   layout, without one creates a new chat only after its project selection
   is restored. New Chat reuses the project's untouched conversation (no
   events, session, draft text or attachments, not pinned) instead of adding
-  another empty row, and a launch drops untouched ones other than the saved
-  one. Switching projects opens the project's most recent conversation
-  without closing a drawer; only a row or New Chat the reader picked puts
+  another empty row. 启动清理空会话时保留全局选中项及每个项目最后打开项。
+  切换项目优先恢复该项目最后实际打开的会话（2026-12-12），
+  独立按项目身份保存；后台输出与最后发消息时间不覆盖记忆，也不改变列表排序。
+  记忆失效才回退到最近交互会话，普通聊天独立保存。切换不关闭抽屉；
+  only a row or New Chat the reader picked puts
   the drawer away. A drawer always has a conversation behind it: an empty
   project, deleting the picked conversation, or a window narrowing onto the
   icon starts one — only if the icon is still there once that layout pass
@@ -5847,7 +5851,8 @@ fragment. The chat's ListViewKit keeps its own update mechanism.
 - **Links.** `apelin://conversation/<id>` opens a conversation: `<id>` is its
   agent session ID (what the conversation tools return), or the app's own
   chat ID. `apelin://project/<projectID or folder name>` opens a project on
-  its most recent conversation, or a new one. `apelin://chat?prompt=<text>`
+  the project's last opened conversation (falling back to the most recent
+  interaction only when the saved selection is invalid), or a new one. `apelin://chat?prompt=<text>`
   (2026-10-26) opens a new General Chat — the untouched one if there is
   one — with `<text>` in its composer and the keyboard up, and sends
   nothing: the reader reads it and taps Send, so a link from anywhere can

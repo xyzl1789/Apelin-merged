@@ -1816,6 +1816,7 @@ checkCompletedBuilds()
 checkStarPromptState()
 
 try checkSidebarOrder()
+checkWorkspaceChatSelection()
 
 checkProjectMenuOrder()
 
