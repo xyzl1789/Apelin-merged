@@ -84,6 +84,20 @@ final class AndroidEnvironmentTests: XCTestCase {
         XCTAssertTrue(AndroidLocalRuntimeService.isLoopbackPortListening(port: UInt16(bigEndian: boundAddress.sin_port)))
     }
 
+    func testQEMUKeymapIsRepairedAsARegularFile() throws {
+        let home = try TemporaryHome(self)
+        let qemu = home.layout.data.androidRuntime.appendingPathComponent("qemu", isDirectory: true)
+        try home.layout.make(qemu.appendingPathComponent("share/qemu", isDirectory: true))
+        try AndroidLocalRuntimeService.prepareQEMUKeymap(at: qemu)
+
+        let keymap = qemu.appendingPathComponent("share/qemu/keymaps/en-us")
+        XCTAssertTrue(FileManager.default.isReadableFile(atPath: keymap.path))
+        XCTAssertTrue(String(data: try Data(contentsOf: keymap), encoding: .utf8)?.contains("Escape 0x01") == true)
+        var metadata = stat()
+        XCTAssertEqual(lstat(keymap.path, &metadata), 0)
+        XCTAssertEqual(metadata.st_mode & S_IFMT, S_IFREG)
+    }
+
     func testLocalRuntimeReadyRequiresEngineFirmwareAndEveryImage() throws {
         let home = try TemporaryHome(self)
         let runtime = home.layout.data.androidRuntime

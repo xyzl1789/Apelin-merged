@@ -42,6 +42,24 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
     static let qemuVNCPort: UInt16 = 5900
     static let qemuVNCStartupTimeoutSeconds: TimeInterval = 15
     static let qemuVirtioNetworkDeviceArgument = "virtio-net-pci,netdev=net0,romfile="
+    static let qemuKeymapText = """
+    # Android ARM64 预览键盘映射，由宿主启动前补齐。
+    Escape 0x01
+    Return 0x1c
+    BackSpace 0x0e
+    Tab 0x0f
+    space 0x39
+    Home 0xc7
+    End 0xcf
+    Up 0xc8
+    Down 0xd0
+    Left 0xcb
+    Right 0xcd
+    Prior 0xc9
+    Next 0xd1
+    Insert 0xd2
+    Delete 0xd3
+    """
 
     public init(layout: EnvironmentLayout) { self.layout = layout }
 
@@ -83,6 +101,29 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
 
     static func isValidEFIVars(at url: URL) -> Bool {
         efiVarsSizeIfRegular(at: url) == requiredEFIVarsBytes
+    }
+
+    static func prepareQEMUKeymap(at qemuRoot: URL) throws {
+        let keymaps = qemuRoot
+            .appendingPathComponent("share/qemu", isDirectory: true)
+            .appendingPathComponent("keymaps", isDirectory: true)
+        try FileManager.default.createDirectory(at: keymaps, withIntermediateDirectories: true)
+        let keymap = keymaps.appendingPathComponent("en-us")
+        var metadata = stat()
+        if lstat(keymap.path, &metadata) == 0 {
+            guard metadata.st_mode & S_IFMT == S_IFREG else {
+                throw ApelinError(.badRequest, "QEMU en-us 键盘映射不是普通文件")
+            }
+            return
+        }
+        guard errno == ENOENT else {
+            throw ApelinError(.unavailable, "无法检查 QEMU en-us 键盘映射：\(String(cString: strerror(errno)))")
+        }
+        try Data(qemuKeymapText.utf8).write(to: keymap, options: .atomic)
+        guard chmod(keymap.path, 0o644) == 0 else {
+            try? FileManager.default.removeItem(at: keymap)
+            throw ApelinError(.unavailable, "无法设置 QEMU 键盘映射权限：\(String(cString: strerror(errno)))")
+        }
     }
 
     public func status() -> AndroidLocalRuntimeStatus { lock.withLock { snapshotLocked() } }
@@ -159,6 +200,10 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                     throw ApelinError(.unavailable, "Android 虚拟机引擎或镜像尚未导入")
                 }
                 try Self.prepareEFIVars(at: vars)
+                let qemuRoot = executable
+                    .deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                try Self.prepareQEMUKeymap(at: qemuRoot)
                 var arguments = [
                     "-machine", "virt,gic-version=3", "-cpu", "max,pauth-impdef=on",
                     "-accel", "tcg,tb-size=256,thread=multi", "-m", "1536", "-smp", "4",
@@ -171,7 +216,9 @@ public final class AndroidLocalRuntimeService: @unchecked Sendable {
                     "-device", "usb-tablet,bus=usb-bus.0", "-device", "usb-kbd,bus=usb-bus.0", "-device", "virtio-rng-pci",
                     "-vnc", "127.0.0.1:0", "-serial", "file:\(paths.serialLog.path)",
                 ]
-                if let library = paths.qemuLibrary { arguments += ["-L", library.path] }
+                if paths.qemuLibrary != nil {
+                    arguments += ["-L", qemuRoot.appendingPathComponent("share/qemu", isDirectory: true).path]
+                }
                 pid = try spawn(executable: executable, arguments: arguments)
                 backend = "qemu"
             }

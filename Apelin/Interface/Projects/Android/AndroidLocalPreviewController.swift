@@ -51,6 +51,7 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
 
     private var capsuleHeightConstraint: NSLayoutConstraint?
     private var capsuleBottomConstraint: NSLayoutConstraint?
+    private var expandedPanelBottomConstraint: NSLayoutConstraint?
 
     init(
         projectName: String? = nil,
@@ -433,8 +434,13 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
 
         let hConstraint = capsuleBlur.heightAnchor.constraint(equalToConstant: 54)
         let bConstraint = capsuleBlur.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12)
+        let pBottomConstraint = expandedPanel.bottomAnchor.constraint(
+            equalTo: capsuleBlur.contentView.bottomAnchor,
+            constant: -12
+        )
         capsuleHeightConstraint = hConstraint
         capsuleBottomConstraint = bConstraint
+        expandedPanelBottomConstraint = pBottomConstraint
 
         NSLayoutConstraint.activate([
             capsuleBlur.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
@@ -482,7 +488,6 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
             expandedPanel.topAnchor.constraint(equalTo: topBar.bottomAnchor),
             expandedPanel.leadingAnchor.constraint(equalTo: capsuleBlur.contentView.leadingAnchor, constant: 12),
             expandedPanel.trailingAnchor.constraint(equalTo: capsuleBlur.contentView.trailingAnchor, constant: -12),
-            expandedPanel.bottomAnchor.constraint(equalTo: capsuleBlur.contentView.bottomAnchor, constant: -12),
 
             capsuleRefreshButton.topAnchor.constraint(equalTo: expandedPanel.topAnchor),
             capsuleRefreshButton.leadingAnchor.constraint(equalTo: expandedPanel.leadingAnchor),
@@ -540,13 +545,14 @@ final class AndroidLocalPreviewController: UIViewController, UIDocumentPickerDel
 
     private func toggleCapsuleExpanded() {
         logExpanded.toggle()
+        let targetHeight: CGFloat = logExpanded ? min(360, view.bounds.height * 0.5) : 54
+        capsuleHeightConstraint?.constant = targetHeight
+        expandedPanelBottomConstraint?.isActive = logExpanded
         expandedPanel.isHidden = !logExpanded
         capsuleToggleButton.setImage(UIImage(systemName: logExpanded ? "chevron.down" : "chevron.up"), for: .normal)
         capsuleToggleButton.accessibilityLabel = logExpanded
             ? String(localized: "Collapse Logcat")
             : String(localized: "Expand Logcat")
-        let targetHeight: CGFloat = logExpanded ? min(360, view.bounds.height * 0.5) : 54
-        capsuleHeightConstraint?.constant = targetHeight
         UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) {
             self.view.layoutIfNeeded()
         }
