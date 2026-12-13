@@ -26,6 +26,7 @@ final class ConsoleScriptsTests: XCTestCase {
         .channelVerifyCode: "The number WeChat shows goes in on the page that is signing in; it comes from the phone, not from a script.",
         .channelConfigure: "Where a channel's conversations run, and under which approval mode, is set on its page in Settings.",
         .channelSignOut: "Signing out of a channel is the reader's, on its page in Settings.",
+        .channelSend: "A push is the task scheduler plugin's, sent through the plugin host's own service; a console script has nothing to ask of it.",
         .petHUDConfigure: "桌宠期望只能由设置客户端带本轮宿主与意图序号提交，脚本不得重放手动点击。",
         .petHUDStatus: "桌宠后台状态属于设置客户端，不提供控制台脚本入口。",
         .devicePasscodeSave: "The device passcode is typed by a person in Settings, and its test locks the device; the console refuses it before sending.",

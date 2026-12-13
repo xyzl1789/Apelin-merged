@@ -6,6 +6,20 @@ import ApelinCore
 import ApelinProtocol
 import Network
 
+/// One notification a plugin asks a signed-in ClawBot channel to deliver.
+struct PluginChannelPush: Sendable, Equatable {
+    var channel: String
+    var title: String
+    var text: String
+    var content: String
+    var task: String
+    var status: String
+    var at: Double
+    var image: String? = nil
+    var imageData: Data? = nil
+    var imageReadFailed = false
+}
+
 /// Isolated `JavaScriptCore` runtime container for a single enabled plugin.
 ///
 /// Every resource created by the plugin (timers, HTTP listeners, registered tools,
@@ -71,6 +85,9 @@ final class PluginJSContext: @unchecked Sendable {
     private let onUIPresent: @Sendable (PluginUIPresentDirective) -> Void
     private let onTriggerAgent: @Sendable (String?, String) -> Void
     private let onNotify: @Sendable (String, String) -> Void
+    /// A plugin's push through Apelin's own WeChat sign-in: the session host
+    /// sends it and answers what happened.
+    private let onChannelSend: @Sendable (PluginChannelPush) async -> ChannelSendResult
     private let onNativeExec: @Sendable (String, String, JSONValue) async throws -> JSONValue
     private let onNativeGrant: @Sendable (String) async throws -> Bool
     private var nativeEventHandlers: [String: JSValue] = [:]
@@ -87,6 +104,7 @@ final class PluginJSContext: @unchecked Sendable {
         onUIPresent: @escaping @Sendable (PluginUIPresentDirective) -> Void,
         onTriggerAgent: @escaping @Sendable (String?, String) -> Void,
         onNotify: @escaping @Sendable (String, String) -> Void,
+        onChannelSend: @escaping @Sendable (PluginChannelPush) async -> ChannelSendResult,
         onNativeExec: @escaping @Sendable (String, String, JSONValue) async throws -> JSONValue,
         onNativeGrant: @escaping @Sendable (String) async throws -> Bool
     ) {
@@ -106,6 +124,7 @@ final class PluginJSContext: @unchecked Sendable {
         self.onUIPresent = onUIPresent
         self.onTriggerAgent = onTriggerAgent
         self.onNotify = onNotify
+        self.onChannelSend = onChannelSend
         self.onNativeExec = onNativeExec
         self.onNativeGrant = onNativeGrant
     }
@@ -1224,6 +1243,33 @@ final class PluginJSContext: @unchecked Sendable {
                 callback(title, body)
             }
         }
+        // A channel push: answered `{ ok, detail }`, never thrown, so the
+        // plugin reads why a message did not go (the channel off, no
+        // sign-in, no conversation yet, or the platform's refusal).
+        let channelSendBlock: @convention(block) (String, String, String, String, String, String, Double, String, String, JSValue, JSValue) -> Void = {
+            [weak self] (channel: String, title: String, text: String, content: String, task: String, status: String, at: Double, image: String, imagePath: String, resolve: JSValue, reject: JSValue) in
+            guard let self, !self.disposed else { return }
+            let isQQ = channel == ChatChannel.qq || channel == ChannelKind.qqClawBot.rawValue
+            let imageData = isQQ && !imagePath.isEmpty ? Self.readChannelPNG(imagePath, in: self.record.directory) : nil
+            let push = PluginChannelPush(channel: channel, title: title, text: text, content: content, task: task, status: status, at: at,
+                                         image: isQQ && !image.isEmpty ? image : nil, imageData: imageData,
+                                         imageReadFailed: isQQ && !imagePath.isEmpty && imageData == nil)
+            let callback = self.onChannelSend
+            Task.detached {
+                let result = await callback(push)
+                self.queue.async {
+                    guard !self.disposed else { return }
+                    let answer = Self.jsonValueToJSObject(.object([
+                        "ok": .bool(result.ok),
+                        "detail": .string(result.detail),
+                    ]))
+                    resolve.call(withArguments: [answer])
+                    _ = reject
+                }
+            }
+        }
+
+        ctx.setObject(channelSendBlock, forKeyedSubscript: "__lurosSendToChannel" as NSString)
         let startHttpBlock: @convention(block) (Int, JSValue) -> Bool = { [weak self] port, handler in
             guard let self, !self.disposed else { return false }
             return self.startHTTPServerOnQueue(port: port, handler: handler)
@@ -1444,6 +1490,27 @@ final class PluginJSContext: @unchecked Sendable {
             } catch (err) {
                 __lurosNativeReject(callbackID, err && err.message ? String(err.message) : String(err));
             }
+        };
+
+        // A push through a ClawBot channel: `{ title, text,
+        // content, task, status, at, image, imagePath }` in, `{ ok, detail }` back.
+        globalThis.__lurosChannelPush = function(channel, spec) {
+            var s = spec || {};
+            return new Promise(function(resolve, reject) {
+                __lurosSendToChannel(
+                    channel,
+                    String(s.title || ''),
+                    String(s.text || ''),
+                    String(s.content || ''),
+                    String(s.task || ''),
+                    String(s.status || ''),
+                    Number(s.at || 0),
+                    String(s.image || ''),
+                    String(s.imagePath || ''),
+                    resolve,
+                    reject
+                );
+            });
         };
 
         globalThis.__lurosCtx = {
@@ -1688,6 +1755,16 @@ final class PluginJSContext: @unchecked Sendable {
                 notify: function(opts) {
                     var o = opts || {};
                     __lurosNotify(String(o.title || ''), String(o.body || ''));
+                },
+                sendToWeChat: function(spec) {
+                    return __lurosChannelPush('wechat', spec);
+                },
+                sendToQQ: function(spec) {
+                    return __lurosChannelPush('qq', spec);
+                },
+                sendToChannel: function(spec) {
+                    var s = spec || {};
+                    return __lurosChannelPush(String(s.channel || 'wechat').trim().toLowerCase(), s);
                 }
             },
             fs: {
@@ -2231,6 +2308,42 @@ final class PluginJSContext: @unchecked Sendable {
         guard !path.contains("\0"), let resolved = realpath(path, nil) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)
+    }
+
+    private static func readChannelPNG(_ path: String, in directory: URL) -> Data? {
+        guard path.hasPrefix("/"), let root = realpathString(directory.path),
+              let resolved = realpathString(path) else { return nil }
+        let rootParts = CanonicalPath.components(root)
+        let parts = CanonicalPath.components(resolved)
+        guard parts.count > rootParts.count, parts.starts(with: rootParts), let name = parts.last else { return nil }
+        // Reopen the canonical path without following links: a directory may
+        // have changed since realpath. Never send a path to the daemon.
+        var fd = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+        for component in parts.dropLast() {
+            let child = openat(fd, String(component), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard child >= 0 else { return nil }
+            Darwin.close(fd)
+            fd = child
+        }
+        let file = openat(fd, String(name), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+        defer { try? handle.close() }
+        let limit = ChannelSendRequest.imageByteLimit
+        var info = stat()
+        guard fstat(file, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == geteuid(), info.st_nlink == 1, info.st_size <= limit else { return nil }
+        var data = Data()
+        do {
+            while data.count <= limit {
+                guard let chunk = try handle.read(upToCount: min(65536, limit + 1 - data.count)), !chunk.isEmpty else { break }
+                data.append(chunk)
+            }
+        } catch { return nil }
+        let png: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
+        return data.count > png.count && data.count <= limit && data.starts(with: png) ? data : nil
     }
 
     private static func jsStringLiteral(_ text: String) -> String {

@@ -4,10 +4,14 @@ import UIKit
 final class ToolCallBannerView: UIView {
     typealias Content = ToolCallBanner.ActivityLine
 
-    static let height: CGFloat = 32
+    /// The line is never shorter than a touch target's worth of room; a
+    /// reason that wraps to more lines makes it taller.
+    static let minimumHeight: CGFloat = 32
     static let iconSize: CGFloat = 15
     private static let iconSpacing: CGFloat = 8
     private static let figuresSpacing: CGFloat = 8
+    /// Above and below the line's text, so one line is exactly the minimum.
+    static let verticalPadding: CGFloat = 8
 
     private let icon = UIImageView()
     private let reasonLabel = UILabel()
@@ -24,6 +28,37 @@ final class ToolCallBannerView: UIView {
         }
     }
 
+    private static var reasonFont: UIFont { .preferredFont(forTextStyle: .footnote) }
+
+    private static var figuresFont: UIFont {
+        .monospacedDigitSystemFont(ofSize: reasonFont.pointSize, weight: .medium)
+    }
+
+    /// Measures a reason the way the line draws it, off the hierarchy.
+    private static let sizingReason: UILabel = {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        return label
+    }()
+
+    /// The height `content` takes at `width`: one line's worth at least, and
+    /// more once the reason wraps. The counts keep their column at the
+    /// trailing end, so the words wrap in what is left of the line.
+    static func height(for content: Content, width: CGFloat) -> CGFloat {
+        guard case let .call(banner, _) = content else { return minimumHeight }
+        let figures = figuresLine(banner.change, font: figuresFont)
+        let figuresWidth = figures.map { ceil($0.size().width) } ?? 0
+        let gap = figuresWidth > 0 ? figuresSpacing : 0
+        let textWidth = max(1, width - 2 * ChatMessageRow.horizontalPadding - iconSize - iconSpacing)
+        sizingReason.font = reasonFont
+        sizingReason.attributedText = reasonLine(banner.reason, font: reasonFont)
+        let height = sizingReason.sizeThatFits(
+            CGSize(width: max(1, textWidth - figuresWidth - gap), height: .greatestFiniteMagnitude),
+        ).height
+        return max(minimumHeight, ceil(height) + verticalPadding * 2)
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         ground.backgroundColor = UIColor.systemGray.withAlphaComponent(0.05)
@@ -36,8 +71,8 @@ final class ToolCallBannerView: UIView {
         icon.tintColor = .secondaryLabel
         icon.isAccessibilityElement = false
         addSubview(icon)
-        reasonLabel.numberOfLines = 1
-        reasonLabel.lineBreakMode = .byTruncatingTail
+        reasonLabel.numberOfLines = 0
+        reasonLabel.lineBreakMode = .byWordWrapping
         addSubview(reasonLabel)
         figuresLabel.numberOfLines = 1
         figuresLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -61,8 +96,8 @@ final class ToolCallBannerView: UIView {
         let previous = shownContent
         shownContent = content
         reasonLabel.layer.removeAllAnimations()
-        reasonLabel.font = .preferredFont(forTextStyle: .footnote)
-        figuresLabel.font = .monospacedDigitSystemFont(ofSize: reasonLabel.font.pointSize, weight: .medium)
+        reasonLabel.font = Self.reasonFont
+        figuresLabel.font = Self.figuresFont
         switch content {
         case let .call(banner, _):
             thought.isHidden = true
@@ -131,19 +166,21 @@ final class ToolCallBannerView: UIView {
         let textStart = padding + Self.iconSize + Self.iconSpacing
         let textWidth = max(1, bounds.width - textStart - padding)
         let textArea = CGRect(x: rightToLeft ? padding : textStart, y: 0, width: textWidth, height: bounds.height)
+        let textTop = Self.verticalPadding
+        let textHeight = max(1, bounds.height - Self.verticalPadding * 2)
         let figuresWidth = figuresLabel.isHidden ? 0 : ceil(figuresLabel.intrinsicContentSize.width)
         let gap = figuresWidth > 0 ? Self.figuresSpacing : 0
         let reasonsWidth = max(1, textArea.width - figuresWidth - gap)
         if rightToLeft {
-            figuresLabel.frame = CGRect(x: textArea.minX, y: 0, width: figuresWidth, height: textArea.height)
+            figuresLabel.frame = CGRect(x: textArea.minX, y: textTop, width: figuresWidth, height: textHeight)
             reasonLabel.frame = CGRect(
-                x: textArea.minX + figuresWidth + gap, y: 0, width: reasonsWidth, height: textArea.height,
+                x: textArea.minX + figuresWidth + gap, y: textTop, width: reasonsWidth, height: textHeight,
             )
         } else {
             figuresLabel.frame = CGRect(
-                x: textArea.maxX - figuresWidth, y: 0, width: figuresWidth, height: textArea.height,
+                x: textArea.maxX - figuresWidth, y: textTop, width: figuresWidth, height: textHeight,
             )
-            reasonLabel.frame = CGRect(x: textArea.minX, y: 0, width: reasonsWidth, height: textArea.height)
+            reasonLabel.frame = CGRect(x: textArea.minX, y: textTop, width: reasonsWidth, height: textHeight)
         }
         let line = thought.lineHeight
         thought.frame = CGRect(x: textArea.minX, y: ((bounds.height - line) / 2).rounded(), width: textArea.width, height: line)
@@ -154,8 +191,8 @@ final class ToolCallBannerView: UIView {
         guard previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory else { return }
         thought.font = .preferredFont(forTextStyle: .footnote)
         if case let .call(banner, _)? = shownContent {
-            reasonLabel.font = .preferredFont(forTextStyle: .footnote)
-            figuresLabel.font = .monospacedDigitSystemFont(ofSize: reasonLabel.font.pointSize, weight: .medium)
+            reasonLabel.font = Self.reasonFont
+            figuresLabel.font = Self.figuresFont
             reasonLabel.attributedText = Self.reasonLine(banner.reason, font: reasonLabel.font)
             figuresLabel.attributedText = Self.figuresLine(banner.change, font: figuresLabel.font)
         }

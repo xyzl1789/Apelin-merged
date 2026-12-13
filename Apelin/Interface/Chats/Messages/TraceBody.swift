@@ -469,6 +469,8 @@ final class BlockScrollView: UIScrollView, UIScrollViewDelegate {
 
     var onScrolled: ((CGFloat) -> Void)?
     var onInteractionEnded: (() -> Void)?
+    @objc dynamic var onReadingEnded: (() -> Void)?
+    @objc dynamic var onViewportLayout: (() -> Void)?
 
     func scrollViewWillBeginDragging(_: UIScrollView) {
         Self.activeReader = self
@@ -493,6 +495,7 @@ final class BlockScrollView: UIScrollView, UIScrollViewDelegate {
 
     @objc dynamic private func endReading() {
         if Self.activeReader === self { Self.activeReader = nil }
+        onReadingEnded?()
         onInteractionEnded?()
     }
 
@@ -506,6 +509,7 @@ final class BlockScrollView: UIScrollView, UIScrollViewDelegate {
         super.layoutSubviews()
         let next = contentSize.height > bounds.height + 0.5
         if isScrollEnabled != next { isScrollEnabled = next }
+        onViewportLayout?()
     }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {

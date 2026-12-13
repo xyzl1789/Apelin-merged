@@ -227,6 +227,9 @@ enum SystemState {
     /// hands over arrive. Nil for the app's own messages and for a channel
     /// this build does not know.
     static func channelLine(_ source: String) -> String? {
+        if source == ChatChannel.qq {
+            return "- This message came from QQ. The reader receives text replies only; approvals and answers to questions stay in Apelin."
+        }
         if source == ChatChannel.weChat {
             return "- This message came from WeChat: the reader reads your reply there, not in Apelin, and gets no file you do not hand them with file_show, which the channel sends to their WeChat."
         }

@@ -7,6 +7,23 @@ import Testing
 
 @Suite("Compaction the app asks for")
 struct CompactionTests {
+    @Test
+    func testRetentionBudgetAndLegacyDefaults() throws {
+        let usage = AgentContextUsage(tokens: 12_000, window: 24_000)
+        let legacy = try JSONDecoder().decode(AgentModelDefaults.self, from: Data("{}".utf8))
+        #expect(AgentSession.compactionConfiguration(legacy, usage: usage).keepRecentTokens == 20_000)
+        let preferences = AgentModelDefaults(
+            automaticCompressionThreshold: 0,
+            automaticCompressionEnabled: false,
+            compressionRetention: 0.10,
+        )
+        let roundTrip = try JSONDecoder().decode(AgentModelDefaults.self, from: JSONEncoder().encode(preferences))
+        #expect(roundTrip == preferences)
+        #expect(AgentSession.compactionConfiguration(roundTrip, usage: usage).keepRecentTokens == 1_200)
+        let high = AgentModelDefaults(compressionRetention: 0.80)
+        #expect(AgentSession.compactionConfiguration(high, usage: usage).keepRecentTokens == 9_600)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func `a long conversation is compacted, saved, and the next message runs on the summary`() async throws {
         let home = try TemporaryHome()

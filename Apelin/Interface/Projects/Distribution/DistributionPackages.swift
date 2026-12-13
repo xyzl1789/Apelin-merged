@@ -141,6 +141,20 @@ enum DistributionPackages {
         return try verify(path: record.path, digest: record.digest)
     }
 
+    /// Workspace icons require one unambiguous package ID across verified debs.
+    static func uniqueReleasePackageID(projectID: String) async -> String? {
+        await Task.detached { () -> String? in
+            var packageID: String?
+            for record in records() where record.projectID == projectID && record.configuration == "Release" {
+                if record.isIPA || record.isAPK || record.packageID == packageID { continue }
+                guard (try? verify(path: record.path, digest: record.digest)) != nil else { continue }
+                if packageID != nil { return nil }
+                packageID = record.packageID
+            }
+            return packageID
+        }.value
+    }
+
     /// The build's file where the build left it, inside `Builds/`, with the
     /// bytes it recorded; throws saying which is not so.
     static func verify(path: String?, digest: String) throws -> URL {

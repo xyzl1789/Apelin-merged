@@ -9,7 +9,7 @@ import Foundation
 /// declares no script, and a manifest of any other kind without a `build`,
 /// have nothing to package yet. apelin-build's `projectCheck` judges the
 /// declaration itself.
-enum ProjectBuildMethod: Equatable {
+enum ProjectBuildMethod: Equatable, Sendable {
     case description
     case android
     case script

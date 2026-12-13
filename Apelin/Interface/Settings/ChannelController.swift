@@ -3,56 +3,76 @@ import ApelinProtocol
 import CoreImage.CIFilterBuiltins
 import UIKit
 
-/// Settings ▸ Plugins ▸ WeChat: the ClawBot channel's sign-in, the code to
-/// scan, where its conversations run, and the switch that turns it off.
-///
-/// The page reads the channel from the session host every second while it is
-/// on screen — the sign-in is a code the host polls, not a flow this page
-/// runs — and every change it makes is saved as it is made: there is nothing
-/// to confirm, and a page that asked for a Save button would leave the
-/// channel half-configured.
+/// Settings ▸ Other ▸ ClawBot: both channels' connections and conversation settings.
+/// The host polls sign-ins and saves each channel's settings as they change.
 final class ChannelController: TableController {
     private enum Section: Hashable, CaseIterable {
         case weChat
-        case conversations
+        case qq
+        case commands
+
+        var kind: ChannelKind? {
+            switch self {
+            case .weChat: .weChatClawBot
+            case .qq: .qqClawBot
+            case .commands: nil
+            }
+        }
     }
 
     private enum Row: Hashable {
         case status
+        case enabled
         case scan
         case code
         case signIn
+        case manualSignIn
+        case pair
+        case qqUnpairedDMs
+        case qqOpenID
         case signOut
         case project
         case approvalMode
+        case commands
+    }
+
+    private struct RowID: Hashable {
+        let section: Section
+        let row: Row
     }
 
     private struct RowContent: Equatable {
-        let row: Row
+        let id: RowID
+        var row: Row { id.row }
+        var kind: ChannelKind? { id.section.kind }
         let detail: String?
         /// The code a `scan` row draws; a new code makes the row redraw.
         let qr: String?
     }
 
-    private lazy var dataSource = TableDataSource<Section, Row, RowContent>(
+    private lazy var dataSource = TableDataSource<Section, RowID, RowContent>(
         tableView: tableView,
-        identifier: { $0.row }
+        identifier: { $0.id }
     ) { [weak self] table, _, row in
         self?.cell(in: table, content: row)
     }
 
-    private var state: ChannelState?
-    private var poll: Task<Void, Never>?
-    private lazy var qrView: UIImageView = {
-        let view = UIImageView()
-        view.contentMode = .scaleAspectFit
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.isAccessibilityElement = true
-        view.accessibilityLabel = String(localized: "WeChat sign-in code")
-        return view
-    }()
-    private lazy var qrCell: UITableViewCell = {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: "qr")
+    private var states: [ChannelKind: ChannelState] = [:]
+    private var changing: Set<ChannelKind> = []
+    private var changeRevisions: [ChannelKind: Int] = [:]
+    private var polls: [Task<Void, Never>] = []
+
+    private func qrTitle(for kind: ChannelKind) -> String {
+        kind == .qqClawBot ? String(localized: "QQ sign-in code") : String(localized: "WeChat sign-in code")
+    }
+
+    private func makeQRCell(for kind: ChannelKind, image: UIImage?) -> UITableViewCell {
+        let qrView = UIImageView(image: image)
+        qrView.contentMode = .scaleAspectFit
+        qrView.translatesAutoresizingMaskIntoConstraints = false
+        qrView.isAccessibilityElement = true
+        qrView.accessibilityLabel = qrTitle(for: kind)
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.selectionStyle = .none
         cell.contentView.addSubview(qrView)
         let margins = cell.contentView.layoutMarginsGuide
@@ -73,7 +93,7 @@ final class ChannelController: TableController {
             preferred,
         ])
         return cell
-    }()
+    }
 
     init() {
         super.init(style: .insetGrouped)
@@ -86,140 +106,153 @@ final class ChannelController: TableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = String(localized: "WeChat ClawBot")
+        title = String(localized: "ClawBot")
         navigationItem.backButtonDisplayMode = .minimal
         dataSource.headerTitle = { section in
-            section == .conversations ? String(localized: "Conversations") : nil
+            switch section {
+            case .weChat: String(localized: "WeChat ClawBot")
+            case .qq: String(localized: "QQ ClawBot")
+            case .commands: String(localized: "WeChat and QQ Commands")
+            }
         }
         dataSource.footerTitle = { section in
             switch section {
             case .weChat:
-                // What a phone can type, where the reader is looking when they
-                // wonder: the same list `/help` answers with, so the page and
-                // WeChat never tell them different things.
-                return String(localized: """
-                Commands
-                /sessions — every conversation, numbered
-                /use <number> — switch to one; /use new starts one
-                /current — which conversation this phone is in
-                /workspace — the projects; /workspace <number> sets the default
-                /model — the models this device has enabled; /model <number> picks one
-                /effort <lo|mid|hi> — how hard it thinks
-                /send <path> — a file of the project, sent to WeChat
-                /help — this list, in WeChat
-                """)
-            case .conversations:
                 return String(localized: """
                 A message from WeChat runs as a conversation in the project you choose, and what that turn writes is \
                 answered in WeChat. An approval it needs reaches WeChat too; only a command as root is the exception, \
                 and that one is approved here with your passcode.
                 """)
+            case .qq:
+                return String(localized: "QQ supports private text messages and replies. Confirm requests that need approval in Apelin.")
+            case .commands:
+                return nil
             }
         }
-        refresh()
+        updateRows()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         dataSource.beginLoad()
-        refresh()
         startPolling()
         // The page is where the channel is configured: what Settings ▸ Models
         // holds goes with it, so `/model` in WeChat lists the app's models,
         // and the app's own language goes with it too, so a reply reads the
         // way this page does.
         Task {
-            await ChannelModelList.pushIfChanged()
-            await ChannelLanguage.pushIfChanged()
+            await WeChatModelList.pushIfChanged()
+            await ChannelLanguage.pushWeChatIfChanged()
+        }
+        Task {
+            guard let status = try? await ApelinService.app.channelStatus(kind: .qqClawBot), status.kind == .qqClawBot else { return }
+            _ = try? await ApelinService.app.channelConfigure(language: ChannelLanguage.current, kind: .qqClawBot)
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        poll?.cancel()
-        poll = nil
+        stopPolling()
     }
 
     // MARK: Reading the channel
 
     private func startPolling() {
-        poll?.cancel()
-        poll = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled else { return }
-                await self?.load()
+        stopPolling()
+        polls = Section.allCases.compactMap(\.kind).map { kind in
+            Task { [weak self] in
+                while !Task.isCancelled, self != nil {
+                    await self?.load(kind)
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
             }
         }
     }
 
-    private func refresh() {
-        Task { [weak self] in
-            await self?.load()
-        }
+    private func stopPolling() {
+        for poll in polls { poll.cancel() }
+        polls.removeAll()
     }
 
-    private func load() async {
-        do {
-            apply(try await ApelinService.app.channelStatus())
-        } catch {
-            // The background service is not there yet (or was restarted);
-            // the next second tries again.
-        }
+    private func load(_ kind: ChannelKind) async {
+        guard !changing.contains(kind) else { return }
+        let revision = changeRevisions[kind]
+        guard let state = try? await ApelinService.app.channelStatus(kind: kind),
+              !Task.isCancelled, changeRevisions[kind] == revision else { return }
+        apply(state, for: kind)
     }
 
-    private func apply(_ state: ChannelState) {
-        // Nothing changed: the rows stay as they are, and a page left open
-        // does not redraw itself every second.
-        guard state != self.state else { return }
-        self.state = state
+    private func apply(_ state: ChannelState, for kind: ChannelKind) {
+        guard state.kind == kind, state != states[kind] else { return }
+        states[kind] = state
+        updateRows()
+    }
+
+    private func updateRows() {
         dataSource.update(Section.allCases.map { section in
-            (section, rows(in: section).map { row in
-                RowContent(row: row, detail: detail(of: row, state: state), qr: row == .scan ? state.qrContent : nil)
+            let state = section.kind.flatMap { states[$0] }
+            let rows = section == .commands ? [.commands] : channelRows(state)
+            return (section, rows.map { row in
+                RowContent(id: RowID(section: section, row: row),
+                           detail: detail(of: row, state: state), qr: row == .scan ? state?.qrContent : nil)
             })
-        }, reconfigure: true)
+        })
     }
 
-    private func rows(in section: Section) -> [Row] {
-        switch section {
-        case .weChat:
-            guard let state else { return [.status] }
-            var rows: [Row] = [.status]
-            if state.qrContent != nil {
-                rows.append(.scan)
+    private func channelRows(_ state: ChannelState?) -> [Row] {
+        guard let state else { return [.status] }
+        var rows: [Row] = [.status]
+        if state.qrContent != nil { rows.append(.scan) }
+        if state.kind == .qqClawBot {
+            if state.account != nil {
+                if state.qqPairingCommand != nil { rows.append(.pair) }
+                rows.append(.enabled)
+                if state.qqOpenID != nil { rows.append(.qqOpenID) }
+                rows.append(.signOut)
+            } else if state.phase == .starting || state.phase == .waitingForScan {
+                rows.append(.signOut)
+            } else {
+                rows.append(contentsOf: [.signIn, .manualSignIn])
             }
-            if state.phase == .needsCode {
-                rows.append(.code)
-            }
+        } else {
+            if state.phase == .needsCode { rows.append(.code) }
             rows.append(state.phase == .signedIn || state.phase == .failed ? .signOut : .signIn)
-            return rows
-        case .conversations:
-            guard state != nil else { return [] }
-            return [.project, .approvalMode]
         }
+        rows.append(.project)
+        if state.kind == .qqClawBot { rows.append(.qqUnpairedDMs) }
+        rows.append(.approvalMode)
+        return rows
     }
 
-    private func detail(of row: Row, state: ChannelState) -> String? {
+    private func detail(of row: Row, state: ChannelState?) -> String? {
+        guard let state else { return row == .status ? String(localized: "Connecting…") : nil }
         switch row {
         case .status:
+            if state.qqPairingCommand != nil { return String(localized: "Waiting for QQ pairing") }
             if state.listening {
-                return String(localized: "Listening for messages")
+                return String(localized: "Connected")
             }
             if let message = state.message {
                 return message
             }
             switch state.phase {
-            case .off: return String(localized: "Off")
+            case .off: return String(localized: "Disconnected")
             case .starting: return String(localized: "Starting…")
             case .waitingForScan, .scanned: return String(localized: "Waiting for a scan")
             case .needsCode: return String(localized: "Needs a number")
             case .signedIn: return String(localized: "Signed in")
             case .failed: return String(localized: "Sign-in failed")
             }
+        case .enabled:
+            return state.enabled ? String(localized: "On") : String(localized: "Off")
         case .scan:
             return state.account.map { String(localized: "Signed in as \($0)") }
-        case .code, .signIn, .signOut:
+        case .qqOpenID:
+            return state.qqOpenID
+        case .code, .signIn, .manualSignIn, .pair, .signOut, .commands:
             return nil
+        case .qqUnpairedDMs:
+            return unpairedDMTitle(state.qqAllowsUnpairedDMs == true)
         case .project:
             return state.projectName ?? String(localized: "General Chat")
         case .approvalMode:
@@ -227,26 +260,51 @@ final class ChannelController: TableController {
         }
     }
 
+    private static var commandGuide: String {
+        let shared = String(localized: "/help — Show help in WeChat and QQ.")
+        let commands = String(localized: """
+        /sessions — list conversations
+        /use <number> — switch conversations; /use new starts one
+        /current — show the current conversation
+        /workspace — list projects; /workspace <number> selects a project
+        /model — list models; /model <number> picks one
+        /effort <lo|mid|hi> — set reasoning effort
+        /send <path> — send a file from the conversation’s project
+        """)
+        let qq = String(localized: "QQ: These commands require a paired account. /sessions lists only that account’s QQ conversations. /send accepts project-relative files up to 3 MiB.")
+        return shared + "\n\n" + commands + "\n\n" + qq
+    }
+
     // MARK: Cells
 
     private func cell(in tableView: UITableView, content: RowContent) -> UITableViewCell {
         switch content.row {
         case .scan:
-            qrView.image = content.qr.flatMap(Self.qrImage)
-            return qrCell
-        case .status, .code, .project, .approvalMode, .signIn, .signOut:
+            guard let kind = content.kind else { return UITableViewCell() }
+            return makeQRCell(for: kind, image: content.qr.flatMap(Self.qrImage))
+        case .commands:
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var configuration = UIListContentConfiguration.cell()
+            configuration.text = Self.commandGuide
+            configuration.textProperties.numberOfLines = 0
+            cell.contentConfiguration = configuration
+            cell.selectionStyle = .none
+            return cell
+        case .status, .enabled, .code, .project, .approvalMode, .signIn, .manualSignIn, .pair, .signOut, .qqUnpairedDMs,
+             .qqOpenID:
             let cell = tableView.dequeueReusableCell(withIdentifier: "row")
                 ?? UITableViewCell(style: .value1, reuseIdentifier: "row")
             var configuration = UIListContentConfiguration.valueCell()
             configuration.text = title(of: content.row)
             configuration.secondaryText = content.detail
             switch content.row {
-            case .status: configuration.leadingGlyph(.live)
-            case .code: configuration.leadingGlyph(.code)
+            case .status, .enabled: configuration.leadingGlyph(.live)
+            case .code, .qqOpenID: configuration.leadingGlyph(.code)
             case .project: configuration.leadingGlyph(.folder)
-            case .approvalMode: configuration.leadingGlyph(.permissionMode)
+            case .approvalMode, .qqUnpairedDMs: configuration.leadingGlyph(.permissionMode)
             // 居中的登录动作和已有二维码维持原样。
-            case .scan, .signIn, .signOut: break
+            case .manualSignIn, .pair: configuration.leadingGlyph(.code)
+            case .scan, .signIn, .signOut, .commands: break
             }
             if content.row == .signOut {
                 configuration.textProperties.color = .systemRed
@@ -264,9 +322,14 @@ final class ChannelController: TableController {
     private func title(of row: Row) -> String {
         switch row {
         case .status: String(localized: "Status")
-        case .scan: String(localized: "Scan this code with WeChat")
+        case .enabled: String(localized: "Enabled")
+        case .scan, .commands: ""
         case .code: String(localized: "Enter the number WeChat shows")
         case .signIn: String(localized: "Sign In")
+        case .manualSignIn: String(localized: "Connect with AppID and AppSecret")
+        case .pair: String(localized: "Pair QQ account")
+        case .qqOpenID: String(localized: "QQ OpenID")
+        case .qqUnpairedDMs: String(localized: "Skip Pairing")
         case .signOut: String(localized: "Sign Out")
         case .project: String(localized: "Project")
         case .approvalMode: String(localized: "Approval Mode")
@@ -304,40 +367,115 @@ final class ChannelController: TableController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let content = dataSource.value(at: indexPath) else { return }
+        guard let content = dataSource.value(at: indexPath), let kind = content.kind else { return }
         switch content.row {
         case .scan:
             // Tapping the code shows it as large as the screen allows: a
             // second phone scanning a 240-point code off this one is easier
             // the bigger it is drawn.
             if let qr = content.qr, let image = Self.qrImage(qr) {
-                present(UINavigationController(rootViewController: QRCodeController(image: image)), animated: true)
+                let page = QRCodeController(image: image, codeTitle: qrTitle(for: kind))
+                present(UINavigationController(rootViewController: page), animated: true)
             }
-        case .status:
+        case .status, .commands:
             break
+        case .enabled:
+            guard let state = states[kind] else { return }
+            let enabled = !state.enabled
+            run(for: kind) { try await ApelinService.app.channelConfigure(enabled: enabled, kind: kind) }
         case .code:
+            guard kind == .weChatClawBot else { return }
             askForNumber()
         case .signIn:
-            run { try await ApelinService.app.channelSignIn() }
+            run(for: kind) { try await ApelinService.app.channelSignIn(kind: kind) }
+        case .manualSignIn:
+            guard kind == .qqClawBot, !changing.contains(kind) else { return }
+            askForQQCredentials()
+        case .pair:
+            if let command = states[kind]?.qqPairingCommand { showQQPairing(command) }
         case .signOut:
-            run { try await ApelinService.app.channelSignOut() }
+            run(for: kind) { try await ApelinService.app.channelSignOut(kind: kind) }
+        case .qqOpenID:
+            if let openID = states[kind]?.qqOpenID { showQQOpenID(openID) }
+        case .qqUnpairedDMs:
+            chooseUnpairedDMs(from: tableView.cellForRow(at: indexPath))
         case .project:
-            chooseProject()
+            chooseProject(for: kind, from: tableView.cellForRow(at: indexPath))
         case .approvalMode:
-            chooseApprovalMode()
+            chooseApprovalMode(for: kind, from: tableView.cellForRow(at: indexPath))
         }
     }
 
-    /// Runs one change, then shows what the channel is now.
-    private func run(_ change: @escaping @Sendable () async throws -> ChannelState) {
+    /// Serialize changes to the same channel and invalidate any older status read.
+    private func run(for kind: ChannelKind, _ change: @escaping @Sendable () async throws -> ChannelState) {
+        guard changing.insert(kind).inserted else { return }
+        changeRevisions[kind, default: 0] += 1
         Task { [weak self] in
+            defer { self?.changing.remove(kind) }
             do {
                 let state = try await change()
-                self?.apply(state)
+                self?.apply(state, for: kind)
             } catch {
                 self?.show(error)
             }
         }
+    }
+
+    private func askForQQCredentials() {
+        let alert = UIAlertController(title: title(of: .manualSignIn), message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "AppID"
+            field.accessibilityLabel = "AppID"
+            field.keyboardType = .default
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .none
+        }
+        alert.addTextField { field in
+            // iOS gives a secure field the system keyboard and refuses every
+            // third-party one to it, so the AppSecret is a plain field: the
+            // reader's own keyboard works here, and what they type is visible
+            // in this alert, which closes the moment they tap Connect.
+            field.placeholder = "AppSecret"
+            field.accessibilityLabel = "AppSecret"
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .none
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Connect"), style: .default) { [weak self, weak alert] _ in
+            guard let fields = alert?.textFields, fields.count == 2,
+                  let appID = fields[0].text, let secret = fields[1].text else { return }
+            fields[1].text = nil
+            self?.run(for: .qqClawBot) {
+                try await ApelinService.app.channelSignInQQ(appID: appID, appSecret: secret)
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    /// The paired account's OpenID, read-only: a plugin that signs in to the
+    /// bot with its own AppID and AppSecret fills this in, and there is no
+    /// other place on the device to read it.
+    private func showQQOpenID(_ openID: String) {
+        let alert = UIAlertController(title: title(of: .qqOpenID), message: openID, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Copy"), style: .default) { _ in
+            UIPasteboard.general.setItems([["public.utf8-plain-text": openID]], options: [
+                .localOnly: true, .expirationDate: Date().addingTimeInterval(300),
+            ])
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func showQQPairing(_ command: String) {
+        let instructions = String(localized: "Send this command to your bot in a private QQ chat. If it expires, reopen this prompt for the current command.")
+        let alert = UIAlertController(title: title(of: .pair), message: instructions + "\n\n" + command, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Copy"), style: .default) { _ in
+            UIPasteboard.general.setItems([["public.utf8-plain-text": command]], options: [
+                .localOnly: true, .expirationDate: Date().addingTimeInterval(300),
+            ])
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        present(alert, animated: true)
     }
 
     private func askForNumber() {
@@ -355,33 +493,71 @@ final class ChannelController: TableController {
             guard let code = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces), !code.isEmpty else {
                 return
             }
-            self?.run { try await ApelinService.app.channelVerifyCode(code) }
+            self?.run(for: .weChatClawBot) { try await ApelinService.app.channelVerifyCode(code) }
         })
         present(alert, animated: true)
     }
 
-    private func chooseProject() {
-        let sheet = UIAlertController(title: String(localized: "Project"), message: nil, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: String(localized: "General Chat"), style: .default) { [weak self] _ in
-            self?.run { try await ApelinService.app.channelConfigure(clearsProject: true) }
-        })
-        for name in Self.projectNames() {
-            sheet.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
-                self?.run { try await ApelinService.app.channelConfigure(projectName: name) }
+    private func unpairedDMTitle(_ allowed: Bool) -> String {
+        allowed ? String(localized: "Allow") : String(localized: "Do Not Allow")
+    }
+
+    private func chooseUnpairedDMs(from cell: UITableViewCell?) {
+        let sheet = UIAlertController(
+            title: title(of: .qqUnpairedDMs),
+            message: String(localized: "Allow lets unpaired users who can message the connected QQ bot start their own temporary chats. Do Not Allow restricts chat to the paired account. Scheduled task notifications are sent only to the paired account. To pair for notifications, choose Do Not Allow, then Pair QQ Account."),
+            preferredStyle: .actionSheet
+        )
+        for allowed in [false, true] {
+            sheet.addAction(UIAlertAction(title: unpairedDMTitle(allowed), style: .default) { [weak self] _ in
+                self?.run(for: .qqClawBot) {
+                    try await ApelinService.app.channelConfigure(kind: .qqClawBot, qqAllowsUnpairedDMs: allowed)
+                }
             })
         }
         sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            let anchor: UIView = cell.map { $0 as UIView } ?? tableView
+            popover.sourceView = anchor
+            popover.sourceRect = anchor.bounds
+        }
         present(sheet, animated: true)
     }
 
-    private func chooseApprovalMode() {
-        let sheet = UIAlertController(title: String(localized: "Approval Mode"), message: nil, preferredStyle: .actionSheet)
-        for mode in [ApprovalMode.relaxed, .confirm, .full] {
-            sheet.addAction(UIAlertAction(title: AgentPermissions.title(for: mode), style: .default) { [weak self] _ in
-                self?.run { try await ApelinService.app.channelConfigure(approvalMode: mode) }
+    private func chooseProject(for kind: ChannelKind, from cell: UITableViewCell?) {
+        let sheet = UIAlertController(title: String(localized: "Project"), message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: String(localized: "General Chat"), style: .default) { [weak self] _ in
+            self?.run(for: kind) { try await ApelinService.app.channelConfigure(clearsProject: true, kind: kind) }
+        })
+        for name in Self.projectNames() {
+            sheet.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
+                self?.run(for: kind) { try await ApelinService.app.channelConfigure(projectName: name, kind: kind) }
             })
         }
         sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            let anchor: UIView = cell.map { $0 as UIView } ?? tableView
+            popover.sourceView = anchor
+            popover.sourceRect = anchor.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func chooseApprovalMode(for kind: ChannelKind, from cell: UITableViewCell?) {
+        let sheet = UIAlertController(title: String(localized: "Approval Mode"),
+                                      message: kind == .qqClawBot ? AgentPermissions.explanation : nil,
+                                      preferredStyle: .actionSheet)
+        for mode in [ApprovalMode.relaxed, .confirm, .full] {
+            sheet.addAction(UIAlertAction(title: AgentPermissions.title(for: mode), style: .default) { [weak self] _ in
+                self?.run(for: kind) { try await ApelinService.app.channelConfigure(approvalMode: mode, kind: kind) }
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            let anchor: UIView = cell.map { $0 as UIView } ?? tableView
+            popover.sourceView = anchor
+            popover.sourceRect = anchor.bounds
+        }
         present(sheet, animated: true)
     }
 
@@ -421,10 +597,10 @@ final class QRCodeController: UIViewController, UIScrollViewDelegate {
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()
 
-    init(image: UIImage) {
+    init(image: UIImage, codeTitle: String) {
         self.image = image
         super.init(nibName: nil, bundle: nil)
-        title = String(localized: "WeChat sign-in code")
+        title = codeTitle
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: String(localized: "Done"),
             primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
@@ -449,7 +625,7 @@ final class QRCodeController: UIViewController, UIScrollViewDelegate {
         imageView.image = image
         imageView.contentMode = .scaleAspectFit
         imageView.isAccessibilityElement = true
-        imageView.accessibilityLabel = String(localized: "WeChat sign-in code")
+        imageView.accessibilityLabel = title
         imageView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(imageView)
         let visible = scrollView.frameLayoutGuide
@@ -482,7 +658,7 @@ final class QRCodeController: UIViewController, UIScrollViewDelegate {
 /// lists. Handed over when it changes and whenever the channel's own page is
 /// opened; the host keeps it, so a launch does not have to.
 @MainActor
-enum ChannelModelList {
+enum WeChatModelList {
     /// What was last accepted by the host, so a page opening again sends
     /// nothing new.
     private static var pushed: [String: [String]]?
@@ -519,7 +695,7 @@ enum ChannelLanguage {
     /// `retries` waits for the host to come up: at launch it may still be
     /// starting, and the phone's own language is the wrong fallback for an
     /// app the reader set to another one.
-    static func pushIfChanged(retries: Int = 1) async {
+    static func pushWeChatIfChanged(retries: Int = 1) async {
         let language = current
         guard language != pushed else { return }
         for attempt in 0 ..< max(1, retries) {

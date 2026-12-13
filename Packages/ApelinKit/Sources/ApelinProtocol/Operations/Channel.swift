@@ -1,23 +1,16 @@
 import ApelinCore
 import Foundation
 
-// The chat channels Apelin can be reached through: Settings ▸ Plugins signs
-// one in, and its messages run as conversations of a project the reader picks.
-//
-// One channel for now — WeChat, through the ClawBot plugin's iLink bot API
-// (`ApelinCore/Ilink`). The session host owns it (`Apelind/Session/Channel`):
-// the sign-in, the long poll, and the conversation each WeChat peer talks in.
-// The app only reads its state and gives it instructions; no token is ever
-// part of a request or a reply.
-//
-// What a peer's message becomes: a user message in a conversation of the
-// chosen project (a temporary chat when none is chosen), run like any other
-// turn; the reply is what that turn wrote. Approvals are never given from
-// WeChat — a turn that needs one waits for the app, and says so.
+// The chat channels Apelin can be reached through: Settings ▸ Other signs
+// them in, and the session host owns their credentials and connections.
+// An absent selector means WeChat for compatibility with older clients.
+// QQ uses a separate binding and accepts private text from its bound owner by default.
+// Manual QQ credentials are sent only in sign-in requests from the app.
 
 public enum ChannelKind: String, Codable, Sendable, CaseIterable {
     /// WeChat's ClawBot plugin, text in and out.
     case weChatClawBot
+    case qqClawBot
 }
 
 /// The names a channel writes into the protocol: `AgentOpenRequest.origin`
@@ -26,6 +19,7 @@ public enum ChannelKind: String, Codable, Sendable, CaseIterable {
 /// app alike.
 public enum ChatChannel: Sendable {
     public static let weChat = "wechat"
+    public static let qq = "qq"
 }
 
 /// Where a channel is in its life.
@@ -55,6 +49,14 @@ public struct ChannelState: Codable, Sendable, Equatable {
     public var enabled: Bool
     /// The string to draw as a QR code while signing in.
     public var qrContent: String?
+    /// Command shown to the local reader while a manually connected QQ bot awaits pairing.
+    public var qqPairingCommand: String?
+    /// Nil on older hosts and other channels; only true permits unpaired QQ senders.
+    public var qqAllowsUnpairedDMs: Bool?
+    /// The paired QQ account's OpenID, shown on the page read-only: a plugin
+    /// that talks to the bot with its own AppID and AppSecret needs it, and
+    /// there is nowhere else on the device to read it. Nil until paired.
+    public var qqOpenID: String?
     /// The bot it is signed in as (`ilink_bot_id`), shown on the page.
     public var account: String?
     /// `Projects/<name>` the conversations live in; nil for a temporary chat.
@@ -82,12 +84,18 @@ public struct ChannelState: Codable, Sendable, Equatable {
         message: String? = nil,
         listening: Bool = false,
         signedInAt: Date? = nil,
-        lastMessageAt: Date? = nil
+        lastMessageAt: Date? = nil,
+        qqPairingCommand: String? = nil,
+        qqAllowsUnpairedDMs: Bool? = nil,
+        qqOpenID: String? = nil
     ) {
         self.kind = kind
         self.phase = phase
         self.enabled = enabled
         self.qrContent = qrContent
+        self.qqPairingCommand = qqPairingCommand
+        self.qqAllowsUnpairedDMs = qqAllowsUnpairedDMs
+        self.qqOpenID = qqOpenID
         self.account = account
         self.projectName = projectName
         self.approvalMode = approvalMode
@@ -103,7 +111,9 @@ public struct ChannelState: Codable, Sendable, Equatable {
 public struct ChannelStatusRequest: OperationRequest {
     public typealias Response = ChannelState
     public static let operation = AppOperation.channelStatus
-    public init() {}
+    /// Absent on older clients; defaults to WeChat in the host.
+    public var kind: ChannelKind?
+    public init(kind: ChannelKind? = nil) { self.kind = kind }
 }
 
 /// Starts (or restarts) the sign-in: a code to scan, and the poll behind it.
@@ -111,7 +121,24 @@ public struct ChannelStatusRequest: OperationRequest {
 public struct ChannelSignInRequest: OperationRequest {
     public typealias Response = ChannelState
     public static let operation = AppOperation.channelSignIn
-    public init() {}
+    /// Absent on older clients; defaults to WeChat in the host.
+    public var kind: ChannelKind?
+    public var qqCredentials: QQCredentials?
+
+    public struct QQCredentials: Codable, Sendable {
+        public let appID: String
+        public let appSecret: String
+
+        public init(appID: String, appSecret: String) {
+            self.appID = appID
+            self.appSecret = appSecret
+        }
+    }
+
+    public init(kind: ChannelKind? = nil, qqCredentials: QQCredentials? = nil) {
+        self.kind = kind
+        self.qqCredentials = qqCredentials
+    }
 }
 
 /// The number WeChat showed on the phone, typed in while signing in.
@@ -129,6 +156,7 @@ public struct ChannelVerifyCodeRequest: OperationRequest {
 public struct ChannelConfigureRequest: OperationRequest {
     public typealias Response = ChannelState
     public static let operation = AppOperation.channelConfigure
+    public var kind: ChannelKind?
     public var enabled: Bool?
     public var projectName: String?
     public var approvalMode: ApprovalMode?
@@ -143,6 +171,7 @@ public struct ChannelConfigureRequest: OperationRequest {
     /// daemon's own locale happens to. Nil leaves what it was last told.
     public var language: String?
     public var clearsProject: Bool?
+    public var qqAllowsUnpairedDMs: Bool?
 
     public init(
         enabled: Bool? = nil,
@@ -150,7 +179,9 @@ public struct ChannelConfigureRequest: OperationRequest {
         approvalMode: ApprovalMode? = nil,
         enabledModels: [String: [String]]? = nil,
         language: String? = nil,
-        clearsProject: Bool? = nil
+        clearsProject: Bool? = nil,
+        kind: ChannelKind? = nil,
+        qqAllowsUnpairedDMs: Bool? = nil
     ) {
         self.enabled = enabled
         self.projectName = projectName
@@ -158,6 +189,8 @@ public struct ChannelConfigureRequest: OperationRequest {
         self.enabledModels = enabledModels
         self.language = language
         self.clearsProject = clearsProject
+        self.qqAllowsUnpairedDMs = qqAllowsUnpairedDMs
+        self.kind = kind
     }
 }
 
@@ -166,18 +199,117 @@ public struct ChannelConfigureRequest: OperationRequest {
 public struct ChannelSignOutRequest: OperationRequest {
     public typealias Response = ChannelState
     public static let operation = AppOperation.channelSignOut
-    public init() {}
+    /// Absent on older clients; defaults to WeChat in the host.
+    public var kind: ChannelKind?
+    public init(kind: ChannelKind? = nil) { self.kind = kind }
+}
+
+/// One plugin notification to the signed-in bot's latest eligible thread.
+/// WeChat requires a thread token. QQ answers with a passive reply carrying
+/// the latest private message's id when there is one, and with a proactive
+/// message of the bot's own otherwise, so a bot allowed to send one is not
+/// held to a recent chat. The result reports when delivery was not possible.
+public struct ChannelSendRequest: OperationRequest {
+    public typealias Response = ChannelSendResult
+    public static let operation = AppOperation.channelSend
+
+    /// `ChatChannel.weChat` (default) or `ChatChannel.qq`.
+    public var channel: String
+    public var title: String
+    /// The short body, at most a few hundred characters: what a
+    /// notification reads.
+    public var text: String
+    /// The whole message in Markdown, sent when `text` is empty.
+    public var content: String?
+    /// The task the push is about, for the channel's own log.
+    public var task: String?
+    /// `ok` or `failed`, as the plugin records it.
+    public var status: String?
+    /// Milliseconds since 1970, as the plugin keeps its times.
+    public var at: Double?
+    /// Optional QQ rich media. The app passes bytes, never a filesystem path.
+    public var image: String?
+    public var imageData: Data?
+    public var imageReadFailed: Bool?
+    public static let imageByteLimit = 3 * 1024 * 1024
+
+    public init(
+        channel: String = ChatChannel.weChat,
+        title: String,
+        text: String,
+        content: String? = nil,
+        task: String? = nil,
+        status: String? = nil,
+        at: Double? = nil,
+        image: String? = nil,
+        imageData: Data? = nil,
+        imageReadFailed: Bool? = nil
+    ) {
+        self.channel = channel
+        self.title = title
+        self.text = text
+        self.content = content
+        self.task = task
+        self.status = status
+        self.at = at
+        self.image = image
+        self.imageData = imageData
+        self.imageReadFailed = imageReadFailed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case channel, title, text, content, task, status, at
+        case image, imageData, imageReadFailed
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        channel = try container.decodeIfPresent(String.self, forKey: .channel) ?? ChatChannel.weChat
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        content = try container.decodeIfPresent(String.self, forKey: .content)
+        task = try container.decodeIfPresent(String.self, forKey: .task)
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        at = try container.decodeIfPresent(Double.self, forKey: .at)
+        image = try container.decodeIfPresent(String.self, forKey: .image)
+        imageData = try container.decodeIfPresent(Data.self, forKey: .imageData)
+        imageReadFailed = try container.decodeIfPresent(Bool.self, forKey: .imageReadFailed)
+    }
+}
+
+/// What became of a push: whether it went, and why not when it did not.
+public struct ChannelSendResult: Codable, Sendable, Equatable {
+    public var ok: Bool
+    /// A sentence the plugin can show or log.
+    public var detail: String
+    /// The server's id for the message, when it went.
+    public var messageID: String?
+
+    public init(ok: Bool, detail: String, messageID: String? = nil) {
+        self.ok = ok
+        self.detail = detail
+        self.messageID = messageID
+    }
+
+    /// A push that did not go, with the reason in `detail`.
+    public static func failed(_ detail: String) -> ChannelSendResult {
+        ChannelSendResult(ok: false, detail: detail)
+    }
 }
 
 public extension ApelinService {
-    func channelStatus() async throws -> ChannelState {
-        try await send(ChannelStatusRequest())
+    func channelStatus(kind: ChannelKind? = nil) async throws -> ChannelState {
+        try await send(ChannelStatusRequest(kind: kind))
     }
 
-    /// Starts the sign-in; the page then polls `channelStatus()` for the
-    /// code's state.
-    func channelSignIn() async throws -> ChannelState {
-        try await send(ChannelSignInRequest())
+    /// Starts the sign-in; the page then polls the code's state.
+    func channelSignIn(kind: ChannelKind? = nil) async throws -> ChannelState {
+        try await send(ChannelSignInRequest(kind: kind))
+    }
+
+    func channelSignInQQ(appID: String, appSecret: String) async throws -> ChannelState {
+        try await send(ChannelSignInRequest(kind: .qqClawBot,
+                                           qqCredentials: .init(appID: appID, appSecret: appSecret)))
     }
 
     func channelVerifyCode(_ code: String) async throws -> ChannelState {
@@ -191,7 +323,9 @@ public extension ApelinService {
         approvalMode: ApprovalMode? = nil,
         enabledModels: [String: [String]]? = nil,
         language: String? = nil,
-        clearsProject: Bool? = nil
+        clearsProject: Bool? = nil,
+        kind: ChannelKind? = nil,
+        qqAllowsUnpairedDMs: Bool? = nil
     ) async throws -> ChannelState {
         try await send(ChannelConfigureRequest(
             enabled: enabled,
@@ -199,11 +333,42 @@ public extension ApelinService {
             approvalMode: approvalMode,
             enabledModels: enabledModels,
             language: language,
-            clearsProject: clearsProject
+            clearsProject: clearsProject,
+            kind: kind,
+            qqAllowsUnpairedDMs: qqAllowsUnpairedDMs
         ))
     }
 
-    func channelSignOut() async throws -> ChannelState {
-        try await send(ChannelSignOutRequest())
+    func channelSignOut(kind: ChannelKind? = nil) async throws -> ChannelState {
+        try await send(ChannelSignOutRequest(kind: kind))
+    }
+
+    /// Sends one message through Apelin's own WeChat sign-in, for a plugin's
+    /// push. The answer says whether it went, and why not when it did not.
+    @discardableResult
+    func channelSend(
+        channel: String = ChatChannel.weChat,
+        title: String,
+        text: String,
+        content: String? = nil,
+        task: String? = nil,
+        status: String? = nil,
+        at: Double? = nil,
+        image: String? = nil,
+        imageData: Data? = nil,
+        imageReadFailed: Bool? = nil
+    ) async throws -> ChannelSendResult {
+        try await send(ChannelSendRequest(
+            channel: channel,
+            title: title,
+            text: text,
+            content: content,
+            task: task,
+            status: status,
+            at: at,
+            image: image,
+            imageData: imageData,
+            imageReadFailed: imageReadFailed
+        ))
     }
 }

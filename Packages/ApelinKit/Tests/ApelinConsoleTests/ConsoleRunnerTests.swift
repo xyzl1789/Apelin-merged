@@ -182,6 +182,15 @@ final class ConsoleRunnerTests: XCTestCase {
         XCTAssertEqual(fake.operations, [.feedbackStarState], "the star never goes out")
     }
 
+    func testConsoleNeverPushesAPackageIcon() async throws {
+        let runID = try await runInbox("""
+        [{"op": "distributionPublishIcon", "allowError": true, "label": "icon"},
+         {"op": "expect", "request": {"step": "icon", "errorCode": "denied"}}]
+        """)
+        XCTAssertEqual(output(runID).last?["ok"], .bool(true))
+        XCTAssertEqual(fake.operations, [], "a script cannot stand in for the app’s confirmation")
+    }
+
     /// Full mode runs a command as root without asking; a human turns it on
     /// in the app after the device-owner check. A script file cannot stand
     /// in for that, so the console refuses to set it on an open or a prompt,

@@ -91,12 +91,15 @@ public struct IlinkClient {
     }
 
     /// Sends one text message in `to`'s thread. Answers the server's id.
+    /// `timeout`, when given, bounds this one request — a caller with its own
+    /// deadline (a plugin's push) uses it instead of the client's default.
     @discardableResult
     public func send(
         text: String,
         to userID: String,
         contextToken: String?,
-        clientID: String = UUID().uuidString.lowercased()
+        clientID: String = UUID().uuidString.lowercased(),
+        timeout: TimeInterval? = nil
     ) async throws -> String? {
         struct Body: Encodable {
             var msg: IlinkMessage
@@ -115,6 +118,9 @@ public struct IlinkClient {
         )
         var request = try makeRequest(path: "ilink/bot/sendmessage")
         request.httpMethod = "POST"
+        if let timeout, timeout > 0 {
+            request.timeoutInterval = timeout
+        }
         request.httpBody = try JSONCoding.encode(Body(msg: message, base_info: baseInfo()))
         let reply = try await perform(request, as: SentMessage.self, label: "reply")
         if let ret = reply.ret, ret != 0 {

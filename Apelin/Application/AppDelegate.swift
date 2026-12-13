@@ -58,7 +58,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // which the host cannot read for itself: told at launch, and again
         // when the channel's page opens. The host may still be starting,
         // hence the retries.
-        Task { await ChannelLanguage.pushIfChanged(retries: 5) }
+        Task { await ChannelLanguage.pushWeChatIfChanged(retries: 5) }
         // 深浅色切换时重推一次当前活动：实时活动的 backgroundTint 只在
         // 内容更新时才被系统重画，不重推就一直是旧外观的颜色。iOS 16 没有
         // 全局的外观变化通知，借一个不进层级的视图的 traitCollectionDidChange 来听。

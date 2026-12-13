@@ -23,6 +23,9 @@ final class ServiceTableTests: XCTestCase {
     private static let batch = TaskEventBatch(taskID: TaskID("task"), events: [], state: .running, lastSeq: .start, finished: false)
     private static let version = FileVersion(device: 1, inode: 2, size: 3, modified: 4)
     private static let slot = DescriptorSlot(index: 0)
+    private static let iconState = DistributionIconStatus(
+        packageID: "com.example.tweak", repository: "someone/packages", branch: "main", path: "images/tweak.png", blobSHA: nil,
+    )
 
     private func row(for operation: AppOperation) -> Row {
         let handle = Self.handle
@@ -308,6 +311,15 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ack) { try await $0.distributionRepositoryUnlink() }
         case .distributionPublish:
             return Row(reply: handle) { _ = try await $0.distributionPublish(files: ["/tmp/a.deb"]) }
+        case .distributionIconStatus:
+            return Row(reply: Self.iconState) { _ = try await $0.distributionIconStatus(packageID: Self.iconState.packageID) }
+        case .distributionPublishIcon:
+            return Row(reply: Self.iconState) {
+                _ = try await $0.distributionPublishIcon(DistributionPublishIconRequest(
+                    packageID: Self.iconState.packageID, expected: Self.iconState,
+                    image: Data([1]), imageSHA: String(repeating: "1", count: 40),
+                ))
+            }
         case .channelStatus:
             return Row(reply: ChannelState()) { _ = try await $0.channelStatus() }
         case .channelSignIn:
@@ -316,6 +328,10 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ChannelState()) { _ = try await $0.channelVerifyCode("123456") }
         case .channelConfigure:
             return Row(reply: ChannelState()) { _ = try await $0.channelConfigure(enabled: true) }
+        case .channelSend:
+            return Row(reply: ChannelSendResult(ok: true, detail: "Sent.")) {
+                _ = try await $0.channelSend(title: "Task", text: "Done")
+            }
         case .channelSignOut:
             return Row(reply: ChannelState()) { _ = try await $0.channelSignOut() }
 

@@ -49,12 +49,17 @@ public struct ApelinService: Sendable {
 
     /// Sends a request whose type is only known at run time (the console):
     /// JSON in, JSON out.
+    /// Only the typed distribution page sends the PNG after confirmation.
+    /// The transport-level caller policy separately excludes every worker.
     public func sendUntyped(
         _ operation: AppOperation,
         request: JSONValue,
         descriptors: [OwnedDescriptor] = [],
     ) async throws -> (JSONValue, [OwnedDescriptor]) {
-        try await sendUntyped(operation.requestType, request: request, descriptors: descriptors)
+        guard operation != .distributionPublishIcon else {
+            throw ApelinError(.denied, "Confirm the package icon push in the app’s distribution page.")
+        }
+        return try await sendUntyped(operation.requestType, request: request, descriptors: descriptors)
     }
 
     private func sendUntyped<R: OperationRequest>(

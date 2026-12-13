@@ -175,7 +175,8 @@ final class ComposerContextPanel: ComposerPanel {
 
     private func textColumnHeight(for width: CGFloat) -> CGFloat {
         [usedLabel, limitLabel, thresholdLabel].reduce(0) { total, label in
-            total + label.sizeThatFits(
+            guard !label.isHidden else { return total }
+            return total + label.sizeThatFits(
                 CGSize(width: max(0, width), height: .greatestFiniteMagnitude),
             ).height
         }
@@ -192,7 +193,11 @@ final class ComposerContextPanel: ComposerPanel {
         } else {
             limitLabel.text = String(localized: "Context limit unknown")
         }
-        thresholdLabel.text = manual?.failure ?? String(localized: "Auto-compacts at \(Self.compactionThresholdPercent)%")
+        thresholdLabel.text = manual?.failure ?? (Preferences.automaticCompression
+            ? String(localized: "Auto-compacts at \(Self.compactionThresholdPercent)%")
+            : nil)
+        thresholdLabel.isHidden = thresholdLabel.text == nil
+        thresholdTick.isHidden = !Preferences.automaticCompression
         thresholdLabel.textColor = manual?.failure == nil ? .secondaryLabel : .systemRed
         thresholdLabel.numberOfLines = manual?.failure == nil ? 0 : 4
         fillGradient.isHidden = ratio == nil
@@ -284,7 +289,7 @@ final class ComposerContextPanel: ComposerPanel {
         )
         CATransaction.commit()
         thresholdTick.frame = directionalFrame(CGRect(
-            x: min(max(0, width - 2), width * threshold - 1),
+            x: max(0, min(width - 2, width * threshold - 1)),
             y: 0,
             width: 2,
             height: Self.barHeight,
@@ -296,7 +301,7 @@ final class ComposerContextPanel: ComposerPanel {
 
         var y = rowTop
         let textWidth = max(0, width - buttonSize.width - ComposerMetrics.Spacing.sm)
-        for label in [usedLabel, limitLabel, thresholdLabel] {
+        for label in [usedLabel, limitLabel, thresholdLabel] where !label.isHidden {
             let height = label.sizeThatFits(
                 CGSize(width: textWidth, height: .greatestFiniteMagnitude),
             ).height

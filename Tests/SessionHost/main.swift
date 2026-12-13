@@ -1704,6 +1704,12 @@ do {
     await expectErrorAsync("a project ID with a slash", code: .badRequest) { _ = try await reloaded.state(of: changed, kind: .build, project: "../x") }
 }
 
+// MARK: - QQ gateway (QQBotChecks.swift)
+
+try qqBotChecks()
+try await qqPushChecks()
+try await qqImageChecks()
+
 // MARK: - Agent notices (AgentNoticeChecks.swift)
 
 await agentNoticeChecks()
@@ -3428,6 +3434,12 @@ do {
                       .distributionRepositoryLink, .distributionRepositoryUnlink]
     {
         check(!CallerPolicy.allows(.worker(.agent, instance: "s"), operation), "the package repository stays the app's: \(operation)")
+    }
+    for icon in [AppOperation.distributionIconStatus, .distributionPublishIcon] {
+        check(CallerPolicy.allows(.app, icon), "the app can manage a package icon")
+        for role in WorkerRole.allCases {
+            check(!CallerPolicy.allows(.worker(role, instance: "s"), icon), "no worker can manage a package icon: \(role)")
+        }
     }
     for star in [AppOperation.feedbackStarState, .feedbackStar] {
         check(CallerPolicy.allows(.app, star), "the app reads and gives the star")

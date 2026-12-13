@@ -263,6 +263,10 @@ public final class EnvironmentWorker: @unchecked Sendable {
                     reporter.emit("result", result)
                 }
             }
+        case .distributionIconStatus:
+            await WorkerMain.serve(DistributionIconStatusRequest.self, request) { [self] in try await distribution.iconStatus($0) }
+        case .distributionPublishIcon:
+            await WorkerMain.serve(DistributionPublishIconRequest.self, request) { [self] in try await distribution.publishIcon($0) }
         case .distributionRelease:
             await startTask(DistributionReleaseRequest.self, request, resultInState: true) { [self] typed, _ in
                 let prepared = try distribution.prepareRelease(typed)

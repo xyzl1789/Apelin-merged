@@ -502,6 +502,12 @@ final class PluginRuntimeEngine: @unchecked Sendable {
             onNotify: { [weak self] title, body in
                 self?.postNotification(pluginID: record.manifest.id, title: title, body: body)
             },
+            onChannelSend: { [weak self] push in
+                guard let self else {
+                    return .failed("The plugin host has shut down.")
+                }
+                return await self.sendToChannel(push)
+            },
             onNativeExec: { [weak self] pluginID, op, params in
                 guard let self else { throw ApelinError(.unavailable, "Plugin engine stopped") }
                 if let bridge = self.nativeBridge {
@@ -661,5 +667,25 @@ final class PluginRuntimeEngine: @unchecked Sendable {
     private func postNotification(pluginID: String, title: String, body: String) {
         let text = title.isEmpty ? body : "\(title): \(body)"
         recordPetBubble(PluginPetBubble(pluginID: pluginID, text: text, duration: 5.0))
+    }
+
+    /// The host owns the signed-in channel and its most recent eligible thread.
+    private func sendToChannel(_ push: PluginChannelPush) async -> ChannelSendResult {
+        do {
+            return try await ApelinService.app.channelSend(
+                channel: push.channel,
+                title: push.title,
+                text: push.text,
+                content: push.content.isEmpty ? nil : push.content,
+                task: push.task.isEmpty ? nil : push.task,
+                status: push.status.isEmpty ? nil : push.status,
+                at: push.at > 0 ? push.at : nil,
+                image: push.image,
+                imageData: push.imageData,
+                imageReadFailed: push.imageReadFailed ? true : nil
+            )
+        } catch {
+            return .failed(String(describing: error))
+        }
     }
 }

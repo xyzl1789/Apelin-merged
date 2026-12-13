@@ -118,7 +118,10 @@ enum Preferences {
                 title: convert(.title),
                 vision: convert(.vision),
                 imageGeneration: convert(.imageGeneration),
-                derivedConversation: convert(.derivedConversation)
+                derivedConversation: convert(.derivedConversation),
+                automaticCompressionThreshold: Preferences.compressionThreshold,
+                automaticCompressionEnabled: Preferences.automaticCompression,
+                compressionRetention: Preferences.compressionRetention,
             )
         }
 
@@ -337,21 +340,32 @@ enum Preferences {
         }
     }
 
-    /// The share of a conversation's context that compacts it by itself.
-    ///
-    /// The agent compacts a conversation when what it holds reaches this
-    /// share of the window the model reports, so a long one carries on
-    /// without the reader asking.
-    static var compressionThreshold: Double {
-        get {
-            let stored = UserDefaults.standard.object(forKey: "chat.compressionThreshold") as? Double
-            return (stored ?? 0.75).clamped(to: 0.5 ... 0.95)
-        }
-        set { UserDefaults.standard.set(newValue.clamped(to: 0.5 ... 0.95), forKey: "chat.compressionThreshold") }
+    static var automaticCompression: Bool {
+        get { UserDefaults.standard.object(forKey: "chat.automaticCompression") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "chat.automaticCompression") }
     }
 
-    /// The shares the threshold may be set to.
-    static let compressionChoices: [Double] = [0.5, 0.6, 0.75, 0.85, 0.9, 0.95]
+    static let compressionThresholdRange = 0.0 ... 1.0
+    static let compressionRetentionRange = 0.10 ... 0.80
+
+    static var compressionThreshold: Double {
+        get { compressionFraction("chat.compressionThreshold", fallback: 0.75, range: compressionThresholdRange) }
+        set { UserDefaults.standard.set(steppedCompressionFraction(newValue, in: compressionThresholdRange), forKey: "chat.compressionThreshold") }
+    }
+
+    static var compressionRetention: Double {
+        get { compressionFraction("chat.compressionRetention", fallback: 0.30, range: compressionRetentionRange) }
+        set { UserDefaults.standard.set(steppedCompressionFraction(newValue, in: compressionRetentionRange), forKey: "chat.compressionRetention") }
+    }
+
+    static func steppedCompressionFraction(_ value: Double, in range: ClosedRange<Double>) -> Double {
+        (value.clamped(to: range) * 20).rounded() / 20
+    }
+
+    private static func compressionFraction(_ key: String, fallback: Double, range: ClosedRange<Double>) -> Double {
+        let stored = UserDefaults.standard.object(forKey: key) as? Double ?? fallback
+        return steppedCompressionFraction(stored.isFinite ? stored : fallback, in: range)
+    }
 
     /// `0.75` as "75%", in the reader's locale.
     static func percentText(_ value: Double) -> String {

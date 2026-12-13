@@ -55,6 +55,7 @@ enum DistributionTemplate {
           - ".github/workflows/update-repository.yml"
           - "debs/**"
           - "depictions/**"
+          - "images/**"
           - "scripts/update-repository.sh"
           - "CydiaIcon.png"
           - "index.html"
@@ -201,6 +202,9 @@ enum DistributionTemplate {
     if [[ -d depictions ]]; then
       cp -R depictions "$site_dir/depictions"
     fi
+    if [[ -d images ]]; then
+      cp -R images "$site_dir/images"
+    fi
     cp "$work_dir/Packages" "$work_dir/Packages.xz" "$work_dir/Release" "$site_dir/"
     # Pages runs no Jekyll over the site.
     touch "$site_dir/.nojekyll"
@@ -292,8 +296,9 @@ enum DistributionTemplate {
       `Packages.xz` and `Release`, and publishes the site to GitHub Pages.
       Never commit those indexes or `_site/`.
     - `depictions/<package id>/` holds a package's depiction, icon and
-      banner; `sileo-featured.json` the banners Irisin shows at the top of the
-      source; `CydiaIcon.png`, when present, the source's icon.
+      banner; `images/` holds package icons pushed from Apelin's distribution
+      page. `sileo-featured.json` lists the banners Irisin shows at the top
+      of the source; `CydiaIcon.png`, when present, is the source's icon.
 
     Pages may serve the previous index for up to ten minutes after a push.
 

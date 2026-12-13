@@ -27,7 +27,7 @@ final class ProjectDistributionController: TableController {
     }
 
     private enum Row: Hashable {
-        case project, obfuscation(BuildConfiguration), package(BuildBootstrap), publish, release, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), issue(Int), prepare, unavailable
+        case project, icon, obfuscation(BuildConfiguration), package(BuildBootstrap), publish, release, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), issue(Int), prepare, unavailable
     }
 
     private struct RowContent: Equatable {
@@ -39,8 +39,13 @@ final class ProjectDistributionController: TableController {
         var spokenValue: String?
         var selected = false
         var enabled = true
+        var iconBytes: Data?
     }
 
+    private var icon: DistributionIconFile?
+    private var iconReader: Task<Void, Never>?
+    private var iconRepository: DistributionRepository?
+    private weak var iconPage: DistributionIconController?
     private let projectName: String
     /// Asks the project's conversation to prepare the package; nil where
     /// the page was not opened from one.
@@ -146,7 +151,19 @@ final class ProjectDistributionController: TableController {
             refreshCheck()
         }
         refreshPackages()
+        refreshIcon()
         hasAppeared = true
+    }
+
+    private func refreshIcon() {
+        iconReader?.cancel()
+        let name = projectName
+        iconReader = Task { [weak self] in
+            let found = await DistributionProject.icon(named: name)
+            guard let self, !Task.isCancelled else { return }
+            icon = found
+            updateRows()
+        }
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -162,6 +179,13 @@ final class ProjectDistributionController: TableController {
             publish()
         case .release:
             publishRelease()
+        case .icon:
+            guard let icon else { return }
+            let page = DistributionIconController(projectName: projectName, icon: icon, repository: iconRepository) { [weak self] in
+                self?.refreshIcon()
+            }
+            iconPage = page
+            navigationController?.pushViewController(page, animated: true)
         case let .target(target) where target != selectedTarget:
             selectedTarget = target
             refreshCheck()
@@ -200,6 +224,11 @@ final class ProjectDistributionController: TableController {
         switch value.row {
         case .project:
             break
+        case .icon:
+            if let bytes = value.iconBytes { content.image = UIImage(data: bytes, scale: 8) }
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
         case let .package(target):
             content.image = UIImage(systemName: value.selected ? "checkmark.circle.fill" : "circle")
             content.imageProperties.tintColor = value.selected ? .tintColor : .tertiaryLabel
@@ -313,6 +342,9 @@ final class ProjectDistributionController: TableController {
                 row: .obfuscation(configuration), text: "代码保护", secondaryText: enabled ? "已启用代码保护" : "未启用",
                 spokenText: "代码保护", spokenValue: enabled ? "已启用代码保护" : "未启用", selected: enabled,
             ))
+        }
+        if let icon, method != .android, !isIPA {
+            projectRows.append(RowContent(row: .icon, text: String(localized: "Image"), secondaryText: icon.localPath, iconBytes: icon.png))
         }
         var sections: [(Section, [RowContent])] = [(.project, projectRows)]
         let listed = BuildBootstrap.allCases.compactMap { packages[$0] }
@@ -430,6 +462,9 @@ final class ProjectDistributionController: TableController {
                 obfuscationEnabled = project.obfuscationMembers.mapValues { $0.values.contains(true) }
                 // the link needs no network; a failure leaves every package unpublished
                 let linked = try? await ApelinService.app.distributionRepositoryList(repositories: false).linked
+                guard !Task.isCancelled else { return }
+                iconRepository = linked
+                iconPage?.updateRepository(linked)
                 found = await DistributionPackages.newest(
                     projectID: project.id,
                     package: project.package,
@@ -550,6 +585,18 @@ enum DistributionProject {
             throw ApelinError(.badRequest, blocker)
         }
         return project.id
+    }
+
+    static func icon(named name: String) async -> DistributionIconFile? {
+        guard let project = try? await resolve(named: name), !project.isIPA else { return nil }
+        let packageID: String?
+        switch project.method {
+        case .description: packageID = project.package?.id
+        case .script: packageID = await DistributionPackages.uniqueReleasePackageID(projectID: project.id)
+        default: return nil
+        }
+        guard let packageID, !Task.isCancelled else { return nil }
+        return await Task.detached { DistributionIconFile.read(projectName: name, packageID: packageID) }.value
     }
 
     /// What the distribution pages read from a project's manifest.

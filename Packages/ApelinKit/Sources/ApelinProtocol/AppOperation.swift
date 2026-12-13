@@ -205,6 +205,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case distributionRepositoryLink
     case distributionRepositoryUnlink
     case distributionPublish
+    case distributionIconStatus
+    case distributionPublishIcon
     /// Settings ▸ Plugins: the WeChat ClawBot channel — signing in with a
     /// code to scan, the project its conversations run in, and whether it is
     /// on. Served by the session host, which holds the sign-in and the poll.
@@ -213,6 +215,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case channelVerifyCode
     case channelConfigure
     case channelSignOut
+    case channelSend
 
     case distributionRelease
     case feedbackSend
@@ -278,11 +281,12 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
             .git
         case .transferExport, .transferInspect, .transferImport: .transfer
         case .distributionRepositoryList, .distributionRepositoryCreate, .distributionRepositoryLink,
-             .distributionRepositoryUnlink, .distributionPublish, .distributionRelease, .feedbackSend, .feedbackRead,
+             .distributionRepositoryUnlink, .distributionPublish, .distributionIconStatus, .distributionPublishIcon,
+             .distributionRelease, .feedbackSend, .feedbackRead,
              .feedbackEdit,
              .feedbackStarState, .feedbackStar:
             .distribution
-        case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut:
+        case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut, .channelSend:
             .channel
         case .petHUDConfigure, .petHUDStatus: .petHUD
         case .pluginHostEnsure, .pluginHostRestart, .pluginHostStatus: .plugins
@@ -456,6 +460,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .distributionRepositoryLink: DistributionRepositoryLinkRequest.self
         case .distributionRepositoryUnlink: DistributionRepositoryUnlinkRequest.self
         case .distributionPublish: DistributionPublishRequest.self
+        case .distributionIconStatus: DistributionIconStatusRequest.self
+        case .distributionPublishIcon: DistributionPublishIconRequest.self
         case .distributionRelease: DistributionReleaseRequest.self
         case .feedbackSend: FeedbackSendRequest.self
         case .feedbackRead: FeedbackReadRequest.self
@@ -470,6 +476,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .channelVerifyCode: ChannelVerifyCodeRequest.self
         case .channelConfigure: ChannelConfigureRequest.self
         case .channelSignOut: ChannelSignOutRequest.self
+        case .channelSend: ChannelSendRequest.self
         case .petHUDConfigure: PetHUDConfigureRequest.self
         case .petHUDStatus: PetHUDStatusRequest.self
         case .storageUsage: StorageUsageRequest.self

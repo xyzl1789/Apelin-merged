@@ -26,6 +26,12 @@ enum DistributionHandler: DomainHandler {
             await host.startTask(request, kind: .environment, role: .environment, resumable: false)
         case .distributionPublish:
             await publish(request, host: host)
+        case .distributionIconStatus, .distributionPublishIcon:
+            if request.caller == .app {
+                await host.forward(request, to: .environment)
+            } else {
+                request.fail(ApelinError(.denied, "Package icons are published from the app’s distribution page."))
+            }
         case .distributionRelease:
             await release(request, host: host)
         case .feedbackSend:

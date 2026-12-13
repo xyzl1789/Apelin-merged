@@ -384,11 +384,10 @@ public actor AgentSession {
             sessionId: configuration.id,
             cwd: root.path,
             maxTurns: configuration.maxTurns,
-            // Before any request past three quarters of the window, said
-            // here rather than left to kwwk's default (owner, 2026-11-21)
-            compaction: AgentCompactionOptions(
-                threshold: AgentContextBudget.automaticCompaction,
-                config: journal.observingCompaction(NativeCompactionFallback.configuration),
+            compaction: Self.automaticCompaction(
+                configuration.modelDefaults,
+                journal: journal,
+                usage: AgentContextCompactor.currentUsage(messages: transcript, model: resolved.model),
             ),
             authResolver: resolved.authResolver,
         ))
@@ -1453,6 +1452,7 @@ public actor AgentSession {
                 agent.steer(message)
             } else {
                 abortSource = nil
+                agent.compaction = Self.automaticCompaction(modelDefaults, journal: journal, usage: contextUsage)
                 aborted = false
                 runFailed = false
                 turnLimitFailure = false
@@ -1635,6 +1635,33 @@ public actor AgentSession {
         await agent.steer(withSystemState(text, delta: false).text)
     }
 
+    private static func automaticCompaction(
+        _ defaults: AgentModelDefaults,
+        journal: SessionJournal,
+        usage: AgentContextUsage,
+    ) -> AgentCompactionOptions {
+        // kwwk treats zero as disabled. The app handles that endpoint once
+        // per completed turn to avoid compacting again after every tool call.
+        let threshold = defaults.automaticCompressionThreshold ?? 0.75
+        return AgentCompactionOptions(
+            threshold: defaults.automaticCompressionEnabled != false && threshold.isFinite && threshold > 0
+                ? min(threshold, 1) : nil,
+            config: journal.observingCompaction(compactionConfiguration(defaults, usage: usage)),
+        )
+    }
+
+    static func compactionConfiguration(
+        _ defaults: AgentModelDefaults,
+        usage: AgentContextUsage,
+    ) -> AgentContextCompactionConfig {
+        var config = NativeCompactionFallback.configuration
+        if let retention = defaults.compressionRetention, retention.isFinite, usage.tokens > 0 {
+            let fraction = min(max(retention, 0.10), 0.80)
+            config.keepRecentTokens = max(1, Int(Double(usage.tokens) * fraction))
+        }
+        return config
+    }
+
     /// Compacts the conversation now, as kwwk does on its own when the
     /// context fills: the earlier messages become a summary — the
     /// provider's own where it has one — and the recent ones stay. Only
@@ -1669,6 +1696,7 @@ public actor AgentSession {
         let originalModel = agent.state.model
         let originalAuthResolver = agent.authResolver
         let turnLimitErrorDetected = turnLimitFailure
+        let compactionConfig = journal.observingCompaction(Self.compactionConfiguration(modelDefaults, usage: contextUsage))
         do {
             if let compression = modelDefaults.compression {
                 let resolved = try await ProviderResolver.resolve(
@@ -1684,7 +1712,7 @@ public actor AgentSession {
             }
             return try await agent.withMaintenance { cancellation in
                 guard !Task.isCancelled else { return .failed("压缩已取消。") }
-                var config = agent.compaction?.config ?? NativeCompactionFallback.configuration
+                var config = compactionConfig
                 let originalMessages = agent.state.messages
                 if recoveringTurnLimit {
                     // 有些供应商把拒绝作为助手错误消息，有些直接抛错；只移除前者。
@@ -1845,7 +1873,7 @@ public actor AgentSession {
                 agent: agent,
                 backgroundManager: agent.compaction?.backgroundManager,
                 sessionId: id,
-                config: agent.compaction?.config ?? NativeCompactionFallback.configuration,
+                config: journal.observingCompaction(Self.compactionConfiguration(modelDefaults, usage: contextUsage)),
                 // the run is this step's, and waits for it
                 ignoreStreaming: true,
                 cancellation: cancellation,

@@ -9,6 +9,11 @@ import os
 /// 同一流式批次安装完毕后再布局一次，保留列表原有的逐行失效机制。
 private final class ChatMessageList: ListView<ChatMessage> {
     @objc dynamic private var defersLayout = false
+    @objc dynamic var onContentLayout: (() -> Void)?
+
+    @objc dynamic var hasActiveReaderScroll: Bool {
+        isTracking || isDragging || isDecelerating
+    }
 
     func updateRows(_ rows: [ChatMessage], at indices: [Int]) {
         guard let first = indices.first else { return }
@@ -31,6 +36,7 @@ private final class ChatMessageList: ListView<ChatMessage> {
     override func layoutContent() {
         guard !defersLayout else { return }
         super.layoutContent()
+        onContentLayout?()
     }
 
     override func enqueueReusableRowView(_ view: ListRowView, forRegistrationAt index: Int) {
@@ -81,6 +87,8 @@ final class ChatController: UIViewController {
     /// away; the tap still reaches what it landed on.
     private let keyboardDismissTap = UITapGestureRecognizer()
     private let latestMessageButton = UIButton(type: .system)
+    @objc dynamic private weak var pausedThought: ChatThoughtRow?
+    @objc dynamic private var latestButtonTargetsThought = false
     /// One tick per message the reader sent, at the list's trailing edge
     /// while it scrolls: dragged, it moves the list between them.
     private let messageRuler = ChatMessageRuler()
@@ -106,12 +114,12 @@ final class ChatController: UIViewController {
     /// The message the shown conversation's latest turn started with; a
     /// different one starts a new turn.
     private var turnMessage: UUID?
-    /// The turn whose output the list follows (`TurnFollowing`): nil once
-    /// a fast reply has brought its message to the top of the visible area,
-    /// or the reader dragged, until the next turn.
+    /// The turn whose output the list follows. A reader who scrolls away
+    /// clears it; returning to the latest message can resume it.
     private var followedTurn: UUID?
     /// 自动压缩请求仍在等待；防重快照保存在会话记录，不随页面销毁丢失。
     private var autoCompacting: Set<UUID> = []
+    private var autoCompactAttempt: [UUID: UUID] = [:]
     /// 每秒最多刷新一次的流式 UI 不应每批都读取和解码所有 Todo 列表。
     private struct TodoFileStamp: Equatable {
         let device: NSNumber
@@ -163,12 +171,25 @@ final class ChatController: UIViewController {
     /// once the reader sees them (`sayUnsent`).
     private var unsent: [UUID: (messages: Int, attachmentsLeftOut: Int)] = [:]
     private var needsInitialScroll = false
-    /// Whether the reader was at the latest message when the page last
-    /// changed width — the sidebar opening or closing. The rows wrap again
-    /// and the content's height changes under the list, so the list is put
-    /// back at its end, and kept there as the rows above are measured again,
-    /// until the reader drags it.
+    /// Keeps the latest message above the composer as rows are measured
+    /// during streaming, opening, and width changes, until the reader leaves.
     private var holdsLatestMessage = false
+    @objc dynamic private var isHoldingLatestMessage = false
+    @objc dynamic private var latestMessageHoldScheduled = false
+    @objc dynamic private var latestMessageDisplayLink: CADisplayLink?
+
+    @MainActor
+    private final class LatestMessageFrameTarget: NSObject {
+        @objc dynamic weak var controller: ChatController?
+
+        @objc dynamic func advanceLatestMessage(_ link: CADisplayLink) {
+            guard let controller else {
+                link.invalidate()
+                return
+            }
+            controller.advanceLatestMessage(link)
+        }
+    }
     /// A process disclosure owns the viewport until its new height settles.
     @objc dynamic private var isResizingProcess = false
     /// Where a reader elsewhere in the conversation was when the page last
@@ -436,7 +457,7 @@ final class ChatController: UIViewController {
         latestMessageButton.isHidden = true
         latestMessageButton.alpha = 0
         latestMessageButton.addAction(UIAction { [weak self] _ in
-            self?.revealLatestMessage()
+            self?.revealLatestFromButton()
         }, for: .touchUpInside)
         let collapsePress = UILongPressGestureRecognizer(
             target: self,
@@ -528,6 +549,7 @@ final class ChatController: UIViewController {
     }
 
     private func replaceMessageList() {
+        stopLatestMessageMotion()
         // 新列表没有旧投影，不能把首批行当作单行更新。
         shownRows = []
         let contentInset = messageList.contentInset
@@ -542,6 +564,11 @@ final class ChatController: UIViewController {
         messageList.backgroundColor = .clear
         messageList.keyboardDismissMode = .interactive
         messageList.delegate = self
+        let list = messageList
+        list.onContentLayout = { [weak self, weak list] in
+            guard let self, let list, messageList === list else { return }
+            scheduleLatestMessageHold()
+        }
         messageList.rows {
             ListRow(ChatTurnHeaderRow.self)
                 .estimatedHeight(44)
@@ -567,6 +594,7 @@ final class ChatController: UIViewController {
                 .when { $0.role.isActivity }
                 .height { message, context in ChatActivityRow.height(for: message, width: context.width) }
                 .configure { [weak self] row, message, _ in
+                    row.onThoughtScrollChange = { [weak self] thought in self?.thoughtScrollFollowingChanged(thought) }
                     row.show(message)
                     // The steps were folded or unfolded: the row is measured
                     // again, and what is under it moves, without the list
@@ -702,6 +730,7 @@ final class ChatController: UIViewController {
             composer.beginEditing()
         }
         sayUnsent()
+        refreshRuntime()
         refreshBalances()
         startBalanceTimer()
         watchRuns()
@@ -717,6 +746,7 @@ final class ChatController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        stopLatestMessageMotion()
         ChatPerformance.stop()
         runReconcile?.cancel()
         runReconcile = nil
@@ -1098,24 +1128,25 @@ final class ChatController: UIViewController {
         }
     }
 
-    /// Fills the reader's threshold: the conversation compacts itself, as if
-    /// they had asked, rather than waiting to run out of room. Once per
-    /// fill — a compaction that did not bring the figure down is not tried
-    /// again until the conversation grows past where it was.
+    /// At the reader's threshold, try between turns as soon as there is
+    /// history to compact. The worker also checks before model requests.
     private func compactIfFull(
         _ id: UUID,
         usage: ChatContextUsage?,
         isWorking: Bool,
         isCompacting: Bool,
+        turn: UUID?,
     ) {
-        guard let usage, usage.window > 0,
+        guard Preferences.automaticCompression, !isWorking, !isCompacting,
+              let usage, usage.window > 0, usage.tokens > 0,
               usage.fraction >= Preferences.compressionThreshold,
-              !isWorking, !isCompacting,
-              !autoCompacting.contains(id),
+              let turn, !autoCompacting.contains(id),
+              autoCompactAttempt[id] != turn,
               runtime.isReconciled,
               runtime.canCompact(id),
               runtime.records[id]?.automaticCompactionAttempt != ChatCompactionAttempt(tokens: usage.tokens, window: usage.window)
         else { return }
+        autoCompactAttempt[id] = turn
         autoCompacting.insert(id)
         Task { @MainActor in
             _ = try? await runtime.compactAutomatically(id, usage: usage)
@@ -1268,6 +1299,7 @@ final class ChatController: UIViewController {
                 usage: transcript.contextUsage,
                 isWorking: summary.isWorking,
                 isCompacting: transcript.isCompacting,
+                turn: transcript.messages.last(where: { $0.role == .user && !$0.isQueued })?.turnMessageID,
             )
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
             // 任务状态可以改变而消息行不变，批准面板每次刷新都重新核对。
@@ -1401,7 +1433,7 @@ final class ChatController: UIViewController {
     /// (`followTurn`) while the reader is at the latest message.
     private func updateMessages(_ items: [ChatMessage]) {
         guard Self.differs(messages, items) else { return }
-        let readsPanel = isReadingPanel
+        let readsPanel = isReadingPanel || visiblePausedThought != nil
         if readsPanel {
             if followedTurn != nil || holdsLatestMessage {
                 messageList.cancelCurrentScrolling()
@@ -1415,7 +1447,7 @@ final class ChatController: UIViewController {
             && items.last?.role == .compaction && items.last?.id != messages.last?.id
         // Read before the rows are applied: the new content moves the offset,
         // and what matters is where the reader was before it arrived.
-        let heldLatest = !readsPanel && distanceFromLatestMessage <= 2
+        let heldLatest = !readsPanel && (holdsLatestMessage || distanceFromLatestMessage <= 2)
         messages = items
         let message = TurnFollowing.turnMessage(in: items)
         if message != turnMessage {
@@ -1446,15 +1478,14 @@ final class ChatController: UIViewController {
         return false
     }
 
-    /// Moves the list with the followed turn's output while the reader is at
-    /// the latest message; scrolled back into the conversation, they are
-    /// reading, and the list stays where they put it.
+    /// A batch can grow more than a viewport, and its rows can be measured
+    /// again after it is installed. Neither is a reader scrolling away.
     private func followTurn(heldLatest: Bool) {
-        guard followedTurn != nil, heldLatest, !isReadingPanel else { return }
-        guard !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating else { return }
-        messageList.scrollToBottom(
-            animated: !isSwitchingChat && !needsInitialScroll && !UIAccessibility.isReduceMotionEnabled,
-        )
+        guard followedTurn != nil, heldLatest, !isReadingPanel, visiblePausedThought == nil,
+              !messageList.hasActiveReaderScroll else { return }
+        holdsLatestMessage = true
+        readingPlace = nil
+        holdLatestMessage()
     }
 
     /// Shows the newest content, once: the turn is not followed again.
@@ -1515,16 +1546,21 @@ final class ChatController: UIViewController {
         return row.trace.contains { isOpenInTranscript($0) }
     }
 
-    /// A disclosure is reading, not following output. Keep the row's top at
-    /// its old screen coordinate, even when ListView compensates the growth
-    /// of a partially visible row into the offset. Its internal headings do
-    /// not move; only the content below the tapped heading grows.
+    /// Preserve the tapped row's position when reading the transcript, but
+    /// let a disclosure at the live tail grow above the composer.
     @objc dynamic private func resizeProcess(anchoredAt id: ChatMessage.ID, change: () -> Void) {
         guard !isResizingProcess else { return }
+        let keepsFollowing = followedTurn != nil && chat?.isWorking == true
+            && !isReadingPanel && visiblePausedThought == nil && !messageList.hasActiveReaderScroll
+            && (holdsLatestMessage || distanceFromLatestMessage <= 2)
         isResizingProcess = true
-        defer { isResizingProcess = false }
-        followedTurn = nil
-        holdsLatestMessage = false
+        defer {
+            isResizingProcess = false
+            if keepsFollowing { holdLatestMessage() }
+            updateLatestMessageButton()
+        }
+        if !keepsFollowing { followedTurn = nil }
+        holdsLatestMessage = keepsFollowing
         readingPlace = nil
         needsInitialScroll = false
         messageList.cancelCurrentScrolling()
@@ -1543,7 +1579,6 @@ final class ChatController: UIViewController {
                 messageList.layoutIfNeeded()
             }
         }
-        updateLatestMessageButton()
     }
 
     private func showTranscript(_ items: [ChatMessage], animated: Bool = true) {
@@ -1703,8 +1738,8 @@ final class ChatController: UIViewController {
         // The WeChat channel offers a phone the models this device offers, so
         // it hears the change as the page does.
         Task {
-            await ChannelModelList.pushIfChanged()
-            await ChannelLanguage.pushIfChanged()
+            await WeChatModelList.pushIfChanged()
+            await ChannelLanguage.pushWeChatIfChanged()
         }
         if let id = chat?.id, let sheet = modelSheet,
            presentedViewController === sheet, !sheet.isBeingDismissed {
@@ -1724,9 +1759,10 @@ final class ChatController: UIViewController {
         }
         if messageList.contentInset.bottom != bottom + 16 {
             // a reader at the latest message, or following a turn, stays there
-            let keepsLatest = !isReadingPanel && (followedTurn != nil || distanceFromLatestMessage <= 2)
+            let keepsLatest = !isReadingPanel && visiblePausedThought == nil
+                && (holdsLatestMessage || distanceFromLatestMessage <= 2)
             messageList.contentInset.bottom = bottom + 16
-            if keepsLatest, !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating {
+            if keepsLatest, !messageList.hasActiveReaderScroll {
                 if UIView.inheritedAnimationDuration > 0 {
                     // The composer is springing to a new height: the list
                     // rides the same animation. `scrollToBottom(animated:
@@ -2587,9 +2623,10 @@ extension ChatController: ComposerView.Delegate {
 
 extension ChatController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_: UIScrollView) {
+        stopLatestMessageMotion()
         holdsLatestMessage = false
         readingPlace = nil
-        // The reader has the list: only the next turn is followed again.
+        // The reader owns the list until they return to the latest message.
         followedTurn = nil
         setComposerFaded(true)
         messageRuler.listMoved(true)
@@ -2613,11 +2650,19 @@ extension ChatController: UIScrollViewDelegate {
         resumeFollowingAtLatest()
     }
 
-    /// Back at the latest message with the run still going: the list follows
-    /// it again, as it did before the reader scrolled away.
-    private func resumeFollowingAtLatest() {
-        guard followedTurn == nil, chat?.isWorking == true, distanceFromLatestMessage <= 2 else { return }
+    /// A drag resumes only if it reached the end. The button explicitly asks
+    /// to follow, so it can take ownership before the list measures its end.
+    @discardableResult
+    @objc dynamic private func resumeFollowingAtLatest(requestedByButton: Bool = false) -> Bool {
+        guard chat?.isWorking == true, let turnMessage, !isReadingPanel,
+              visiblePausedThought == nil,
+              requestedByButton || distanceFromLatestMessage <= 2 else { return false }
         followedTurn = turnMessage
+        holdsLatestMessage = true
+        readingPlace = nil
+        if requestedByButton { messageList.cancelCurrentScrolling() }
+        holdLatestMessage()
+        return true
     }
 
     func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
@@ -2681,16 +2726,76 @@ extension ChatController: UIScrollViewDelegate {
         messageList.scrollToRow(with: anchor, at: .top, animated: false)
     }
 
-    private func holdLatestMessage() {
-        guard holdsLatestMessage, !isReadingPanel,
-              !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating,
-              distanceFromLatestMessage > 0.5 else { return }
-        if UIView.inheritedAnimationDuration > 0 {
-            // inside the sidebar's animation, which ListView leaves to the
-            // host when the offset is set directly
+    @objc dynamic private func scheduleLatestMessageHold() {
+        guard holdsLatestMessage, !latestMessageHoldScheduled, !isHoldingLatestMessage,
+              !isResizingProcess, !isReadingPanel, !messageList.hasActiveReaderScroll,
+              messageList.window != nil, distanceFromLatestMessage > 0.5 else { return }
+        latestMessageHoldScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            latestMessageHoldScheduled = false
+            holdLatestMessage()
+        }
+    }
+
+    @objc dynamic private var canHoldLatestMessage: Bool {
+        holdsLatestMessage && !isHoldingLatestMessage && !isResizingProcess
+            && !messageList.hasActiveReaderScroll && !isReadingPanel && visiblePausedThought == nil
+    }
+
+    @objc dynamic private func holdLatestMessage() {
+        guard canHoldLatestMessage, distanceFromLatestMessage > 0.5 else { return }
+        let ridesLayoutAnimation = UIView.inheritedAnimationDuration > 0
+        if !ridesLayoutAnimation, !UIAccessibility.isReduceMotionEnabled,
+           !needsInitialScroll, !isSwitchingChat, messageList.window != nil,
+           latestMessageDisplayLink != nil || (followedTurn != nil && chat?.isWorking == true)
+        {
+            guard latestMessageDisplayLink == nil else { return }
+            let target = LatestMessageFrameTarget()
+            target.controller = self
+            let link = CADisplayLink(target: target, selector: #selector(LatestMessageFrameTarget.advanceLatestMessage(_:)))
+            latestMessageDisplayLink = link
+            link.add(to: .main, forMode: .common)
+            return
+        }
+        stopLatestMessageMotion()
+        isHoldingLatestMessage = true
+        defer { isHoldingLatestMessage = false }
+        if ridesLayoutAnimation {
+            // Ride the sidebar's animation rather than starting a second one.
             messageList.contentOffset = messageList.maximumContentOffset
         } else {
             messageList.scrollToBottom(animated: false)
+        }
+    }
+
+    @objc dynamic private func stopLatestMessageMotion() {
+        latestMessageDisplayLink?.invalidate()
+        latestMessageDisplayLink = nil
+    }
+
+    @objc dynamic private func advanceLatestMessage(_ link: CADisplayLink) {
+        guard latestMessageDisplayLink === link else {
+            link.invalidate()
+            return
+        }
+        guard canHoldLatestMessage, messageList.window != nil, distanceFromLatestMessage > 0.5 else {
+            stopLatestMessageMotion()
+            return
+        }
+        // Each frame sees the newest end. Cap the lag on a large batch so
+        // the newest text doesn't spend the animation behind the composer.
+        let offset = messageList.contentOffset
+        let remaining = messageList.maximumContentOffset.y - offset.y
+        let frame = min(max(link.targetTimestamp - link.timestamp, 1.0 / 120), 1.0 / 30)
+        let eased = remaining * CGFloat(1 - exp(-frame / 0.040))
+        let step = UIAccessibility.isReduceMotionEnabled || remaining <= 1 ? remaining
+            : max(0.5, eased, remaining - 24)
+        isHoldingLatestMessage = true
+        messageList.setContentOffset(CGPoint(x: offset.x, y: offset.y + step), animated: false)
+        isHoldingLatestMessage = false
+        if distanceFromLatestMessage <= 0.5 || abs(messageList.contentOffset.y - offset.y) < 0.01 {
+            stopLatestMessageMotion()
         }
     }
 
@@ -2703,8 +2808,56 @@ extension ChatController: UIScrollViewDelegate {
         max(0, messageList.maximumContentOffset.y - messageList.contentOffset.y)
     }
 
+    @objc dynamic private var visiblePausedThought: ChatThoughtRow? {
+        guard let thought = pausedThought, thought.needsThoughtScrollToLatest,
+              thought.window != nil else { return nil }
+        var view: UIView? = thought
+        while let ancestor = view, ancestor !== messageList {
+            guard !ancestor.isHidden else { return nil }
+            view = ancestor.superview
+        }
+        guard view === messageList else { return nil }
+        let viewport = messageList.bounds.inset(by: messageList.adjustedContentInset)
+        guard viewport.width > 0, viewport.height > 0 else { return nil }
+        return thought.convert(thought.bounds, to: messageList).intersects(viewport) ? thought : nil
+    }
+
+    @objc dynamic private func thoughtScrollFollowingChanged(_ thought: ChatThoughtRow) {
+        if thought.needsThoughtScrollToLatest {
+            guard thought.isDescendant(of: messageList) else { return }
+            if pausedThought !== thought, thought.window != nil {
+                followedTurn = nil
+                holdsLatestMessage = false
+            }
+            pausedThought = thought
+        } else if pausedThought === thought {
+            pausedThought = nil
+        }
+        updateLatestMessageButton()
+    }
+
+    @objc dynamic private func revealLatestFromButton() {
+        let thought = visiblePausedThought
+        if let thought {
+            thought.resumeThoughtScrollFollowing()
+            if pausedThought === thought { pausedThought = nil }
+        }
+        if resumeFollowingAtLatest(requestedByButton: true) || thought != nil {
+            updateLatestMessageButton()
+        } else {
+            revealLatestMessage()
+        }
+    }
+
     private func updateLatestMessageButton() {
-        let alpha: CGFloat = followedTurn == nil && distanceFromLatestMessage > 2 ? 1 : 0
+        let hasPausedThought = visiblePausedThought != nil
+        if latestButtonTargetsThought != hasPausedThought {
+            latestButtonTargetsThought = hasPausedThought
+            latestMessageButton.accessibilityLabel = hasPausedThought
+                ? String(localized: "Back to Latest") : String(localized: "Scroll to latest message")
+        }
+        let showsLatest = hasPausedThought || (!holdsLatestMessage && distanceFromLatestMessage > 2)
+        let alpha: CGFloat = showsLatest ? 1 : 0
         guard latestMessageButton.alpha != alpha else { return }
         if alpha > 0 {
             latestMessageButton.isHidden = false

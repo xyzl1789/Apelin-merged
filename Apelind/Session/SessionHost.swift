@@ -43,13 +43,24 @@ final class SessionHost: @unchecked Sendable {
     /// (`Session/Channel/WeChatChannel`). It is made on first use; what it
     /// asks of a conversation goes through the dispatcher as the app's own
     /// caller, since the reader turned it on and signed in to it there.
-    lazy var channels: WeChatChannel = {
+    lazy var weChatChannel: WeChatChannel = {
         let host = self
         return WeChatChannel(folder: dataFolder.weChatChannel, home: host.home, registry: host.registry) { request, descriptors in
             let handled = await Dispatcher.handle(
                 HostRequest(request: request, descriptors: descriptors, caller: .app),
                 host: host
             )
+            return handled.0
+        }
+    }()
+    lazy var qqChannel: QQChannel = {
+        QQChannel(file: stateDirectory.appendingPathComponent("qq-channel.json"), home: home, selectModel: { [weak self] project, excludedSession, readsHistory in
+            await self?.weChatChannel.inheritedModel(projectName: project, excludingSession: excludedSession, readsHistory: readsHistory)
+        }, listModels: { [weak self] in
+            await self?.weChatChannel.models() ?? []
+        }) { [weak self] request in
+            guard let self else { return .failure(request.requestID, ApelinError(.unavailable, "Session host stopped.")) }
+            let handled = await Dispatcher.handle(HostRequest(request: request, descriptors: [], caller: .app), host: self)
             return handled.0
         }
     }()
@@ -258,7 +269,8 @@ final class SessionHost: @unchecked Sendable {
                     // answering the phone that asked for it. Cheap when no
                     // reply is being collected for that session.
                     if worker.role == .agent {
-                        await channels.relayed(sessionID: worker.key, taskID: taskID, kind: kind, payload: payload)
+                        await weChatChannel.relayed(sessionID: worker.key, taskID: taskID, kind: kind, payload: payload)
+                        await qqChannel.relayed(sessionID: worker.key, taskID: taskID, kind: kind, payload: payload)
                     }
                 case let .exit(worker):
                     if let task = worker.agentTaskID, let session = worker.key {
@@ -348,7 +360,8 @@ final class SessionHost: @unchecked Sendable {
             await install.reconcile()
             // A channel that was on when the host last stopped goes back to
             // reading WeChat; one that was signed out stays off.
-            await channels.resume()
+            await weChatChannel.resume()
+            await qqChannel.resume()
             let reconciled = Date()
             func elapsed(_ from: Date, _ to: Date) -> Int {
                 Int(to.timeIntervalSince(from) * 1000)
@@ -380,7 +393,9 @@ final class SessionHost: @unchecked Sendable {
         // processes; a WeChat channel that is on and signed in holds the host
         // up too, so the phone is answered while the app is closed. The proxy
         // counts the connected app itself.
-        let holding = await channels.isHolding
+        let weChatHolding = await weChatChannel.isHolding
+        let qqHolding = await qqChannel.isHolding
+        let holding = weChatHolding || qqHolding
         let petHolding = await petHUD.holdsHost()
         let report = await WorkReport(
             activeTasks: registry.activeCount + (holding ? 1 : 0) + (petHolding ? 1 : 0),
@@ -404,7 +419,8 @@ final class SessionHost: @unchecked Sendable {
             await workers.stopAll()
             // The channel tells WeChat it is stopping, so no message is
             // delivered to a client that is gone.
-            await channels.stop()
+            await qqChannel.stop()
+            await weChatChannel.stop()
             AgentRunCode.stopAll()
             unlink(pidFile.path)
             exit(0)

@@ -5,9 +5,10 @@ import UIKit
 /// One call inside a summary's steps: a line naming it — the tool's symbol,
 /// what the call is called, the reason the agent gave it — and, once the
 /// reader opens it, what the call was told and what it answered
-/// (`ToolCallDetail`, drawn as the trace's own page draws it). aimini's chat
-/// lists a run this way: every call on one line, its instruction and its
-/// result folded under it, one call at a time.
+/// (`ToolCallDetail`, drawn as the trace's own page draws it). The line wraps
+/// at the reading width rather than cutting a long name or reason off at the
+/// arrow. aimini's chat lists a run this way: every call on one line, its
+/// instruction and its result folded under it, one call at a time.
 final class ChatToolCallRow: UIView {
     /// The call was folded or unfolded: the row holding this has to measure
     /// itself again.
@@ -35,8 +36,12 @@ final class ChatToolCallRow: UIView {
     private var sectionViews: [SectionID: ToolCallSectionView] = [:]
     private let line = UIControl()
     private let icon = UIImageView()
+    /// The call's name and, after it in a smaller grey, the reason the agent
+    /// gave: one label, so a name or reason longer than the line wraps
+    /// instead of being cut short at the trailing edge.
     private let titleLabel = UILabel()
-    private let reasonLabel = UILabel()
+    private var showsReason = false
+    private var reasonText: String?
     private let chevron = UIImageView()
     private let body = UIStackView()
     private var showsBody = false
@@ -51,6 +56,8 @@ final class ChatToolCallRow: UIView {
         static let chevronSize: CGFloat = 11
         /// Between the symbol, the name, the reason and the arrow.
         static let spacing: CGFloat = 6
+        /// Above and below the line's text inside its touch-target height.
+        static let verticalPadding: CGFloat = 4
         /// Between the line and the sections under it.
         static let bodySpacing: CGFloat = 8
         static let sectionSpacing: CGFloat = 12
@@ -92,19 +99,9 @@ final class ChatToolCallRow: UIView {
         titleLabel.font = Style.titleFont
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = .label
-        titleLabel.numberOfLines = 1
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
-        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.numberOfLines = 0
+        titleLabel.lineBreakMode = .byWordWrapping
         line.addSubview(titleLabel)
-
-        reasonLabel.font = Style.reasonFont
-        reasonLabel.adjustsFontForContentSizeCategory = true
-        reasonLabel.textColor = .secondaryLabel
-        reasonLabel.numberOfLines = 1
-        reasonLabel.lineBreakMode = .byTruncatingTail
-        reasonLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        line.addSubview(reasonLabel)
 
         chevron.image = UIImage(
             systemName: "chevron.right",
@@ -142,12 +139,10 @@ final class ChatToolCallRow: UIView {
         }
         titleLabel.snp.makeConstraints { make in
             make.leading.equalTo(icon.snp.trailing).offset(Style.spacing)
-            make.centerY.equalToSuperview()
-        }
-        reasonLabel.snp.makeConstraints { make in
-            make.leading.equalTo(titleLabel.snp.trailing).offset(Style.spacing)
             make.trailing.equalTo(chevron.snp.leading).offset(-Style.spacing)
             make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().offset(Style.verticalPadding)
+            make.bottom.lessThanOrEqualToSuperview().offset(-Style.verticalPadding)
         }
 
         configure(step)
@@ -191,17 +186,46 @@ final class ChatToolCallRow: UIView {
     private func configure(_ step: ChatMessage, animated: Bool = false) {
         icon.image = UIImage(systemName: ToolSymbol.name(for: step.tool))
             ?? UIImage(systemName: "wrench.and.screwdriver")
-        titleLabel.text = step.text
         let reason = (step.banner?.reason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let showsReason = !reason.isEmpty && reason != step.text
-        reasonLabel.text = showsReason ? reason : nil
-        reasonLabel.isHidden = !showsReason
+        showsReason = !reason.isEmpty && reason != step.text
+        reasonText = showsReason ? reason : nil
+        applyLine()
         showsBody = ChatTraceExpansion.isExpanded(call: step.id)
         updateBody(showsBody ? Self.sections(for: step) : [])
         if animated {
             animateBody()
         }
         updateAccessibility()
+    }
+
+    /// The call's name and, after it, the reason as a grey run in the same
+    /// paragraph: one label wraps where the words run out, which two labels
+    /// side by side could not — the reason's box was cut off at the arrow.
+    private func applyLine() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineSpacing = 1
+        let text = NSMutableAttributedString(string: step.text, attributes: [
+            .font: Style.titleFont,
+            .foregroundColor: UIColor.label,
+            .paragraphStyle: paragraph,
+        ])
+        if let reasonText {
+            text.append(NSAttributedString(string: " " + reasonText, attributes: [
+                .font: Style.reasonFont,
+                .foregroundColor: UIColor.secondaryLabel,
+                .paragraphStyle: paragraph,
+            ]))
+        }
+        titleLabel.attributedText = text
+    }
+
+    /// The two fonts are scaled by hand, so a new text size rebuilds the run
+    /// rather than letting the label scale what it was given.
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory else { return }
+        applyLine()
     }
 
     /// 显示和测量共用最近几次调用的解码结果，不用大段输出作哈希键。
@@ -313,7 +337,7 @@ final class ChatToolCallRow: UIView {
     /// Folded, the row is one stop that opens the call; open, the row is a
     /// container so every section under it is read on its own.
     private func updateAccessibility() {
-        let value = reasonLabel.isHidden ? nil : reasonLabel.text
+        let value = showsReason ? reasonText : nil
         if showsBody {
             isAccessibilityElement = false
             line.isAccessibilityElement = true

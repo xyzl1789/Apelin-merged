@@ -1,6 +1,1985 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "/help — Show help in WeChat and QQ." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — عرض المساعدة في WeChat وQQ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Hilfe in WeChat und QQ anzeigen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Show help in WeChat and QQ."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Muestra la ayuda en WeChat y QQ."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Afficher l’aide dans WeChat et QQ."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Mostra la guida in WeChat e QQ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — WeChat と QQ でヘルプを表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — WeChat과 QQ에서 도움말을 표시합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Mostra a ajuda no WeChat e no QQ."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Показать справку в WeChat и QQ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — Hiển thị trợ giúp trong WeChat và QQ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — 在微信和 QQ 中查看帮助。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/help — 在微信和 QQ 中查看說明。"
+          }
+        }
+      }
+    },
+    "/sessions — list conversations\n/use <number> — switch conversations; /use new starts one\n/current — show the current conversation\n/workspace — list projects; /workspace <number> selects a project\n/model — list models; /model <number> picks one\n/effort <lo|mid|hi> — set reasoning effort\n/send <path> — send a file from the conversation’s project" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — عرض المحادثات\n/use <رقم> — الانتقال إلى محادثة؛ /use new يبدأ محادثة جديدة\n/current — المحادثة التي يوجد فيها هذا الهاتف\n/workspace — المشاريع؛ /workspace <رقم> يحدد المشروع الافتراضي\n/model — النماذج المفعّلة على هذا الجهاز؛ /model <رقم> يختار واحدًا\n/effort <lo|mid|hi> — مدى عمق التفكير\n/send <مسار> — إرسال ملف من مشروع المحادثة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — Unterhaltungen auflisten\n/use <Nummer> — zu einer wechseln; /use new startet eine\n/current — in welcher Unterhaltung dieses Telefon ist\n/workspace — die Projekte; /workspace <Nummer> legt das Standardprojekt fest\n/model — die auf diesem Gerät aktivierten Modelle; /model <Nummer> wählt eines\n/effort <lo|mid|hi> — wie stark es nachdenkt\n/send <Pfad> — eine Datei aus dem Projekt der Unterhaltung senden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — list conversations\n/use <number> — switch conversations; /use new starts one\n/current — show the current conversation\n/workspace — list projects; /workspace <number> selects a project\n/model — list models; /model <number> picks one\n/effort <lo|mid|hi> — set reasoning effort\n/send <path> — send a file from the conversation’s project"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — listar conversaciones\n/use <número> — cambiar a una; /use new inicia otra\n/current — en qué conversación está este teléfono\n/workspace — los proyectos; /workspace <número> fija el predeterminado\n/model — los modelos activados en este dispositivo; /model <número> elige uno\n/effort <lo|mid|hi> — cuánto piensa\n/send <ruta> — enviar un archivo del proyecto de la conversación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — lister les conversations\n/use <numéro> — passer à une conversation ; /use new en ouvre une\n/current — la conversation de ce téléphone\n/workspace — les projets ; /workspace <numéro> définit celui par défaut\n/model — les modèles activés sur cet appareil ; /model <numéro> en choisit un\n/effort <lo|mid|hi> — l’intensité de réflexion\n/send <chemin> — envoyer un fichier du projet de la conversation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — elencare le conversazioni\n/use <numero> — passa a una; /use new ne apre una\n/current — in quale conversazione è questo telefono\n/workspace — i progetti; /workspace <numero> imposta quello predefinito\n/model — i modelli attivi su questo dispositivo; /model <numero> ne sceglie uno\n/effort <lo|mid|hi> — quanto pensa a fondo\n/send <percorso> — inviare un file del progetto della conversazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — 会話を一覧表示\n/use <番号> — その会話に切り替え；/use new で新規作成\n/current — この電話がいる会話\n/workspace — プロジェクト一覧；/workspace <番号> で既定を設定\n/model — この端末で有効なモデル；/model <番号> で選択\n/effort <lo|mid|hi> — 思考の強さ\n/send <パス> — 会話のプロジェクト内のファイルを送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — 대화 목록 표시\n/use <번호> — 해당 대화로 전환; /use new 로 새로 만들기\n/current — 이 번호가 있는 대화\n/workspace — 프로젝트 목록; /workspace <번호> 로 기본 설정\n/model — 이 기기에서 켜 둔 모델; /model <번호> 로 선택\n/effort <lo|mid|hi> — 생각 강도\n/send <경로> — 대화 프로젝트의 파일 보내기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — listar conversas\n/use <número> — mudar para uma; /use new inicia outra\n/current — em qual conversa este telefone está\n/workspace — os projetos; /workspace <número> define o padrão\n/model — os modelos ativados neste aparelho; /model <número> escolhe um\n/effort <lo|mid|hi> — o quanto ele pensa\n/send <caminho> — enviar um arquivo do projeto da conversa"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — показать список бесед\n/use <номер> — перейти к беседе; /use new — начать новую\n/current — в какой беседе этот телефон\n/workspace — проекты; /workspace <номер> задаёт проект по умолчанию\n/model — модели, включённые на этом устройстве; /model <номер> — выбрать\n/effort <lo|mid|hi> — насколько глубоко думать\n/send <путь> — отправить файл из проекта беседы"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — liệt kê cuộc trò chuyện\n/use <số> — chuyển sang một cuộc; /use new mở cuộc mới\n/current — điện thoại này đang ở cuộc nào\n/workspace — các dự án; /workspace <số> đặt dự án mặc định\n/model — các mô hình đã bật trên máy này; /model <số> để chọn\n/effort <lo|mid|hi> — mức suy nghĩ\n/send <đường dẫn> — gửi tệp từ dự án của cuộc trò chuyện"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — 列出会话\n/use <序号> — 切换到某个会话；/use new 新建一个\n/current — 当前这个号码在哪个会话\n/workspace — 列出项目；/workspace <序号> 设定默认项目\n/model — 列出本机已启用的模型；/model <序号> 选择\n/effort <lo|mid|hi> — 思考强度\n/send <路径> — 发送会话项目中的文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/sessions — 列出對話\n/use <編號> — 切換到某個對話；/use new 新建一個\n/current — 目前這個號碼在哪個對話\n/workspace — 列出專案；/workspace <編號> 設定預設專案\n/model — 列出本機已啟用的模型；/model <編號> 選擇\n/effort <lo|mid|hi> — 思考強度\n/send <路徑> — 傳送對話專案中的檔案"
+          }
+        }
+      }
+    },
+    "Allow lets unpaired users who can message the connected QQ bot start their own temporary chats. Do Not Allow restricts chat to the paired account. Scheduled task notifications are sent only to the paired account. To pair for notifications, choose Do Not Allow, then Pair QQ Account." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتيح خيار «سماح» لمن يمكنه مراسلة بوت QQ المتصل بدء محادثة مؤقتة دون إقران. أما خيار «عدم السماح» فيقصر المحادثة على الحساب المقترن. تُرسل إشعارات المهام المجدولة إلى الحساب المقترن فقط. لتلقي الإشعارات، اختر «عدم السماح» ثم أقرن حساب QQ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit „Zulassen“ können nicht gekoppelte Nutzer, die dem verbundenen QQ-Bot schreiben können, eigene temporäre Chats starten. Andernfalls kann nur das gekoppelte Konto chatten. Benachrichtigungen zu geplanten Aufgaben gehen nur an das gekoppelte Konto. Wähle dafür „Nicht zulassen“ und kopple dann dein QQ-Konto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow lets unpaired users who can message the connected QQ bot start their own temporary chats. Do Not Allow restricts chat to the paired account. Scheduled task notifications are sent only to the paired account. To pair for notifications, choose Do Not Allow, then Pair QQ Account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Permitir» deja que quienes puedan escribir al bot de QQ conectado inicien sus propios chats temporales sin vincular su cuenta. «No permitir» limita el chat a la cuenta vinculada. Las notificaciones de tareas programadas solo se envían a la cuenta vinculada. Para recibirlas, elige «No permitir» y vincula tu cuenta de QQ."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Autoriser » permet aux personnes non associées qui peuvent écrire au bot QQ connecté de démarrer leur propre conversation temporaire. « Ne pas autoriser » réserve la conversation au compte associé. Les notifications des tâches planifiées sont envoyées uniquement au compte associé. Pour les recevoir, choisissez « Ne pas autoriser », puis associez votre compte QQ."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Consenti» permette a chi può scrivere al bot QQ connesso di avviare una propria chat temporanea senza abbinamento. «Non consentire» riserva la chat all’account abbinato. Le notifiche delle attività pianificate vengono inviate solo all’account abbinato. Per riceverle, scegli «Non consentire» e abbina il tuo account QQ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「許可」を選ぶと、接続済みの QQ ボットにメッセージを送れる人は、ペアリングなしで自分専用の一時チャットを開始できます。「許可しない」を選ぶと、ペアリング済みのアカウントだけがチャットできます。スケジュール済みタスクの通知はペアリング済みのアカウントにのみ送信されます。通知を受け取るには「許可しない」を選び、QQ アカウントをペアリングしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘허용’을 선택하면 연결된 QQ 봇에 메시지를 보낼 수 있는 미페어링 사용자도 자신의 임시 채팅을 시작할 수 있습니다. ‘허용 안 함’을 선택하면 페어링된 계정만 채팅할 수 있습니다. 예약 작업 알림은 페어링된 계정에만 전송됩니다. 알림을 받으려면 ‘허용 안 함’을 선택한 다음 QQ 계정을 페어링하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A opção “Permitir” deixa quem pode enviar mensagens ao bot do QQ conectado iniciar sua própria conversa temporária sem pareamento. “Não permitir” restringe a conversa à conta pareada. As notificações de tarefas agendadas são enviadas somente à conta pareada. Para recebê-las, escolha “Não permitir” e pareie sua conta do QQ."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вариант «Разрешить» позволяет тем, кто может написать подключённому боту QQ, начать свой временный чат без привязки. Если не разрешать, общаться сможет только привязанный аккаунт. Уведомления о запланированных задачах отправляются только на привязанный аккаунт. Чтобы получать их, выберите «Не разрешать» и привяжите аккаунт QQ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn “Cho phép” để người có thể nhắn tin cho bot QQ đã kết nối mở cuộc trò chuyện tạm thời của riêng mình mà không cần ghép nối. Nếu không cho phép, chỉ tài khoản đã ghép nối mới có thể trò chuyện. Thông báo tác vụ theo lịch chỉ được gửi tới tài khoản đã ghép nối. Để nhận thông báo, hãy chọn “Không cho phép”, rồi ghép nối tài khoản QQ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择「允许」后，能给已连接的 QQ 机器人发消息的人无需配对，即可开启自己的临时会话；选择「不允许」后，只有已配对的账号可以聊天。定时任务推送只发送给已配对的 QQ 账号。要接收推送，请先选「不允许」，再点「配对 QQ 账号」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇「允許」後，能傳訊息給已連線的 QQ 機器人的人無須配對，即可開啟自己的臨時對話；選擇「不允許」後，只有已配對的帳號可以聊天。排程任務推播只會傳送給已配對的 QQ 帳號。若要接收推播，請先選「不允許」，再點「配對 QQ 帳號」。"
+          }
+        }
+      }
+    },
+    "Automatic Compaction" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الضغط التلقائي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische Komprimierung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compactación automática"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compression automatique"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compattazione automatica"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動圧縮"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 압축"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compactação automática"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автосжатие"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tự động nén"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动压缩"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動壓縮"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic Compaction"
+          }
+        }
+      }
+    },
+    "Back to Latest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الانتقال إلى الأحدث"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum neuesten Eintrag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Latest"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver al final"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenir à la fin"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Torna in fondo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新ログへ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최신 로그로"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voltar ao final"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "К последней строке"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Về cuối nhật ký"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到最新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到最新"
+          }
+        }
+      }
+    },
+    "ClawBot" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClawBot"
+          }
+        }
+      }
+    },
+    "Compression Retention Ratio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نسبة الاحتفاظ بعد الضغط"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteil des beibehaltenen Verlaufs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporción de historial conservado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proportion de conversation conservée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Percentuale di conversazione conservata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圧縮後の保持割合"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "압축 후 보존 비율"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporção da conversa mantida"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доля сохраняемой переписки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tỷ lệ giữ lại khi nén"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩保留比例"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮保留比例"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compression Retention Ratio"
+          }
+        }
+      }
+    },
+    "Compression Trigger Threshold" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حد بدء الضغط"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schwellenwert für die Komprimierung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbral de compactación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuil de déclenchement de la compression"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soglia di compattazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圧縮の開始しきい値"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "압축 시작 임계값"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite para iniciar a compactação"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Порог срабатывания сжатия"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngưỡng kích hoạt nén"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩触发阈值"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮觸發閾值"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compression Trigger Threshold"
+          }
+        }
+      }
+    },
+    "Connect with AppID and AppSecret" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاتصال باستخدام AppID وAppSecret"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit AppID und AppSecret verbinden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect with AppID and AppSecret"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar con AppID y AppSecret"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter avec AppID et AppSecret"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connetti con AppID e AppSecret"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AppID と AppSecret で接続"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AppID와 AppSecret으로 연결"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar com AppID e AppSecret"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключиться с AppID и AppSecret"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối bằng AppID và AppSecret"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 AppID 和 AppSecret 连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 AppID 和 AppSecret 連線"
+          }
+        }
+      }
+    },
+    "Context Management" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إدارة السياق"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontextverwaltung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestión del contexto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestion du contexte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestione del contesto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキスト管理"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 관리"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerenciamento de contexto"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Управление контекстом"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quản lý ngữ cảnh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文管理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文管理"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context Management"
+          }
+        }
+      }
+    },
+    "Context compaction starts when usage reaches this percentage, adjustable from 0 to 100%." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يبدأ ضغط السياق عند بلوغ هذه النسبة من الاستخدام، ويمكن ضبطها من 0 إلى 100%."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Komprimierung beginnt, sobald die Kontextauslastung diesen Anteil erreicht. Einstellbar von 0 bis 100 %."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compactación se inicia cuando el uso del contexto alcanza este porcentaje. Se puede ajustar entre el 0 y el 100 %."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compression commence lorsque l’utilisation du contexte atteint ce pourcentage, réglable de 0 à 100 %."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compattazione inizia quando l’utilizzo del contesto raggiunge questa percentuale, regolabile da 0 a 100%."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキストの使用率がこの割合に達すると圧縮が始まります。0〜100%の範囲で調整できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 사용량이 이 비율에 도달하면 압축이 시작됩니다. 0~100%로 조절할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A compactação começa quando o uso do contexto atinge esta porcentagem, ajustável de 0 a 100%."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сжатие начинается, когда заполнение контекста достигает этой доли. Диапазон настройки — от 0 до 100%."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quá trình nén bắt đầu khi mức sử dụng ngữ cảnh đạt tỷ lệ này. Có thể điều chỉnh từ 0 đến 100%."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文占用达到该比例时开始压缩，可调整 0 到 100%。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文占用達到該比例時開始壓縮，可調整 0 到 100%。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context compaction starts when usage reaches this percentage, adjustable from 0 to 100%."
+          }
+        }
+      }
+    },
+    "Disconnected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير متصل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getrennt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnected"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecté"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnesso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切断済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 끊김"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключено"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã ngắt kết nối"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已断开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已中斷連線"
+          }
+        }
+      }
+    },
+    "Do Not Allow" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عدم السماح"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erlauben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do Not Allow"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No permitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas autoriser"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non consentire"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可しない"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용 안 함"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não permitir"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не разрешать"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không cho phép"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允许"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允許"
+          }
+        }
+      }
+    },
+    "How much recent conversation to keep verbatim after compaction. Higher values keep more, adjustable from 10% to 80%." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مقدار المحادثة الأخيرة الذي يبقى بنصه الأصلي بعد الضغط. كلما زادت النسبة، بقي نص أكثر. يمكن ضبطها من 10% إلى 80%."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteil des jüngsten Gesprächsverlaufs, der nach der Komprimierung im Wortlaut erhalten bleibt. Höhere Werte behalten mehr Text bei. Einstellbar von 10 % bis 80 %."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte de la conversación reciente que se conserva textualmente tras la compactación. Cuanto mayor sea el valor, más se conserva. Se puede ajustar entre el 10 % y el 80 %."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part de la conversation récente conservée mot pour mot après compression. Une valeur plus élevée conserve davantage de texte. Réglable de 10 % à 80 %."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte della conversazione recente conservata testualmente dopo la compattazione. Valori più alti conservano più testo. Regolabile dal 10% all’80%."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圧縮後に最近の会話を原文のまま残す割合です。値が大きいほど多く残ります。10〜80%の範囲で調整できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "압축 후 최근 대화의 원문을 얼마나 남길지 정합니다. 값이 높을수록 더 많이 보존되며 10~80%로 조절할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte da conversa recente mantida na íntegra após a compactação. Valores maiores preservam mais texto. Ajustável de 10% a 80%."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доля недавней переписки, которая остаётся в исходном виде после сжатия. Чем выше значение, тем больше сохраняется. Диапазон — от 10% до 80%."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phần hội thoại gần đây được giữ nguyên văn sau khi nén. Giá trị càng cao, nội dung giữ lại càng nhiều. Có thể điều chỉnh từ 10% đến 80%."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩后保留多少近期对话原文；数值越大，保留越多，可调整 10% 到 80%。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮後保留多少近期對話原文；數值越大，保留越多，可調整 10% 到 80%。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How much recent conversation to keep verbatim after compaction. Higher values keep more, adjustable from 10% to 80%."
+          }
+        }
+      }
+    },
+    "Pair QQ account" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إقران حساب QQ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ-Konto koppeln"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair QQ account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vincular cuenta de QQ"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Associer le compte QQ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbina account QQ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ アカウントをペアリング"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 계정 페어링"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vincular conta do QQ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Привязать аккаунт QQ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghép nối tài khoản QQ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对 QQ 账号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配對 QQ 帳號"
+          }
+        }
+      }
+    },
+    "QQ ClawBot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ClawBot"
+          }
+        }
+      }
+    },
+    "QQ OpenID" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ OpenID"
+          }
+        }
+      }
+    },
+    "QQ sign-in code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رمز تسجيل الدخول إلى QQ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ-Anmeldecode"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ sign-in code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código de inicio de sesión de QQ"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code de connexion QQ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice di accesso QQ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ ログインコード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 로그인 코드"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código de login do QQ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код входа в QQ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mã đăng nhập QQ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 登录二维码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 登入二維碼"
+          }
+        }
+      }
+    },
+    "QQ supports private text messages and replies. Confirm requests that need approval in Apelin." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يدعم QQ الرسائل النصية الخاصة والردود عليها. أكّد الطلبات التي تحتاج إلى موافقة في Apelin."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ unterstützt private Textnachrichten und Antworten. Bestätige Anfragen, die eine Freigabe benötigen, in Apelin."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ supports private text messages and replies. Confirm requests that need approval in Apelin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ admite mensajes de texto privados y respuestas. Confirma en Apelin las solicitudes que requieran aprobación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ permet les messages texte privés et les réponses. Confirmez dans Apelin les demandes qui nécessitent une approbation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ supporta messaggi di testo privati e risposte. Conferma in Apelin le richieste che necessitano di approvazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ では個別チャットでテキストの送受信ができます。承認が必要なリクエストは Apelin で確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ는 1:1 텍스트 메시지와 답장을 지원합니다. 승인이 필요한 요청은 Apelin에서 확인하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O QQ oferece mensagens de texto privadas e respostas. Confirme no Apelin as solicitações que precisam de aprovação."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ поддерживает личные текстовые сообщения и ответы. Подтверждайте запросы на одобрение в Apelin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ hỗ trợ tin nhắn văn bản riêng tư và trả lời. Xác nhận yêu cầu cần phê duyệt trong Apelin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 支持私聊文字消息和回复。需要审批的请求请在 Apelin 中确认。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 支援私聊文字訊息和回覆。需要核准的請求請在 Apelin 中確認。"
+          }
+        }
+      }
+    },
+    "QQ: These commands require a paired account. /sessions lists only that account’s QQ conversations. /send accepts project-relative files up to 3 MiB." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: تتطلب هذه الأوامر حسابًا مقترنًا. يعرض /sessions محادثات QQ لهذا الحساب فقط. يقبل /send مسارات نسبية داخل المشروع حتى 3 MiB."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Diese Befehle erfordern ein gekoppeltes Konto. /sessions zeigt nur dessen QQ-Unterhaltungen. /send akzeptiert projektbezogene Pfade und Dateien bis 3 MiB."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: These commands require a paired account. /sessions lists only that account’s QQ conversations. /send accepts project-relative files up to 3 MiB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Estos comandos requieren una cuenta vinculada. /sessions muestra solo las conversaciones de QQ de esa cuenta. /send acepta rutas relativas al proyecto y archivos de hasta 3 MiB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Ces commandes nécessitent un compte associé. /sessions ne liste que les conversations QQ de ce compte. /send accepte des chemins relatifs au projet et des fichiers de 3 Mio au maximum."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Questi comandi richiedono un account abbinato. /sessions mostra solo le conversazioni QQ di quell’account. /send accetta percorsi relativi al progetto e file fino a 3 MiB."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ：これらのコマンドにはペアリングが必要です。/sessions はそのアカウントの QQ 会話のみ表示します。/send はプロジェクト内の相対パスと 3 MiB 以下のファイルに対応します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: 이 명령을 사용하려면 계정을 페어링해야 합니다. /sessions는 해당 계정의 QQ 대화만 표시합니다. /send는 프로젝트 상대 경로와 최대 3 MiB의 파일을 지원합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Esses comandos exigem uma conta pareada. /sessions lista apenas as conversas do QQ dessa conta. /send aceita caminhos relativos ao projeto e arquivos de até 3 MiB."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Для этих команд нужен привязанный аккаунт. /sessions показывает только его беседы QQ. /send принимает относительные пути внутри проекта и файлы до 3 МиБ."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ: Các lệnh này yêu cầu tài khoản đã ghép nối. /sessions chỉ liệt kê cuộc trò chuyện QQ của tài khoản đó. /send chấp nhận đường dẫn tương đối trong dự án và tệp tối đa 3 MiB."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ：这些命令需要配对账号。/sessions 只列出该账号的 QQ 会话。/send 仅支持项目内的相对路径，文件上限为 3 MiB。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ：這些命令需要配對帳號。/sessions 只列出該帳號的 QQ 對話。/send 僅支援專案內的相對路徑，檔案上限為 3 MiB。"
+          }
+        }
+      }
+    },
+    "Send this command to your bot in a private QQ chat. If it expires, reopen this prompt for the current command." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أرسل هذا الأمر إلى البوت في محادثة QQ خاصة. إذا انتهت صلاحيته، فأعد فتح هذه النافذة للحصول على الأمر الحالي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sende diesen Befehl in einem privaten QQ-Chat an deinen Bot. Wenn er abläuft, öffne diesen Dialog erneut, um den aktuellen Befehl zu erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send this command to your bot in a private QQ chat. If it expires, reopen this prompt for the current command."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía este comando a tu bot en un chat privado de QQ. Si caduca, vuelve a abrir este aviso para obtener el comando actual."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyez cette commande à votre bot dans une conversation privée sur QQ. Si elle expire, rouvrez cette fenêtre pour obtenir la commande actuelle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia questo comando al tuo bot in una chat privata su QQ. Se scade, riapri questa finestra per ottenere il comando attuale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコマンドを QQ のプライベートチャットでボットに送信してください。有効期限が切れたら、この画面を開き直して現在のコマンドを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 개인 채팅에서 봇에 이 명령을 보내세요. 만료되면 이 창을 다시 열어 현재 명령을 확인하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envie este comando ao seu bot em uma conversa privada no QQ. Se expirar, reabra este aviso para obter o comando atual."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправьте эту команду боту в личном чате QQ. Если срок действия истёк, откройте это окно снова, чтобы получить актуальную команду."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi lệnh này cho bot qua cuộc trò chuyện riêng trên QQ. Nếu lệnh hết hạn, hãy mở lại hộp thoại này để lấy lệnh hiện tại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 QQ 私聊中将此命令发送给你的机器人。若命令已过期，请重新打开此提示获取当前命令。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在 QQ 私聊中將此命令傳送給你的機器人。若命令已過期，請重新開啟此提示取得目前的命令。"
+          }
+        }
+      }
+    },
+    "Skip Pairing" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تخطي الإقران"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopplung überspringen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip Pairing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omitir la vinculación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorer l’association"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salta abbinamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリングを省略"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페어링 건너뛰기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pular o pareamento"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пропустить привязку"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bỏ qua ghép nối"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免配对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免配對"
+          }
+        }
+      }
+    },
+    "Waiting for QQ pairing" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بانتظار إقران QQ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warten auf QQ-Kopplung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for QQ pairing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando la vinculación de QQ"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de l’association QQ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa dell’abbinamento QQ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ のペアリングを待機中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QQ 페어링 대기 중"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando a vinculação do QQ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидание привязки QQ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang chờ ghép nối QQ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 QQ 配对"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 QQ 配對"
+          }
+        }
+      }
+    },
+    "WeChat and QQ Commands" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أوامر WeChat وQQ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WeChat- und QQ-Befehle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WeChat and QQ Commands"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comandos de WeChat y QQ"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commandes WeChat et QQ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comandi WeChat e QQ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WeChat と QQ のコマンド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WeChat 및 QQ 명령어"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comandos do WeChat e QQ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Команды WeChat и QQ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lệnh WeChat và QQ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "微信与 QQ 命令说明"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "微信與 QQ 指令說明"
+          }
+        }
+      }
+    },
     "Show in Luros" : {
       "localizations" : {
         "ar" : {

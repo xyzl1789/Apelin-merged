@@ -385,6 +385,11 @@ public struct AgentModelDefaults: Codable, Sendable, Equatable, Hashable {
     /// (`apelin_conversation_create`). Absent leaves it on the model of the
     /// conversation that opened it.
     public var derivedConversation: AgentModelSelection?
+    /// Nil preserves the worker's defaults for requests from older clients.
+    /// Zero asks the app to try after each completed turn.
+    public var automaticCompressionThreshold: Double?
+    public var automaticCompressionEnabled: Bool?
+    public var compressionRetention: Double?
 
     public init(
         promptRewrite: AgentModelSelection? = nil,
@@ -393,6 +398,9 @@ public struct AgentModelDefaults: Codable, Sendable, Equatable, Hashable {
         vision: AgentModelSelection? = nil,
         imageGeneration: AgentModelSelection? = nil,
         derivedConversation: AgentModelSelection? = nil,
+        automaticCompressionThreshold: Double? = nil,
+        automaticCompressionEnabled: Bool? = nil,
+        compressionRetention: Double? = nil,
     ) {
         self.promptRewrite = promptRewrite
         self.compression = compression
@@ -400,6 +408,9 @@ public struct AgentModelDefaults: Codable, Sendable, Equatable, Hashable {
         self.vision = vision
         self.imageGeneration = imageGeneration
         self.derivedConversation = derivedConversation
+        self.automaticCompressionThreshold = automaticCompressionThreshold
+        self.automaticCompressionEnabled = automaticCompressionEnabled
+        self.compressionRetention = compressionRetention
     }
 }
 

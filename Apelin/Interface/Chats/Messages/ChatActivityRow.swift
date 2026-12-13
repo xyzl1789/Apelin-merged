@@ -15,6 +15,7 @@ final class ChatActivityRow: ListRowView {
     /// A step inside was folded or unfolded: the list has to measure the row
     /// again.
     @objc dynamic var onToggle: (() -> Void)?
+    @objc dynamic var onThoughtScrollChange: ((ChatThoughtRow) -> Void)?
     /// The reader asked for the trace's page, where a step is shown whole.
     @objc dynamic var onOpenPage: (() -> Void)?
     private let header = ThinkingStatusLabel()
@@ -63,6 +64,7 @@ final class ChatActivityRow: ListRowView {
         bannerView.isHidden = true
         addSubview(bannerView)
         expansion.onExpansionChange = { [weak self] in self?.onToggle?() }
+        expansion.onThoughtScrollChange = { [weak self] thought in self?.onThoughtScrollChange?(thought) }
         expansion.isHidden = true
         addSubview(expansion)
         let press = UILongPressGestureRecognizer(target: self, action: #selector(openPage(_:)))
@@ -168,9 +170,10 @@ final class ChatActivityRow: ListRowView {
         // 列表已经为这一行量过步骤、定下 bounds。步骤是最后一项：把剩余
         // 空间给它，而不是在显示路径上再量一遍整叠视图。
         let hasSteps = !expansion.isHidden && expansion.hasSteps
+        let bannerHeight = Self.bannerHeight(for: message, width: textWidth)
         let layout = ChatActivityLayout(
             source: sourceHeight, title: titleHeight,
-            banner: bannerView.isHidden ? 0 : ToolCallBannerView.height, steps: hasSteps ? 1 : 0,
+            banner: bannerView.isHidden ? 0 : bannerHeight, steps: hasSteps ? 1 : 0,
             top: message.activityJoinsPrevious ? 0 : insets.top, bottom: insets.bottom,
         )
         sourceLabel.font = .preferredFont(forTextStyle: .caption1)
@@ -183,7 +186,7 @@ final class ChatActivityRow: ListRowView {
             let padding = ChatMessageRow.horizontalPadding
             bannerView.frame = CGRect(
                 x: insets.left - padding, y: layout.bannerY,
-                width: textWidth + padding * 2, height: ToolCallBannerView.height,
+                width: textWidth + padding * 2, height: bannerHeight,
             )
             bannerView.groundBleed = UIEdgeInsets(
                 top: 0,
@@ -196,6 +199,14 @@ final class ChatActivityRow: ListRowView {
         expansion.frame = expansion.isHidden ? .zero : CGRect(
             x: insets.left, y: layout.stepsY, width: textWidth, height: stepsHeight,
         )
+    }
+
+    /// The activity line's height for what `message` will draw there: one
+    /// line's worth, or more where a reason wraps. `width` is the reading
+    /// width, before the banner's ground bleeds past it.
+    private static func bannerHeight(for message: ChatMessage, width: CGFloat) -> CGFloat {
+        guard let content = ChatActivityContent.line(message) else { return 0 }
+        return ToolCallBannerView.height(for: content, width: width + ChatMessageRow.horizontalPadding * 2)
     }
 
     /// Across the title's first line, drawn at its trailing end; the title
@@ -291,7 +302,7 @@ final class ChatActivityRow: ListRowView {
         return ChatActivityLayout(
             source: sourceHeight(ChatActivityContent.source(message), width: width),
             title: titleHeight(for: message, width: width),
-            banner: ChatActivityContent.line(message) == nil ? 0 : ToolCallBannerView.height,
+            banner: bannerHeight(for: message, width: width),
             steps: message.foldsProcessSteps ? 0 : ChatTraceSteps.height(for: message, width: width),
             top: message.activityJoinsPrevious ? 0 : insets.top, bottom: insets.bottom,
         ).height

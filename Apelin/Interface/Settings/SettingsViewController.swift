@@ -52,8 +52,8 @@ final class SettingsViewController: TableController {
         case templates
         /// 设置 ▸ 存储：本应用在数据目录里存了什么，以及清理。
         case storage
-        /// Settings ▸ Plugins: the WeChat ClawBot channel.
-        case weChat
+        /// Settings ▸ Plugins: both ClawBot channels.
+        case clawBot
         /// 固定上游插件管理入口。
         case lurosPlugins
         case foregroundBackground
@@ -82,7 +82,7 @@ final class SettingsViewController: TableController {
             case .apps: "apps"
             case .templates: "templates"
             case .storage: "storage"
-            case .weChat: "weChat"
+            case .clawBot: "clawBot"
             case .foregroundBackground: "foregroundBackground"
             case .petHUD: "desktopPet"
             case .git: "git"
@@ -139,7 +139,6 @@ final class SettingsViewController: TableController {
                     : String(localized: "Off")
                 case .mcpServers: Preferences.MCPServers.snapshot.servers.items.filter(\.enabled).count.formatted()
                 case .petHUD: LPLoadEnabled() ? "已开启" : "已关闭"
-                case .weChat: channelSummary
                 case .memories: memorySummary
                 case .lurosPlugins: pluginSummary
                 default: nil
@@ -152,8 +151,6 @@ final class SettingsViewController: TableController {
     }
 
     @objc private dynamic var memorySummary: String?
-    /// Whether the WeChat channel is on, as the background service has it.
-    @objc private dynamic var channelSummary: String?
     private var loader: Task<Void, Never>?
     /// 新版插件的启用数量，不读取旧插件记录或授权。
     private var pluginSummary: String? {
@@ -206,18 +203,6 @@ final class SettingsViewController: TableController {
         dataSource.beginLoad()
         updateRows()
         loadMemorySummary()
-        loadChannelSummary()
-    }
-
-    /// The channel's switch, read from the service that holds it: the page
-    /// that changes it is the one that knows, and this row follows.
-    private func loadChannelSummary() {
-        Task { [weak self] in
-            let state = try? await ApelinService.app.channelStatus()
-            guard let self, let state else { return }
-            channelSummary = state.enabled ? String(localized: "On") : String(localized: "Off")
-            updateRows()
-        }
     }
 
     private func rows(in section: Section) -> [Row] {
@@ -225,7 +210,7 @@ final class SettingsViewController: TableController {
         case .chat: [.preferences]
         case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills, .lurosPlugins]
         case .environment: [.toolchain, .sdks, .android, .apps, .templates]
-        case .other: [.storage, .git, .weChat, .foregroundBackground, .petHUD]
+        case .other: [.storage, .git, .clawBot, .foregroundBackground, .petHUD]
         case .about: [.about]
         }
         let mutations = LurosPluginUISlotManager.shared.snapshot.settingsMutations
@@ -380,8 +365,8 @@ final class SettingsViewController: TableController {
         case .lurosPlugins:
             content.text = String(localized: "Plugins")
             content.leadingGlyph(.plugins)
-        case .weChat:
-            content.text = String(localized: "WeChat ClawBot")
+        case .clawBot:
+            content.text = String(localized: "ClawBot")
             content.leadingGlyph(.channel)
         case .git:
             content.text = String(localized: "Git")
@@ -437,7 +422,7 @@ final class SettingsViewController: TableController {
         case .storage: page = StorageController()
         case .foregroundBackground: page = ForegroundBackgroundController()
         case .petHUD: page = PetHUDSettingsController()
-        case .weChat: page = ChannelController()
+        case .clawBot: page = ChannelController()
         case .lurosPlugins: page = PluginsController()
         case .git: page = GitSettingsController()
         case .about: page = AboutController()
@@ -470,27 +455,26 @@ final class SettingsViewController: TableController {
     }
 }
 
-/// Settings ▸ Preferences: what the chat itself does before a word is typed —
-/// where a launch lands, what the return key sends, and when a conversation
-/// that has grown long compacts itself.
-///
-/// Each answer is a page of its own, pushed as every other setting here is
-/// (owner, 2026-11-08): a sheet that closed on every tap hid both what was
-/// chosen and what was left to choose.
+/// Settings ▸ Preferences: app and chat choices, with inline context controls.
 final class ChatPreferencesController: TableController {
-    private enum Section: Hashable { case chat }
+    private enum Section: Hashable { case chat, context, retention }
 
     private enum Row: Hashable {
         case appearance
         case launch
         case returnKey
-        case compression
+        case automaticCompression
+        case compressionThreshold
+        case thresholdSlider
+        case compressionRetention
+        case retentionSlider
         case background
     }
 
     private struct RowContent: Equatable {
         let row: Row
-        let detail: String
+        var detail = ""
+        var enabled = true
     }
 
     private lazy var dataSource = TableDataSource<Section, Row, RowContent>(
@@ -514,6 +498,18 @@ final class ChatPreferencesController: TableController {
         title = String(localized: "Preferences")
         navigationItem.backButtonDisplayMode = .minimal
 
+        dataSource.headerTitle = { section in
+            section == .context ? String(localized: "Context Management") : nil
+        }
+        dataSource.footerTitle = { section in
+            switch section {
+            case .chat: nil
+            case .context:
+                String(localized: "Context compaction starts when usage reaches this percentage, adjustable from 0 to 100%.")
+            case .retention:
+                String(localized: "How much recent conversation to keep verbatim after compaction. Higher values keep more, adjustable from 10% to 80%.")
+            }
+        }
         updateRows()
     }
 
@@ -523,6 +519,7 @@ final class ChatPreferencesController: TableController {
     }
 
     private func updateRows() {
+        let enabled = Preferences.automaticCompression
         dataSource.update([(.chat, [
             RowContent(row: .appearance, detail: Preferences.appearance.title),
             RowContent(row: .launch, detail: Preferences.launch.title),
@@ -532,12 +529,58 @@ final class ChatPreferencesController: TableController {
                     ? String(localized: "New Line")
                     : String(localized: "Send"),
             ),
-            RowContent(row: .compression, detail: Preferences.percentText(Preferences.compressionThreshold)),
             RowContent(row: .background, detail: Self.backgroundSummary),
-        ])], reconfigure: true)
+        ]),
+            (.context, [
+                RowContent(row: .automaticCompression, enabled: enabled),
+                RowContent(row: .compressionThreshold, detail: Preferences.percentText(Preferences.compressionThreshold)),
+                RowContent(row: .thresholdSlider, enabled: enabled),
+            ]),
+            (.retention, [
+                RowContent(row: .compressionRetention, detail: Preferences.percentText(Preferences.compressionRetention)),
+                RowContent(row: .retentionSlider),
+            ]),
+        ], animatingDifferences: false)
     }
 
     private func cell(in tableView: UITableView, content value: RowContent) -> UITableViewCell {
+        switch value.row {
+        case .automaticCompression:
+            let cell = UITableViewCell()
+            let title = String(localized: "Automatic Compaction")
+            var content = cell.defaultContentConfiguration()
+            content.text = title
+            content.leadingGlyph(.compression)
+            cell.contentConfiguration = content
+            cell.selectionStyle = .none
+            let toggle = UISwitch()
+            toggle.isOn = value.enabled
+            toggle.accessibilityLabel = title
+            toggle.addAction(UIAction { [weak self, weak toggle] _ in
+                guard let toggle else { return }
+                Preferences.automaticCompression = toggle.isOn
+                self?.updateRows()
+            }, for: .valueChanged)
+            cell.accessoryView = toggle
+            return cell
+        case .thresholdSlider, .retentionSlider:
+            let threshold = value.row == .thresholdSlider
+            let cell = tableView.dequeueReusableCell(withIdentifier: "compression-slider") as? CompressionSliderCell
+                ?? CompressionSliderCell(style: .default, reuseIdentifier: "compression-slider")
+            cell.configure(
+                title: threshold ? String(localized: "Compression Trigger Threshold") : String(localized: "Compression Retention Ratio"),
+                range: threshold ? Preferences.compressionThresholdRange : Preferences.compressionRetentionRange,
+                fraction: threshold ? Preferences.compressionThreshold : Preferences.compressionRetention,
+                enabled: value.enabled,
+            ) { [weak self] fraction in
+                if threshold { Preferences.compressionThreshold = fraction }
+                else { Preferences.compressionRetention = fraction }
+                self?.updateRows()
+            }
+            return cell
+        default:
+            break
+        }
         let cell = tableView.dequeueReusableCell(withIdentifier: "chat-preference")
             ?? UITableViewCell(style: .value1, reuseIdentifier: "chat-preference")
         var content = UIListContentConfiguration.valueCell()
@@ -552,16 +595,19 @@ final class ChatPreferencesController: TableController {
         case .returnKey:
             content.text = String(localized: "Return Key")
             content.leadingGlyph(.returnKey)
-        case .compression:
-            content.text = String(localized: "Compression Threshold")
+        case .compressionThreshold, .compressionRetention:
+            content.text = value.row == .compressionThreshold ? String(localized: "Compression Trigger Threshold") : String(localized: "Compression Retention Ratio")
             content.leadingGlyph(.compression)
+        case .automaticCompression, .thresholdSlider, .retentionSlider:
+            break
         case .background:
             content.text = String(localized: "Theme")
             content.leadingGlyph(.theme)
         }
         cell.contentConfiguration = content
-        cell.accessoryType = .disclosureIndicator
-        cell.selectionStyle = .default
+        let labelOnly = value.row == .compressionThreshold || value.row == .compressionRetention
+        cell.accessoryType = labelOnly ? .none : .disclosureIndicator
+        cell.selectionStyle = labelOnly ? .none : .default
         return cell
     }
 
@@ -599,16 +645,8 @@ final class ChatPreferencesController: TableController {
                     selected: ComposerBehavior.useConfirmationOnSend ? 1 : 0,
                 ) { index in ComposerBehavior.useConfirmationOnSend = index == 1 },
             )
-        case .compression:
-            let choices = Preferences.compressionChoices
-            let current = Preferences.compressionThreshold
-            push(
-                SettingChoiceController(
-                    title: String(localized: "Compression Threshold"),
-                    options: choices.map { Preferences.percentText($0) },
-                    selected: choices.firstIndex { abs($0 - current) < 0.001 } ?? choices.count - 1,
-                ) { index in Preferences.compressionThreshold = choices[index] },
-            )
+        case .automaticCompression, .compressionThreshold, .thresholdSlider, .compressionRetention, .retentionSlider:
+            break
         case .background:
             push(ChatBackgroundController())
         }
@@ -693,5 +731,59 @@ final class SettingChoiceController: TableController {
         selected = row.index
         choose(row.index)
         updateRows()
+    }
+}
+
+private final class CompressionSliderCell: UITableViewCell {
+    private let slider = CompressionSlider()
+    private var onChange: ((Double) -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(slider)
+        let margins = contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            slider.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+            slider.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+            slider.topAnchor.constraint(equalTo: margins.topAnchor),
+            slider.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+        ])
+        slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    func configure(title: String, range: ClosedRange<Double>, fraction: Double, enabled: Bool,
+                   onChange: @escaping (Double) -> Void) {
+        self.onChange = onChange
+        slider.minimumValue = Float(range.lowerBound * 20)
+        slider.maximumValue = Float(range.upperBound * 20)
+        slider.value = Float(fraction * 20)
+        slider.isEnabled = enabled
+        slider.accessibilityLabel = title
+        slider.accessibilityValue = Preferences.percentText(fraction)
+    }
+
+    @objc dynamic private func sliderChanged() {
+        slider.value = slider.value.rounded()
+        let fraction = Double(slider.value) / 20
+        slider.accessibilityValue = Preferences.percentText(fraction)
+        onChange?(fraction)
+    }
+}
+
+private final class CompressionSlider: UISlider {
+    override func accessibilityIncrement() { adjust(by: 1) }
+    override func accessibilityDecrement() { adjust(by: -1) }
+
+    @objc(apelin_adjustCompressionSliderBy:) dynamic private func adjust(by step: Float) {
+        guard isEnabled else { return }
+        value = min(max(value + step, minimumValue), maximumValue)
+        sendActions(for: .valueChanged)
     }
 }
