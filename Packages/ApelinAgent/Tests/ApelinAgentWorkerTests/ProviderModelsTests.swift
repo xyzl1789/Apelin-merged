@@ -144,6 +144,8 @@ struct ProviderModelsTests {
             models: ["gpt-6-sol", "made-up-model"],
         )
         #expect(facts.reasoningEfforts["gpt-6-sol"]?.isEmpty == false)
+        #expect(facts.serviceTiers["gpt-6-sol"] == [.priority])
+        #expect(facts.serviceTiers["made-up-model"] == nil)
         #expect(facts.capabilities["gpt-6-sol"] != nil)
         #expect(facts.capabilities["made-up-model"] == nil)
         #expect(ProviderModels.capabilities(.openAICodex, credentials: subscription, models: ["gpt-6-sol"])

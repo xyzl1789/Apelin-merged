@@ -29,9 +29,10 @@ enum ProviderModels {
             : providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
     }
 
-    static func list(_ provider: AgentProvider, credentials: OAuthCredentials) -> [String] {
+    static func list(_ provider: AgentProvider, credentials: OAuthCredentials, storeID: String? = nil) -> [String] {
         let catalog = catalogKey(provider, credentials: credentials)
-        var models = catalog.map { ModelsCatalog.models(for: $0).map(\.id) } ?? []
+        let cached = storeID.flatMap { ProviderModelCache.shared.models(for: $0) }
+        var models = cached?.map(\.id) ?? catalog.map { ModelsCatalog.models(for: $0).map(\.id) } ?? []
         if case let .string(model)? = credentials.extras[AgentSignInField.defaultModel.rawValue], !model.isEmpty {
             models.removeAll { $0 == model }
             models.insert(model, at: 0)
@@ -39,19 +40,11 @@ enum ProviderModels {
         return models
     }
 
-    /// What the catalogs say about an account's models, both answers at once:
-    /// the reasoning levels each model takes and what it was read as.
-    ///
-    /// An account list asks for both for every signed-in account, so they are
-    /// found together: kwwk's rows for the account's key first, then one
-    /// batched lookup over the catalogs Apelin reads for whatever those rows
-    /// did not name — `cn:deepseek-v4.1-flash` reasons, and at the levels
-    /// DeepSeek's entry gives it. One read of the two tables and one check of
-    /// models.dev's file serve the whole account, where a lookup per model and
-    /// per answer used to sit behind each of them.
+    /// 同一批次汇总账号的模型能力、推理档位和服务档位。
     struct CatalogFacts: Sendable {
         var reasoningEfforts: [String: [AgentReasoningEffort]]
         var capabilities: [String: AgentModelCapabilities]
+        var serviceTiers: [String: [AgentServiceTier]]
     }
 
     /// A model the live WorkBuddy config named keeps its own levels; one it did
@@ -85,9 +78,23 @@ enum ProviderModels {
             capabilities[id] = entry.capabilities
         }
         // 在线配置同时供选择器与会话使用，空档位也是明确的“不支持”。
+        var tiers = serviceTiers(provider, credentials: credentials)
+        let liveModels = storeID.flatMap { ProviderModelCache.shared.models(for: $0) } ?? []
+        let requested = Set(models)
+        for live in liveModels where requested.contains(live.id) {
+            capabilities[live.id] = live.capabilities(catalogProvider: catalog)
+            if !live.reasoning || !live.reasoningEfforts.isEmpty { efforts[live.id] = live.reasoningEfforts }
+            if live.serviceTiers != nil { tiers[live.id] = live.resolvedServiceTiers }
+        }
+        for id in requested where capabilities[id] == nil {
+            guard let family = ModelFamilyFallback.resolve(for: id, storeID: storeID, catalogKey: catalog) else { continue }
+            capabilities[id] = family.capabilities
+            if !family.reasoningEfforts.isEmpty { efforts[id] = family.reasoningEfforts }
+            if family.serviceTiers != nil { tiers[id] = family.resolvedServiceTiers }
+        }
         if let site = WorkBuddySite.site(id: provider.storeID),
            let live = WorkBuddyModelCache.shared.models(site: site, credentials: credentials, storeID: storeID) {
-            for model in live where models.contains(model.id) {
+            for model in live where requested.contains(model.id) {
                 efforts[model.id] = supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) }
                 var facts = capabilities[model.id] ?? AgentModelCapabilities()
                 facts.reasoning = model.reasoning
@@ -101,7 +108,7 @@ enum ProviderModels {
         // the bundled rows and the batched lookup, never a credential.
         Logger(subsystem: "wiki.qaq.apelin", category: "ModelCatalog")
             .notice("named \(capabilities.count, privacy: .public) of \(models.count, privacy: .public) \(provider.storeID, privacy: .public) models, key \(catalog ?? "-", privacy: .public), \(Int((DispatchTime.now().uptimeNanoseconds &- started) / 1_000_000), privacy: .public) ms")
-        return CatalogFacts(reasoningEfforts: levels, capabilities: capabilities)
+        return CatalogFacts(reasoningEfforts: levels, capabilities: capabilities, serviceTiers: tiers)
     }
 
     /// The reasoning levels each model takes, keyed by its id.
@@ -161,34 +168,52 @@ enum ProviderModels {
         return limits
     }
 
+    static func fetchOAuthModels(
+        _ provider: AgentProvider, storeID: String, credentials: OAuthCredentials,
+    ) async throws -> [ProviderCachedModel]? {
+        let models: [Model]
+        switch provider.kind {
+        case .openAICodex:
+            return try await ProviderLiveDiscovery.fetchCodexModels(credentials: credentials)
+        case .githubCopilot:
+            return try await ProviderLiveDiscovery.fetchCopilotModels(credentials: credentials)
+        case .anthropicOAuth:
+            return try await ProviderLiveDiscovery.fetchAnthropicOAuthModels(credentials: credentials)
+        case .xai:
+            return try await ProviderLiveDiscovery.fetchXAIModels(credentials: credentials)
+        case .kimiCoding, .kimiCodingGlobal:
+            guard let site = KimiSite.site(id: provider.storeID) else { return nil }
+            return await ProviderLiveDiscovery.fetchKimiModels(site: site, credentials: credentials)
+        case .zai, .zaiCodingCN:
+            return await ProviderLiveDiscovery.fetchZAIModels(storeID: provider.storeID, credentials: credentials)
+        case .cursor:
+            models = try await CursorModelCatalog.fetchUsableModels(apiKey: credentials.access)
+        case .devin:
+            models = try await DevinModels.fetch(apiKey: credentials.access)
+        case .kiro:
+            models = try await KiroModels.fetch(credentials: credentials)
+        case .qoder, .qoderCN:
+            models = try await QoderModels.fetch(site: QoderSite.of(provider.storeID), credentials: credentials)
+        case .trae, .traeIntl:
+            guard let site = TraeSite.site(id: provider.storeID) else { return nil }
+            models = try await TraeModels.fetch(site: site, credentials: credentials)
+        case .raccoon:
+            models = try await RaccoonModels.fetch(credentials: credentials)
+        case .workBuddy, .workBuddyAI:
+            guard let site = WorkBuddySite.site(id: provider.storeID),
+                  let live = await WorkBuddyModelCache.shared.load(site: site, credentials: credentials, storeID: storeID, force: true)
+            else { return nil }
+            models = live
+        default:
+            return nil
+        }
+        return models.map { ProviderCachedModel(from: $0, includeWireAPI: false) }
+    }
+
     static func fetch(_ provider: AgentProvider, credentials: OAuthCredentials, storeID: String? = nil) async throws -> [String] {
-        // Trae's roster and Raccoon's catalogue are the account's own, read
-        // from its gate; kwwk's bundled rows are a seed for when the gate
-        // does not answer. The token goes as it is stored; a session renews
-        // its own.
-        if let site = TraeSite.site(id: provider.storeID) {
-            let live = try? await TraeModels.fetch(site: site, credentials: credentials)
-            return live?.map(\.id) ?? list(provider, credentials: credentials)
-        }
-        if provider == .raccoon {
-            let live = try? await RaccoonModels.fetch(credentials: credentials)
-            return live?.map(\.id) ?? list(provider, credentials: credentials)
-        }
-        // WorkBuddy's plans answer their own model list, which is the one its
-        // picker shows: the bundled rows are magpie's written-in picks and
-        // miss the models the account's config adds. Both builds sign in in
-        // the browser, so this sits before the key check below. A config
-        // that cannot be read leaves the bundled rows in place rather than
-        // emptying the picker.
-        if let site = WorkBuddySite.site(id: provider.storeID) {
-            if let live = await WorkBuddyModelCache.shared.load(site: site, credentials: credentials, storeID: storeID, force: true) {
-                return live.map(\.id)
-            }
-            return list(provider, credentials: credentials)
-        }
         guard usesAPIKey(provider, credentials: credentials),
               let request = modelRequest(provider, credentials: credentials)
-        else { return list(provider, credentials: credentials) }
+        else { return list(provider, credentials: credentials, storeID: storeID) }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let response = response as? HTTPURLResponse, response.statusCode == 200,
