@@ -40,18 +40,19 @@ struct RuntimeBrandTests {
         return try (data, #require(mark), cd, cd + Int(data.number(cd + 16, as: UInt32.self, big: true)), signed.firstContent)
     }
 
-    private func brand(_ data: Data, mark: Int, directory: Int, hashes: Int) -> Data {
+    private func brand(_ data: Data, mark: Int, directory: Int, hashes: Int, flags: UInt32 = 2) -> Data {
         var result = data
         // A synthetic jbrand with the required XOR checksum; no device ID.
         result.put(UInt64(0x0102_0304_0506_0700), at: mark)
-        result.put(UInt32(2).bigEndian, at: directory + 12)
+        result.put(flags.bigEndian, at: directory + 12)
         result.replaceSubrange(hashes ..< hashes + 32, with: Data(SHA256.hash(data: result.prefix(4096))))
         return result
     }
 
-    @Test func `restores only the runtime metadata`() throws {
+    @Test(arguments: [UInt32(0), UInt32(2)])
+    func `restores only the runtime metadata`(flags: UInt32) throws {
         let fixture = try sample()
-        let branded = brand(fixture.data, mark: fixture.mark, directory: fixture.directory, hashes: fixture.hashes)
+        let branded = brand(fixture.data, mark: fixture.mark, directory: fixture.directory, hashes: fixture.hashes, flags: flags)
         #expect(try removingRuntimeBrand(from: branded) == fixture.data)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
@@ -60,10 +61,21 @@ struct RuntimeBrandTests {
         #expect(try Data(contentsOf: file) == branded, "verification does not write the installed tool")
     }
 
-    @Test(arguments: ["code", "signature", "mark", "dependency", "entitlements", "signature index"])
-    func `rejects changes outside the runtime metadata`(change: String) throws {
+    @Test(arguments: [UInt32(1), UInt32(3), UInt32(0x10000), UInt32.max])
+    func `拒绝非预期的运行签名标志`(flags: UInt32) throws {
         let fixture = try sample()
-        var changed = brand(fixture.data, mark: fixture.mark, directory: fixture.directory, hashes: fixture.hashes)
+        let changed = brand(fixture.data, mark: fixture.mark, directory: fixture.directory, hashes: fixture.hashes, flags: flags)
+        #expect(throws: (any Error).self) { _ = try removingRuntimeBrand(from: changed) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try changed.write(to: file)
+        #expect(try !matchesToolchainDigest(file, expected: sha256(fixture.data)))
+    }
+
+    @Test(arguments: [UInt32(0), UInt32(2)], ["code", "signature", "mark", "dependency", "entitlements", "signature index"])
+    func `rejects changes outside the runtime metadata`(flags: UInt32, change: String) throws {
+        let fixture = try sample()
+        var changed = brand(fixture.data, mark: fixture.mark, directory: fixture.directory, hashes: fixture.hashes, flags: flags)
         switch change {
         case "code":
             changed[fixture.code] ^= 1

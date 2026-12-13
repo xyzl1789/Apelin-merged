@@ -118,7 +118,9 @@ func removingRuntimeBrand(from data: Data) throws -> Data {
         throw ToolchainFailure("No valid runtime brand")
     }
     let seal = try SealedPages(image)
-    guard try data.number(seal.directory + 12, as: UInt32.self, big: true) == 2 else {
+    let flags = try data.number(seal.directory + 12, as: UInt32.self, big: true)
+    // RootHide 可能保留原标志 0；是否设置 CS_ADHOC 不改变还原后的整文件摘要要求。
+    guard flags == 0 || flags == 2 else {
         throw ToolchainFailure("不支持的运行代码目录")
     }
     let firstHash = seal.hashes
