@@ -568,6 +568,19 @@ final class PluginJSContext: @unchecked Sendable {
         agentHostPetBubble = event
     }
 
+    /// JS 可直接返回展示文本，也可以自行发送气泡。相同的一次展示沿用 JS 指定的时长和事件 ID。
+    func acceptPetResult(_ text: String, binding: PluginAgentHostBinding, previousID: UUID?, deadline: TimeInterval) throws {
+        try queue.sync {
+            guard !disposed, state == .running, agentHostIdentity.matches(binding),
+                  ProcessInfo.processInfo.systemUptime < deadline else { throw AgentPluginWire.invalid }
+            if let event = agentHostPetBubble, event.id != previousID, event.text == text,
+               event.binding.instanceID == binding.instanceID { return }
+            guard !text.isEmpty, text.utf16.count <= 160,
+                  !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else { throw AgentPluginWire.invalid }
+            recordPetBubbleOnQueue(PluginPetBubble(pluginID: pluginID, text: text, duration: 4))
+        }
+    }
+
     func agentHostCatalog(binding: PluginAgentHostBinding) throws -> PluginAgentHostCatalogEntry {
         try queue.sync {
             guard !disposed, state == .running, agentHostIdentity.matches(binding) else { throw AgentPluginWire.invalid }

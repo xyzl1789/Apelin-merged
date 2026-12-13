@@ -172,6 +172,9 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
     NSString *_actionFeedback;
     NSString *_inflightEpoch, *_inflightGeneration;
     APDaemonPeerSnapshot _actionDaemonSource;
+    // 插件的领取回执释放点击队列。剩下的记录只能确认结果，不能再派发动作。
+    APPetHUDClick _pluginReceipt;
+    double _pluginReceiptDeadline;
 }
 - (BOOL)acceptData:(NSData *)data peerSnapshot:(const APProcessSnapshot *)peer {
     if (!peer || peer->pid <= 1 || !peer->startedAtSeconds) return NO;
@@ -239,6 +242,12 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
         if (_hasDaemonSource && (!daemon || (!sameSource && !APDaemonPeerHasExited(&_daemonSource)))) return NO;
         if (_hasSource && !sameSource && !APProcessSnapshotHasExited(&_source)) return NO;
         if (sameSource && (![_epoch isEqualToString:root[@"epoch"]] || [root[@"sequence"] doubleValue] <= _sequence)) return NO;
+        // 同一后台换 epoch 已在上面拒绝。换源、换代、断线或隐藏时，原结果不再有效。
+        if (!sameSource || ![_document[@"configurationGeneration"] isEqual:root[@"configurationGeneration"]] ||
+            ![root[@"connected"] boolValue] || [root[@"suppressed"] boolValue]) {
+            _pluginReceiptDeadline = 0;
+            if (_hasInflight) [self invalidateQueuedAction];
+        }
         if (daemon) { _daemonSource = *daemon; _hasDaemonSource = YES; _hasSource = NO; }
         else { _source = *peer; _hasSource = YES; }
         _epoch = [root[@"epoch"] copy];
@@ -291,7 +300,7 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
 }
 - (NSDictionary *)currentAction:(NSString *)actionID {
     NSDictionary *document = [self freshDocument];
-    if (!_hasDaemonSource || !document) return nil;
+    if (!_hasDaemonSource || !document || [document[@"suppressed"] boolValue]) return nil;
     double now = NSProcessInfo.processInfo.systemUptime;
     for (NSDictionary *action in document[@"actions"]) {
         if ([action[@"id"] isEqual:actionID] && [action[@"expiresAt"] doubleValue] > now) return action;
@@ -367,6 +376,7 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
         if (_hasInflight && now >= _inflightDeadline) [self invalidateQueuedAction];
         NSDictionary *action = [self currentAction:actionID];
         if (!action || _hasInflight || _clickSequence >= 9007199254740991ULL ||
+            (now < _pluginReceiptDeadline && [action[@"kind"] isEqual:@"plugin"]) ||
             _usedActions.count >= 4096 || [_usedActions containsObject:actionID]) return NO;
         NSUUID *identifier = [[NSUUID alloc] initWithUUIDString:actionID];
         if (!identifier) return NO;
@@ -401,9 +411,30 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
         NSProcessInfo.processInfo.systemUptime < _inflightDeadline;
 }
 - (BOOL)acceptActionAck:(const APPetHUDClick *)click outcome:(uint32_t)outcome daemonSnapshot:(const APDaemonPeerSnapshot *)peer {
-    if (!peer || outcome < AP_PET_ACTION_REQUESTED || outcome > AP_PET_ACTION_REJECTED) return NO;
+    if (!click || !peer || outcome < AP_PET_ACTION_REQUESTED || outcome > AP_PET_ACTION_REJECTED) return NO;
     @synchronized (self) {
+        double now = NSProcessInfo.processInfo.systemUptime;
+        if (now < _pluginReceiptDeadline && click->sequence == _pluginReceipt.sequence) {
+            // 换源或换代已在接纳镜像时撤销记录，仍须复核当前连接和不可复用的点击标识。
+            if ((outcome != AP_PET_ACTION_CONFIRMED && outcome != AP_PET_ACTION_UNCONFIRMED) ||
+                memcmp(click->identifier, _pluginReceipt.identifier, sizeof(click->identifier)) != 0 ||
+                !_hasDaemonSource || !APDaemonPeerEqual(&_daemonSource, peer) || ![self freshDocument]) return NO;
+            _pluginReceiptDeadline = 0;
+            if (click->sequence == _clickSequence) {
+                _actionFeedback = outcome == AP_PET_ACTION_CONFIRMED ? @"操作已执行" : @"操作结果尚未确认，不会自动重试";
+                _feedbackUntil = now + 4;
+            }
+            return YES;
+        }
         if (![self matchesInflight:click] || !APDaemonPeerEqual(&_actionDaemonSource, peer)) return NO;
+        if ([_inflightAction[@"kind"] isEqual:@"plugin"]) {
+            if (outcome == AP_PET_ACTION_CONFIRMED) return NO;
+            if (outcome == AP_PET_ACTION_REQUESTED) {
+                if (now < _pluginReceiptDeadline || ![self currentAction:_inflightAction[@"id"]]) return NO;
+                _pluginReceipt = *click;
+                _pluginReceiptDeadline = _inflightDeadline;
+            }
+        }
         if (outcome == AP_PET_ACTION_REQUESTED) {
             if ([_inflightAction[@"kind"] isEqual:@"passThrough"]) {
                 _actionFeedback = @"已受理穿透切换，正在等待新窗口就绪";
@@ -413,8 +444,6 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
                 return YES;
             }
             _actionFeedback = @"已领取动作，等待结果";
-            _feedbackUntil = NSProcessInfo.processInfo.systemUptime + 4;
-            if ([_inflightAction[@"kind"] isEqual:@"plugin"]) return YES;
         } else if (outcome == AP_PET_ACTION_CONFIRMED) _actionFeedback = @"操作已执行";
         else if (outcome == AP_PET_ACTION_REJECTED) _actionFeedback = @"操作已失效，请重新打开菜单";
         else _actionFeedback = @"操作结果尚未确认，不会自动重试";
@@ -439,10 +468,11 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
         NSMutableDictionary *stopActions = [NSMutableDictionary new];
         NSMutableArray *pluginActions = [NSMutableArray new];
         NSString *passThroughActionID = nil;
-        if (!_hasInflight) for (NSDictionary *action in document[@"actions"]) {
+        if (!_hasInflight && !result.suppressed) for (NSDictionary *action in document[@"actions"]) {
             if ([action[@"expiresAt"] doubleValue] <= now || [_usedActions containsObject:action[@"id"]]) continue;
             if ([action[@"kind"] isEqual:@"stop"]) stopActions[action[@"sessionID"]] = action[@"id"];
             else if ([action[@"kind"] isEqual:@"plugin"]) {
+                if (now < _pluginReceiptDeadline) continue;
                 LPHUDPluginAction *item = [LPHUDPluginAction new];
                 item.pluginID = @""; item.actionID = action[@"id"]; item.title = action[@"title"];
                 [pluginActions addObject:item];

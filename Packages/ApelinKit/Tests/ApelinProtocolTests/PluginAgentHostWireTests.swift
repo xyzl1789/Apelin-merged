@@ -3,6 +3,58 @@ import ApelinProtocol
 import Foundation
 import XCTest
 
+extension PluginAgentHostWireTests {
+    func testPetRequestIsBoundToOneClickAndOneMember() throws {
+        let key = binding
+        let source = AgentPluginBinding(pluginID: key.pluginID, version: key.version,
+            reviewDigest: key.contentDigest, instanceID: key.instanceID, source: .jsHost)
+        let action = AgentPluginPetAction(binding: source, identifier: "sys_stats", title: "系统状态")
+        let request = PetPluginRequest(action: action, now: 100)
+        let decoded = try JSONCoding.decode(PetPluginRequest.self, from: JSONCoding.encode(request))
+        let invocation = try decoded.invocation(now: 101)
+        XCTAssertEqual(invocation.kind, .petAction)
+        XCTAssertEqual(invocation.member, action.identifier)
+        XCTAssertEqual(invocation.binding, key)
+        XCTAssertEqual(invocation.invocationID, request.id)
+        XCTAssertEqual(invocation.arguments, .object([:]))
+        XCTAssertEqual(invocation.meta, .object([:]))
+        XCTAssertEqual(invocation.expiresUptime, 106)
+        XCTAssertThrowsError(try decoded.invocation(now: 106))
+        XCTAssertThrowsError(try PetPluginRequest(now: 100).invocation(now: 100))
+        XCTAssertThrowsError(try PetPluginReply(request: request, actions: [action]).validate(for: request, now: 101))
+        let other = PetPluginRequest(action: action, now: 100)
+        XCTAssertThrowsError(try PetPluginReply(request: request).validate(for: other, now: 101))
+    }
+
+    func testPetCatalogRejectsStaleOrAmbiguousBindings() throws {
+        let key = binding
+        let source = AgentPluginBinding(pluginID: key.pluginID, version: key.version,
+            reviewDigest: key.contentDigest, instanceID: key.instanceID, source: .jsHost)
+        let action = AgentPluginPetAction(binding: source, identifier: "stats", title: "统计")
+        let request = PetPluginRequest(now: 10)
+        let event = AgentPluginPetBubble(binding: source, text: "数据", duration: 4, expiresUptime: 14)
+        let result = PetPluginReply(request: request, actions: [action], bubble: event)
+        let decoded = try JSONCoding.decode(PetPluginReply.self, from: JSONCoding.encode(result))
+        try decoded.validate(for: request, now: 10.2)
+        XCTAssertThrowsError(try decoded.validate(for: request, now: 10.9))
+        XCTAssertThrowsError(try PetPluginReply(request: request, actions: [action, action]).validate(for: request, now: 10))
+        let changed = AgentPluginBinding(pluginID: key.pluginID, version: key.version,
+            reviewDigest: key.contentDigest, instanceID: UUID(), source: .jsHost)
+        let stale = AgentPluginPetBubble(binding: changed, text: "旧实例", duration: 4, expiresUptime: 14)
+        XCTAssertThrowsError(try PetPluginReply(request: request, actions: [action], bubble: stale).validate(for: request, now: 10))
+        let expired = AgentPluginPetBubble(binding: source, text: "过期", duration: 2, expiresUptime: 10)
+        XCTAssertThrowsError(try PetPluginReply(request: request, bubble: expired).validate(for: request, now: 10))
+        let future = AgentPluginPetBubble(binding: source, text: "未来", duration: 2, expiresUptime: 13)
+        XCTAssertThrowsError(try PetPluginReply(request: request, bubble: future).validate(for: request, now: 10))
+        let overflow = (1...5).map { AgentPluginPetAction(binding: source, identifier: "stat_\($0)", title: "统计") }
+        XCTAssertThrowsError(try PetPluginReply(request: request, actions: overflow).validate(for: request, now: 10))
+        let missing = AgentPluginBinding(pluginID: "test.plugin", version: key.version,
+            reviewDigest: key.contentDigest, instanceID: key.instanceID)
+        let invalid = AgentPluginPetAction(binding: missing, identifier: "stats", title: "旧来源")
+        XCTAssertThrowsError(try PetPluginRequest(action: invalid, now: 10).invocation(now: 11))
+    }
+}
+
 /// 直接验证生产协议的身份、期限和结果字段；不代表插件宿主或 JS 行为已验收。
 final class PluginAgentHostWireTests: XCTestCase {
     private var binding: PluginAgentHostBinding {

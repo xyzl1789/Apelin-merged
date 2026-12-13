@@ -58,6 +58,112 @@ static NSMutableDictionary *Bubble(void) {
 - (void)hideForPrivacy;
 - (BOOL)menuSessions:(NSArray *)first equal:(NSArray *)second;
 @end
+static UIAccessibilityElement *FindButton(MemoryMenu *menu, NSObject *container, NSString *label) {
+    for (UIAccessibilityElement *element in [menu accessibilityElementsForContainer:container]) {
+        if ([element.accessibilityLabel isEqualToString:label]) return element;
+    }
+    return nil;
+}
+static UIAccessibilityElement *FindPluginButton(MemoryMenu *menu, NSObject *container) {
+    return FindButton(menu, container, @"测试统计");
+}
+
+static void CheckPluginMenu(void) {
+    MemoryMenu *menu = [[MemoryMenu alloc] initWithHost:nil localizer:nil];
+    NSObject *container = [NSObject new];
+    LPHUDPluginAction *first = [LPHUDPluginAction new], *next = [LPHUDPluginAction new];
+    first.pluginID = next.pluginID = @"";
+    first.title = next.title = @"测试统计";
+    first.actionID = NSUUID.UUID.UUIDString;
+    next.actionID = NSUUID.UUID.UUIDString;
+    NSMutableArray<NSString *> *clicked = [NSMutableArray new];
+    menu.onDispatchAction = ^(NSString *ticket) { [clicked addObject:ticket]; };
+    [menu showWithSessions:@[] pendingApproval:nil pluginActions:@[first] passThroughActionID:nil pinnedSessionID:nil tucked:NO
+        anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844) scale:3 angle:0 fixed:CGSizeMake(390,844)];
+    LPHUDResolvedSnapshot *snapshot = [LPHUDResolvedSnapshot new];
+    snapshot.activeSessions = @[];
+    snapshot.pluginActions = @[first];
+    UIAccessibilityElement *old = FindPluginButton(menu, container);
+    Require(old != nil && ![menu reloadActionsIfNeeded:snapshot passThrough:nil], "相同票据保持现有菜单和辅助功能焦点");
+    snapshot.pluginActions = @[next];
+    Require([menu reloadActionsIfNeeded:snapshot passThrough:nil], "同名新票据刷新已打开的菜单");
+    Require(![old accessibilityActivate] && !clicked.count, "旧辅助功能项不可触发替代动作");
+    UIAccessibilityElement *current = FindPluginButton(menu, container);
+    Require(current && [current accessibilityActivate], "新动作可经辅助功能提交");
+    Require(![current accessibilityActivate] && [clicked isEqualToArray:@[next.actionID]], "菜单关闭后重复提交无效，只发一次新票据");
+    Require(![menu reloadActionsIfNeeded:snapshot passThrough:nil] && !menu.visible, "后台刷新不会重新打开菜单");
+    [menu showWithSessions:@[] pendingApproval:nil pluginActions:@[next] passThroughActionID:nil pinnedSessionID:nil tucked:NO
+        anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844) scale:3 angle:0 fixed:CGSizeMake(390,844)];
+    current = FindPluginButton(menu, container);
+    snapshot.pluginActions = @[];
+    Require(current && [menu reloadActionsIfNeeded:snapshot passThrough:nil] && !FindPluginButton(menu, container), "停用或断线后移除插件按钮");
+    Require(![current accessibilityActivate] && clicked.count == 1, "撤销目录后旧项不再提交");
+    snapshot.pluginActions = @[first];
+    Require([menu reloadActionsIfNeeded:snapshot passThrough:nil], "恢复当前可用的按钮");
+    CGRect frame = FindPluginButton(menu, container).accessibilityFrame;
+    CGPoint point = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    Require([menu handleTouchAtCanvasPoint:point down:YES up:NO], "按下旧按钮");
+    snapshot.pluginActions = @[next];
+    Require(![menu reloadActionsIfNeeded:snapshot passThrough:nil], "手指按住时不改变点击目标");
+    Require([menu handleTouchAtCanvasPoint:point down:NO up:YES] && clicked.count == 2 &&
+            [clicked.lastObject isEqual:first.actionID], "松手仍只提交按下时的票据，过期由当前镜像拒绝");
+    [menu close];
+}
+
+static LPHUDMenuSessionItem *SessionRow(NSString *title, NSString *status, NSString *ticket) {
+    LPHUDMenuSessionItem *item = [LPHUDMenuSessionItem new];
+    item.sessionID = A; item.title = title; item.statusLabel = status;
+    item.isWorking = YES; item.stopActionID = ticket;
+    return item;
+}
+
+static void CheckRenewedMenuTickets(void) {
+    MemoryMenu *menu = [[MemoryMenu alloc] initWithHost:nil localizer:nil];
+    NSObject *container = [NSObject new];
+    NSMutableArray<NSString *> *sent = [NSMutableArray new];
+    menu.onDispatchAction = ^(NSString *ticket) { [sent addObject:ticket]; };
+    LPHUDResolvedSnapshot *snapshot = [LPHUDResolvedSnapshot new];
+    snapshot.pluginActions = @[];
+    snapshot.activeSessions = @[SessionRow(@"原任务", @"工作中", A)];
+    [menu showWithSessions:snapshot.activeSessions pendingApproval:nil pluginActions:@[] passThroughActionID:nil
+        pinnedSessionID:nil tucked:NO anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844)
+        scale:3 angle:0 fixed:CGSizeMake(390,844)];
+    UIAccessibilityElement *stop = FindButton(menu, container, @"停止此agent任务");
+    snapshot.activeSessions = @[SessionRow(@"新标题", @"工作中", A)];
+    Require(stop && [menu reloadActionsIfNeeded:snapshot passThrough:nil] && FindButton(menu, container, @"新标题，工作中"), "同会话同票据刷新标题");
+    snapshot.activeSessions = @[SessionRow(@"新标题", @"运行中", A)];
+    Require([menu reloadActionsIfNeeded:snapshot passThrough:nil] && FindButton(menu, container, @"新标题，运行中"), "同会话同票据刷新状态");
+    stop = FindButton(menu, container, @"停止此agent任务");
+    snapshot.activeSessions = @[SessionRow(@"新标题", @"运行中", B)];
+    Require(stop && [menu reloadActionsIfNeeded:snapshot passThrough:nil] && ![stop accessibilityActivate] && !sent.count, "单独换停止票据时旧项失效");
+    stop = FindButton(menu, container, @"停止此agent任务");
+    Require([stop accessibilityActivate] && ![stop accessibilityActivate] && [sent isEqualToArray:@[B]], "停止仅提交新票据一次");
+
+    snapshot.activeSessions = @[];
+    snapshot.passThroughActionID = A;
+    menu.onSwitchPassThrough = ^{ [sent addObject:A]; };
+    [menu showWithSessions:@[] pendingApproval:nil pluginActions:@[] passThroughActionID:A pinnedSessionID:nil tucked:NO
+        anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844) scale:3 angle:0 fixed:CGSizeMake(390,844)];
+    UIAccessibilityElement *pass = FindButton(menu, container, @"Pass-Through");
+    Require(pass && ![menu reloadActionsIfNeeded:snapshot passThrough:menu.onSwitchPassThrough], "穿透票据未变不重绘");
+    snapshot.passThroughActionID = C;
+    Require([menu reloadActionsIfNeeded:snapshot passThrough:^{ [sent addObject:C]; }] &&
+            ![pass accessibilityActivate] && sent.count == 1, "单独续穿透票据时旧辅助功能项不能触发新回调");
+    pass = FindButton(menu, container, @"Pass-Through");
+    Require([pass accessibilityActivate] && ![pass accessibilityActivate] && [sent isEqualToArray:@[B,C]], "穿透仅提交新票据一次");
+    [menu showWithSessions:@[SessionRow(@"任务", @"运行中", B)] pendingApproval:nil pluginActions:@[] passThroughActionID:C
+        pinnedSessionID:nil tucked:NO anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844)
+        scale:3 angle:0 fixed:CGSizeMake(390,844)];
+    pass = FindButton(menu, container, @"Pass-Through");
+    stop = FindButton(menu, container, @"停止此agent任务");
+    snapshot.passThroughActionID = nil;
+    snapshot.activeSessions = @[SessionRow(@"任务", @"运行中", nil)];
+    Require(pass && stop && [menu reloadActionsIfNeeded:snapshot passThrough:nil] && !FindButton(menu, container, @"Pass-Through") &&
+            !FindButton(menu, container, @"停止此agent任务") && FindButton(menu, container, @"打开会话"), "撤票移除穿透并恢复停止行的会话入口");
+    Require(![pass accessibilityActivate] && ![stop accessibilityActivate] && sent.count == 2, "撤票后两类旧按钮均不可用");
+    [menu close];
+}
+
 static void CheckMenu(LPHUDPendingApproval *pending) {
     MemoryMenu *menu = [[MemoryMenu alloc] initWithHost:nil localizer:nil];
     __block NSUInteger reviewed = 0, submitted = 0;
@@ -67,7 +173,7 @@ static void CheckMenu(LPHUDPendingApproval *pending) {
     menu.onSubmitApproval = ^(NSString *actionID, uint32_t decision, uint32_t optionMask) {
         (void)actionID; (void)decision; (void)optionMask; submitted++;
     };
-    [menu showWithSessions:@[] pendingApproval:pending pluginActions:@[] pinnedSessionID:nil tucked:NO
+    [menu showWithSessions:@[] pendingApproval:pending pluginActions:@[] passThroughActionID:nil pinnedSessionID:nil tucked:NO
         anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844) scale:3 angle:0 fixed:CGSizeMake(390,844)];
     NSArray *targets = [[menu valueForKey:@"targets"] copy];
     BOOL found = NO;
@@ -82,7 +188,7 @@ static void CheckMenu(LPHUDPendingApproval *pending) {
     MemoryMenu *authorizedMenu = [[MemoryMenu alloc] initWithHost:nil localizer:nil];
     __block NSUInteger switched = 0;
     authorizedMenu.onSwitchPassThrough = ^{ switched++; };
-    [authorizedMenu showWithSessions:@[] pendingApproval:nil pluginActions:@[] pinnedSessionID:nil tucked:NO
+    [authorizedMenu showWithSessions:@[] pendingApproval:nil pluginActions:@[] passThroughActionID:A pinnedSessionID:nil tucked:NO
         anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844) scale:3 angle:0 fixed:CGSizeMake(390,844)];
     BOOL passThroughFound = NO;
     for (id target in [[authorizedMenu valueForKey:@"targets"] copy]) {
@@ -181,6 +287,8 @@ int main(int argc, char **argv) {
         review[@"approval"] = @{@"id":@"原审批", @"root":@YES, @"question":@NO};
         Require(Accept(mirror,Document(@[review],seq++),&own), "根审批保持只回交");
         state = [mirror snapshotWithPinned:nil focus:nil];
+        CheckPluginMenu();
+        CheckRenewedMenuTickets();
         CheckMenu(state.pendingApproval);
         state.pendingApproval.requiresRoot = NO; CheckMenu(state.pendingApproval);
         Require([mirror containsApproval:@"原审批" session:A] && ![mirror containsApproval:@"原审批" session:B], "审批回交不能跨会话借用");

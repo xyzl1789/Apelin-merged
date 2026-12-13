@@ -37,6 +37,7 @@ typedef void (^LPMenuActionBlock)(NSString *actionID);
 - (void)showWithSessions:(NSArray<LPHUDMenuSessionItem *> *)sessions
          pendingApproval:(nullable LPHUDPendingApproval *)pendingApproval
            pluginActions:(NSArray<LPHUDPluginAction *> *)pluginActions
+     passThroughActionID:(nullable NSString *)passThroughActionID
          pinnedSessionID:(nullable NSString *)pinnedSessionID
                   tucked:(BOOL)tucked
              anchorFrame:(CGRect)petFrame
@@ -44,6 +45,7 @@ typedef void (^LPMenuActionBlock)(NSString *actionID);
                    scale:(CGFloat)scale
                    angle:(CGFloat)angle
                    fixed:(CGSize)fixedSize;
+- (BOOL)reloadActionsIfNeeded:(LPHUDResolvedSnapshot *)snapshot passThrough:(nullable LPMenuVoidBlock)passThrough;
 - (BOOL)handleTouchAtCanvasPoint:(CGPoint)point down:(BOOL)down up:(BOOL)up;
 - (void)hide;
 - (void)rebindDisplayContext;

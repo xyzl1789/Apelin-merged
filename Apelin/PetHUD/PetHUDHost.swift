@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 import os
 import ApelinCore
+import ApelinProtocol
+import CAppXPC
 
 /// 仅 HUD 角色可进入；不初始化主应用的网络、通知、后台或实时活动发布器。
 /// 控制端点只处理认证的查询/退出；会话状态与审批仍不授予 HUD 直接执行权限。
@@ -84,11 +86,16 @@ enum PetHUDHost {
             if mirror.containsApproval(approvalID, session: sessionID) { openSession(sessionID) }
         }
         LPPetHUDRegisterApprovalCallback { actionID, decision, optionMask in
-            _ = mirror.queueApproval(actionID, decision: decision, optionMask: optionMask)
+            if mirror.queueApproval(actionID, decision: decision, optionMask: optionMask) {
+                notify_post(PetPluginRequest.clickNotification)
+            }
         }
         // HUD只排入当前已认证镜像中的不透明actionID；不会回传task命令或审批正文。
         LPPetHUDRegisterActionCallback { actionID in
-            _ = mirror.queueAction(actionID)
+            if mirror.queueAction(actionID) {
+                // 无正文的唤醒提示。后台只能领取当前认证镜像中排队的一次点击。
+                notify_post(PetPluginRequest.clickNotification)
+            }
         }
         return LPPetHUDRun(interactive)
     }

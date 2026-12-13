@@ -101,7 +101,7 @@ final class LurosPluginUISlotManager {
         if let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode(PluginUISlotsSnapshot.self, from: data)
         {
-            next = decoded
+            next = decoded.restrictingToEnabledPlugins(in: PluginStore.shared.readState())
         } else {
             next = .empty
         }

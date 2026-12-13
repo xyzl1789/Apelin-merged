@@ -37,3 +37,74 @@ class PluginRecovery(unittest.TestCase):
             self.assertIn('catch TransportFailure.notConnected', body)
             self.assertNotIn('await pingSocket()', body)
             self.assertNotIn('try? await callSocket', body.split('catch TransportFailure.notConnected')[0])
+
+    def test_every_host_connection_requires_both_roles(self):
+        client = source('HostClient').split('private func callSocketRaw(', 1)[1]
+        server = source('HostServer').split('private func handleConnection(', 1)[1].split('private static func dispatch(', 1)[0]
+        self.assertNotIn('PluginAgentHostRPC.contains(', client + server)
+        self.assertLess(client.index('PluginAgentHostPeer.host(on: fd)'), client.index('PluginHostServer.writeFrame'))
+        self.assertLess(client.index('PluginHostServer.readFrame'), client.rindex('hostPeer?.stillOwnsPeer'))
+        self.assertLess(client.rindex('hostPeer?.stillOwnsPeer'), client.index('decode(PluginRPCResponse.self'))
+        self.assertLess(server.index('guard applicationPeer != nil'), server.index('Self.readFrame'))
+        self.assertLess(server.index('applicationPeer?.stillOwnsPeer'), server.index('decode(PluginRPCRequest.self'))
+        self.assertLess(server.index('Self.writeFrame'), server.index('poll(&end'))
+
+    def test_saved_switch_is_authoritative_and_sync_is_not_replayed(self):
+        client = source('HostClient')
+        toggle = client.split('func setEnabled(', 1)[1].split('func updateConfig(', 1)[0]
+        self.assertEqual(toggle.count('PluginStore.shared.setEnabled('), 1)
+        self.assertLess(toggle.index('try PluginStore.shared.setEnabled'), toggle.index('retireDisabledFallback'))
+        self.assertLess(toggle.index('retireDisabledFallback'), toggle.index('"syncState"'))
+        self.assertEqual(toggle.count('"syncState"'), 1)
+        self.assertIn('catch TransportFailure.notConnected', toggle)
+        self.assertIn('summary.enabled == enabled, enabled || summary.state == .disabled', toggle)
+        self.assertIn('guard initial == .idle else { return initial }', client)
+        self.assertIn('return PluginStore.shared.reconciledSummaries(summaries)', client)
+        controller = (RUNTIME.parents[1] / 'Interface/Settings/Plugins/PluginsController.swift').read_text()
+        self.assertIn('if self.refreshGeneration == generation', controller)
+        self.assertIn('toggle.isOn = pending ?? summary.enabled', controller)
+        self.assertIn('self.summaries[index].enabled = saved', controller)
+        self.assertIn('error.readableMessage', controller)
+
+    def test_apps_can_hold_locks_and_exchange_messages_independently(self):
+        import contextlib
+        import fcntl
+        import os
+        import re
+        import socket
+        import tempfile
+
+        root = RUNTIME.parents[2]
+        shared = (root / 'Packages/ApelinKit/Sources/ApelinProtocol/ControlDirectory.swift').read_text()
+        constants = dict(re.findall(r'public static let (\w+) = "([.\w-]+)"', shared))
+        # 只绑定新建的相对临时目录，避免项目路径超过 sun_path，也不访问设备上的真实端点。
+        with tempfile.TemporaryDirectory(dir='.') as tmp, contextlib.ExitStack() as stack:
+            sockets = {}
+            for token in ['.l', constants['token']]:
+                directory = Path(tmp) / (token + '.501')
+                directory.mkdir(mode=0o700)
+                for role in ['pluginHost', 'petHUD']:
+                    lock = stack.enter_context((directory / constants[role + 'LockName']).open('xb'))
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    address = os.path.relpath(directory / constants[role + 'SocketName'])
+                    listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+                    listener.settimeout(2)
+                    listener.bind(address)
+                    listener.listen(1)
+                    sockets[token, role] = (listener, address)
+            self.assertEqual(len(sockets), 4)
+            for key, (listener, address) in sockets.items():
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                    client.settimeout(2)
+                    client.connect(address)
+                    with listener.accept()[0] as peer:
+                        peer.settimeout(2)
+                        message = '/'.join(key).encode()
+                        peer.sendall(message)
+                        peer.shutdown(socket.SHUT_WR)
+                        with client.makefile('rb') as stream:
+                            self.assertEqual(stream.read(), message)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -216,7 +216,12 @@ class AgentHostContract(unittest.TestCase):
 
     def test_reverse_executor_cannot_be_replaced_by_other_same_uid_process(self):
         reverse = read("Apelin/Plugins/Runtime/PluginAppExecutorClient.swift")
-        self.assertIn("req.method == PluginNativeRPC.registerAppExecutor), applicationPeer?.stillOwnsPeer", self.server)
+        handler = self.server.split('private func handleConnection(', 1)[1].split('private static func dispatch(', 1)[0]
+        register = handler.index('if req.method == PluginNativeRPC.registerAppExecutor')
+        self.assertLess(handler.index('guard applicationPeer != nil'), handler.index('Self.readFrame'))
+        self.assertLess(handler.index('decode(PluginRPCRequest.self'), handler.rindex('applicationPeer?.stillOwnsPeer(on: fd) == true', 0, register))
+        self.assertIn('guard let peer = applicationPeer', handler[register:])
+        self.assertIn('nativeBridge.attach(fd: fd, peer: peer', handler[register:])
         self.assertIn("guard let hostPeer = PluginAgentHostPeer.host(on: connected)", reverse)
         connection = read("Apelin/Plugins/Runtime/PluginExecutorConnection.swift")
         self.assertIn("let target = PluginExecutorConnection(fd: connected, peer: hostPeer)", reverse)

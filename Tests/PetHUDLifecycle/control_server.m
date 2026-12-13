@@ -10,7 +10,7 @@ static void Require(BOOL ok, const char *why) {
     if (!ok) { fprintf(stderr, "桌宠控制服务器回归失败：%s（errno=%d）\n", why, errno); exit(1); }
 }
 bool APPetTestEndpointOpen(APPetEndpoint *endpoint, const char *directory, bool create) {
-    Require(directory && [[NSString stringWithUTF8String:directory] hasSuffix:@"/var/mobile/.l.501"], "仅替换生产端点的发现位置");
+    Require(directory && [[NSString stringWithUTF8String:directory] hasSuffix:@"/var/mobile/.apln.501"], "仅替换生产端点的发现位置");
     return APPetEndpointOpen(endpoint, "server-endpoint", create);
 }
 static NSString *const Session = @"B1989EDD-237D-4CD8-B4A2-4F6FD804FF87";

@@ -45,7 +45,21 @@ enum PluginGrantPersistenceCheck {
             _ = store.readState()
             restored.append(target)
         }
+        let manifest = PluginManifest(id: id, name: "测试插件")
+        let folder = try store.pluginDirectory(id: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(manifest).write(to: folder.appendingPathComponent("manifest.json"))
+        let stale = PluginSummary(manifest: manifest, enabled: true, state: .running)
+        let other = PluginSummary(manifest: PluginManifest(id: "other.sample", name: "其他插件"), enabled: true, state: .running)
+        precondition(store.reconciledSummaries([stale, other]) == [stale])
         try store.setEnabled(false, for: id)
+        let disabled = PluginSummary(manifest: manifest, enabled: false, state: .disabled)
+        precondition(store.reconciledSummaries([other, disabled]) == [disabled])
+        for reply in [[stale, other], [other], []] {
+            let readback = store.reconciledSummaries(reply)
+            precondition(readback.count == 1 && !readback[0].enabled && readback[0].state == .error)
+        }
+        precondition(store.reconciledSummaries(nil).first?.enabled == false)
         precondition(!store.nativeGranted(pluginID: id))
         try store.setNativeGranted(false, pluginID: id)
         precondition(store.readState().entry(for: id)?.nativeGrantRevision == nil)

@@ -281,6 +281,15 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         ctx?.updateConfig(config)
     }
 
+    // 回退实例可能早于独立宿主启动。只撤下目标，不能重启其他插件或覆盖宿主的快照。
+    func retireDisabledFallback(pluginID: String) {
+        guard !isStandaloneHost else { return }
+        lock.lock()
+        let previous = contexts.removeValue(forKey: pluginID)
+        lock.unlock()
+        previous?.deactivate()
+    }
+
     func shutdown() {
         lock.lock()
         let active = Array(contexts.values)

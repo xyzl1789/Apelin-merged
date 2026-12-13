@@ -76,6 +76,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
     NSArray<LPHUDMenuSessionItem *> *_lastSessions;
     LPHUDPendingApproval *_currentApproval;
     NSArray<LPHUDPluginAction *> *_lastPluginActions;
+    NSString *_lastPassThroughActionID;
     NSString *_lastPinnedID;
     BOOL _lastTucked;
     CGRect _lastAnchor;
@@ -279,6 +280,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
 - (void)showWithSessions:(NSArray<LPHUDMenuSessionItem *> *)sessions
          pendingApproval:(LPHUDPendingApproval *)pendingApproval
            pluginActions:(NSArray<LPHUDPluginAction *> *)pluginActions
+     passThroughActionID:(NSString *)passThroughActionID
          pinnedSessionID:(NSString *)pinnedSessionID
                   tucked:(BOOL)tucked
              anchorFrame:(CGRect)petFrame
@@ -294,6 +296,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
     _lastSessions = sessions ? [sessions copy] : @[];
     _currentApproval = pendingApproval;
     _lastPluginActions = pluginActions ? [pluginActions copy] : @[];
+    _lastPassThroughActionID = passThroughActionID.copy;
     _lastPinnedID = pinnedSessionID.copy;
     _lastTucked = tucked;
     _lastAnchor = petFrame;
@@ -1022,7 +1025,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
 
     cursorY += gridBtnH + 6.0;
 
-    BOOL canSwitchPassThrough = self.onSwitchPassThrough != nil;
+    BOOL canSwitchPassThrough = self.onSwitchPassThrough != nil && _lastPassThroughActionID.length > 0;
     if (canSwitchPassThrough) {
         CGRect passRect = CGRectMake(pad, cursorY, colW, gridBtnH);
         [self makePixelButtonInFrame:passRect title:[self tr:@"Pass-Through"]
@@ -1108,6 +1111,34 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
         [elements addObject:element];
     }
     return elements;
+}
+
+- (BOOL)reloadActionsIfNeeded:(LPHUDResolvedSnapshot *)snapshot passThrough:(LPMenuVoidBlock)passThrough {
+    if (!_visible || _trackingInside || _currentApproval || snapshot.pendingApproval || snapshot.suppressed) return NO;
+    NSArray<LPHUDPluginAction *> *actions = snapshot.pluginActions ?: @[];
+    NSArray<LPHUDMenuSessionItem *> *sessions = snapshot.activeSessions ?: @[];
+    BOOL changed = (self.onSwitchPassThrough != nil) != (passThrough != nil) ||
+        ![(_lastPassThroughActionID ?: @"") isEqual:(snapshot.passThroughActionID ?: @"")] ||
+        actions.count != _lastPluginActions.count || sessions.count != _lastSessions.count;
+    for (NSUInteger i = 0; !changed && i < actions.count; i++) {
+        changed = ![_lastPluginActions[i].actionID isEqual:actions[i].actionID] ||
+                  ![_lastPluginActions[i].title isEqual:actions[i].title];
+    }
+    for (NSUInteger i = 0; !changed && i < sessions.count; i++) {
+        LPHUDMenuSessionItem *old = _lastSessions[i], *item = sessions[i];
+        changed = ![old.sessionID isEqual:item.sessionID] || ![old.title isEqual:item.title] ||
+                  ![(old.project ?: @"") isEqual:(item.project ?: @"")] || ![old.statusLabel isEqual:item.statusLabel] ||
+                  old.waitingApproval != item.waitingApproval || old.isFailed != item.isFailed || old.isWorking != item.isWorking ||
+                  ![(old.stopActionID ?: @"") isEqual:(item.stopActionID ?: @"")];
+    }
+    if (!changed) return NO;
+    // 仅穿透票据变化时也要更新渲染代次，使旧辅助功能项无法触发新的回调。
+    self.onSwitchPassThrough = passThrough;
+    _lastPassThroughActionID = snapshot.passThroughActionID.copy;
+    _lastSessions = [sessions copy];
+    _lastPluginActions = [actions copy];
+    [self renderMenu];
+    return YES;
 }
 
 - (BOOL)handleTouchAtCanvasPoint:(CGPoint)point down:(BOOL)down up:(BOOL)up {

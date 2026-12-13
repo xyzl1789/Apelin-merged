@@ -37,10 +37,10 @@ NSString *LPPetControlDirectory(void) {
             for (int i = 0; i < 8; i++) check ^= (uint8_t)(value >> (8 * i));
             if (check != 0) continue;
             if ([root hasPrefix:@"/private/var/"]) root = [root substringFromIndex:8];
-            return [root stringByAppendingPathComponent:@"var/mobile/.l.501"];
+            return [root stringByAppendingPathComponent:@"var/mobile/.apln.501"];
         }
     }
-    return @"/var/mobile/.l.501";
+    return @"/var/mobile/.apln.501";
 }
 int LPPetControlConnect(void) {
     APPetEndpoint endpoint;
@@ -139,10 +139,11 @@ int LPPetControlConnect(void) {
                 actionReply = YES;
             } else if (operation == AP_PET_ACTION_ACK) {
                 APPetHUDClick click = {0}; uint32_t outcome = 0;
-                ready = daemonMode && current && ready && ActionPrivacyAllows() &&
-                    APPetActionDecodeAck(body, length, &click, &outcome) &&
+                BOOL allowed = daemonMode && current && ready && ActionPrivacyAllows();
+                if (daemonMode && current && !allowed) [owner->_mirror invalidateQueuedAction];
+                // 迟到或不匹配的回执不能清除另一次点击，尤其是刚排队的审批。
+                ready = allowed && APPetActionDecodeAck(body, length, &click, &outcome) &&
                     [owner->_mirror acceptActionAck:&click outcome:outcome daemonSnapshot:daemon];
-                if (!ready) [owner->_mirror invalidateQueuedAction];
             } else if (operation == AP_PET_HEARTBEAT) {
                 ready = current && !atomic_load(&owner->_stopRequested) && (daemonMode
                     ? [owner->_mirror renewLeaseForDaemonSnapshot:daemon]
@@ -152,6 +153,11 @@ int LPPetControlConnect(void) {
                 ready = current && !atomic_load(&owner->_stopRequested) && (daemonMode
                     ? [owner->_mirror acceptData:data daemonSnapshot:daemon]
                     : [owner->_mirror acceptData:data peerSnapshot:peer]);
+                if (ready && daemonMode) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [NSNotificationCenter.defaultCenter postNotificationName:@"APVerifiedPetMirrorChanged" object:nil];
+                    });
+                }
             } else if (operation == AP_PET_STOP && current) {
                 atomic_store(&owner->_stopRequested, true);
                 atomic_store(&owner->_ready, false);

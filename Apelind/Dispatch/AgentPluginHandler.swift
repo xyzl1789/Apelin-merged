@@ -9,9 +9,7 @@ enum AgentPluginHandler {
         case .agentPluginSync:
             guard request.caller == .app, let source = request.applicationPeer, request.descriptors.isEmpty else { return request.fail(denied) }
             return await request.serve(AgentPluginSyncRequest.self) {
-                let response = try await host.pluginRelay.sync($0, source: source)
-                await host.registry.bindPetHUDPluginRelay(host.pluginRelay)
-                return response
+                try await host.pluginRelay.sync($0, source: source)
             }
         case .agentPluginReply:
             guard request.caller == .app, let source = request.applicationPeer, request.descriptors.isEmpty else { return request.fail(denied) }

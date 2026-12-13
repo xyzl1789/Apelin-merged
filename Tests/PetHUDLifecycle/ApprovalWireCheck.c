@@ -135,9 +135,46 @@ static void ClientWire(void) {
             operation == 0 && length == 0, "普通来源不能继承后台审批权限");
     close(sockets[0]); close(sockets[1]); free(peer);
 }
+static void PetPluginWire(void) {
+    const char request[] = "catalog";
+    for (unsigned test = 0; test < 9; test++) {
+        int pair[2];
+        Require(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "桌宠插件临时套接字");
+        APProcessSnapshot *peer = calloc(1, sizeof(*peer));
+        Require(peer && APProcessPeerRead(pair[0], peer), "桌宠插件测试对端的内核凭据");
+        uint32_t header[] = {htonl(0x41505054), htonl(2), htonl(2)};
+        if (test == 1) header[0] = htonl(0x41504844);
+        if (test == 2) header[1] = htonl(1);
+        if (test == 3) header[2] = htonl(AP_PET_PLUGIN_MAX_BYTES + 1);
+        if (test == 4) header[2] = 0;
+        if (test == 5) header[2] = htonl(5);
+        if (test == 8) peer->startedAtSeconds++;
+        if (test != 7) Require(send(pair[1], header, sizeof(header), 0) == sizeof(header), "写入专用方向头");
+        if (test == 0 || test == 6) {
+            ssize_t count = test == 0 ? 2 : 1;
+            Require(send(pair[1], "{}", (size_t)count, 0) == count, "完整或截断的插件回复");
+        }
+        char reply[4] = {0}; size_t length = 99;
+        bool ok = APPetPluginExchange(pair[0], peer, request, sizeof(request), reply, sizeof(reply), &length, 180);
+        Require(ok == (test == 0), "只接受同一对端按时发来的完整回复");
+        Require(length == (test ? 0 : 2), "拒绝时不交出半帧");
+        if (test == 0) {
+            Require(!memcmp(reply, "{}", 2), "完整交付插件响应");
+            char sent[sizeof(request)] = {0};
+            Require(ReadAll(pair[1], header, sizeof(header)) && ntohl(header[0]) == 0x41505054 &&
+                    ntohl(header[1]) == 1 && ntohl(header[2]) == sizeof(request), "请求和回复方向不能相同");
+            Require(ReadAll(pair[1], sent, sizeof(sent)) && !memcmp(sent, request, sizeof(sent)), "单次写入请求");
+            Require(recv(pair[1], sent, 1, 0) == 0, "收齐后释放写端");
+        } else if (test == 8) {
+            struct pollfd readable = {.fd = pair[1], .events = POLLIN};
+            Require(poll(&readable, 1, 0) == 0, "身份不符时不写入请求");
+        }
+        close(pair[0]); close(pair[1]); free(peer);
+    }
+}
 int main(void) {
     alarm(20);
-    Codec(); ClientWire();
-    printf("桌宠审批线格式与客户端真实 socket 回归：%u 项断言通过；后台身份真实往返仍需单独验证。\n", checks);
+    Codec(); ClientWire(); PetPluginWire();
+    printf("桌宠审批与插件客户端真实 socket 回归：%u 项断言通过；后台身份真实往返仍需单独验证。\n", checks);
     return 0;
 }

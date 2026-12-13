@@ -18,7 +18,6 @@ struct HostRequest: Sendable {
 }
 actor GateRegistry {
     struct Record: Sendable { var state: TaskState }
-    func bindPetHUDPluginRelay(_ relay: AgentPluginRelay) { _ = relay }
     func lastEvent(_ id: TaskID, kind: String, field: String, equals: String) -> TaskEvent? { nil }
     func record(_ id: TaskID) -> Record? { nil }
 }

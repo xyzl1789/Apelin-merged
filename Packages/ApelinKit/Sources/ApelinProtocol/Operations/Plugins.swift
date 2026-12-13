@@ -1217,6 +1217,25 @@ public struct PluginUISlotsSnapshot: Codable, Sendable, Equatable {
         latestPresent = try c.decodeIfPresent(PluginUIPresentDirective.self, forKey: .latestPresent)
     }
 
+    // 宿主停止或超时时，旧快照可能比最近一次开关写入更早。
+    public func restrictingToEnabledPlugins(in registry: PluginRegistryState) -> Self {
+        guard registry.hasEnabledPlugins else { return .empty }
+        var snapshot = self
+        func disabled(_ id: String) -> Bool { registry.entry(for: id)?.enabled != true }
+        snapshot.composerItems.removeAll { disabled($0.pluginID) }
+        snapshot.banners.removeAll { disabled($0.pluginID) }
+        snapshot.menuMutations.removeAll { disabled($0.pluginID) }
+        snapshot.settingsMutations.removeAll { disabled($0.pluginID) }
+        snapshot.sidebarItems.removeAll { disabled($0.pluginID) }
+        snapshot.commands.removeAll { disabled($0.pluginID) }
+        snapshot.navbarItems.removeAll { disabled($0.pluginID) }
+        snapshot.overlays.removeAll { disabled($0.pluginID) }
+        snapshot.viewPatches.removeAll { disabled($0.pluginID) }
+        snapshot.themeOverrides.removeAll { disabled($0.pluginID) }
+        if let directive = latestPresent, disabled(directive.pluginID) { snapshot.latestPresent = nil }
+        return snapshot
+    }
+
     public static let empty = PluginUISlotsSnapshot()
 }
 

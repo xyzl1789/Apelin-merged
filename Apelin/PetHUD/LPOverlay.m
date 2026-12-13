@@ -401,6 +401,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(verifiedMirrorChanged:) name:@"APVerifiedPetMirrorChanged" object:nil];
     [center addObserver:self selector:@selector(screenChanged:) name:UIScreenModeDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(screenChanged:) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
 
@@ -416,7 +417,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     };
     _contextMenu.onDispatchAction = ^(NSString *actionID) {
         LPOverlay *s = weakSelf;
-        if (!s || s->_isLocked || s->_isBlanked || !actionID.length) return;
+        if (!s || s->_closed || s->_isLocked || s->_isBlanked || s->_snapshot.suppressed || !actionID.length) return;
         if (gDispatchHUDActionBlock) gDispatchHUDActionBlock(actionID);
     };
     _contextMenu.onRunPluginAction = ^(NSString *pluginID, NSString *actionID) {
@@ -555,8 +556,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     if (first.count != second.count) return NO;
     for (NSUInteger index = 0; index < first.count; ++index) {
         LPHUDMenuSessionItem *a = first[index], *b = second[index];
-        if (![a.sessionID isEqualToString:b.sessionID] || ![a.title isEqualToString:b.title] ||
-            ![a.statusLabel isEqualToString:b.statusLabel] || a.waitingApproval != b.waitingApproval || a.isWorking != b.isWorking) return NO;
+        if (![a.sessionID isEqualToString:b.sessionID] || a.waitingApproval != b.waitingApproval || a.isWorking != b.isWorking) return NO;
+        // 审批页不参与普通菜单重绘，沿用原来的标题和状态失效条件。
+        if (_snapshot.pendingApproval && (![a.title isEqualToString:b.title] || ![a.statusLabel isEqualToString:b.statusLabel])) return NO;
     }
     return YES;
 }
@@ -573,6 +575,10 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         ![(previous.pendingApproval.sessionID ?: @"") isEqualToString:(resolved.pendingApproval.sessionID ?: @"")] ||
         ![self menuSessions:previous.activeSessions equal:resolved.activeSessions])) {
         [_contextMenu hide]; // 审批已解决、会话消失或租约过期后不留下仍能点击的旧菜单。
+    }
+    if (_contextMenu.visible && !_isLocked && !_isBlanked && !resolved.suppressed &&
+        !resolved.pendingApproval && !previous.pendingApproval) {
+        [_contextMenu reloadActionsIfNeeded:resolved passThrough:[self currentPassThroughAction]];
     }
     _currentFocusID = resolved.focusSessionID.copy;
     if (_pinnedSessionID.length) {
@@ -767,6 +773,11 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 }
 
+- (void)verifiedMirrorChanged:(NSNotification *)notification {
+    (void)notification;
+    if (!_closed && !_isLocked && !_isBlanked) [self refreshState];
+}
+
 - (void)refreshState {
     if (_closed) return;
     [self fetchArbitratedState];
@@ -932,24 +943,30 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     [_petWindow celebrate];
 }
 
+- (LPMenuVoidBlock)currentPassThroughAction {
+    NSString *passThroughActionID = _snapshot.passThroughActionID.copy;
+    if (!passThroughActionID.length) return nil;
+    __weak LPOverlay *weakOwner = self;
+    return ^{
+        LPOverlay *owner = weakOwner;
+        if (!owner || owner->_closed || owner->_isLocked || owner->_isBlanked || owner->_snapshot.suppressed ||
+            ![owner->_snapshot.passThroughActionID isEqualToString:passThroughActionID]) return;
+        if (gDispatchHUDActionBlock) gDispatchHUDActionBlock(passThroughActionID);
+    };
+}
+
 - (void)openContextMenu {
     if (_isLocked || _isBlanked || _settings.suppressed > 0.5) return;
     _lastInteractionAt = CFAbsoluteTimeGetCurrent();
     [_bubble hide];
     [self fetchArbitratedState];
+    if (_snapshot.suppressed) return;
     [self layoutPet];
-    // 只有当前认证镜像给出未过期的一次性票据时才显示穿透按钮；点击仍走统一动作队列。
-    NSString *passThroughActionID = _snapshot.passThroughActionID.copy;
-    __weak LPOverlay *weakOwner = self;
-    _contextMenu.onSwitchPassThrough = passThroughActionID.length ? ^{
-        LPOverlay *owner = weakOwner;
-        if (!owner || owner->_isLocked || owner->_isBlanked ||
-            ![owner->_snapshot.passThroughActionID isEqualToString:passThroughActionID]) return;
-        if (gDispatchHUDActionBlock) gDispatchHUDActionBlock(passThroughActionID);
-    } : nil;
+    _contextMenu.onSwitchPassThrough = [self currentPassThroughAction];
     [_contextMenu showWithSessions:_snapshot.activeSessions ?: @[]
                    pendingApproval:[self effectivePendingApproval]
                      pluginActions:_snapshot.pluginActions ?: @[]
+               passThroughActionID:_snapshot.passThroughActionID
                    pinnedSessionID:_pinnedSessionID
                             tucked:_settings.edge != 0
                        anchorFrame:_geometry.hit

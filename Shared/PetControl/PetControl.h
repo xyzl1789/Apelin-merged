@@ -38,6 +38,13 @@ bool APPetEndpointOpen(APPetEndpoint *endpoint, const char *directory, bool crea
 bool APPetEndpointOpenMobile(APPetEndpoint *endpoint, const char *directory);
 bool APPetEndpointListen(APPetEndpoint *endpoint);
 int APPetEndpointConnect(APPetEndpoint *endpoint);
+// 只连接现有 mobile 插件端点。与窗口端点分开，帧仅在核实各自的对端后传输。
+enum { AP_PET_PLUGIN_MAX_BYTES = 16384 };
+int APPetPluginConnect(const char *directory);
+bool APPetPluginExchange(int fd, const APProcessSnapshot *host, const void *request, size_t size,
+                         void *reply, size_t capacity, size_t *length, uint32_t timeoutMS);
+bool APPetPluginReceive(int fd, const APDaemonPeerSnapshot *daemon, void *body, size_t capacity, size_t *length);
+bool APPetPluginReply(int fd, const APDaemonPeerSnapshot *daemon, const void *body, size_t length);
 int APPetEndpointAccept(APPetEndpoint *endpoint);
 void APPetEndpointClose(APPetEndpoint *endpoint);
 

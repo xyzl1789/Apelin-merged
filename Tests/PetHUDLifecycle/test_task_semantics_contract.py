@@ -30,12 +30,12 @@ class PetTaskSemanticsContract(unittest.TestCase):
         self.assertLess(source.index("try incoming.validate()"), source.index("bubble = request.petBubble"))
         self.assertIn("bubble = request.petBubble", source)
 
-    def test_only_proxy_authenticated_application_can_feed_bubble(self):
+    def test_only_proxy_authenticated_application_can_feed_agent_relay(self):
         source = read("Apelind/Dispatch/AgentPluginHandler.swift")
         self.assertEqual(source.count("let source = request.applicationPeer"), 2)
         self.assertIn("host.pluginRelay.sync($0, source: source)", source)
         self.assertIn("host.pluginRelay.reply($0, source: source)", source)
-        self.assertIn("bindPetHUDPluginRelay(host.pluginRelay)", source)
+        self.assertNotIn("bindPetHUDPluginRelay", source)
         proxy = read("Apelind/Proxy/Proxy.swift")
         for marker in (".agentPluginSync", ".agentPluginReply", "AppProcessKernelSnapshot.read(auditToken: token)"):
             self.assertIn(marker, proxy)
@@ -43,11 +43,13 @@ class PetTaskSemanticsContract(unittest.TestCase):
     def test_registry_does_not_cache_stale_plugin_payload(self):
         source = read("Apelind/Session/TaskRegistry.swift")
         block = source.split("func petHUDMirror(", 1)[1].split("func record(", 1)[0]
-        self.assertIn("await petHUDPluginRelay?.petBubble()", block)
-        self.assertIn("leaseExpiresAt: current.leaseExpiresUptime", block)
-        self.assertIn("event.binding.instanceID", block)
-        self.assertIn("event.binding.reviewDigest", block)
+        self.assertNotIn("petHUDPluginRelay", source)
         self.assertNotIn("Data(contentsOf:", block)
+        supervisor = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        for marker in ("event.binding.instanceID", "event.binding.reviewDigest", "seenBubbles.insert(event.id).inserted",
+                       "leaseExpiresAt: min(event.expiresUptime, now + 3)", "event.expiresUptime > now",
+                       "start >= latestBubbleStart", "seenBubbles.count < 4096"):
+            self.assertIn(marker, supervisor)
 
     def test_native_publisher_checks_running_binding_and_retires_failed_event(self):
         source = read("Apelin/Service/PluginAgentBridge.swift")
@@ -133,6 +135,51 @@ class PetTaskSemanticsContract(unittest.TestCase):
                        "已切换为触摸穿透"):
             self.assertIn(marker, supervisor)
         self.assertNotIn("LPSpawnHUDProcess", overlay + supervisor)
+
+    def test_catalog_refresh_polls_queued_clicks_before_ticket_rotation(self):
+        source = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        step = source.split("private func reconcileOnce() async {", 1)[1].split("let outgoing = document", 1)[0]
+        before, after = step.split("catalog = await plugins.exchange(", 1)
+        self.assertIn("await pollApproval(peer: peer, document: accepted", before)
+        self.assertIn("await pollAction(peer: peer, document: accepted", before)
+        self.assertLess(after.index("await pollApproval(peer: peer, document: accepted"), after.index("await registry.petHUDMirror("))
+        self.assertLess(after.index("await pollAction(peer: peer, document: accepted"), after.index("await registry.petHUDMirror("))
+        self.assertLess(after.index("allowedPlugins: catalog?.actions ?? []"), after.index("document.actions = actionDirectory("))
+        self.assertNotIn("applicationAlive", before.split("var catalog:", 1)[1])
+        poll = source.split("private func pollAction(", 1)[1].split("private func executePlugin(", 1)[0]
+        for check in ("ticket.sequence == document.sequence", "ticket.expiresAt > now", "isCurrent(revision)",
+                      "actionPeer?.isSameProcess(as: peer)", "click.sequence > lastActionClickSequence",
+                      "actionTickets.removeValue(forKey: key)", "allowedPlugins?.contains(action)", "pluginJob == nil"):
+            self.assertLess(poll.index(check), poll.index("PetPluginRequest(id: ticket.id"))
+        self.assertIn("pluginJob = Task", poll)
+        invoke = source.split("private func executePlugin(", 1)[1].split("private nonisolated static func pullAction(", 1)[0]
+        self.assertEqual(invoke.count("plugins.exchange(request)"), 1)
+        self.assertIn("await reconcile()", invoke)
+        self.assertNotIn("reply.bubble", invoke)
+
+    def test_pet_transport_uses_installed_host_and_no_app_rpc_fallback(self):
+        client = read("Apelind/Session/Plugin/PetPluginClient.swift")
+        host = read("Apelin/Plugins/Runtime/PetPluginServer.swift")
+        hud = read("Apelin/PetHUD/PetHUDHost.swift")
+        for queue in ("queueAction(actionID)", "queueApproval(actionID, decision: decision, optionMask: optionMask)"):
+            body = hud.split("if mirror." + queue + " {", 1)[1].split("}", 1)[0]
+            self.assertEqual(body.count("notify_post(PetPluginRequest.clickNotification)"), 1)
+        for guard in ("APDaemonProcessIsSessionHost(daemon)", "peer.isMobile", "peer.identity.role == .pluginHost",
+                      "peer.isTrustedApplicationExecutable(executable)", "peer.stillOwnsPeer(on: fd)"):
+            self.assertLess(client.index(guard), client.index("APPetPluginExchange("))
+        self.assertLess(host.index("APDaemonPeerRead("), host.index("JSONCoding.decode(PetPluginRequest.self"))
+        for guard in ("PluginAgentHostOffer(entry)", "actions.contains(action)", "APDaemonPeerMatches(fd, peer)",
+                      "$0.agentHostIdentity.matches(entry.binding)"):
+            self.assertLess(host.index(guard), host.index("PluginAgentHostAdapter.dispatch("))
+        for name in ("PluginRPCRequest", "spawnProcess(", "PluginAppExecutorClient", "PluginHostClient", "PluginNativeExecutor"):
+            self.assertNotIn(name, client + host)
+
+    def test_invalid_receipt_cannot_clear_a_newer_approval(self):
+        control = read("Apelin/PetHUD/LPControl.m")
+        ack = control.split("operation == AP_PET_ACTION_ACK", 1)[1].split("operation == AP_PET_HEARTBEAT", 1)[0]
+        self.assertIn("ActionPrivacyAllows()", ack)
+        self.assertIn("if (daemonMode && current && !allowed)", ack)
+        self.assertNotIn("invalidateQueuedAction", ack.split("APPetActionDecodeAck", 1)[1])
 
     def test_plugin_bubble_does_not_override_privacy_or_urgent_task(self):
         source = read("Apelin/PetHUD/LPOverlay.m")

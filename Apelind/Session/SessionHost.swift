@@ -185,10 +185,6 @@ final class SessionHost: @unchecked Sendable {
                     guard let self else { throw ApelinError(.unavailable, "后台会话宿主已退出。") }
                     try await self.cancelAgentTask(sessionID: sessionID, taskID: taskID)
                 },
-                plugin: { [weak self] action, actionID in
-                    guard let self else { throw ApelinError(.unavailable, "后台会话宿主已退出。") }
-                    try await self.registry.dispatchPetHUDAction(action, actionID: actionID)
-                },
                 approval: { [weak self] binding, request in
                     guard let self else { throw ApelinError(.unavailable, "后台会话宿主已退出。") }
                     try await AgentHandler.submitPetHUDApproval(binding, approve: request, host: self)

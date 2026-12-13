@@ -4,7 +4,8 @@ import Foundation
 
 /// 各进程按同一规则解析短地址，不持久化随重启变化的引导根。
 public enum ApelinControlDirectory {
-    public static let token = ".l"
+    // Luros 和旧版本可能仍在使用 .l.<uid>，不得复用、迁移或清理。短名为最长的引导根预留空间。
+    public static let token = ".apln"
     public static let pluginHostSocketName = "plugin-host.sock"
     public static let pluginHostLockName = "plugin-host.lock"
     public static let petHUDSocketName = "pet-hud.sock"

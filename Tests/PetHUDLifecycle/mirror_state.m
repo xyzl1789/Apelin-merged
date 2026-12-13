@@ -1,7 +1,20 @@
-// 只测试内存镜像，不建立生产 socket，不读取真实会话或偏好，不创建窗口。
+// 只测试内存镜像和显示属性，不建立生产 socket，不读取真实会话或偏好，不创建窗口。
 #import "LPStateMirror.h"
+#import "LPPetWindow.h"
 #include <unistd.h>
 #include <mach/mach.h>
+
+// 只提供显示方法需要的属性，不注册 UIKit 场景或创建屏幕上下文。
+@interface LPMemorySurface : NSObject
+@property (nonatomic) CGFloat alpha;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
+@property (nonatomic) BOOL accessibilityElementsHidden;
+@end
+@implementation LPMemorySurface
+@synthesize accessibilityElementsHidden = _accessibilityElementsHidden;
+@end
+
 static unsigned checks;
 static void Require(BOOL ok, const char *why) {
     ++checks;
@@ -74,6 +87,97 @@ static void ApprovalChecks(const APProcessSnapshot *own) {
     Require([mirror acceptActionAck:&click outcome:AP_PET_ACTION_UNCONFIRMED daemonSnapshot:&daemon], "未知结果只结束在途状态");
     Require(![mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:0], "未知结果也不能重放相同票据");
     Require([mirror snapshotWithPinned:nil focus:nil].pendingApproval.reviewOnly, "已使用卡片只保留原会话回跳");
+
+    // 模拟目录查询期间的排队，以及领取后才轮换目录。只使用内存镜像，不启动真实宿主。
+    NSMutableDictionary *ordinary = [Document(@[], 1) mutableCopy];
+    ordinary[@"configurationGeneration"] = document[@"configurationGeneration"];
+    NSDictionary *action = @{@"id": actionID, @"kind": @"plugin", @"title": @"统计", @"expiresAt": card[@"expiresAt"]};
+    ordinary[@"actions"] = @[action];
+    LPStateMirror *plugin = accepted(ordinary);
+    Require([plugin queueAction:actionID] && ![plugin queueAction:actionID], "目录查询期间只能排队一次");
+    Require(![plugin takeApproval:&response daemonSnapshot:&daemon], "普通点击不能从审批通道取走");
+    Require([plugin takeAction:&click daemonSnapshot:&daemon] && click.sequence == 1, "换票前领取排队点击");
+    APPetHUDClick duplicateClick;
+    Require(![plugin takeAction:&duplicateClick daemonSnapshot:&daemon], "补领不能重复提交");
+    Require(![plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon], "领取回执之前不能直接确认插件执行");
+    Require([plugin acceptActionAck:&click outcome:AP_PET_ACTION_REQUESTED daemonSnapshot:&daemon], "已领取插件等待异步确认");
+    NSMutableDictionary *newDirectory = [ordinary mutableCopy];
+    newDirectory[@"sequence"] = @2;
+    newDirectory[@"actions"] = @[];
+    Require([plugin acceptData:bytes(newDirectory) daemonSnapshot:&daemon] &&
+        [plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon], "换票不吞已经领取的同代回执");
+    Require(![plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon], "确认只有一次");
+    plugin = accepted(ordinary);
+    Require([plugin queueAction:actionID] && [plugin acceptData:bytes(newDirectory) daemonSnapshot:&daemon] &&
+        ![plugin takeAction:&click daemonSnapshot:&daemon] && ![plugin queueAction:actionID], "撤销后未领取的旧票据不可投递");
+    plugin = accepted(ordinary);
+    NSMutableDictionary *hidden = [ordinary mutableCopy]; hidden[@"sequence"] = @2; hidden[@"suppressed"] = @YES;
+    Require([plugin queueAction:actionID] && [plugin acceptData:bytes(hidden) daemonSnapshot:&daemon], "排队后隐藏镜像");
+    LPPetWindow *pet = [LPPetWindow new];
+    LPMemorySurface *surface = [LPMemorySurface new], *body = [LPMemorySurface new];
+    [pet setValue:surface forKey:@"window"];
+    [pet setValue:body forKey:@"body"];
+    surface.alpha = 1;
+    surface.userInteractionEnabled = YES;
+    LPHUDResolvedSnapshot *inside = [plugin snapshotWithPinned:nil focus:nil];
+    Require(inside.suppressed, "进入应用后镜像抑制桌宠显示");
+    [pet setSuppressed:inside.suppressed opacity:0.75];
+    Require(surface.alpha == 0 && !surface.userInteractionEnabled && body.accessibilityElementsHidden,
+        "应用内隐藏时透明且不接收触摸或无障碍聚焦");
+    Require(!inside.pluginActions.count && ![accepted(hidden) queueAction:actionID], "隐藏期间不发布或排队普通动作");
+    ordinary[@"sequence"] = @3;
+    ordinary[@"suppressed"] = @NO;
+    Require([plugin acceptData:bytes(ordinary) daemonSnapshot:&daemon] && ![plugin takeAction:&click daemonSnapshot:&daemon] &&
+        ![plugin queueAction:actionID], "恢复后也不能重放隐藏前的点击");
+    LPHUDResolvedSnapshot *outside = [plugin snapshotWithPinned:nil focus:nil];
+    Require(!outside.suppressed, "离开应用后同一桌宠恢复显示");
+    [pet setSuppressed:outside.suppressed opacity:0.75];
+    Require(surface.alpha == 0.75 && surface.userInteractionEnabled && !body.accessibilityElementsHidden,
+        "离开应用时恢复原透明度、触摸和无障碍可见性");
+    [pet setPrivacyHidden:YES];
+    [pet setSuppressed:outside.suppressed opacity:1];
+    Require(surface.hidden && body.accessibilityElementsHidden, "解除应用内隐藏不能解除锁屏隐私隐藏");
+    [pet setPrivacyHidden:NO];
+    [pet setSuppressed:outside.suppressed opacity:0.75];
+    Require(!surface.hidden && surface.alpha == 0.75 && !body.accessibilityElementsHidden,
+        "解锁停在应用外时按原透明度恢复");
+    Require(![plugin acceptData:bytes(hidden) daemonSnapshot:&daemon] && ![plugin snapshotWithPinned:nil focus:nil].suppressed,
+        "迟到的应用内镜像不能再次隐藏桌宠");
+    hidden[@"sequence"] = @4;
+    Require([plugin acceptData:bytes(hidden) daemonSnapshot:&daemon] && [plugin snapshotWithPinned:nil focus:nil].suppressed,
+        "快速切回应用仍按最新状态隐藏");
+
+    // 已经领取的插件只等待执行结果。另一个插件不能抢占，审批仍走自己的原始票据。
+    NSMutableDictionary *concurrent = [document mutableCopy];
+    NSString *pluginID = NSUUID.UUID.UUIDString, *secondID = NSUUID.UUID.UUIDString;
+    concurrent[@"actions"] = @[@{@"id": pluginID, @"kind": @"plugin", @"title": @"慢动作", @"expiresAt": card[@"expiresAt"]},
+                               @{@"id": secondID, @"kind": @"plugin", @"title": @"另一动作", @"expiresAt": card[@"expiresAt"]}];
+    plugin = accepted(concurrent);
+    Require([plugin queueAction:pluginID] && [plugin takeAction:&click daemonSnapshot:&daemon] &&
+        [plugin acceptActionAck:&click outcome:AP_PET_ACTION_REQUESTED daemonSnapshot:&daemon], "慢插件已由后台领取");
+    LPHUDResolvedSnapshot *during = [plugin snapshotWithPinned:nil focus:nil];
+    Require(!during.pluginActions.count && ![plugin queueAction:secondID], "等待期间不接受第二个插件");
+    Require(!during.pendingApproval.reviewOnly && [during.pendingApproval.approvalActionID isEqual:actionID] &&
+        [plugin queueApproval:actionID decision:AP_PET_APPROVAL_DENY optionMask:0], "慢插件等待期间原审批仍可回复");
+    NSString *feedback = [plugin snapshotWithPinned:nil focus:nil].actionFeedback;
+    APPetHUDClick wrong = click; wrong.identifier[0] ^= 1;
+    Require(![plugin acceptActionAck:&wrong outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon] &&
+        ![plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&other] &&
+        ![plugin acceptActionAck:&click outcome:AP_PET_ACTION_REQUESTED daemonSnapshot:&daemon], "错误标识、错误后台与重复领取均无效");
+    Require([plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon] &&
+        [feedback isEqual:[plugin snapshotWithPinned:nil focus:nil].actionFeedback], "插件迟到回执不覆盖审批反馈");
+    Require([plugin takeApproval:&response daemonSnapshot:&daemon] && response.click.sequence == 2 &&
+        response.decision == AP_PET_APPROVAL_DENY, "审批决定和独立序号不受迟到回执影响");
+    Require(![plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon] &&
+        [plugin acceptActionAck:&response.click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon], "重复插件确认不能结束已领取的审批");
+    Require(![plugin queueAction:pluginID] && [plugin queueAction:secondID], "等待结束只恢复尚未消费的插件动作");
+    plugin = accepted(concurrent);
+    Require([plugin queueAction:pluginID] && [plugin takeAction:&click daemonSnapshot:&daemon] &&
+        [plugin acceptActionAck:&click outcome:AP_PET_ACTION_REQUESTED daemonSnapshot:&daemon], "准备换代前的插件结果");
+    concurrent[@"configurationGeneration"] = NSUUID.UUID.UUIDString; concurrent[@"sequence"] = @2;
+    Require([plugin acceptData:bytes(concurrent) daemonSnapshot:&daemon] &&
+        ![plugin acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&daemon] &&
+        [plugin queueAction:secondID], "配置换代撤销旧插件回执且不阻塞新目录");
 
     for (NSDictionary *change in @[
         @{@"requiresRoot": @YES}, @{@"allowsSessionScope": @1}, @{@"multiple": @YES},

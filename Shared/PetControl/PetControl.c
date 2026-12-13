@@ -147,11 +147,14 @@ bool APPetEndpointListen(APPetEndpoint *e) {
     if (!LockMatches(e) || fchmodat(e->directoryFD, SocketName(e->directory), 0600, AT_SYMLINK_NOFOLLOW)) return false;
     return listen(e->socketFD, 4) == 0;
 }
-int APPetEndpointConnect(APPetEndpoint *e) {
+static int ConnectNamed(APPetEndpoint *e, const char *name) {
     struct sockaddr_un address;
     if (!e || !Address(e, &address)) return -1;
+    int length = snprintf(address.sun_path, sizeof(address.sun_path), "%s/%s", e->directory, name);
+    if (length < 0 || (size_t)length >= sizeof(address.sun_path)) { errno = ENAMETOOLONG; return -1; }
+    address.sun_len = (uint8_t)(offsetof(struct sockaddr_un, sun_path) + length + 1);
     struct stat named;
-    if (fstatat(e->directoryFD, SocketName(e->directory), &named, AT_SYMLINK_NOFOLLOW)) return -1;
+    if (fstatat(e->directoryFD, name, &named, AT_SYMLINK_NOFOLLOW)) return -1;
     if (!S_ISSOCK(named.st_mode) || named.st_uid != e->ownerUID || (named.st_mode & 07777) != 0600) { errno = EACCES; return -1; }
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -165,6 +168,17 @@ int APPetEndpointConnect(APPetEndpoint *e) {
     }
     if (result || !DirectoryMatches(e)) { int error = result ? errno : ESTALE; close(fd); errno = error; return -1; }
     return fd; // 不读取任何字节，调用方先用内核证据验证角色。
+}
+int APPetEndpointConnect(APPetEndpoint *e) {
+    return e ? ConnectNamed(e, SocketName(e->directory)) : -1;
+}
+int APPetPluginConnect(const char *directory) {
+    APPetEndpoint endpoint;
+    if (!APPetEndpointOpenMobile(&endpoint, directory)) return -1;
+    int fd = ConnectNamed(&endpoint, "plugin-host.sock"), error = errno;
+    APPetEndpointClose(&endpoint);
+    errno = error;
+    return fd;
 }
 int APPetEndpointAccept(APPetEndpoint *e) {
     if (!e || e->socketFD < 0 || !LockMatches(e)) { errno = ESTALE; return -1; }
@@ -241,6 +255,45 @@ static bool WaitForPeerRelease(int fd, int64_t deadline) {
         return count == 0 ? true : Refuse(EPROTO);
     }
 }
+// 专用帧与主应用 RPC、窗口控制帧互不兼容。长度和方向字段在复核对端后才解释。
+static bool PluginFrame(int fd, const APProcessSnapshot *host, const APDaemonPeerSnapshot *daemon,
+                        void *body, size_t size, size_t *received, int64_t deadline) {
+    bool writing = received == NULL;
+    if (received) *received = 0;
+    if (!body || !size || (writing && size > AP_PET_PLUGIN_MAX_BYTES)) return Refuse(EMSGSIZE);
+    if (!MatchPeer(fd, host, daemon) || !Prepare(fd)) return false;
+    uint32_t direction = (writing == (host != NULL)) ? 1 : 2;
+    uint32_t words[] = {htonl(0x41505054), htonl(direction), htonl((uint32_t)size)};
+    if (!Transfer(fd, words, sizeof(words), writing, deadline) || !MatchPeer(fd, host, daemon)) return false;
+    if (ntohl(words[0]) != 0x41505054 || ntohl(words[1]) != direction) return Refuse(EPROTO);
+    size_t count = ntohl(words[2]);
+    if (!count || count > AP_PET_PLUGIN_MAX_BYTES || count > size) return Refuse(EMSGSIZE);
+    if (!Transfer(fd, body, count, writing, deadline)) return false;
+    if (!writing) {
+        if (!MatchPeer(fd, host, daemon)) return Refuse(ESTALE);
+        *received = count;
+    }
+    return true;
+}
+bool APPetPluginExchange(int fd, const APProcessSnapshot *host, const void *request, size_t size,
+                         void *reply, size_t capacity, size_t *length, uint32_t timeoutMS) {
+    if (!length) return Refuse(EINVAL);
+    *length = 0;
+    if (!timeoutMS || timeoutMS > 6000 || !reply || !capacity) return Refuse(EINVAL);
+    int64_t deadline = Milliseconds() + timeoutMS;
+    if (!PluginFrame(fd, host, NULL, (void *)request, size, NULL, deadline) ||
+        !PluginFrame(fd, host, NULL, reply, capacity, length, deadline)) return false;
+    return shutdown(fd, SHUT_WR) == 0;
+}
+bool APPetPluginReceive(int fd, const APDaemonPeerSnapshot *daemon, void *body, size_t capacity, size_t *length) {
+    if (!length) return Refuse(EINVAL);
+    return PluginFrame(fd, NULL, daemon, body, capacity, length, Milliseconds() + AP_PET_DEADLINE_MS);
+}
+bool APPetPluginReply(int fd, const APDaemonPeerSnapshot *daemon, const void *body, size_t length) {
+    int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
+    return PluginFrame(fd, NULL, daemon, (void *)body, length, NULL, deadline) && WaitForPeerRelease(fd, deadline);
+}
+
 bool APPetControlReply(int fd, const APProcessSnapshot *peer, uint32_t operation, bool ready) {
     int64_t deadline = Milliseconds() + AP_PET_DEADLINE_MS;
     return WriteFrame(fd, peer, operation, ready ? 1 : 0, deadline) && WaitForPeerRelease(fd, deadline);

@@ -21,6 +21,10 @@ ALLOWED = {
     "Apelin/Plugins/Runtime/PluginStore.swift",
     "Apelin/Plugins/Runtime/PluginRuntimeEngine.swift",
     "Apelin/Plugins/Runtime/PluginAppExecutorClient.swift",
+    "Apelin/Plugins/Runtime/PluginHostClient.swift",
+    "Apelin/Plugins/Runtime/PluginHostServer.swift",
+    "Apelin/Plugins/Runtime/PluginNativeBridge.swift",
+    "Apelind/Session/Plugin/PluginHostSupervisor.swift",
     "Apelin/Interface/Plugins/LurosPluginGlobalUIEngine.swift",
     "Apelin/Interface/Plugins/LurosPluginUISlotManager.swift",
     "Apelin/Interface/Plugins/LurosPluginWebPanelController.swift",
@@ -48,7 +52,7 @@ for source, destination in pinned.FILES.items():
     patches[destination] = changes
 
 record = {"referenceCommit": REFERENCE,
-          "scope": "仅第8—10项选定增量；基础来源仍为93341227，非整套插件对齐或行为验收证明", "files": patches}
+          "scope": "第 8—10 项、重连、控制目录、Apelin 插件宿主隔离与桌宠后台动作。基础来源 93341227，保留本地身份与授权校验，非整套插件对齐或行为验收证明。", "files": patches}
 (ROOT / "Scripts/plugin-112-selected-patches.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
 entries = []
 for source, destination in pinned.FILES.items():

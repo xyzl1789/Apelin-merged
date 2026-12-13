@@ -1,5 +1,6 @@
 import ApelinCore
 import ApelinProtocol
+import CAppXPC
 import CAppProcessIdentity
 import CApelinPetControl
 import Darwin
@@ -41,7 +42,12 @@ actor PetHUDSessionSupervisor {
         let source: AppProcessIdentity
     }
     typealias StopActionHandler = @Sendable (String, TaskID) async throws -> Void
-    typealias PluginActionHandler = @Sendable (AgentPluginPetAction, UUID) async throws -> Void
+    private let plugins: PetPluginClient
+    private var clickToken: Int32?
+    private var lastClickWake: TimeInterval = -.infinity
+    private var currentBubble: AgentPluginPetBubble?
+    private var seenBubbles: Set<UUID> = []
+    private var latestBubbleStart: TimeInterval = -1
     typealias ApprovalActionHandler = @Sendable (PetHUDApprovalBinding, AgentApproveRequest) async throws -> Void
     private enum Probe: Sendable {
         case absent
@@ -79,7 +85,7 @@ actor PetHUDSessionSupervisor {
     private var lastDocument: PetHUDMirrorDocument?
     private var lastPeer: AppProcessKernelSnapshot?
     private var stopActionHandler: StopActionHandler?
-    private var pluginActionHandler: PluginActionHandler?
+    private var pluginJob: Task<Void, Never>?
     private var approvalActionHandler: ApprovalActionHandler?
     private var approvalTickets: [String: PetHUDApprovalTicket] = [:]
     private var approvalTargets: [PetHUDApprovalBinding] = []
@@ -98,6 +104,7 @@ actor PetHUDSessionSupervisor {
     init(installRoot: String, ownPath: String, home: String, state: URL, registry: TaskRegistry) {
         let prefix = installRoot == "/" ? "" : installRoot
         executable = prefix + "/Applications/Apelin.app/Apelin"
+        plugins = PetPluginClient(home: home, executable: prefix + "/Applications/Apelin.app/Apelin", daemon: ownPath)
         daemon = ownPath
         self.home = home
         self.registry = registry
@@ -144,12 +151,43 @@ actor PetHUDSessionSupervisor {
         }
     }
 
-    func configureActionHandlers(stop: @escaping StopActionHandler, plugin: @escaping PluginActionHandler,
-                                 approval: @escaping ApprovalActionHandler) {
-        guard stopActionHandler == nil, pluginActionHandler == nil, approvalActionHandler == nil, !stopping else { return }
+    func configureActionHandlers(stop: @escaping StopActionHandler, approval: @escaping ApprovalActionHandler) {
+        guard stopActionHandler == nil, approvalActionHandler == nil, !stopping else { return }
         stopActionHandler = stop
-        pluginActionHandler = plugin
         approvalActionHandler = approval
+        var token: Int32 = 0
+        if notify_register_dispatch(PetPluginRequest.clickNotification, &token, io, { [weak self] _ in
+            Task { await self?.wakeForClick() }
+        }) == NOTIFY_STATUS_OK { clickToken = token }
+    }
+
+    // 通知只提示提前轮询，不能提供任何动作。丢失时仍由原定时器处理。
+    private func wakeForClick() async {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !stopping, configuration.enabled, configuration.interactive, windowReady,
+              lastDocument != nil, now - lastClickWake >= 0.2 else { return }
+        lastClickWake = now
+        await reconcile()
+    }
+
+    private func pluginBubble(_ incoming: AgentPluginPetBubble?, observedAt now: TimeInterval) -> PetHUDMirrorPluginBubble? {
+        guard let event = incoming, event.expiresUptime > now, event.expiresUptime <= now + event.duration else {
+            currentBubble = nil
+            return nil
+        }
+        if event != currentBubble {
+            let start = event.expiresUptime - event.duration
+            guard start >= latestBubbleStart, seenBubbles.count < 4096, seenBubbles.insert(event.id).inserted else {
+                currentBubble = nil
+                return nil
+            }
+            currentBubble = event
+            latestBubbleStart = start
+        }
+        return PetHUDMirrorPluginBubble(id: event.id.uuidString, pluginID: event.binding.pluginID,
+            instanceID: event.binding.instanceID.uuidString, reviewDigest: event.binding.reviewDigest,
+            text: event.text, duration: event.duration, expiresAt: event.expiresUptime,
+            leaseExpiresAt: min(event.expiresUptime, now + 3))
     }
 
     func configure(_ request: PetHUDConfigureRequest, source: ChannelApplicationPeer) async throws -> PetHUDStatus {
@@ -269,21 +307,44 @@ actor PetHUDSessionSupervisor {
         let probe = await perform { Self.probe(executable: path) }
         guard isCurrent(revision) else { return }
         lastStatusProbe = probe
-        // 探测可能消耗一次完整事务期限，不能提前消耗状态快照的租约。
+        // 先领取当前窗口已排队且仍有效的点击，再更新目录，避免发新票据吞掉上一次点击。
+        var catalog: PetPluginReply?
+        if configuration.enabled, case let .found(peer, ready) = probe, ready {
+            if configuration.interactive, passThroughTransition == nil, windowReady,
+               lastPeer?.isSameProcess(as: peer) == true, let accepted = lastDocument {
+                await pollApproval(peer: peer, document: accepted, revision: revision)
+                guard isCurrent(revision) else { return }
+                await pollAction(peer: peer, document: accepted, revision: revision)
+                guard isCurrent(revision) else { return }
+            }
+            catalog = await plugins.exchange(PetPluginRequest(now: ProcessInfo.processInfo.systemUptime))
+            guard isCurrent(revision) else { return }
+            // 目录查询期间，窗口仍显示上一轮票据。换票前再领取一次，只接受新目录仍发布的原实例动作。
+            if configuration.interactive, passThroughTransition == nil, windowReady,
+               lastPeer?.isSameProcess(as: peer) == true, let accepted = lastDocument {
+                await pollApproval(peer: peer, document: accepted, revision: revision)
+                guard isCurrent(revision) else { return }
+                await pollAction(peer: peer, document: accepted, revision: revision,
+                                 allowedPlugins: catalog?.actions ?? [])
+                guard isCurrent(revision) else { return }
+            }
+        }
+        // 探测和目录查询可能消耗一次完整事务期限，不能提前消耗状态快照的租约。
         var document = await registry.petHUDMirror(epoch: epoch, sequence: sequence)
-        document.suppressed = applicationAlive && applicationInForeground && !showInApp
         guard isCurrent(revision) else { return }
+        document.pluginBubble = pluginBubble(catalog?.bubble, observedAt: document.observedAt)
+        document.suppressed = applicationAlive && applicationInForeground && !showInApp
         if configuration.enabled, case let .found(peer, ready) = probe {
-            let sources = await registry.petHUDActionTargets(for: document)
+            let stops = await registry.petHUDStopTargets(for: document)
             guard isCurrent(revision) else { return }
             var drafts: [ActionDraft] = []
             if configuration.interactive, ready {
-                drafts = sources.stops.map {
+                drafts = stops.map {
                     ActionDraft(kind: "stop", title: "停止任务", sessionID: $0.sessionID,
                                 operation: .stop(sessionID: $0.sessionID, taskID: $0.taskID))
                 }
-                if stopActionHandler != nil, pluginActionHandler != nil {
-                    for action in sources.plugins.prefix(4) where (try? action.validate()) != nil {
+                if pluginJob == nil, let catalog {
+                    for action in catalog.actions.prefix(4) {
                         drafts.append(ActionDraft(kind: "plugin", title: action.title, sessionID: nil, operation: .plugin(action)))
                     }
                 }
@@ -488,8 +549,9 @@ actor PetHUDSessionSupervisor {
     private func actionDirectory(_ drafts: [ActionDraft], generation: String,
                                 peer: AppProcessKernelSnapshot, now: TimeInterval) -> [PetHUDMirrorAction] {
         let samePeer = actionPeer?.isSameProcess(as: peer) == true
+        // 定时器每两秒轮询，给下一轮目录查询再留 0.8 秒，单张票据仍只存活 3.5 秒。
         let renew = !samePeer || generation != actionGeneration || drafts != actionDrafts ||
-            now + 0.5 >= actionDirectoryExpiresAt || actionTickets.count != drafts.count
+            now + 2.8 >= actionDirectoryExpiresAt || actionTickets.count != drafts.count
         if renew {
             if !samePeer { lastActionClickSequence = 0 }
             actionTickets.removeAll(keepingCapacity: true)
@@ -503,10 +565,11 @@ actor PetHUDSessionSupervisor {
                     expiresAt: actionDirectoryExpiresAt, operation: draft.operation)
             }
         }
-        return actionTickets.values.sorted { $0.id.uuidString < $1.id.uuidString }.map { ticket in
-            let draft = drafts.first { $0.operation == ticket.operation }
-            return PetHUDMirrorAction(id: ticket.id.uuidString, kind: draft?.kind ?? "plugin",
-                title: draft?.title ?? "桌宠动作", sessionID: draft?.sessionID, expiresAt: ticket.expiresAt)
+        // 票据随机更新，按钮顺序仍按已验证的插件和动作目录排列。
+        return drafts.compactMap { draft in
+            guard let ticket = actionTickets.values.first(where: { $0.operation == draft.operation }) else { return nil }
+            return PetHUDMirrorAction(id: ticket.id.uuidString, kind: draft.kind,
+                title: draft.title, sessionID: draft.sessionID, expiresAt: ticket.expiresAt)
         }
     }
 
@@ -608,7 +671,8 @@ actor PetHUDSessionSupervisor {
         lastActionClickSequence = 0
     }
 
-    private func pollAction(peer: AppProcessKernelSnapshot, document: PetHUDMirrorDocument, revision: UUID) async {
+    private func pollAction(peer: AppProcessKernelSnapshot, document: PetHUDMirrorDocument, revision: UUID,
+                            allowedPlugins: [AgentPluginPetAction]? = nil) async {
         let path = executable
         let poll = await perform { Self.pullAction(expected: peer, executable: path) }
         guard let click = poll.click else { return }
@@ -641,27 +705,48 @@ actor PetHUDSessionSupervisor {
             _ = await perform { Self.acknowledgeAction(click, outcome: requested, expected: peer, executable: path) }
             return
         }
-        if case .plugin = ticket.operation {
-            _ = await perform { Self.acknowledgeAction(click, outcome: requested, expected: peer, executable: path) }
+        if case let .plugin(action) = ticket.operation {
+            guard pluginJob == nil, configuration.interactive, windowReady,
+                  held?.isSameProcess(as: peer) == true, model.running == peer.identity,
+                  allowedPlugins?.contains(action) != false else {
+                _ = await perform { Self.acknowledgeAction(click, outcome: UInt32(AP_PET_ACTION_REJECTED), expected: peer, executable: path) }
+                return
+            }
+            guard await perform({ Self.acknowledgeAction(click, outcome: requested, expected: peer, executable: path) }),
+                  isCurrent(revision), ticket.expiresAt > ProcessInfo.processInfo.systemUptime else { return }
+            let request = PetPluginRequest(id: ticket.id, action: action, now: ProcessInfo.processInfo.systemUptime)
+            // JS 回调可跨越多轮心跳，领取后独立等待，不能堵住窗口、审批和任务快照。
+            pluginJob = Task { [weak self] in
+                guard let self else { return }
+                await self.executePlugin(request, click: click, peer: peer, revision: revision)
+            }
+            return
         }
         var outcome = UInt32(AP_PET_ACTION_UNCONFIRMED)
-        do {
-            switch ticket.operation {
-            case let .stop(sessionID, taskID):
-                guard let stopActionHandler else { throw ApelinError(.unavailable, "桌宠停止服务尚未就绪。") }
+        if case let .stop(sessionID, taskID) = ticket.operation, let stopActionHandler {
+            do {
                 try await stopActionHandler(sessionID, taskID)
                 outcome = requested
-            case let .plugin(action):
-                guard let pluginActionHandler else { throw ApelinError(.unavailable, "桌宠插件动作服务尚未就绪。") }
-                try await pluginActionHandler(action, ticket.id)
-                outcome = isCurrent(revision) ? UInt32(AP_PET_ACTION_CONFIRMED) : UInt32(AP_PET_ACTION_UNCONFIRMED)
-            case .passThrough:
-                outcome = UInt32(AP_PET_ACTION_REJECTED)
-            }
-        } catch {
-            outcome = UInt32(AP_PET_ACTION_UNCONFIRMED)
+            } catch { outcome = UInt32(AP_PET_ACTION_UNCONFIRMED) }
         }
         _ = await perform { Self.acknowledgeAction(click, outcome: outcome, expected: peer, executable: path) }
+    }
+
+    private func executePlugin(_ request: PetPluginRequest, click: ActionClick,
+                               peer: AppProcessKernelSnapshot, revision: UUID) async {
+        guard !Task.isCancelled, isCurrent(revision), held?.isSameProcess(as: peer) == true else {
+            pluginJob = nil
+            return
+        }
+        let reply = await plugins.exchange(request)
+        pluginJob = nil
+        guard !Task.isCancelled, isCurrent(revision), held?.isSameProcess(as: peer) == true,
+              lastPeer?.isSameProcess(as: peer) == true, configuration.interactive, windowReady else { return }
+        let outcome = UInt32(reply == nil ? AP_PET_ACTION_UNCONFIRMED : AP_PET_ACTION_CONFIRMED)
+        let path = executable
+        _ = await perform { Self.acknowledgeAction(click, outcome: outcome, expected: peer, executable: path) }
+        // 回执只确认执行。重新从当前宿主读取展示数据，失败时不重放调用。
+        if isCurrent(revision) { await reconcile() }
     }
 
     private nonisolated static func pullAction(expected: AppProcessKernelSnapshot, executable: String) -> ActionPoll {
@@ -709,7 +794,11 @@ actor PetHUDSessionSupervisor {
         lastPeer = nil; lastDocument = nil
         passThroughTransition = nil
         invalidateActionDirectory()
-        stopActionHandler = nil; pluginActionHandler = nil; approvalActionHandler = nil
+        stopActionHandler = nil; approvalActionHandler = nil
+        if let clickToken { notify_cancel(clickToken); self.clickToken = nil }
+        pluginJob?.cancel()
+        pluginJob = nil
+        currentBubble = nil
         // 串行 I/O 屏障也等正在执行的 spawn 结束；此后只探测/停止，不发送镜像或心跳。
         let path = executable
         let probe = await perform { Self.probe(executable: path) }

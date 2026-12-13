@@ -4,13 +4,37 @@ import XCTest
 @testable import ApelinProtocol
 
 final class ControlDirectoryTests: XCTestCase {
-    func testSharedPaths() {
-        let root = "/var/containers/Bundle/Application/.jbroot-0102030405060700"
-        let home = root + "/var/mobile"
-        XCTAssertEqual(PluginPaths.socketPath(home: "/private" + home + "/"), home + "/.l.501/plugin-host.sock")
-        XCTAssertLessThan(PluginPaths.socketPath(home: home).utf8.count, MemoryLayout.size(ofValue: sockaddr_un().sun_path))
-        XCTAssertEqual(PluginPaths.lockPath(home: "/var/mobile"), "/var/mobile/.l.501/plugin-host.lock")
+    func testApelinAndLurosUseSeparateEndpoints() {
+        for root in ["", "/var/containers/Bundle/Application/.jbroot-0102030405060700",
+                     "/var/mobile/Containers/Shared/AppGroup/.jbroot-0102030405060700"] {
+            let home = root + "/var/mobile"
+            let directory = home + "/.apln.501"
+            let upstream = home + "/.l.501"
+            XCTAssertEqual(ApelinControlDirectory.path(home: home), directory)
+            XCTAssertNotEqual(PluginPaths.socketDirectory(home: home), upstream)
+            XCTAssertEqual(PluginPaths.socketPath(home: "/private" + home + "/"), directory + "/plugin-host.sock")
+            XCTAssertEqual(PluginPaths.lockPath(home: home), directory + "/plugin-host.lock")
+            for name in [ApelinControlDirectory.pluginHostSocketName, ApelinControlDirectory.petHUDSocketName] {
+                XCTAssertLessThan((directory + "/" + name).utf8.count, MemoryLayout.size(ofValue: sockaddr_un().sun_path))
+            }
+        }
         XCTAssertEqual(PluginPaths.socketDirectory(uid: 501), ApelinControlDirectory.path())
+        XCTAssertNotEqual(PluginPaths.socketDirectory(uid: 501), PluginPaths.socketDirectory(uid: 502))
+    }
+
+    func testDisabledPluginsCannotRestoreSlotsFromOldSnapshot() {
+        var registry = PluginRegistryState()
+        registry.upsert(PluginStateEntry(id: "sample.off", enabled: false))
+        registry.upsert(PluginStateEntry(id: "sample.on", enabled: true))
+        let commands = ["sample.on", "sample.off", "sample.unknown"].map {
+            PluginSlashCommandItem(pluginID: $0, name: "help", description: "测试")
+        }
+        let old = PluginUISlotsSnapshot(commands: commands, latestPresent: PluginUIPresentDirective(pluginID: "sample.off", kind: "alert"))
+        let current = old.restrictingToEnabledPlugins(in: registry)
+        XCTAssertEqual(current.commands.map(\.pluginID), ["sample.on"])
+        XCTAssertNil(current.latestPresent)
+        registry.upsert(PluginStateEntry(id: "sample.on", enabled: false))
+        XCTAssertEqual(old.restrictingToEnabledPlugins(in: registry), .empty)
     }
 
     func testOnlyRemoveStoppedOwnedInstance() throws {

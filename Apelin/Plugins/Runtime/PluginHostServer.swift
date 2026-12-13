@@ -5,11 +5,8 @@ import Foundation
 import ApelinCore
 import ApelinProtocol
 
-/// Standalone mobile plugin host daemon (`Luros --plugin-host`).
-///
-/// Serves length-prefixed JSON-RPC 2.0 over a local Unix domain socket at
-/// app control directory, validating peer UID
-/// (`mobile` or `root`) on every accepted connection.
+/// 与 Luros 同时运行时，同一 mobile 用户不代表同一应用。
+/// 在任何 RPC 之前核验主应用与独立宿主的进程角色和程序路径。
 final class PluginHostServer: @unchecked Sendable {
     private let engine: PluginRuntimeEngine
     let nativeBridge = PluginNativeBridge()
@@ -153,23 +150,24 @@ final class PluginHostServer: @unchecked Sendable {
                     continue
                 }
 
-                clientQueue.async { [weak self] in
-                    self?.handleConnection(fd: clientFD)
+                if peerUID == 0 {
+                    // 后台只用独立的桌宠协议，绝不落入应用 RPC 或反向执行器注册。
+                    clientQueue.async { [engine] in PetPluginServer.handle(fd: clientFD, engine: engine) }
+                } else {
+                    clientQueue.async { [self] in handleConnection(fd: clientFD) }
                 }
             }
         }
     }
 
     private func handleConnection(fd: Int32) {
-        // 内核身份先于读帧和解码捕获；新 Agent RPC 不接受同 UID 的其他进程。
+        // 所有请求都来自同一安装的主应用，包含探活、列表和配置同步。
         let applicationPeer = PluginAgentHostPeer.application(on: fd)
-        guard let reqData = Self.readFrame(fd: fd),
-              let req = try? JSONDecoder().decode(PluginRPCRequest.self, from: reqData)
-        else {
-            close(fd)
-            return
-        }
-        if (PluginAgentHostRPC.contains(req.method) || req.method == PluginNativeRPC.registerAppExecutor), applicationPeer?.stillOwnsPeer(on: fd) != true {
+        guard applicationPeer != nil,
+              let reqData = Self.readFrame(fd: fd),
+              applicationPeer?.stillOwnsPeer(on: fd) == true,
+              let req = try? JSONDecoder().decode(PluginRPCRequest.self, from: reqData),
+              applicationPeer?.stillOwnsPeer(on: fd) == true else {
             close(fd)
             return
         }
@@ -189,12 +187,14 @@ final class PluginHostServer: @unchecked Sendable {
             response = await Self.dispatch(request: req, engine: engine, stateQueue: self.stateQueue)
             sem.signal()
         }
-        _ = sem.wait(timeout: .now() + 65.0)
+        guard sem.wait(timeout: .now() + 65.0) == .success else { return }
 
-        if PluginAgentHostRPC.contains(req.method), applicationPeer?.stillOwnsPeer(on: fd) != true { return }
-        if let outData = try? JSONEncoder().encode(response) {
-            Self.writeFrame(fd: fd, payload: outData)
-        }
+        // 让客户端在仍连接时复核内核对端，避免本端提前关闭使有效回复失去凭据。
+        guard applicationPeer?.stillOwnsPeer(on: fd) == true,
+              let outData = try? JSONEncoder().encode(response),
+              Self.writeFrame(fd: fd, payload: outData) else { return }
+        var end = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        _ = poll(&end, 1, 1000)
     }
 
     private static func dispatch(request: PluginRPCRequest, engine: PluginRuntimeEngine, stateQueue: DispatchQueue) async -> PluginRPCResponse {
@@ -313,7 +313,7 @@ final class PluginHostServer: @unchecked Sendable {
                 return PluginRPCResponse(id: request.id, error: "Unknown method: \(request.method)")
             }
         } catch {
-            return PluginRPCResponse(id: request.id, error: error.localizedDescription)
+            return PluginRPCResponse(id: request.id, error: error.readableMessage)
         }
     }
 

@@ -674,7 +674,13 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("document(after: 31).sessions.isEmpty", read("Tests/PetHUDLifecycle/TaskProjectionCheck.swift"))
         self.assertIn("petHUDProjection.apply(event, task: id, terminal: record.state.isTerminal)", registry)
         self.assertIn("observedAt: now", registry)
-        self.assertIn("leaseExpiresAt: current.leaseExpiresUptime", registry)
+        self.assertNotIn("pluginBubble", registry)
+        for marker in ("pluginBubble(catalog?.bubble, observedAt: document.observedAt)",
+                       "event.expiresUptime > now", "event.expiresUptime <= now + event.duration",
+                       "leaseExpiresAt: min(event.expiresUptime, now + 3)",
+                       "seenBubbles.insert(event.id).inserted", "start >= latestBubbleStart",
+                       "currentBubble = nil", "instanceID: event.binding.instanceID.uuidString"):
+            self.assertIn(marker, supervisor)
         for marker in ("APPetMirrorRequest(fd, pointer", "APPetHeartbeatRequest(fd, $0)", "heartbeat: unchanged",
                        "lastDocument = nil", "APPetEndpointOpenMobile", "isCurrent(revision)"):
             self.assertIn(marker, supervisor)

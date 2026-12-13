@@ -7,13 +7,10 @@ enum PluginHostMode: String, Sendable {
     case standaloneDaemon
     case inProcessFallback
     case idle
+    case unconfirmed
 }
 
-/// App-side & HUD-side client for communicating with the plugin runtime.
-///
-/// Prefers the standalone `Luros --plugin-host` mobile process supervised by
-/// `lurosd-session`; automatically falls back to the in-process `PluginRuntimeEngine`
-/// when `lurosd` is unavailable (per `AGENTS.md`).
+/// 应用只连接本次安装的独立宿主。认证失败、超时或回包无效时，不能另起本地实例。
 final class PluginHostClient: @unchecked Sendable {
     static let shared = PluginHostClient()
 
@@ -49,41 +46,38 @@ final class PluginHostClient: @unchecked Sendable {
     }
 
     func currentMode() async -> PluginHostMode {
-        if await pingSocket() {
-            return .standaloneDaemon
-        }
-        if let status = try? await ApelinService.app.pluginHostEnsure(forceStart: false), status.running {
-            if await pingSocket() {
-                return .standaloneDaemon
-            }
-        }
-        if PluginStore.shared.readState().hasEnabledPlugins {
-            PluginRuntimeEngine.shared.startIfNeeded()
-            return .inProcessFallback
-        }
-        return .idle
+        await resolveMode(forceStart: false)
     }
 
     func ensureHostStarted(forceStart: Bool = false) async {
-        if await pingSocket() { return }
-        if let status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart), status.running {
-            return
-        }
-        if forceStart || PluginStore.shared.readState().hasEnabledPlugins {
-            PluginRuntimeEngine.shared.startIfNeeded()
-        }
+        _ = await resolveMode(forceStart: forceStart)
     }
 
-    func listSummaries() async -> [PluginSummary] {
-        if let summaries: [PluginSummary] = try? await callSocket(method: "listPlugins", params: nil) {
-            return summaries
-        }
-        await ensureHostStarted(forceStart: false)
-        if let summaries: [PluginSummary] = try? await callSocket(method: "listPlugins", params: nil) {
-            return summaries
-        }
+    private func resolveMode(forceStart: Bool) async -> PluginHostMode {
+        let initial = await probeHost()
+        guard initial == .idle else { return initial }
+        let status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart)
+        let afterEnsure = await probeHost()
+        guard afterEnsure == .idle else { return afterEnsure }
+        guard status?.running != true else { return .unconfirmed }
+        guard forceStart || PluginStore.shared.readState().hasEnabledPlugins else { return .idle }
         PluginRuntimeEngine.shared.startIfNeeded()
-        return PluginRuntimeEngine.shared.listSummaries()
+        return .inProcessFallback
+    }
+
+    func listSummaries(mode: PluginHostMode? = nil) async -> [PluginSummary] {
+        let resolved: PluginHostMode
+        if let mode { resolved = mode } else { resolved = await currentMode() }
+        let summaries: [PluginSummary]?
+        switch resolved {
+        case .standaloneDaemon:
+            summaries = try? await callSocket(method: "listPlugins", params: nil)
+        case .idle, .inProcessFallback:
+            summaries = PluginRuntimeEngine.shared.listSummaries()
+        case .unconfirmed:
+            summaries = nil
+        }
+        return PluginStore.shared.reconciledSummaries(summaries)
     }
 
     func reloadAll() async -> [PluginSummary] {
@@ -111,20 +105,27 @@ final class PluginHostClient: @unchecked Sendable {
     func setEnabled(_ enabled: Bool, pluginID: String) async throws -> PluginSummary {
         // 只写一次。独立宿主和本地回退均从同一份状态同步。
         try PluginStore.shared.setEnabled(enabled, for: pluginID)
-        if enabled { await ensureHostStarted(forceStart: true) }
+        if enabled {
+            await ensureHostStarted(forceStart: true)
+        } else {
+            PluginRuntimeEngine.shared.retireDisabledFallback(pluginID: pluginID)
+        }
+        let summaries: [PluginSummary]
         do {
-            let summaries: [PluginSummary] = try await callSocket(method: "syncState", params: nil)
-            guard let summary = summaries.first(where: { $0.manifest.id == pluginID }) else {
-                throw PluginStoreError.pluginNotFound(pluginID)
-            }
-            return summary
+            summaries = try await callSocket(method: "syncState", params: nil)
         } catch TransportFailure.notConnected {
             PluginRuntimeEngine.shared.syncWithDisk()
-            guard let summary = PluginRuntimeEngine.shared.listSummaries().first(where: { $0.manifest.id == pluginID }) else {
-                throw PluginStoreError.pluginNotFound(pluginID)
-            }
-            return summary
+            summaries = PluginRuntimeEngine.shared.listSummaries()
         }
+        guard let saved = PluginStore.shared.pluginRecord(id: pluginID) else {
+            throw PluginStoreError.pluginNotFound(pluginID)
+        }
+        guard saved.enabled == enabled,
+              let summary = summaries.first(where: { $0.manifest == saved.manifest }),
+              summary.enabled == enabled, enabled || summary.state == .disabled else {
+            throw ApelinError(.conflict, "插件宿主返回的运行状态与开关不一致。")
+        }
+        return summary
     }
 
     func updateConfig(_ config: [String: JSONValue], pluginID: String) async throws {
@@ -167,14 +168,14 @@ final class PluginHostClient: @unchecked Sendable {
 
     func fetchUISlots() async -> PluginUISlotsSnapshot {
         if let snapshot: PluginUISlotsSnapshot = try? await callSocket(method: "getUISlots", params: nil) {
-            return snapshot
+            return snapshot.restrictingToEnabledPlugins(in: PluginStore.shared.readState())
         }
         let url = PluginStore.shared.pluginsDirectory.appendingPathComponent("ui-slots.json")
         // persisted-read: transient live mirror written by the plugin host; never written back by the client.
         if let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode(PluginUISlotsSnapshot.self, from: data)
         {
-            return decoded
+            return decoded.restrictingToEnabledPlugins(in: PluginStore.shared.readState())
         }
         return .empty
     }
@@ -210,8 +211,16 @@ final class PluginHostClient: @unchecked Sendable {
         return PluginRuntimeEngine.shared.recentLogs(pluginID: pluginID, limit: limit)
     }
 
-    func pingSocket() async -> Bool {
-        (try? await callSocketRaw(method: "ping", params: nil)) != nil
+    private func probeHost() async -> PluginHostMode {
+        do {
+            let reply = try await callSocketRaw(method: "ping", params: nil)
+            guard reply.objectValue?["ok"]?.boolValue == true else { return .unconfirmed }
+            return .standaloneDaemon
+        } catch TransportFailure.notConnected {
+            return .idle
+        } catch {
+            return .unconfirmed
+        }
     }
 
     private func callSocket<T: Decodable>(method: String, params: JSONValue?) async throws -> T {
@@ -226,7 +235,7 @@ final class PluginHostClient: @unchecked Sendable {
         return try await Task.detached(priority: .userInitiated) {
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
             guard fd >= 0 else {
-                throw ApelinError(.unavailable, "Unable to open plugin socket")
+                throw ApelinError(.unavailable, "无法打开插件宿主连接。")
             }
             defer { close(fd) }
             var noSignal: Int32 = 1
@@ -240,7 +249,7 @@ final class PluginHostClient: @unchecked Sendable {
             addr.sun_family = sa_family_t(AF_UNIX)
             let utf8 = Array(path.utf8)
             guard utf8.count < MemoryLayout.size(ofValue: addr.sun_path) else {
-                throw ApelinError(.badRequest, "Plugin socket path too long")
+                throw ApelinError(.badRequest, "插件宿主通信路径过长。")
             }
             withUnsafeMutableBytes(of: &addr.sun_path) { raw in
                 for i in 0 ..< utf8.count { raw[i] = utf8[i] }
@@ -257,16 +266,20 @@ final class PluginHostClient: @unchecked Sendable {
                 throw ApelinError(.unavailable, "插件宿主连接失败")
             }
 
-            let hostPeer = PluginAgentHostRPC.contains(method) ? PluginAgentHostPeer.host(on: fd) : nil
-            if PluginAgentHostRPC.contains(method), hostPeer?.stillOwnsPeer(on: fd) != true { throw AgentPluginWire.invalid }
+            let hostPeer = PluginAgentHostPeer.host(on: fd)
+            guard hostPeer?.stillOwnsPeer(on: fd) == true else {
+                throw ApelinError(.denied, "无法确认对端是 Apelin 的插件宿主，已取消请求。")
+            }
             let data = try JSONEncoder().encode(req)
             guard PluginHostServer.writeFrame(fd: fd, payload: data),
                   let replyData = PluginHostServer.readFrame(fd: fd)
             else {
-                throw ApelinError(.unavailable, "Plugin host closed the connection")
+                throw ApelinError(.unavailable, "插件宿主未按时回复或已断开连接。")
             }
 
-            if PluginAgentHostRPC.contains(method), hostPeer?.stillOwnsPeer(on: fd) != true { throw AgentPluginWire.invalid }
+            guard hostPeer?.stillOwnsPeer(on: fd) == true else {
+                throw ApelinError(.unavailable, "插件宿主已变更，无法确认操作结果。")
+            }
             let resp = try JSONDecoder().decode(PluginRPCResponse.self, from: replyData)
             guard resp.id == req.id else { throw AgentPluginWire.invalid }
             if let error = resp.error {

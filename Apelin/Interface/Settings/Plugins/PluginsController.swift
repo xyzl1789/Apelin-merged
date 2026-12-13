@@ -39,6 +39,8 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     private var catalogLoading = false
     private var catalogError: String?
     private var installingIDs: Set<String> = []
+    private var pendingToggles: [String: Bool] = [:]
+    private var refreshGeneration = 0
 
     init() {
         super.init(style: .insetGrouped)
@@ -124,11 +126,13 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     }
 
     private func reloadState(fetchStore: Bool) {
+        refreshGeneration += 1
+        let generation = refreshGeneration
         Task { [weak self] in
             guard let self else { return }
             let mode = await PluginHostClient.shared.currentMode()
-            let list = await PluginHostClient.shared.listSummaries()
-            await MainActor.run {
+            let list = await PluginHostClient.shared.listSummaries(mode: mode)
+            if self.refreshGeneration == generation {
                 self.hostMode = mode
                 self.summaries = list
                 self.tableView.reloadData()
@@ -210,7 +214,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 await MainActor.run {
                     self.presentNotice(
                         title: "Import Failed",
-                        message: error.localizedDescription
+                        message: error.readableMessage
                     )
                 }
             }
@@ -230,19 +234,35 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     }
 
     private func togglePlugin(id: String, enabled: Bool) {
+        guard pendingToggles[id] == nil else { return }
+        pendingToggles[id] = enabled
+        refreshGeneration += 1
+        tableView.reloadData()
         Task { [weak self] in
             guard let self else { return }
+            defer {
+                self.pendingToggles[id] = nil
+                NotificationCenter.default.post(name: .apelinPluginsDidChange, object: nil)
+                self.tableView.reloadData()
+            }
             do {
-                _ = try await PluginHostClient.shared.setEnabled(enabled, pluginID: id)
-                await MainActor.run {
-                    NotificationCenter.default.post(name: .apelinPluginsDidChange, object: nil)
-                    self.reloadState(fetchStore: false)
+                let result = try await PluginHostClient.shared.setEnabled(enabled, pluginID: id)
+                if let index = self.summaries.firstIndex(where: { $0.manifest.id == id }) {
+                    self.summaries[index] = result
                 }
             } catch {
-                await MainActor.run {
-                    self.presentNotice(title: "Plugin Error", message: error.localizedDescription)
-                    self.reloadState(fetchStore: false)
+                let saved = PluginStore.shared.readState().entry(for: id)?.enabled ?? false
+                if let index = self.summaries.firstIndex(where: { $0.manifest.id == id }) {
+                    self.summaries[index].enabled = saved
+                    if saved == enabled { self.summaries[index].state = .error }
                 }
+                let message: String
+                if saved == enabled {
+                    message = "开关已保存，尚未确认插件运行状态。\n\(error.readableMessage)"
+                } else {
+                    message = error.readableMessage
+                }
+                self.presentNotice(title: "Plugin Error", message: message)
             }
         }
     }
@@ -268,7 +288,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                     self.tableView.reloadData()
                     self.presentNotice(
                         title: "Installation Failed",
-                        message: error.localizedDescription
+                        message: error.readableMessage
                     )
                 }
             }
@@ -326,6 +346,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 case .standaloneDaemon: String(localized: "Standalone Mobile Host")
                 case .inProcessFallback: String(localized: "In-App Fallback")
                 case .idle: String(localized: "Idle")
+                case .unconfirmed: "尚未确认宿主状态"
                 }
                 cell.accessoryType = .none
                 cell.selectionStyle = .none
@@ -349,7 +370,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                         try PluginStore.shared.setNativeMasterEnabled(toggle.isOn)
                     } catch {
                         toggle.setOn(PluginStore.shared.nativeMasterEnabled, animated: false)
-                        self.presentNotice(title: "Plugin Error", message: error.localizedDescription)
+                        self.presentNotice(title: "Plugin Error", message: error.readableMessage)
                     }
                 }, for: .valueChanged)
                 cell.accessoryView = toggle
@@ -392,7 +413,9 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             cell.contentConfiguration = config
 
             let toggle = UISwitch()
-            toggle.isOn = summary.enabled
+            let pending = pendingToggles[summary.manifest.id]
+            toggle.isOn = pending ?? summary.enabled
+            toggle.isEnabled = pending == nil
             toggle.accessibilityLabel = String(localized: "Enable \(summary.manifest.localizedName())")
             toggle.addAction(UIAction { [weak self, weak toggle] _ in
                 guard let self, let toggle else { return }
@@ -485,13 +508,8 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             if indexPath.row == 1 {
                 Task { [weak self] in
                     guard let self else { return }
-                    let updated = await PluginHostClient.shared.reloadAll()
-                    let mode = await PluginHostClient.shared.currentMode()
-                    await MainActor.run {
-                        self.hostMode = mode
-                        self.summaries = updated
-                        self.tableView.reloadData()
-                    }
+                    _ = await PluginHostClient.shared.reloadAll()
+                    self.reloadState(fetchStore: false)
                 }
             }
 
@@ -658,7 +676,7 @@ final class LurosPluginDetailController: TableController {
                     try PluginStore.shared.setNativeGranted(toggle.isOn, pluginID: pluginID)
                     self.onChanged()
                 } catch {
-                    self.presentNotice(title: "Plugin Error", message: error.localizedDescription)
+                    self.presentNotice(title: "Plugin Error", message: error.readableMessage)
                 }
                 let current = PluginStore.shared.readState().entry(for: pluginID)
                 toggle.setOn(current?.hasCurrentNativeGrant == true, animated: false)
@@ -737,7 +755,7 @@ final class LurosPluginDetailController: TableController {
                         }
                     } catch {
                         await MainActor.run {
-                            self.presentNotice(title: "Reload Failed", message: error.localizedDescription)
+                            self.presentNotice(title: "Reload Failed", message: error.readableMessage)
                         }
                     }
                 }
@@ -811,7 +829,7 @@ final class LurosPluginDetailController: TableController {
             activity.popoverPresentationController?.sourceView = view
             present(activity, animated: true)
         } catch {
-            presentNotice(title: "Export Failed", message: error.localizedDescription)
+            presentNotice(title: "Export Failed", message: error.readableMessage)
         }
     }
 
@@ -835,7 +853,7 @@ final class LurosPluginDetailController: TableController {
                     }
                 } catch {
                     await MainActor.run {
-                        self.presentNotice(title: "Uninstall Failed", message: error.localizedDescription)
+                        self.presentNotice(title: "Uninstall Failed", message: error.readableMessage)
                     }
                 }
             }
@@ -973,7 +991,7 @@ final class LurosPluginSourcesController: TableController {
                 self.reload()
                 self.onChanged()
             } catch {
-                self.presentNotice(title: "Invalid Source", message: error.localizedDescription)
+                self.presentNotice(title: "Invalid Source", message: error.readableMessage)
             }
         })
         present(alert, animated: true)
