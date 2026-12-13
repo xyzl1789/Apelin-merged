@@ -233,13 +233,11 @@ final class ComposerModelBar: ComposerSectionView {
             : String(localized: "Send")
     }
 
-    /// The context's fill, from the agent's last record of it; nothing to
-    /// show until it has recorded one. Tappable only between runs.
-    func setContextUsage(_ usage: ChatContextUsage?, compactable: Bool) {
-        usageButton.isAvailable = compactable
-        guard usageButton.usage != usage else { return }
+    /// 用量和压缩状态可以分别变化，详情入口始终可点。
+    func setContextUsage(_ usage: ChatContextUsage?, compacting: Bool, failed: Bool) {
+        guard usageButton.usage != usage || usageButton.compacting != compacting || usageButton.failed != failed else { return }
         updateControls { [self] in
-            usageButton.set(usage)
+            usageButton.set(usage, compacting: compacting, failed: failed)
             heightPublisher.send(isUserInteractionEnabled ? preferredHeight : 0)
         }
     }

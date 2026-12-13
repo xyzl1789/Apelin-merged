@@ -638,9 +638,12 @@ struct ChatTranscript {
             completedSummaryTurnStarts: completedSummaryTurnStarts,
         )
         messages += queued
-        // 第一条发往空闲会话的消息从点击发送起就开启一轮：
-        // 先放入稳定 ID 的工作 header 和 Thinking… 摘要，host 回声会沿用同一组 ID。
-        var startsTurn = !isWorking
+        appendSending(sending, queuedOnly: isCompacting)
+    }
+
+    /// 手动压缩从点击确认起就占用会话，早于宿主发出开始事件。
+    mutating func appendSending(_ sending: [ComposerDraft], queuedOnly: Bool) {
+        var startsTurn = !isWorking && !queuedOnly
         for draft in sending where !messages.contains(where: { $0.id == draft.id })
             && !pendingMessages.contains(where: { $0.id == draft.id }) {
             var message = ChatMessage(id: draft.id, role: .user, text: draft.text, attachments: draft.attachments)

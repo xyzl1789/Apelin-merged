@@ -60,6 +60,8 @@ final class ChatRuntime {
     }
     /// 提交后、host 回执前仍在途的发送；Stop 可先撤回草稿，不必等网络请求返回。
     private var pendingSends: [PendingSend] = []
+    /// 手动压缩期间本地收下的草稿按提交顺序交给宿主，尾部只属于这一条会话。
+    private var delayedDeliveries: [UUID: (draft: UUID, task: Task<Void, Never>)] = [:]
     /// 由草稿触发、仍在进行的会话预热。它不创建第二个打开请求，
     /// 用户点击发送时会等待同一次打开完成。
     private var prewarming: Set<UUID> = []
@@ -121,6 +123,8 @@ final class ChatRuntime {
     private static let saveInterval: Duration = .seconds(3)
     /// 保存防重标记期间的自动压缩请求；停止可使其失效，不能在停止后补启动。
     private var automaticCompactionRequests: [UUID: UUID] = [:]
+    // 任务归会话持有，页面只观察状态，切换页面不取消压缩。
+    var manualCompactions: [UUID: ManualCompaction] = [:]
     /// Who waits for a conversation's compaction to end, by conversation.
     private var compactions: [UUID: CheckedContinuation<AgentCompactionResult, Error>] = [:]
 
@@ -913,6 +917,8 @@ final class ChatRuntime {
             Task.detached { JournalFiles.removeConversation(session, in: journals) }
         }
         readers.removeValue(forKey: id)?.cancel()
+        manualCompactions.removeValue(forKey: id)?.task?.cancel()
+        endCompaction(id, with: .failure(CancellationError()))
         noticeTitleUpdates.removeValue(forKey: id)?.cancel()
         noticeTitlesConfirmed[id] = nil
         savesDeferred.removeValue(forKey: id)?.cancel()
@@ -1040,15 +1046,18 @@ final class ChatRuntime {
         guard records[id] != nil, historyIsReady(id) else {
             return ChatTranscript(events: []) { _ in nil }
         }
-        let record = records[id]!
-        return transcripts.transcript(
+        var record = records[id]!
+        let waiting = manualCompactions[id]?.task == nil ? nil : record.sending
+        if waiting != nil { record.sending = nil }
+        var result = transcripts.transcript(
             of: record,
             from: historyStart(of: id),
             now: Date(),
             isFollowed: { readers[$0] != nil },
             conversationTitle: { title(ofSession: $0) },
         ) { [self] item in attachment(item, in: id) }
-        .withInlineFileAttachments { [self] path in
+        if let waiting { result.appendSending(waiting, queuedOnly: true) }
+        return result.withInlineFileAttachments { [self] path in
             inlineAttachment(path: path, in: id)
         }
     }
@@ -1233,13 +1242,26 @@ final class ChatRuntime {
         let pending = PendingSend(chat: id, draft: draft.id)
         pendingSends.append(pending)
         changed(id)
+        // 手动任务结束后再读取模型，避免“压缩并切换”期间排队的草稿用回旧模型。
+        let compaction = manualCompactions[id]?.task
+        let predecessor = delayedDeliveries[id]?.task ?? compaction
         // 发送任务独立走到自己的边界；Stop 可立即撤回等待者。
-        Task {
+        let delivery = Task {
+            defer {
+                if delayedDeliveries[id]?.draft == draft.id { delayedDeliveries[id] = nil }
+            }
+            await predecessor?.value
+            guard !pending.isWithdrawn, records[id] != nil else {
+                pending.withdraw()
+                pendingSends.removeAll { $0 === pending }
+                return
+            }
+            let deliveryModel = compaction == nil ? selection : ComposerModelSelection.selection(for: id)
             do {
-                try await send(draft, to: id, selection: selection, pending: pending)
+                try await send(draft, to: id, selection: deliveryModel, pending: pending)
                 if !pending.isWithdrawn {
                     // 请求已被收下，从这一刻起等对方开口：对端不回话也算一种失败。
-                    watchForStall(in: id, draft: draft, selection: selection)
+                    watchForStall(in: id, draft: draft, selection: deliveryModel)
                 }
                 pending.end(.success(()))
             } catch {
@@ -1247,12 +1269,13 @@ final class ChatRuntime {
                     takeBack(draft, from: id)
                     // 发送本身失败（连不上、被拒、额度不足）：草稿已经退回输入框，
                     // 但仍然值得换一个模型再试一次，否则这条判据等于不存在。
-                    recoverFromFailure(of: draft, in: id, error: error, selection: selection)
+                    recoverFromFailure(of: draft, in: id, error: error, selection: deliveryModel)
                 }
                 pending.end(.failure(error))
             }
             pendingSends.removeAll { $0 === pending }
         }
+        if predecessor != nil { delayedDeliveries[id] = (draft.id, delivery) }
         return Task { try await pending.value() }
     }
 
@@ -1535,6 +1558,10 @@ final class ChatRuntime {
 
     func stop(_ id: UUID, continueQueue: Bool = true) async throws {
         automaticCompactionRequests[id] = nil
+        if manualCompactions[id]?.task != nil {
+            cancelManualCompaction(id)
+            return
+        }
         // 读者主动停止：这不是失败，不能过了一会儿又自动重发。
         stallWatchdogs[id]?.cancel()
         stallWatchdogs[id] = nil
@@ -1707,7 +1734,19 @@ final class ChatRuntime {
     @objc dynamic func canCompact(_ id: UUID) -> Bool {
         guard let record = records[id] else { return false }
         return record.sessionID != nil && !record.summary.isWorking && !record.isSending
-            && opening[id] == nil && compactions[id] == nil
+            && opening[id] == nil && compactions[id] == nil && manualCompactions[id]?.task == nil
+    }
+
+    /// 自动压缩从保存尝试快照到收到结束事件期间也占用该会话。
+    func canStartManualCompaction(_ id: UUID) -> Bool {
+        canCompact(id) && automaticCompactionRequests[id] == nil
+    }
+
+    /// 手动尝试也占用当前用量，避免取消或失败后自动压缩立即接手。
+    func noteManualCompactionAttempt(_ id: UUID) {
+        guard let usage = transcript(id).contextUsage else { return }
+        records[id]?.automaticCompactionAttempt = ChatCompactionAttempt(tokens: usage.tokens, window: usage.window)
+        persist(id, urgent: true)
     }
 
     /// 先保存尝试快照，再发起自动压缩；同一占用不随页面重建或进程更新重试。
@@ -1733,8 +1772,12 @@ final class ChatRuntime {
 
     /// Compacts the conversation, and returns how it went once the session
     /// says so. Cancelled, it stops the compaction.
-    func compact(_ id: UUID, automaticRequest: UUID? = nil) async throws -> AgentCompactionResult {
+    func compact(_ id: UUID, automaticRequest: UUID? = nil, manual: ManualCompaction? = nil) async throws -> AgentCompactionResult {
         let opened = try await open(id)
+        if let manual {
+            guard manualCompactions[id] === manual, manual.status == .running,
+                  records[id]?.task == opened.task, compactions[id] == nil else { throw CancellationError() }
+        }
         if let automaticRequest {
             guard automaticCompactionRequests[id] == automaticRequest, canCompact(id) else {
                 throw CancellationError()
@@ -1743,6 +1786,7 @@ final class ChatRuntime {
         try Task.checkCancellation()
         // what the reader takes from here on, which may answer before the request does
         let seen = records[id]?.events.count ?? 0
+        manual?.eventStart = seen
         try await ApelinService.app.agentCompact(
             sessionID: opened.sessionID,
             modelDefaults: Preferences.DefaultModels.wire,
@@ -1752,6 +1796,11 @@ final class ChatRuntime {
         }
         guard records[id]?.task == opened.task, readers[id] != nil else {
             throw ApelinError(.notFound, String(localized: "This chat is no longer running."))
+        }
+        if let manual {
+            guard manualCompactions[id] === manual else { throw CancellationError() }
+            manual.accepted = opened
+            if manual.status == .cancelling { cancelManualCompaction(id) }
         }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -2304,8 +2353,10 @@ final class ChatRuntime {
         // 网络抖动（.network）不切——换模型没用，由重试兜底。请求本身
         // 被拒（.invalidRequest，如模型名写错、参数不合法）也不切：换个
         // 模型大概率照样被拒，白白消耗一轮切换额度。
-        let failure = realtime.last(where: { $0.kind == "error" })
-        let reason = failure?.payload?["reason"]?.stringValue.map(ApelinError.Reason.init(rawValue:))
+        // 压缩期间 sending 全是尚未投递的草稿，不能把它们当成失败消息重发。
+        guard manualCompactions[id]?.task == nil, delayedDeliveries[id] == nil,
+              let failure = realtime.last(where: { $0.kind == "error" }) else { return }
+        let reason = failure.payload?["reason"]?.stringValue.map(ApelinError.Reason.init(rawValue:))
         guard reason != .offline, reason != .invalidRequest else { return }
         // 只有仍留在 sending 里的草稿才还没被主机收下，才谈得上重发。
         // 流式输出中途才失败的消息已被主机收下并从 sending 移走，此时的
@@ -2317,8 +2368,7 @@ final class ChatRuntime {
             // 恢复对象是本轮最后一条用户消息：切换后把它重新问一遍。找不回
             // 原文（事件缺失、已被清理等）就什么都不发——自动编一句「继续」
             // 既会重复入列，任务还没开始时模型也不认识它，只会再失败一轮。
-            if let failureEvent = failure,
-               let messageID = lastUserMessageID(before: failureEvent, in: id),
+            if let messageID = lastUserMessageID(before: failure, in: id),
                let text = records[id]?.events
                    .last(where: { ChatTranscript.userMessageID(of: $0) == messageID })?
                    .payload?["text"]?.stringValue,

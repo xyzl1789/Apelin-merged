@@ -5129,13 +5129,12 @@ its button is Stop and Delete. The page is then what the sidebar's Delete
 leaves it: the icon beside the sidebar, a conversation behind a drawer. A conversation the reader
 renamed keeps that name (`ChatSummary.isNamedByReader`, saved with the chat):
 the agent's `title` events and the first message's opening no longer replace
-it, and a name of only spaces changes nothing. Compact… is enabled only
-between runs (`ChatRuntime.canCompact`: a session, nothing working, waiting
-or being sent); it asks first, then shows a cancellable progress card while
-`agentCompact` runs and follows the task to `compactionFinished`, which also
-marks the conversation working meanwhile (Stop stops it). Compacted says so
-in an `SPIndicator`; too short and failed say so in a notice, the failure
-in the provider's words. A compaction that compacted is also a row of the
+it, and a name of only spaces changes nothing. 手动压缩只在会话空闲时受理，确认后由 `ChatRuntime` 按会话持有任务。
+输入栏的上下文百分比原位切换为 `ChatRowStatusView` 的工作转圈，点开详情可取消。
+切换页面不停止压缩。同会话新消息在本地排队，压缩或取消结束后顺序投递。
+「压缩并切换」先确认新用量符合目标窗口且用户没有另选模型，再应用选择。
+完成时仅提示当前会话，失败原因和重试留在该会话的上下文面板。
+A compaction that compacted is also a row of the
 transcript where it happened (2026-10-28): `ChatTranscript` makes a
 `.compaction` row of its `compactionFinished`, its id from the event like
 any row, its text the event's `summary`; `ChatCompactionRow` is one quiet

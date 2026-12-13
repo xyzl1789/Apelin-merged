@@ -1,6 +1,5 @@
 import AlertController
 import ApelinProtocol
-import SPIndicator
 import UIKit
 
 /// 聊天页的更多菜单按单层动作排列，统一使用系统行间细分隔线。
@@ -182,7 +181,7 @@ enum ChatActions {
         UIKit.UIAction(
             title: String(localized: "Compact Context…"),
             image: UIImage(systemName: "doc.text"),
-            attributes: runtime.canCompact(id) ? [] : .disabled,
+            attributes: runtime.canStartManualCompaction(id) ? [] : .disabled,
         ) { [weak presenter, weak runtime] _ in
             guard let presenter, let runtime else { return }
             askToCompact(for: id, runtime: runtime, from: presenter)
@@ -192,6 +191,7 @@ enum ChatActions {
     /// The same ask, from the context ring beside the composer: what the
     /// menu's Compact Context… puts up, offered where the figure is.
     static func askToCompact(for id: UUID, runtime: ChatRuntime, from presenter: UIViewController) {
+        guard runtime.canStartManualCompaction(id) else { return }
         presenter.presentConfirmation(
             title: "Compact Context?",
             message: """
@@ -199,43 +199,8 @@ enum ChatActions {
             The messages stay in this chat.
             """,
             confirmTitle: "Compact Context",
-        ) { [weak presenter, weak runtime] in
-            guard let presenter, let runtime else { return }
-            Task { await compact(id, runtime: runtime, from: presenter) }
-        }
-    }
-
-    private static func compact(_ id: UUID, runtime: ChatRuntime, from presenter: UIViewController) async {
-        let result: AgentCompactionResult
-        do {
-            result = try await ProgressCard.run(
-                title: String(localized: "Compacting Chat"),
-                message: String(localized: "Summarizing the earlier messages…"),
-                cancellable: true,
-                from: presenter,
-            ) { _ in try await runtime.compact(id) }
-        } catch is CancellationError {
-            return
-        } catch {
-            ConversationJournal.compactFailed(error, session: runtime.records[id]?.sessionID)
-            presenter.presentNotice(title: "Unable to Compact Chat", message: error.readableMessage)
-            return
-        }
-        switch result.outcome {
-        case .compacted:
-            SPIndicator.present(title: String(localized: "Compacted"), preset: .done, haptic: .success)
-        case .tooShort:
-            presenter.presentNotice(
-                title: "Nothing to Compact",
-                message: "This chat is still short enough for your agent to read in full.",
-            )
-        case .failed:
-            presenter.presentNotice(
-                title: "Unable to Compact Chat",
-                message: result.message ?? String(localized: "Something went wrong. Try again."),
-            )
-        case .cancelled:
-            break
+        ) { [weak runtime] in
+            runtime?.startManualCompaction(id)
         }
     }
 
@@ -259,7 +224,7 @@ enum ChatActions {
             apply(selection, to: id, runtime: runtime)
         case let .over(used, window):
             // Compacting runs between turns only: a reply going waits for it.
-            guard runtime.canCompact(id) else {
+            guard runtime.canStartManualCompaction(id) else {
                 presenter.presentNotice(
                     title: "Not Switched Yet",
                     message: "A reply is still going. Wait for it to end, then pick this model again.",
@@ -273,18 +238,8 @@ enum ChatActions {
                 Compact the chat with the model you are on first, then switch to \(name)?
                 """,
                 confirmTitle: "Compact and Switch",
-            ) { [weak presenter, weak runtime] in
-                guard let presenter, let runtime else { return }
-                Task {
-                    await compactThenSwitch(
-                        selection,
-                        named: name,
-                        fitting: window,
-                        for: id,
-                        runtime: runtime,
-                        from: presenter,
-                    )
-                }
+            ) { [weak runtime] in
+                runtime?.startManualCompaction(id, target: .init(selection: selection, name: name, window: window))
             }
         }
     }
@@ -301,76 +256,5 @@ enum ChatActions {
         ComposerModelSelection.choose(selection, for: id)
         ComposerModelSelection.rememberSelection(selection)
         Task { await runtime.configureModel(id, selection: selection) }
-    }
-
-    private static func compactThenSwitch(
-        _ selection: ComposerModelSelection,
-        named name: String,
-        fitting window: Int,
-        for id: UUID,
-        runtime: ChatRuntime,
-        from presenter: UIViewController,
-    ) async {
-        let before = runtime.transcript(id).contextUsage?.tokens
-        let result: AgentCompactionResult
-        do {
-            result = try await ProgressCard.run(
-                title: String(localized: "Compacting Chat"),
-                message: String(localized: "Summarizing the earlier messages…"),
-                cancellable: true,
-                from: presenter,
-            ) { _ in try await runtime.compact(id) }
-        } catch is CancellationError {
-            return
-        } catch {
-            ConversationJournal.compactFailed(error, session: runtime.records[id]?.sessionID)
-            presenter.presentNotice(title: "Unable to Compact Chat", message: error.readableMessage)
-            return
-        }
-        switch result.outcome {
-        case .compacted:
-            break
-        case .tooShort:
-            presenter.presentNotice(
-                title: "Not Switched",
-                message: "This chat has too little to summarise, so it was not compacted, and \(name) was not switched to.",
-            )
-            return
-        case .failed:
-            presenter.presentNotice(
-                title: "Unable to Compact Chat",
-                message: result.message ?? String(localized: "Something went wrong. Try again."),
-            )
-            return
-        case .cancelled:
-            return
-        }
-        // The figure is written right after the outcome, in the same log, and
-        // may arrive a moment later: a compaction can leave more than a small
-        // model holds, and that is not a switch to make.
-        let used = await usageAfterCompaction(in: id, runtime: runtime, differingFrom: before)
-        guard let used, used <= window else {
-            presenter.presentNotice(
-                title: "Not Switched",
-                message: "The chat was compacted, but it still takes more tokens than \(name) holds, so it was not switched to.",
-            )
-            return
-        }
-        apply(selection, to: id, runtime: runtime)
-    }
-
-    /// What the chat takes once the compaction's own record has landed.
-    private static func usageAfterCompaction(
-        in id: UUID,
-        runtime: ChatRuntime,
-        differingFrom before: Int?,
-    ) async -> Int? {
-        for _ in 0 ..< 40 {
-            if let now = runtime.transcript(id).contextUsage?.tokens, now != before {
-                return now
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return runtime.transcript(id).contextUsage?.tokens
     }
 }

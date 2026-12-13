@@ -321,7 +321,12 @@ final class ChatController: UIViewController {
         }
         composer.onCompactContext = { [weak self] in
             guard let self, let chat else { return }
-            ChatActions.askToCompact(for: chat.id, runtime: runtime, from: self)
+            switch runtime.manualCompactions[chat.id]?.status {
+            case .running?: runtime.cancelManualCompaction(chat.id)
+            case .cancelling?, .switching?: break
+            case .failed?: runtime.retryManualCompaction(chat.id)
+            default: ChatActions.askToCompact(for: chat.id, runtime: runtime, from: self)
+            }
         }
         composer.todoPanel.onHide = { [weak self] in self?.confirmHideTodoList() }
         composer.onRunCommand = { [weak self] command, arguments in
@@ -978,6 +983,9 @@ final class ChatController: UIViewController {
         }
         if previous?.id != chat.id { historyPreviewRows = [] }
         self.chat = chat
+        if previous?.id != chat.id, composer.contextPanel.isExpanded {
+            composer.toggleContextPanel()
+        }
         ConversationNotices.shared.refreshViewedConversation()
         historyLoadTask?.cancel()
         let generation = UUID()
@@ -1222,7 +1230,27 @@ final class ChatController: UIViewController {
             // The conversation's project decides what an `@` can offer; a
             // temporary chat has no files of its own to name.
             composer.projectRoot = summary.projectName.flatMap { DataFolder.app.project(named: $0) }
-            composer.modelBar.setContextUsage(transcript.contextUsage, compactable: runtime.canCompact(chat.id))
+            let manual = runtime.manualCompactions[chat.id]
+            composer.setContextUsage(
+                transcript.contextUsage,
+                compactable: runtime.canStartManualCompaction(chat.id),
+                compacting: transcript.isCompacting,
+                manual: manual?.status,
+            )
+            if let manual, !manual.didNotify, runtime.viewedChat == chat.id,
+               notificationSessionID != nil, ForegroundBackground.isActuallyVisible {
+                switch manual.status {
+                case let .finished(message):
+                    manual.didNotify = true
+                    SPIndicator.present(title: message, preset: .done, haptic: .success)
+                case .failed:
+                    manual.didNotify = true
+                    if !composer.contextPanel.isExpanded {
+                        SPIndicator.present(title: "压缩失败", message: "点上下文用量查看原因并重试", preset: .error, haptic: .warning)
+                    }
+                default: break
+                }
+            }
             // 智能体可能自己改过运行模式（`apelin_run_mode`）：日志里最后的话
             // 就是药丸显示、下一条提示发出的模式，无论改动发生在页面打开时还是
             // 应用离开时。只有比存储里已有的改动更新的才作数——读者亲手点的药丸
@@ -1234,12 +1262,6 @@ final class ChatController: UIViewController {
                     composer.modelBar.modePill.set(mode: mode)
                 }
             }
-            composer.setContextUsage(
-                usedTokens: transcript.contextUsage?.tokens ?? 0,
-                limitTokens: transcript.contextUsage?.window ?? 0,
-                compactable: runtime.canCompact(chat.id) && !summary.isWorking,
-                compacting: transcript.isCompacting,
-            )
             compactIfFull(
                 chat.id,
                 usage: transcript.contextUsage,
@@ -2343,6 +2365,7 @@ extension ChatController: ComposerView.Delegate {
             } catch is CancellationError {
                 // Stop 已把原消息撤回并恢复到 composer；无需报为发送失败。
             } catch {
+                guard self.chat?.id == chat.id, self.notificationSessionID != nil else { return }
                 presentNotice(title: "Unable to Send Message", message: error.readableMessage)
             }
         }

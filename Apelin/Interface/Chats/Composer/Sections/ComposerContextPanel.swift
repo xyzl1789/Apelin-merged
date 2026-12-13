@@ -35,6 +35,7 @@ final class ComposerContextPanel: ComposerPanel {
     private var limitTokens = 0
     private var compactEnabled = true
     private var isCompacting = false
+    private var manual: ManualCompaction.Status?
 
     /// The height last handed to the composer, so a body measured against a
     /// width it did not have yet is corrected once, not on every pass.
@@ -136,7 +137,9 @@ final class ComposerContextPanel: ComposerPanel {
         limitTokens: Int,
         compactable: Bool,
         compacting: Bool,
+        manual: ManualCompaction.Status?,
     ) {
+        self.manual = manual
         self.usedTokens = usedTokens
         self.limitTokens = limitTokens
         compactEnabled = compactable
@@ -189,23 +192,32 @@ final class ComposerContextPanel: ComposerPanel {
         } else {
             limitLabel.text = String(localized: "Context limit unknown")
         }
-        thresholdLabel.text = String(localized: "Auto-compacts at \(Self.compactionThresholdPercent)%")
+        thresholdLabel.text = manual?.failure ?? String(localized: "Auto-compacts at \(Self.compactionThresholdPercent)%")
+        thresholdLabel.textColor = manual?.failure == nil ? .secondaryLabel : .systemRed
+        thresholdLabel.numberOfLines = manual?.failure == nil ? 0 : 4
         fillGradient.isHidden = ratio == nil
         fill.backgroundColor = ratio == nil ? .tertiaryLabel : .clear
         updateButton()
     }
 
-    /// The action's three states: ready, busy, and not this conversation's to
-    /// take — the same shape each time, so the panel does not jump.
+    private var canPerformAction: Bool {
+        manual == .running || (compactEnabled && !isCompacting)
+    }
+
     private func updateButton() {
         guard var configuration = compactButton.configuration else { return }
-        let enabled = compactEnabled && !isCompacting
-
-        configuration.showsActivityIndicator = isCompacting
-        configuration.image = isCompacting ? nil : Self.boltImage
-        configuration.title = isCompacting
-            ? String(localized: "Compressing context")
-            : String(localized: "Compact Now")
+        let enabled = canPerformAction
+        configuration.image = isCompacting || manual?.failure != nil ? nil : Self.boltImage
+        switch manual {
+        case .running?: configuration.title = "取消压缩"
+        case .cancelling?: configuration.title = "正在取消…"
+        case .switching?: configuration.title = "正在切换…"
+        case .failed?: configuration.title = "重试压缩"
+        default:
+            configuration.title = isCompacting
+                ? String(localized: "Compressing context")
+                : String(localized: "Compact Now")
+        }
         // The fill is the window's tint, which on a monochrome accent is the
         // text's own colour: white in the dark. So is the title, unless it
         // asks the accent what sits on it.
@@ -213,9 +225,7 @@ final class ComposerContextPanel: ComposerPanel {
         configuration.baseForegroundColor = enabled ? AppAccent.foreground(glass: .white) : .secondaryLabel
         compactButton.configuration = configuration
         compactButton.isUserInteractionEnabled = enabled
-        compactButton.accessibilityLabel = isCompacting
-            ? String(localized: "Compressing context")
-            : String(localized: "Compact This Conversation Now")
+        compactButton.accessibilityLabel = configuration.title
         compactButton.accessibilityTraits = enabled ? .button : [.button, .notEnabled]
     }
 
@@ -252,7 +262,7 @@ final class ComposerContextPanel: ComposerPanel {
     }
 
     @objc private func compactTapped() {
-        guard compactEnabled, !isCompacting else { return }
+        guard canPerformAction else { return }
         onCompact?()
     }
 

@@ -78,6 +78,7 @@ class ComposerView: ComposerSectionView {
 
     weak var delegate: Delegate?
     private var submissionID: UUID?
+    private var queuesDuringCompaction = false
     var fittingHeightConstraint: NSLayoutConstraint = .init()
 
     /// The card the bands sit on, before iOS 26's glass. At night it is a
@@ -418,16 +419,20 @@ class ComposerView: ComposerSectionView {
 
     /// What the ring and its panel draw, from the agent's last record.
     func setContextUsage(
-        usedTokens: Int,
-        limitTokens: Int,
+        _ usage: ChatContextUsage?,
         compactable: Bool,
         compacting: Bool,
+        manual: ManualCompaction.Status?,
     ) {
+        queuesDuringCompaction = manual == .running || manual == .cancelling || manual == .switching
+        let busy = queuesDuringCompaction || compacting
+        modelBar.setContextUsage(usage, compacting: busy, failed: manual?.failure != nil)
         contextPanel.set(
-            usedTokens: usedTokens,
-            limitTokens: limitTokens,
+            usedTokens: usage?.tokens ?? 0,
+            limitTokens: usage?.window ?? 0,
             compactable: compactable,
-            compacting: compacting,
+            compacting: busy,
+            manual: manual,
         )
     }
 
@@ -648,6 +653,8 @@ class ComposerView: ComposerSectionView {
                 delegate.onComposerRewriteCancelled()
             }
             resetValues()
+            // 手动压缩期间由运行时串行投递，本条已排队，可以继续写下一条。
+            if queuesDuringCompaction { submissionID = nil }
         }
     }
 

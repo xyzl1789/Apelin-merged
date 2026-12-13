@@ -63,6 +63,24 @@ func checkPendingQueuePresentation() {
     precondition(paged.pendingMessages.map(\.id) == [a, b] && paged.endEvent == 9)
     var sending = ComposerDraft(text: "A", attachments: [file])
     sending.id = a
+    let waiting = ComposerDraft(text: "B", attachments: [])
+    var beforeStart = ChatTranscript(events: []) { _ in file }
+    beforeStart.appendSending([sending, waiting], queuedOnly: true)
+    precondition(beforeStart.messages.map(\.id) == [a, waiting.id])
+    precondition(beforeStart.messages.allSatisfy { $0.isQueued })
+    var compacting = ChatTranscript(
+        events: [TaskEvent(seq: EventSeq(1), kind: "compactionStarted")],
+        sending: [sending, waiting]
+    ) { _ in file }
+    precondition(compacting.isCompacting && !compacting.isWorking)
+    precondition(compacting.messages.map(\.id) == [a, waiting.id])
+    precondition(compacting.messages.allSatisfy { $0.isQueued && $0.turnMessageID == nil })
+    compacting.append([
+        TaskEvent(seq: EventSeq(2), kind: "compactionFinished", payload: .object(["outcome": .string("cancelled")]))
+    ], sending: [sending, waiting]) { _ in file }
+    precondition(!compacting.isCompacting)
+    precondition(compacting.messages.first { $0.id == a }?.isQueued == false)
+    precondition(compacting.messages.first { $0.id == waiting.id }?.isQueued == true)
     let accepted = ChatTranscript(events: [first], sending: [sending]) { _ in file }
     precondition(accepted.messages.isEmpty && accepted.pendingMessages.count == 2)
     var record = ChatRecord(summary: ChatSummary(title: "Queue", lastInteraction: Date()))
