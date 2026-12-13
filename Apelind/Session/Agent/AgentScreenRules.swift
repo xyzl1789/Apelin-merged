@@ -104,7 +104,7 @@ enum AgentScreenRules {
         guard let asked, covers(run, asked: asked) else {
             throw ApelinError(.denied, "\(approvalID) is not the user's approval of this command, which uses the screen")
         }
-        guard await AgentSessionTable.shared.consume(entry.sessionID, approvalID: approvalID) else {
+        guard await AgentSessionTable.shared.consume(entry.sessionID, approvalID: approvalID, task: entry.task.taskID) else {
             throw ApelinError(.denied, "the app has not approved \(approvalID)")
         }
     }

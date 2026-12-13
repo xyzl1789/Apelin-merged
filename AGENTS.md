@@ -6020,6 +6020,33 @@ page and the session are type-checked against stubs or parsed only, and the
 backend's checks compile `SpawnIdentity`/`ProcessCredentials`/`verifyDropped`
 stand-ins, so a real root host starting a mobile shell is still not run.
 
+## 真机增量编译
+
+`make ondevice-graph` 从工程和本地包清单列出主应用、守护进程及五个 worker。
+`make ondevice-doctor` 离线检查所需模块和已准备的工具链。将工程工作区
+`Package.resolved` 锁定的依赖放到 `Vendor/packages/<identity>`。需要同一套含
+Swift 5.10 或更新版本、clang 和 ar 的工具链及兼容 SDK，沿用环境的
+`APELIN_TOOLCHAIN_BIN` 和 `SDKROOT`。脚本不会下载依赖或切换环境。
+
+`make ondevice-incremental` 编译上述七个目标。单目标可用
+`python3 -B -m Scripts.ondevice build --target Apelin -j 2`。输出为
+`.build/ondevice/` 下的模块、对象和静态库。此入口不链接、签名、打包或安装，
+不处理分享扩展与小组件。用 `python3 -B -m unittest discover -s Tests/OnDevice`
+检查依赖图、命令和缓存。真机 Swift 编译需要另外验证。
+
+当前设备已注册工具链仅有 C 组件；独立初检仍报告缺少 swiftc 和 22 项
+本地依赖，默认工程检查通过检查表后因缺少 xcodebuild 停下。离线
+Swift 命令回归使用记录器，不证明 Swift 编译及运行通过。已实编
+CToolchainSystem 的 arm64e 静态库，重复编译和移动工程目录后均复用
+缓存，库内容和写入时间不变。缓存仅记录相对产物路径，失败前撤销旧
+成功记录，产品成员、源码或库缺失必须失败，纯头文件目标仍可编译。
+
+聊天首次跟随先零等待读取快照，再恢复长轮询。共享打开请求在返回
+回执前安装本地任务和读者；发送方只有实际携带文本才省略独立投递。
+停止及续排通过可选任务号保持旧协议兼容，取消帧仅交给原任务进程。
+完整 Swift 构建后仍须验证预热竞速、超时停止、重开续发和重启恢复；
+控制端点的真实对端身份验证先前仍报 errno 70，不能标为验收通过。
+
 ## Building without a Mac
 
 The app cannot be built on the device. `make build` needs `xcodebuild`, the

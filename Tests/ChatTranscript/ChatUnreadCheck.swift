@@ -84,6 +84,42 @@ func checkChatUnread() throws {
     running.summary.isWorking = false
     precondition(running.summary.showsUnread, "at rest, the dot")
 
+    // 宿主会跨轮次保留同一个 agent task，空闲任务不能把旧终态覆盖成运行中。
+    var idleSession = record()
+    idleSession.run = .ended
+    idleSession.summary.isWorking = false
+    idleSession.reconcileRun(isActive: nil)
+    precondition(idleSession.run == .ended && !idleSession.summary.isWorking,
+                 "a live idle session remains idle")
+
+    // 已确认该轮仍活跃时恢复陈旧终态；停止中标记只在真实轮次结束后消失。
+    var recovered = record()
+    recovered.run = .ended
+    recovered.summary.isWorking = false
+    recovered.reconcileRun(isActive: true)
+    precondition(recovered.run == .running && recovered.summary.isWorking,
+                 "a late active snapshot revives a stale terminal row")
+    recovered.run = .stopping
+    recovered.reconcileRun(isActive: true)
+    precondition(recovered.run == .stopping && recovered.summary.isWorking,
+                 "reconciliation preserves a stop still accepted by the host")
+    recovered.reconcileRun(isActive: false)
+    precondition(recovered.run == .running && !recovered.summary.isWorking,
+                 "空闲任务可以接收下一轮及提示前审批")
+    recovered.reconcileRun(isActive: nil)
+    precondition(!recovered.summary.isWorking, "仅看到存活任务不能恢复转圈")
+    recovered.reconcileRun(isActive: false, taskEnded: true)
+    precondition(recovered.run == .ended && !recovered.summary.isWorking,
+                 "a terminal host snapshot settles the row")
+
+    var sending = record()
+    sending.submit(ComposerDraft(text: "停止时仍在发送的消息"))
+    sending.reconcileRun(isActive: false)
+    precondition(sending.isSending && sending.summary.isWorking, "空闲快照不能隐藏在途的发送")
+    sending.reconcileRun(isActive: false, taskEnded: true)
+    precondition(sending.isSending && sending.run == .ended && sending.summary.isWorking,
+                 "a terminal session does not hide a message still being submitted")
+
     // The project menu counts the conversations that show the dot.
     func chat(_ project: String?, unread: Bool, working: Bool = false) -> ChatSummary {
         var summary = ChatSummary(title: "", lastInteraction: Date(), projectName: project)

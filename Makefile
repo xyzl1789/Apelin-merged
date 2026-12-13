@@ -676,6 +676,17 @@ deb: build
 fast:
 	@$(MAKE) --no-print-directory vphone-app INCREMENTAL=1
 
+# 独立编译，不走打包或安装流程。
+.PHONY: ondevice-graph ondevice-doctor ondevice-incremental
+ondevice-graph:
+	@python3 -B -m Scripts.ondevice graph
+
+ondevice-doctor:
+	@python3 -B -m Scripts.ondevice doctor
+
+ondevice-incremental:
+	@python3 -B -m Scripts.ondevice build
+
 deb-roothide:
 	@$(MAKE) --no-print-directory FLAVOR=roothide deb
 

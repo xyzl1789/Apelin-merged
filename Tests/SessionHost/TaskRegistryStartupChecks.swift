@@ -5,6 +5,17 @@ import Foundation
 /// Finished logs must not be opened during startup, but their first reader
 /// still gets the same repair, pagination and final-state semantics.
 func checkTaskRegistryStartup(_ scratch: URL, check: (Bool, String) -> Void) async throws {
+    let generations = TaskRegistry(directory: scratch.appendingPathComponent("agent-generations"))
+    await generations.load()
+    let old = await generations.create(kind: .agent, owner: .agent, ownerKey: "same-chat")
+    let next = await generations.create(kind: .agent, owner: .agent, ownerKey: "same-chat")
+    await generations.ownerExited(role: .agent, key: "same-chat", task: old.taskID)
+    check(await generations.record(old.taskID)?.state == .failed, "原进程退出只结束它自己的任务")
+    check(await generations.record(next.taskID)?.state.isTerminal == false, "新任务不受旧进程迟到的退出影响")
+    _ = try await generations.requestCancel(next.taskID)
+    await generations.ownerExited(role: .agent, key: "same-chat", task: next.taskID)
+    check(await generations.record(next.taskID)?.state == .cancelled, "取消后的进程退出保留取消终态")
+
     let directory = scratch.appendingPathComponent("lazy-finished-tasks")
     let first = TaskRegistry(directory: directory)
     await first.load()

@@ -115,7 +115,10 @@ final class PluginJSContext: @unchecked Sendable {
     func notifyNativeEvent(subID: String, payload: JSONValue, source: PluginExecutorConnection? = nil) {
         queue.async { [weak self] in
             guard let self, !self.disposed, source?.isReady != false else { return }
-            guard let handler = self.nativeEventHandlers[subID] else { return }
+            let state = PluginStore.shared.readState()
+            guard state.nativeMasterOn, let entry = state.entry(for: self.pluginID),
+                  entry.enabled, entry.hasCurrentNativeGrant, source?.isReady != false,
+                  let handler = self.nativeEventHandlers[subID] else { return }
             handler.call(withArguments: [Self.jsonValueToJSObject(payload)])
         }
     }

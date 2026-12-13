@@ -103,7 +103,8 @@ enum AgentConversationRules {
             throw ApelinError(.badRequest, "the message is empty")
         }
         // No `reports`: the host writes those, and the sender's are dropped.
-        return AgentPromptRequest(sessionID: target.sessionID, text: prompt.text, fromSessionID: sender.sessionID, delivery: prompt.delivery)
+        return AgentPromptRequest(sessionID: target.sessionID, text: prompt.text, fromSessionID: sender.sessionID,
+                                  delivery: prompt.delivery, expectedTask: target.task.taskID)
     }
 
     /// The app's prompt is the user's own: whatever `fromSessionID` or

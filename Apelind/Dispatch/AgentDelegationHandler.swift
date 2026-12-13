@@ -19,6 +19,7 @@ enum AgentDelegationHandler {
             }
             guard case let .worker(.agent, caller?) = request.caller,
                   let entry = await AgentSessionTable.shared.entry(caller),
+                  request.workerTaskID == entry.task.taskID,
                   let task = await host.registry.record(entry.task.taskID), !task.state.isTerminal else {
                 throw ApelinError(.denied, "Only an agent session may update a delegation.")
             }

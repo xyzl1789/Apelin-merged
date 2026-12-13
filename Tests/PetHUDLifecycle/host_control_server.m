@@ -5,7 +5,7 @@
 #undef main
 
 bool APPetTestEndpointOpen(APPetEndpoint *endpoint, const char *directory, bool create) {
-    Require(!strcmp(directory, "/private/var/tmp/com.xyzl.apelin.pet-hud"), "只替换固定生产端点发现路径");
+    Require(directory && [[NSString stringWithUTF8String:directory] hasSuffix:@"/var/mobile/.l.501"], "只替换生产端点发现路径");
     return APPetEndpointOpen(endpoint, "server-endpoint", create);
 }
 static NSString *const SessionID = @"B1989EDD-237D-4CD8-B4A2-4F6FD804FF87";

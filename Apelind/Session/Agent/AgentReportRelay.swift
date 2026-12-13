@@ -174,8 +174,9 @@ actor AgentReportRelay {
 
     /// Called only after authorization and worker lookup, just before the RPC.
     /// The token belongs to this request; another failed request cannot clear it.
-    func stopped(session: String, by: AgentTurnStoppedBy) async -> UUID? {
+    func stopped(session: String, by: AgentTurnStoppedBy, expectedTask: TaskID? = nil) async -> UUID? {
         guard let entry = await AgentSessionTable.shared.entry(session),
+              expectedTask == nil || expectedTask == entry.task.taskID,
               let opener = opener(of: session) else { return nil }
         let task = entry.task.taskID.rawValue
         let key = AgentReportLedger.key(child: session, task: task)

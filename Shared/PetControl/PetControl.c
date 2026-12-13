@@ -62,12 +62,19 @@ void APPetEndpointClose(APPetEndpoint *e) {
     // 保留端点名字；只能由下一次持有单例锁的监听者回收。旧关闭回调不能删除新端点。
     APPetEndpointInitialize(e);
 }
+// 生产目录均为绝对路径，相对目录供隔离的旧版传输夹具使用。
+static const char *SocketName(const char *directory) {
+    return directory[0] == '/' ? "pet-hud.sock" : "control.sock";
+}
+static const char *LockName(const APPetEndpoint *e) {
+    return e->directory[0] == '/' ? "pet-hud.lock" : "singleton.lock";
+}
 static bool EndpointOpen(APPetEndpoint *e, const char *directory, bool create, uid_t owner) {
     if (!e || !directory || !*directory || strlen(directory) >= sizeof(e->directory)) return Refuse(EINVAL);
     APPetEndpointInitialize(e);
     e->ownerUID = owner;
     // sockaddr_un 的路径保留输入拼写，允许项目内相对测试路径；所有权限判断先 realpath。
-    int length = snprintf(e->socketPath, sizeof(e->socketPath), "%s/control.sock", directory);
+    int length = snprintf(e->socketPath, sizeof(e->socketPath), "%s/%s", directory, SocketName(directory));
     if (length < 0 || (size_t)length >= sizeof(e->socketPath)) return Refuse(ENAMETOOLONG);
     char canonical[PATH_MAX];
     if (!realpath(directory, canonical)) {
@@ -108,7 +115,7 @@ bool APPetEndpointOpenMobile(APPetEndpoint *e, const char *directory) {
 static bool LockMatches(const APPetEndpoint *e) {
     struct stat held, named;
     return DirectoryMatches(e) && e->lockFD >= 0 && fstat(e->lockFD, &held) == 0
-        && fstatat(e->directoryFD, "singleton.lock", &named, AT_SYMLINK_NOFOLLOW) == 0
+        && fstatat(e->directoryFD, LockName(e), &named, AT_SYMLINK_NOFOLLOW) == 0
         && S_ISREG(held.st_mode) && S_ISREG(named.st_mode) && held.st_uid == getuid()
         && (held.st_mode & 07777) == 0600 && held.st_nlink == 1
         && named.st_dev == held.st_dev && named.st_ino == held.st_ino;
@@ -123,28 +130,28 @@ static bool Address(const APPetEndpoint *e, struct sockaddr_un *address) {
 }
 bool APPetEndpointListen(APPetEndpoint *e) {
     if (!e || e->ownerUID != getuid() || e->lockFD >= 0 || e->socketFD >= 0 || !DirectoryMatches(e)) return Refuse(EINVAL);
-    e->lockFD = openat(e->directoryFD, "singleton.lock", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    e->lockFD = openat(e->directoryFD, LockName(e), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (!LockMatches(e)) return Refuse(EACCES);
     if (flock(e->lockFD, LOCK_EX | LOCK_NB)) return false;
     // 只有持锁者可以回收上次崩溃留下的 socket；普通文件和链接一律保持原样并拒绝。
     struct stat old;
-    if (!fstatat(e->directoryFD, "control.sock", &old, AT_SYMLINK_NOFOLLOW)) {
+    if (!fstatat(e->directoryFD, SocketName(e->directory), &old, AT_SYMLINK_NOFOLLOW)) {
         if (!S_ISSOCK(old.st_mode) || old.st_uid != getuid() || (old.st_mode & 07777) != 0600) return Refuse(EACCES);
-        if (!LockMatches(e) || unlinkat(e->directoryFD, "control.sock", 0)) return false;
+        if (!LockMatches(e) || unlinkat(e->directoryFD, SocketName(e->directory), 0)) return false;
     } else if (errno != ENOENT) return false;
     struct sockaddr_un address;
     if (!Address(e, &address)) return false;
     e->socketFD = socket(AF_UNIX, SOCK_STREAM, 0);
     if (e->socketFD < 0 || !Prepare(e->socketFD)) return false;
     if (bind(e->socketFD, (struct sockaddr *)&address, address.sun_len)) return false;
-    if (!LockMatches(e) || fchmodat(e->directoryFD, "control.sock", 0600, AT_SYMLINK_NOFOLLOW)) return false;
+    if (!LockMatches(e) || fchmodat(e->directoryFD, SocketName(e->directory), 0600, AT_SYMLINK_NOFOLLOW)) return false;
     return listen(e->socketFD, 4) == 0;
 }
 int APPetEndpointConnect(APPetEndpoint *e) {
     struct sockaddr_un address;
     if (!e || !Address(e, &address)) return -1;
     struct stat named;
-    if (fstatat(e->directoryFD, "control.sock", &named, AT_SYMLINK_NOFOLLOW)) return -1;
+    if (fstatat(e->directoryFD, SocketName(e->directory), &named, AT_SYMLINK_NOFOLLOW)) return -1;
     if (!S_ISSOCK(named.st_mode) || named.st_uid != e->ownerUID || (named.st_mode & 07777) != 0600) { errno = EACCES; return -1; }
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;

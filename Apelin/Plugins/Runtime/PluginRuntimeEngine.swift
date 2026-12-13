@@ -86,12 +86,14 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         }
         syncWithDisk()
         Task { @MainActor in
-            PluginNativeExecutor.shared.onEvent = { [weak self] pluginID, subID, payload in
-                guard let self else { return }
-                if self.isStandaloneHost {
-                    self.notifyNativeEvent(pluginID: pluginID, subID: subID, payload: payload)
-                } else {
-                    PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subID, payload: payload)
+            if PluginNativeExecutor.shared.onEvent == nil {
+                PluginNativeExecutor.shared.onEvent = { [weak self] pluginID, subID, payload in
+                    guard let self else { return }
+                    if !self.isStandaloneHost && PluginAppExecutorClient.shared.isConnected {
+                        PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subID, payload: payload)
+                    } else {
+                        self.notifyNativeEvent(pluginID: pluginID, subID: subID, payload: payload)
+                    }
                 }
             }
             PluginNativeExecutor.shared.onLog = { [weak self] pluginID, level, message in
@@ -152,6 +154,59 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         publishPetBridgeSnapshot()
         publishUISlotsSnapshot()
         // 此方法由changed观察者触发，不能再次向自身发送相同通知造成无穷同步。
+    }
+
+    // 由宿主的 stateQueue 串行调用。以应用进程为单位恢复，同一进程换 fd 时保留订阅。
+    private var restoredProcess: AppProcessIdentity?
+    private var restoredPluginIDs = Set<String>()
+
+    func recoverNativePlugins(for identity: AppProcessIdentity, on connection: PluginExecutorConnection) {
+        guard isStandaloneHost, connection.isReady else { return }
+        if restoredProcess != identity {
+            restoredProcess = identity
+            restoredPluginIDs.removeAll()
+        }
+        var changed = false
+        for candidate in store.installedPlugins() where candidate.enabled {
+            let id = candidate.manifest.id
+            guard !restoredPluginIDs.contains(id),
+                  candidate.manifest.capabilities?.contains(PluginNativeCapability.native) == true,
+                  let record = store.pluginRecord(id: id), record.enabled,
+                  record.manifest == candidate.manifest else { continue }
+            let state = store.readState()
+            guard state.nativeMasterOn, let entry = state.entry(for: id),
+                  entry.enabled, entry.hasCurrentNativeGrant else { continue }
+            guard connection.isReady else { break }
+            lock.lock()
+            guard let existing = contexts[id], existing.record.manifest == record.manifest else {
+                lock.unlock()
+                continue
+            }
+            let fresh = makeContext(for: record)
+            contexts[id] = fresh
+            lock.unlock()
+            existing.deactivate()
+            changed = true
+            let current = store.readState()
+            lock.lock()
+            let ownsContext = contexts[id] === fresh
+            lock.unlock()
+            guard ownsContext else { continue }
+            guard connection.isReady, current.nativeMasterOn,
+                  let grant = current.entry(for: id), grant.enabled, grant.hasCurrentNativeGrant else {
+                lock.lock()
+                if contexts[id] === fresh { contexts.removeValue(forKey: id) }
+                lock.unlock()
+                syncWithDisk()
+                break
+            }
+            fresh.activate()
+            restoredPluginIDs.insert(id)
+        }
+        if changed {
+            publishPetBridgeSnapshot()
+            publishUISlotsSnapshot()
+        }
     }
 
     func reloadAll() {

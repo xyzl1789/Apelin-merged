@@ -17,6 +17,9 @@ enum PluginHostMode: String, Sendable {
 final class PluginHostClient: @unchecked Sendable {
     static let shared = PluginHostClient()
 
+    // 只有 connect 确认宿主不可达时才允许本地执行。写帧后无法判断对端是否已经执行。
+    private enum TransportFailure: Error { case notConnected }
+
     private let socketPath: String
 
     init(uid: UInt32 = geteuid()) {
@@ -85,47 +88,52 @@ final class PluginHostClient: @unchecked Sendable {
 
     func reloadAll() async -> [PluginSummary] {
         await ensureHostStarted(forceStart: true)
-        if let summaries: [PluginSummary] = try? await callSocket(method: "reloadAll", params: nil) {
-            return summaries
+        do {
+            return try await callSocket(method: "reloadAll", params: nil)
+        } catch TransportFailure.notConnected {
+            PluginRuntimeEngine.shared.reloadAll()
+            return PluginRuntimeEngine.shared.listSummaries()
+        } catch {
+            NSLog("插件重载结果未确认，未重复执行：%@", error.localizedDescription)
+            return (try? await callSocket(method: "listPlugins", params: nil)) ?? []
         }
-        PluginRuntimeEngine.shared.reloadAll()
-        return PluginRuntimeEngine.shared.listSummaries()
     }
 
     func reload(pluginID: String) async throws -> PluginSummary {
         await ensureHostStarted(forceStart: false)
-        if let summary: PluginSummary = try? await callSocket(
-            method: "reloadPlugin",
-            params: .object(["pluginID": .string(pluginID)])
-        ) {
-            return summary
+        do {
+            return try await callSocket(method: "reloadPlugin", params: .object(["pluginID": .string(pluginID)]))
+        } catch TransportFailure.notConnected {
+            return try PluginRuntimeEngine.shared.reload(pluginID: pluginID)
         }
-        return try PluginRuntimeEngine.shared.reload(pluginID: pluginID)
     }
 
     func setEnabled(_ enabled: Bool, pluginID: String) async throws -> PluginSummary {
+        // 只写一次。独立宿主和本地回退均从同一份状态同步。
         try PluginStore.shared.setEnabled(enabled, for: pluginID)
-        if enabled {
-            await ensureHostStarted(forceStart: true)
-        }
-        if let summary: PluginSummary = try? await callSocket(
-            method: "setEnabled",
-            params: .object(["pluginID": .string(pluginID), "enabled": .bool(enabled)])
-        ) {
+        if enabled { await ensureHostStarted(forceStart: true) }
+        do {
+            let summaries: [PluginSummary] = try await callSocket(method: "syncState", params: nil)
+            guard let summary = summaries.first(where: { $0.manifest.id == pluginID }) else {
+                throw PluginStoreError.pluginNotFound(pluginID)
+            }
+            return summary
+        } catch TransportFailure.notConnected {
+            PluginRuntimeEngine.shared.syncWithDisk()
+            guard let summary = PluginRuntimeEngine.shared.listSummaries().first(where: { $0.manifest.id == pluginID }) else {
+                throw PluginStoreError.pluginNotFound(pluginID)
+            }
             return summary
         }
-        return try PluginRuntimeEngine.shared.reload(pluginID: pluginID)
     }
 
     func updateConfig(_ config: [String: JSONValue], pluginID: String) async throws {
         try PluginStore.shared.updateConfig(config, for: pluginID)
-        if let _: JSONValue = try? await callSocket(
-            method: "updateConfig",
-            params: .object(["pluginID": .string(pluginID), "config": .object(config)])
-        ) {
-            return
+        do {
+            _ = try await callSocketRaw(method: "syncState", params: nil)
+        } catch TransportFailure.notConnected {
+            PluginRuntimeEngine.shared.syncWithDisk()
         }
-        try PluginRuntimeEngine.shared.updateConfig(config, pluginID: pluginID)
     }
 
     func invokeUIMessage(pluginID: String, method: String, payload: JSONValue) async throws -> JSONValue {
@@ -139,28 +147,22 @@ final class PluginHostClient: @unchecked Sendable {
                     "payload": payload,
                 ])
             )
-        } catch {
-            // Fall back to in-process engine only when standalone socket is unreachable.
-            if !(await pingSocket()) {
-                PluginRuntimeEngine.shared.startIfNeeded()
-                return try await PluginRuntimeEngine.shared.invokeUIMessage(pluginID: pluginID, method: method, payload: payload)
-            }
-            throw error
+        } catch TransportFailure.notConnected {
+            PluginRuntimeEngine.shared.startIfNeeded()
+            return try await PluginRuntimeEngine.shared.invokeUIMessage(pluginID: pluginID, method: method, payload: payload)
         }
     }
 
     func runPetAction(pluginID: String, actionID: String) async throws -> String? {
-        if let res = try? await callSocketRaw(
-            method: "runPetAction",
-            params: .object([
-                "pluginID": .string(pluginID),
-                "actionID": .string(actionID),
-            ])
-        ) {
+        do {
+            let res = try await callSocketRaw(method: "runPetAction", params: .object([
+                "pluginID": .string(pluginID), "actionID": .string(actionID),
+            ]))
             return res.objectValue?["text"]?.stringValue
+        } catch TransportFailure.notConnected {
+            PluginRuntimeEngine.shared.startIfNeeded()
+            return try await PluginRuntimeEngine.shared.invokePetAction(pluginID: pluginID, actionID: actionID)
         }
-        PluginRuntimeEngine.shared.startIfNeeded()
-        return try await PluginRuntimeEngine.shared.invokePetAction(pluginID: pluginID, actionID: actionID)
     }
 
     func fetchUISlots() async -> PluginUISlotsSnapshot {
@@ -184,24 +186,19 @@ final class PluginHostClient: @unchecked Sendable {
         payload: JSONValue = .object([:])
     ) async throws -> PluginUIActionResponse {
         await ensureHostStarted(forceStart: true)
-        if let response: PluginUIActionResponse = try? await callSocket(
-            method: "invokeUISlot",
-            params: .object([
+        do {
+            return try await callSocket(method: "invokeUISlot", params: .object([
                 "pluginID": .string(pluginID),
                 "surface": .string(surface),
                 "targetID": .string(targetID),
                 "payload": payload,
-            ])
-        ) {
-            return response
+            ]))
+        } catch TransportFailure.notConnected {
+            PluginRuntimeEngine.shared.startIfNeeded()
+            return try await PluginRuntimeEngine.shared.invokeUISlot(
+                pluginID: pluginID, surface: surface, targetID: targetID, payload: payload
+            )
         }
-        PluginRuntimeEngine.shared.startIfNeeded()
-        return try await PluginRuntimeEngine.shared.invokeUISlot(
-            pluginID: pluginID,
-            surface: surface,
-            targetID: targetID,
-            payload: payload
-        )
     }
 
     func recentLogs(pluginID: String? = nil, limit: Int = 100) async -> [PluginLogEntry] {
@@ -256,7 +253,8 @@ final class PluginHostClient: @unchecked Sendable {
                 }
             }
             guard connected == 0 else {
-                throw ApelinError(.unavailable, "Plugin host is not running")
+                if errno == ENOENT || errno == ECONNREFUSED { throw TransportFailure.notConnected }
+                throw ApelinError(.unavailable, "插件宿主连接失败")
             }
 
             let hostPeer = PluginAgentHostRPC.contains(method) ? PluginAgentHostPeer.host(on: fd) : nil

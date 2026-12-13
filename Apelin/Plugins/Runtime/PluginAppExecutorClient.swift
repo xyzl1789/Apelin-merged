@@ -85,6 +85,12 @@ final class PluginAppExecutorClient: @unchecked Sendable {
         old?.invalidate()
     }
 
+    var isConnected: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return runID != nil && connection?.isReady == true
+    }
+
     func pushEvent(pluginID: String, subID: String, payload: JSONValue) {
         lock.lock()
         let target = connection
@@ -140,6 +146,11 @@ final class PluginAppExecutorClient: @unchecked Sendable {
                response.result?.objectValue?["ok"]?.boolValue == true,
                target.setReceiveTimeout(seconds: 0), target.markReady(), isCurrent(target)
             {
+                Task { @MainActor [weak self, weak target] in
+                    guard let self, let target, self.isCurrent(target) else { return }
+                    PluginNativeExecutor.shared.sweepRestores()
+                    LurosPluginUISlotManager.shared.refreshFromDisk()
+                }
                 readLoop(target)
             }
             retire(target, run: run)

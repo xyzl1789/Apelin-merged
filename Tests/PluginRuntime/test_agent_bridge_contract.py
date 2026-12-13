@@ -44,10 +44,19 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
         for text in (".worker(.agent, instance?)", "instance == id", "!task.state.isTerminal", "request.descriptors.isEmpty"):
             self.assertIn(text, self.handler)
 
+    def test_plugin_callback_rechecks_the_original_worker_after_dispatch(self):
+        route = self.handler.split('case .agentPluginDispatch:', 1)[1].split('default:', 1)[0]
+        before, after = route.split('host.pluginRelay.dispatch(', 1)
+        for part in (before, after):
+            self.assertIn('session(invocation.sessionID, request: request, host: host)', part)
+        session = self.handler.split('private static func session(', 1)[1]
+        self.assertIn('request.workerTaskID == entry.task.taskID', session)
+        self.assertIn('!task.state.isTerminal, !task.cancelRequested', session)
+
     def test_host_consumes_exact_actual_approval_once_in_every_mode(self):
         for text in ("host.registry.lastEvent(entry.task.taskID", 'kind: "approvalRequested"', "equals: dispatch.approvalID", 'asked["tool"]', 'asked["toolCallID"]',
                      'asked["projectID"]', 'asked["workingDirectory"]', 'asked["allowsSessionScope"] == .bool(false)',
-                     "== invocation.approvalArguments", "consume(entry.sessionID, approvalID: dispatch.approvalID)"):
+                     "== invocation.approvalArguments", "consume(entry.sessionID, approvalID: dispatch.approvalID, task: entry.task.taskID)"):
             self.assertIn(text, self.handler)
         self.assertNotIn(".relaxed", self.handler.replace("// 所有模式逐次批准：没有 relaxed／preset／session 凭证，也不能消费另一个工具的批准。", ""))
         self.assertLess(self.handler.index("consume(entry.sessionID"), self.handler.index("host.pluginRelay.dispatch"))
@@ -179,12 +188,57 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
         self.assertIn("host.pluginRelay.beginInput(sessionID: prompt.sessionID", host)
         self.assertIn("through: record.lastSeq.rawValue", host)
 
+    def test_relay_ignores_late_stop_input_and_exit_after_reopen(self):
+        relay = self.relay
+        self.assertIn('activeTasks[invocation.sessionID] == taskID', relay)
+        register = relay.split('func register(sessionID:', 1)[1].split('func ended(', 1)[0]
+        self.assertLess(register.index('revokePending(sessionID: sessionID)'),
+                        register.index('activeTasks[sessionID] = taskID'))
+        self.assertIn('activeTasks.count < 1024', register)
+        self.assertNotIn('blockedSessions.remove', register)
+        for name in ('cancel', 'beginInput', 'ended'):
+            with self.subTest(name=name):
+                body = relay.split('func ' + name + '(sessionID:', 1)[1].split('\n    }', 1)[0]
+                self.assertIn('guard activeTasks[sessionID] == taskID', body)
+                self.assertNotIn('await ', body)
+        handler = read('Apelind/Dispatch/AgentHandler.swift')
+        opened = handler.split('let handle = await host.registry.create(kind: .agent', 1)[1]
+        self.assertLess(opened.index('host.pluginRelay.register('), opened.index('AgentSessionTable.shared.add('))
+        self.assertLess(opened.index('if resolved.prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false'),
+                        opened.index('host.pluginRelay.beginInput('))
+        self.assertLess(opened.index('host.pluginRelay.beginInput('), opened.index('host.workers.openAgent('))
+        self.assertIn('host.pluginRelay.ended(sessionID: sessionID, taskID: handle.taskID.rawValue)', opened)
+        host = read('Apelind/Session/SessionHost.swift')
+        self.assertIn('pluginRelay.ended(sessionID: session, taskID: task.rawValue)', host)
+        ticket = host.split('func cancelAgentTask(', 1)[1].split('private func routeCancellation(', 1)[0]
+        self.assertIn('AgentHandler.stopFromPetHUD(sessionID: sessionID, taskID: taskID, host: self)', ticket)
+        hud = handler.split('static func stopFromPetHUD(', 1)[1].split('private static func stopTurn(', 1)[0]
+        self.assertIn('stopTurn(wire, descriptors: [], in: sessionID, task: taskID', hud)
+        turn = handler.split('private static func stopTurn(', 1)[1].split('private static func deliver(', 1)[0]
+        self.assertLess(turn.index('host.pluginRelay.cancel(sessionID: id, taskID: task.rawValue)'),
+                        turn.index('await deliver(wire, descriptors: descriptors, to: id'))
+        self.assertIn('stopping: by, expectedTask: task', turn)
+
     def test_idle_bridge_does_not_keep_daemon_awake(self):
         self.assertIn("!instances.isEmpty || announced || !jobs.isEmpty", self.bridge)
         self.assertIn("if instances.isEmpty, jobs.isEmpty { announced = false }", self.bridge)
         self.assertLess(self.bridge.index("!instances.isEmpty || announced"), self.bridge.index("agentPluginSync("))
         for text in ("beginBackgroundTask", "BKSProcessAssertion", "UIApplication.shared", "KeepAlive", "setEnabled("):
             self.assertNotIn(text, self.bridge)
+
+    def test_relay_dispatch_checks_have_a_real_deadline(self):
+        checks = read('Tests/SessionHost/AgentPluginRelayChecks.swift')
+        helper, cases = checks.split('    func claim(', 1)
+        self.assertIn('struct PluginRelayTimeout: LocalizedError', helper)
+        self.assertIn('Patience.answer(within: 3, of: { await job.result })', helper)
+        self.assertIn('defer { job.cancel() }', helper)
+        self.assertIn('throw PluginRelayTimeout()', helper)
+        self.assertIn('return try result.get()', helper)
+        self.assertIn('try await boundedDispatch(', cases)
+        self.assertNotIn('relay.dispatch(', cases)
+        harness = read('Tests/SessionHost/main.swift')
+        assertion = harness.split('func expectErrorAsync(', 1)[1].split('let scratch =', 1)[0]
+        self.assertRegex(assertion, r'catch let error as ApelinError[\s\S]+?\} catch \{\s*failures \+= 1')
 
     def test_swift_regressions_are_wired_to_existing_harness(self):
         script = read("Scripts/test-session-host.sh")

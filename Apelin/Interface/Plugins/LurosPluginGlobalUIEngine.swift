@@ -53,7 +53,11 @@ final class LurosPluginGlobalUIEngine {
         UIViewController.installPluginGlobalLifecycleHooks()
         PluginAppExecutorClient.shared.start()
         PluginNativeExecutor.shared.onEvent = { pluginID, subscription, payload in
-            PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subscription, payload: payload)
+            if PluginAppExecutorClient.shared.isConnected {
+                PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subscription, payload: payload)
+            } else {
+                PluginRuntimeEngine.shared.notifyNativeEvent(pluginID: pluginID, subID: subscription, payload: payload)
+            }
         }
         PluginNativeExecutor.shared.createCustomObject = { name in
             switch name {

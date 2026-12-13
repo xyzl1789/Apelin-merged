@@ -29,11 +29,14 @@ public struct AgentRewindRequest: OperationRequest {
     public var sessionID: String
     public var messageID: UUID
     public var truncate: Bool
+    /// 重开后，同一条历史消息可能属于不同的运行任务。旧版客户端不携带此字段。
+    public var expectedTask: TaskID?
 
-    public init(sessionID: String, messageID: UUID, truncate: Bool = true) {
+    public init(sessionID: String, messageID: UUID, truncate: Bool = true, expectedTask: TaskID? = nil) {
         self.sessionID = sessionID
         self.messageID = messageID
         self.truncate = truncate
+        self.expectedTask = expectedTask
     }
 }
 
@@ -96,8 +99,10 @@ public struct AgentForkRequest: OperationRequest {
 }
 
 public extension ApelinService {
-    func agentRewind(sessionID: String, messageID: UUID, truncate: Bool = true) async throws {
-        _ = try await send(AgentRewindRequest(sessionID: sessionID, messageID: messageID, truncate: truncate))
+    func agentRewind(sessionID: String, messageID: UUID, truncate: Bool = true, expectedTask: TaskID? = nil) async throws {
+        _ = try await send(AgentRewindRequest(
+            sessionID: sessionID, messageID: messageID, truncate: truncate, expectedTask: expectedTask
+        ))
     }
 
     func agentEditMessage(

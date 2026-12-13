@@ -1,3 +1,4 @@
+import ApelinProtocol
 import Darwin
 import Foundation
 
@@ -26,6 +27,7 @@ private let installRoot: String = {
 }()
 
 if CommandLine.arguments.dropFirst().first == SessionLink.sessionArgument {
+    ApelinControlDirectory.removeLegacyDirectories()
     SessionHost(installRoot: installRoot, ownPath: ownPath).run()
 } else {
     Proxy(installRoot: installRoot, ownExecutable: ownPath).run()

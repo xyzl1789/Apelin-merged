@@ -8,25 +8,24 @@ import ApelinProtocol
 /// Standalone mobile plugin host daemon (`Luros --plugin-host`).
 ///
 /// Serves length-prefixed JSON-RPC 2.0 over a local Unix domain socket at
-/// `/tmp/com.xyzl.apelin.plugins.<uid>/plugin-host.sock`, validating peer UID
+/// app control directory, validating peer UID
 /// (`mobile` or `root`) on every accepted connection.
 final class PluginHostServer: @unchecked Sendable {
     private let engine: PluginRuntimeEngine
     let nativeBridge = PluginNativeBridge()
     private let uid: UInt32
-    private let socketDir: String
     private let socketPath: String
     private let lockPath: String
     private var lockFD: Int32 = -1
     private var listenFD: Int32 = -1
     private let acceptQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-host.accept")
     private let clientQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-host.clients", attributes: .concurrent)
+    private let stateQueue = DispatchQueue(label: "com.xyzl.apelin.plugin-host.state")
     private var changedToken: Int32 = 0
 
     init(engine: PluginRuntimeEngine = .shared) {
         self.engine = engine
         self.uid = geteuid()
-        self.socketDir = PluginPaths.socketDirectory(uid: uid)
         self.socketPath = PluginPaths.socketPath(uid: uid)
         self.lockPath = PluginPaths.lockPath(uid: uid)
     }
@@ -48,9 +47,13 @@ final class PluginHostServer: @unchecked Sendable {
         nativeBridge.onEvent = { [weak engine] pluginID, subID, payload, source in
             engine?.notifyNativeEvent(pluginID: pluginID, subID: subID, payload: payload, source: source)
         }
-        nativeBridge.onAttach = { [weak engine] in
-            guard let engine else { return }
-            Task.detached { await engine.flushPendingAgentTriggers() }
+        nativeBridge.onAttach = { [weak self] connection, peer in
+            guard let self else { return }
+            Task.detached { [engine = self.engine] in await engine.flushPendingAgentTriggers() }
+            self.stateQueue.asyncAfter(deadline: .now() + 0.35) { [weak self, weak connection] in
+                guard let self, let connection, connection.isReady else { return }
+                self.engine.recoverNativePlugins(for: peer.identity, on: connection)
+            }
         }
         engine.startIfNeeded()
         registerStateObserver()
@@ -62,11 +65,12 @@ final class PluginHostServer: @unchecked Sendable {
     }
 
     private func acquireSingleInstanceLock() -> Bool {
-        try? FileManager.default.createDirectory(atPath: socketDir, withIntermediateDirectories: true)
-        chmod(socketDir, 0o700)
-        let fd = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard ApelinControlDirectory.ensureDirectory(uid: uid) else { return false }
+        let fd = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
         guard fd >= 0 else { return false }
-        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+        var info = stat()
+        if fstat(fd, &info) != 0 || info.st_uid != uid || info.st_mode & S_IFMT != S_IFREG
+            || info.st_nlink != 1 || flock(fd, LOCK_EX | LOCK_NB) != 0 {
             close(fd)
             return false
         }
@@ -75,7 +79,11 @@ final class PluginHostServer: @unchecked Sendable {
     }
 
     private func bindSocket() -> Bool {
-        unlink(socketPath)
+        var named = stat()
+        if lstat(socketPath, &named) == 0 {
+            guard named.st_uid == uid, named.st_mode & S_IFMT == S_IFSOCK,
+                  unlink(socketPath) == 0 else { return false }
+        } else if errno != ENOENT { return false }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         var one: Int32 = 1
@@ -117,7 +125,7 @@ final class PluginHostServer: @unchecked Sendable {
 
     private func registerStateObserver() {
         var token: Int32 = 0
-        if notify_register_dispatch(PluginPaths.changedNotification, &token, acceptQueue, { [weak self] _ in
+        if notify_register_dispatch(PluginPaths.changedNotification, &token, stateQueue, { [weak self] _ in
             self?.engine.syncWithDisk()
         }) == NOTIFY_STATUS_OK {
             changedToken = token
@@ -178,7 +186,7 @@ final class PluginHostServer: @unchecked Sendable {
         let sem = DispatchSemaphore(value: 0)
         var response = PluginRPCResponse(id: req.id, error: "Internal error")
         Task { [engine] in
-            response = await Self.dispatch(request: req, engine: engine)
+            response = await Self.dispatch(request: req, engine: engine, stateQueue: self.stateQueue)
             sem.signal()
         }
         _ = sem.wait(timeout: .now() + 65.0)
@@ -189,10 +197,15 @@ final class PluginHostServer: @unchecked Sendable {
         }
     }
 
-    private static func dispatch(request: PluginRPCRequest, engine: PluginRuntimeEngine) async -> PluginRPCResponse {
+    private static func dispatch(request: PluginRPCRequest, engine: PluginRuntimeEngine, stateQueue: DispatchQueue) async -> PluginRPCResponse {
         let params = request.params?.objectValue ?? [:]
         do {
             switch request.method {
+            case "syncState":
+                return try stateQueue.sync {
+                    engine.syncWithDisk()
+                    return try encodeResult(request.id, engine.listSummaries())
+                }
             case "ping":
                 return PluginRPCResponse(id: request.id, result: .object([
                     "ok": .bool(true),
@@ -216,13 +229,13 @@ final class PluginHostServer: @unchecked Sendable {
             case "listPetActions":
                 return try encodeResult(request.id, engine.listPetActions())
             case "reloadAll":
-                engine.reloadAll()
+                stateQueue.sync { engine.reloadAll() }
                 return try encodeResult(request.id, engine.listSummaries())
             case "reloadPlugin":
                 guard let pluginID = params["pluginID"]?.stringValue else {
                     return PluginRPCResponse(id: request.id, error: "Missing pluginID")
                 }
-                let summary = try engine.reload(pluginID: pluginID)
+                let summary = try stateQueue.sync { try engine.reload(pluginID: pluginID) }
                 return try encodeResult(request.id, summary)
             case "setEnabled":
                 guard let pluginID = params["pluginID"]?.stringValue,
@@ -230,7 +243,7 @@ final class PluginHostServer: @unchecked Sendable {
                 else {
                     return PluginRPCResponse(id: request.id, error: "Missing pluginID or enabled")
                 }
-                let summary = try engine.setEnabled(enabled, pluginID: pluginID)
+                let summary = try stateQueue.sync { try engine.setEnabled(enabled, pluginID: pluginID) }
                 return try encodeResult(request.id, summary)
             case "updateConfig":
                 guard let pluginID = params["pluginID"]?.stringValue,
@@ -238,7 +251,7 @@ final class PluginHostServer: @unchecked Sendable {
                 else {
                     return PluginRPCResponse(id: request.id, error: "Missing pluginID or config")
                 }
-                try engine.updateConfig(config, pluginID: pluginID)
+                try stateQueue.sync { try engine.updateConfig(config, pluginID: pluginID) }
                 return PluginRPCResponse(id: request.id, result: .object(["ok": .bool(true)]))
             case "callTool":
                 guard let name = params["name"]?.stringValue else {

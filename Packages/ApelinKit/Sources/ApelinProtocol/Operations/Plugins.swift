@@ -17,16 +17,16 @@ public enum PluginPaths {
     public static let uiSlotsNotification = "com.xyzl.apelin.plugins.ui-slots"
     public static let screenChangedNotification = "com.xyzl.apelin.plugins.screen-changed"
 
-    public static func socketPath(uid: UInt32 = 501) -> String {
-        "/tmp/com.xyzl.apelin.plugins.\(uid)/plugin-host.sock"
+    public static func socketPath(home: String? = nil, uid: UInt32 = 501) -> String {
+        socketDirectory(home: home, uid: uid) + "/" + ApelinControlDirectory.pluginHostSocketName
     }
 
-    public static func lockPath(uid: UInt32 = 501) -> String {
-        "/tmp/com.xyzl.apelin.plugins.\(uid)/plugin-host.lock"
+    public static func lockPath(home: String? = nil, uid: UInt32 = 501) -> String {
+        socketDirectory(home: home, uid: uid) + "/" + ApelinControlDirectory.pluginHostLockName
     }
 
-    public static func socketDirectory(uid: UInt32 = 501) -> String {
-        "/tmp/com.xyzl.apelin.plugins.\(uid)"
+    public static func socketDirectory(home: String? = nil, uid: UInt32 = 501) -> String {
+        ApelinControlDirectory.path(home: home, uid: uid)
     }
 }
 

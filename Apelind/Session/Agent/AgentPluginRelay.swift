@@ -31,6 +31,7 @@ actor AgentPluginRelay {
     private var seenBubbles: Set<UUID> = []
     private var pending: [UUID: Pending] = [:]
     private var seen: Set<UUID> = []
+    private var activeTasks: [String: String] = [:]
     private var blockedSessions: Set<String> = []
     private var approvalCutoff: [String: UInt64] = [:]
     private var stopLedgerFull = false
@@ -160,7 +161,8 @@ actor AgentPluginRelay {
 
     func dispatch(_ invocation: AgentPluginInvocation, taskID: String, approvalSequence: UInt64) async throws -> String {
         try invocation.validate(); try Task.checkCancellation()
-        guard !stopLedgerFull, !blockedSessions.contains(invocation.sessionID),
+        guard activeTasks[invocation.sessionID] == taskID,
+              !stopLedgerFull, !blockedSessions.contains(invocation.sessionID),
               approvalSequence > (approvalCutoff[taskID] ?? 0),
               fresh(), pending.count < 16, seen.count < 4096, !seen.contains(invocation.requestID),
               try instances.contains(where: { try $0.contains(invocation) }) else { throw unavailable }
@@ -197,17 +199,37 @@ actor AgentPluginRelay {
         pending[id] = item
     }
 
+    /// 同一会话的登记由 AgentOpenTurns 串行执行。换代和撤销在邮箱内一次完成，
+    /// 保留停止标记，直到新任务真的收到输入。
+    func register(sessionID: String, taskID: String) {
+        guard activeTasks[sessionID] != taskID else { return }
+        guard activeTasks[sessionID] != nil || activeTasks.count < 1024 else { return }
+        revokePending(sessionID: sessionID)
+        activeTasks[sessionID] = taskID
+    }
+
+    func ended(sessionID: String, taskID: String) {
+        guard activeTasks[sessionID] == taskID else { return }
+        activeTasks[sessionID] = nil
+        revokePending(sessionID: sessionID)
+    }
+
     /// 只有宿主接到一条新的合法输入才解除停止栅栏；旧审批截断线从真实任务记录取得。
     func beginInput(sessionID: String, taskID: String, through sequence: UInt64) {
-        guard blockedSessions.contains(sessionID) else { return }
+        guard activeTasks[sessionID] == taskID, blockedSessions.contains(sessionID) else { return }
         guard approvalCutoff[taskID] != nil || approvalCutoff.count < 1024 else { stopLedgerFull = true; return }
         approvalCutoff[taskID] = max(approvalCutoff[taskID] ?? 0, sequence)
         blockedSessions.remove(sessionID)
     }
 
-    func cancel(sessionID: String) {
+    func cancel(sessionID: String, taskID: String) {
+        guard activeTasks[sessionID] == taskID else { return }
         guard blockedSessions.contains(sessionID) || blockedSessions.count < 1024 else { stopLedgerFull = true; failAll(); return }
         blockedSessions.insert(sessionID)
+        revokePending(sessionID: sessionID)
+    }
+
+    private func revokePending(sessionID: String) {
         for id in pending.keys where pending[id]?.invocation.sessionID == sessionID {
             pending[id]?.result = .failure(unavailable)
         }

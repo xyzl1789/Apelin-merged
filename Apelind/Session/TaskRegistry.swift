@@ -545,8 +545,9 @@ actor TaskRegistry {
     }
 
     /// Tasks a worker served when it went away end as failed.
-    func ownerExited(role: WorkerRole, key: String?) {
+    func ownerExited(role: WorkerRole, key: String?, task: TaskID? = nil) {
         for record in records.values where record.owner == role && record.ownerKey == key && !record.state.isTerminal {
+            guard task == nil || task == record.id else { continue }
             finish(record.id, record.cancelRequested ? .cancelled : .failed, message: "The background process for this task stopped.")
         }
     }

@@ -32,8 +32,8 @@ final class PluginHostSupervisor: @unchecked Sendable {
         let pluginsDir = dataRoot.appendingPathComponent(PluginPaths.directoryName, isDirectory: true)
         self.stateURL = pluginsDir.appendingPathComponent(PluginPaths.stateFileName)
         let uid = UInt32(WorkerRole.mobileUID)
-        self.lockPath = PluginPaths.lockPath(uid: uid)
-        self.socketPath = PluginPaths.socketPath(uid: uid)
+        self.lockPath = PluginPaths.lockPath(home: home, uid: uid)
+        self.socketPath = PluginPaths.socketPath(home: home, uid: uid)
     }
 
     func start() {
@@ -213,6 +213,9 @@ final class PluginHostSupervisor: @unchecked Sendable {
     }
 
     private func spawnHostProcess(executable: String) throws -> pid_t {
+        guard let temporary = ApelinControlDirectory.ensureTemporaryDirectory(home: home) else {
+            throw ApelinError(.unavailable, "插件宿主临时目录不可用")
+        }
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         posix_spawn_file_actions_init(&actions)
@@ -247,7 +250,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
         let args = [executable, "--plugin-host"]
         let env = [
             "HOME=\(home)",
-            "TMPDIR=/tmp",
+            "TMPDIR=" + temporary,
             "APELIN_PREFIX=\(prefix)",
             "PATH=\(prefix)/usr/bin:\(prefix)/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         ]

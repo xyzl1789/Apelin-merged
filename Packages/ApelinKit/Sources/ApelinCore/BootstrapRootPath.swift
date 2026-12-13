@@ -37,6 +37,15 @@ public enum BootstrapRootPath {
         return range.components[(range.index + 1)...].joined(separator: "/")
     }
 
+    public static func containing(_ path: String) -> String? {
+        guard path.hasPrefix("/"), !path.utf8.contains(0), let range = rootRange(path) else { return nil }
+        return "/" + range.components[...range.index].joined(separator: "/")
+    }
+
+    public static func mobileHome(for path: String) -> String {
+        (containing(path) ?? "") + "/var/mobile"
+    }
+
     private static func rootRange(_ path: String) -> (components: [Substring], index: Int)? {
         let components = CanonicalPath.components(path)
         guard let index = components.firstIndex(where: isRootName) else { return nil }

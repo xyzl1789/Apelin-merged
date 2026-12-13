@@ -363,6 +363,21 @@ extension ChatRecord {
         replay = events.isEmpty ? nil : SessionReplay(of: events)
     }
 
+    /// host 会在两轮之间继续持有 agent task；是否正在生成只能由事件流判断。
+    mutating func reconcileRun(isActive: Bool?, taskEnded: Bool = false) {
+        if taskEnded {
+            run = .ended
+            summary.isWorking = isSending
+        } else if let isActive {
+            // 空闲的任务仍能接收下一轮及 prompt 前的审批。只有宿主终态才关闭它。
+            if isActive, run != .stopping { run = .running }
+            if !isActive, run == .stopping { run = .running }
+            summary.isWorking = isActive || isSending
+        } else if isSending {
+            summary.isWorking = true
+        }
+    }
+
     /// 旧版可能在历史未加载时换过任务，留下属于旧任务的越界游标。
     /// 只在同一任务的真实末尾证实越界后重建回放；历史、草稿及发送队列不变。
     @discardableResult

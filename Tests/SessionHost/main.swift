@@ -681,6 +681,25 @@ do {
     }
     let opener = await session("c-opener", mode: .confirm)
 
+    do {
+        let id = UUID().uuidString
+        let old = await session(id)
+        let current = await session(id)
+        let seen = AgentRunCode.stopCount(session: id)
+        let late = await table.stopCommands(in: id, task: old.task.taskID)
+        check(!late && AgentRunCode.stopCount(session: id) == seen, "迟到的回退和停止不能中断新任务的命令")
+        let accepted = await table.stopCommands(in: id, task: current.task.taskID)
+        check(accepted && AgentRunCode.stopCount(session: id) == seen + 1, "当前任务的停止只计一次")
+        let approval = UUID().uuidString
+        await table.record(id, approvalID: approval, decision: .approve)
+        let oldUse = await table.consume(id, approvalID: approval, task: old.task.taskID)
+        let currentUse = await table.consume(id, approvalID: approval, task: current.task.taskID)
+        let repeatUse = await table.consume(id, approvalID: approval, task: current.task.taskID)
+        check(!oldUse && currentUse && !repeatUse, "旧任务不消耗重开后的批准，新任务只能消费一次")
+        await registry.finish(old.task.taskID, .interrupted)
+        await registry.finish(current.task.taskID, .succeeded)
+    }
+
     // Open: always the opener's project and current mode, with a prompt and
     // the structured brief it was given; nothing of its own beyond those,
     // title, provider, model, effort and tier.
@@ -959,6 +978,7 @@ do {
     check(rewritten.sessionID == "c-target" && rewritten.text == "Review Tweak.x", "the message goes to the target as typed")
     check(rewritten.fromSessionID == "c-opener", "and is marked with the sender the host knows, not the one it claimed")
     check(rewritten.delivery == .steer, "the sender's explicit steering survives host sanitization")
+    check(rewritten.expectedTask == target.task.taskID, "转发消息绑定宿主核准的目标任务")
     check(
         rewritten.approvalMode == nil && rewritten.provider == nil && rewritten.model == nil
             && rewritten.reasoningEffort == nil && rewritten.serviceTier == nil && rewritten.attachments == nil

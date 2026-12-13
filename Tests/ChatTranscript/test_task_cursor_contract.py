@@ -22,13 +22,56 @@ class TaskCursorContract(unittest.TestCase):
         self.assertLess(block.index("try await prepareEvents("), block.index("?.reopen(as:"))
         self.assertIn("current.task == record.task", block)
         self.assertIn("current.sessionID == session.sessionID", block)
-        self.assertIn("await reconcile(with: answer.sessions)", text)
-        self.assertIn("await reconcile(with: [])", text)
+        self.assertIn("let starting = records.mapValues { ($0.sessionID, $0.task) }", text)
+        for sessions in ("answer.sessions", "[]"):
+            self.assertIn(f"await reconcile(with: {sessions}, starting: starting, epoch: epoch)", text)
+        self.assertIn("start.0 == record.sessionID, start.1 == record.task", block)
+        resume = block[block.index("try await prepareEvents("):block.index("?.reopen(as:")]
+        for guard in ("reconciliationEpoch == epoch", "opening[record.summary.id] == nil",
+                      "current.task == record.task", "current.sessionID == session.sessionID"):
+            self.assertIn(guard, resume)
+
+    def test_launch_only_reclaims_after_successful_history_read(self):
+        load = section(RUNTIME.read_text(), 'for record in loaded.records {', 'let remembered = WorkspaceChatSelection()')
+        pending = section(load, 'if record.sending != nil {', '} catch {')
+        self.assertLess(pending.index('do {'), pending.index('try await prepareEvents(id)'))
+        self.assertLess(pending.index('try await prepareEvents(id)'), pending.index('?.reclaimUnsent(folder: .app)'))
+        self.assertLess(pending.index('?.reclaimUnsent(folder: .app)'), pending.index('persist(id, urgent: true)'))
+        self.assertRegex(load, r'\} catch \{\s*onError\?\(error\)\s*\}\s*\}\s*\}\s*\} catch')
 
     def test_open_loads_history_before_switching_task(self):
         block = section(RUNTIME.read_text(), "private func open(", "func prewarm(")
         self.assertLess(block.index("try await prepareEvents(id)"), block.index("guard let record = records[id]"))
         self.assertLess(block.index("try await prepareEvents(id)"), block.index("?.reopen(as:"))
+
+    def test_only_open_owner_may_skip_prompt(self):
+        text = RUNTIME.read_text()
+        sending = section(text, 'private func send(', 'func setRunMode(')
+        opening = section(text, 'private func open(', 'func prewarm(')
+        self.assertNotIn('canInlinePrompt', sending)
+        self.assertIn('let (opened, sentWithOpen) = try await open(', sending)
+        self.assertLess(sending.index('if !sentWithOpen {'), sending.index('AgentPromptRequest('))
+        waiting = 'return (try await pending.value, false)'
+        self.assertEqual(opening.count(waiting), 2)
+        self.assertLess(opening.index(waiting), opening.index('try await prepareEvents(id)'))
+        self.assertLess(opening.index('guard sender?.isWithdrawn != true'), opening.rindex(waiting))
+        self.assertLess(opening.rindex(waiting), opening.index('let prompt = isFreshSession'))
+        self.assertIn('messageID: prompt == nil ? nil : sender?.draft', opening)
+        self.assertIn('return (result, prompt != nil)', opening)
+        shared = section(opening, 'let pending = Task<AgentOpenResponse, Error> {', 'opening[id] = pending')
+        self.assertLess(shared.index('?.reopen(as: result.task)'), shared.index('follow(id, task: result.task)'))
+        self.assertLess(shared.index('follow(id, task: result.task)'), shared.index('return result'))
+
+    def test_snapshot_precedes_long_poll_and_retries_after_cursor_repair(self):
+        runtime = RUNTIME.read_text()
+        follow = section(runtime, 'private func follow(', 'private func takeMissedEnd(')
+        self.assertLess(follow.index('var needsSnapshot = true'), follow.index('while !Task.isCancelled'))
+        self.assertRegex(follow, r'if needsSnapshot \{\s*batch = try await .*attach\(task, afterSeq: cursor, waitMilliseconds: 0\)\s*\} else \{\s*batch = try await .*attach\(task, afterSeq: cursor\)')
+        repair = follow.index('?.recoverReplayIfAhead(of: batch)')
+        self.assertLess(follow.index('batch.taskID == task.taskID'), repair)
+        self.assertIn('needsSnapshot = true', follow[repair:follow.index('continue', repair)])
+        self.assertLess(follow.index('continue', repair), follow.index('needsSnapshot = false'))
+        self.assertLess(follow.index('needsSnapshot = false'), follow.index('?.take(batch.events)'))
 
     def test_interactive_history_load_preempts_only_speculative_reads(self):
         text = RUNTIME.read_text()

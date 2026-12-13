@@ -9,6 +9,8 @@ struct HostRequest: Sendable {
     var caller: Caller
     // 仅 proxy 的受保护通道提供；worker 与内部 .app 调用默认没有此来源。
     var applicationPeer: ChannelApplicationPeer? = nil
+    /// 由宿主从启动的聊天进程取值，不从请求体或工作进程发送的帧读取。
+    var workerTaskID: TaskID? = nil
 
     var operation: AppOperation {
         request.operation

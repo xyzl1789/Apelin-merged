@@ -15,6 +15,8 @@ final class WorkerProcess: @unchecked Sendable {
     let role: WorkerRole
     let key: String?
     let channel: WorkerChannel
+    /// 一个聊天进程只服务一个任务。会话号在重开后仍相同，不能用它区分迟到的退出。
+    let agentTaskID: TaskID?
     /// Kills the process, unless it was reaped already: its pid may be
     /// another's by then.
     private let kill: @Sendable () -> Void
@@ -22,10 +24,11 @@ final class WorkerProcess: @unchecked Sendable {
     @objc dynamic private var inFlight = 0
     @objc dynamic private var idleSince = Date()
 
-    init(role: WorkerRole, key: String?, channel: WorkerChannel, kill: @escaping @Sendable () -> Void = {}) {
+    init(role: WorkerRole, key: String?, channel: WorkerChannel, agentTaskID: TaskID? = nil, kill: @escaping @Sendable () -> Void = {}) {
         self.role = role
         self.key = key
         self.channel = channel
+        self.agentTaskID = agentTaskID
         self.kill = kill
     }
 
@@ -130,6 +133,24 @@ actor WorkerSupervisor {
         return worker
     }
 
+    /// 仅在 AgentOpenTurns 持有该会话、且注册表确认旧任务已结束后调用。
+    func openAgent(session: String, task: TaskID) async throws -> WorkerProcess {
+        let key = Key(role: .agent, instance: session)
+        workers.removeValue(forKey: key)?.end()
+        let worker = try await start(key, agentTaskID: task)
+        guard !worker.channel.isClosed else {
+            throw ApelinError(.unavailable, "会话进程在启动时已退出，请重试。")
+        }
+        workers[key] = worker
+        return worker
+    }
+
+    func endAgent(session: String, task: TaskID) {
+        let key = Key(role: .agent, instance: session)
+        guard workers[key]?.agentTaskID == task else { return }
+        workers.removeValue(forKey: key)?.end()
+    }
+
     /// Closes workers idle past the timeout with no task left.
     func sweep() async {
         for (key, worker) in workers where worker.idleFor() > Self.idleTimeout {
@@ -156,7 +177,7 @@ actor WorkerSupervisor {
         workers.removeValue(forKey: key)?.end()
     }
 
-    private func start(_ key: Key) async throws -> WorkerProcess {
+    private func start(_ key: Key, agentTaskID: TaskID? = nil) async throws -> WorkerProcess {
         let (local, remote) = try WorkerChannel.makePair()
         defer { close(remote) }
         let channel = WorkerChannel(adopting: local)
@@ -191,7 +212,7 @@ actor WorkerSupervisor {
         // Read and written on `queue` alone, where the process is reaped.
         let reaped = Reaped()
         let queue = queue
-        let worker = WorkerProcess(role: key.role, key: key.instance, channel: channel) {
+        let worker = WorkerProcess(role: key.role, key: key.instance, channel: channel, agentTaskID: agentTaskID) {
             queue.async {
                 if !reaped.value {
                     kill(pid, SIGKILL)

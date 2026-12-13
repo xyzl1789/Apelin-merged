@@ -694,6 +694,8 @@ public struct AgentPromptRequest: OperationRequest {
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentPrompt
     public var sessionID: String
+    /// 发送方已打开的任务。旧客户端未提供时仍按当前会话投递。
+    public var expectedTask: TaskID?
     public var text: String
     public var messageID: UUID?
     public var provider: AgentProvider?
@@ -775,8 +777,10 @@ public struct AgentPromptRequest: OperationRequest {
         delivery: AgentMessageDelivery? = nil,
         modelParameters: AgentModelParameters? = nil,
         reports: [AgentTurnReport]? = nil,
+        expectedTask: TaskID? = nil,
     ) {
         self.sessionID = sessionID
+        self.expectedTask = expectedTask
         self.text = text
         self.messageID = messageID
         self.provider = provider
@@ -854,8 +858,11 @@ public struct AgentAbortRequest: OperationRequest {
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentAbort
     public var sessionID: String
-    public init(sessionID: String) {
+    /// 旧客户端可以省略，带编号的停止请求只对原任务有效。
+    public var expectedTask: TaskID?
+    public init(sessionID: String, expectedTask: TaskID? = nil) {
         self.sessionID = sessionID
+        self.expectedTask = expectedTask
     }
 }
 
@@ -922,13 +929,17 @@ public struct AgentQueueRequest: OperationRequest {
     public var messageID: UUID?
     public var text: String?
     public var order: [UUID]?
+    /// 停止后的恢复操作与原任务绑定，避免重开后继续另一条队列。
+    public var expectedTask: TaskID?
 
-    public init(sessionID: String, action: AgentQueueAction, messageID: UUID? = nil, text: String? = nil, order: [UUID]? = nil) {
+    public init(sessionID: String, action: AgentQueueAction, messageID: UUID? = nil, text: String? = nil,
+                order: [UUID]? = nil, expectedTask: TaskID? = nil) {
         self.sessionID = sessionID
         self.action = action
         self.messageID = messageID
         self.text = text
         self.order = order
+        self.expectedTask = expectedTask
     }
 }
 
@@ -1128,8 +1139,8 @@ public extension ApelinService {
         try await send(request)
     }
 
-    func agentAbort(sessionID: String) async throws {
-        _ = try await send(AgentAbortRequest(sessionID: sessionID))
+    func agentAbort(sessionID: String, expectedTask: TaskID? = nil) async throws {
+        _ = try await send(AgentAbortRequest(sessionID: sessionID, expectedTask: expectedTask))
     }
 
     func agentCompact(sessionID: String, modelDefaults: AgentModelDefaults? = nil) async throws {

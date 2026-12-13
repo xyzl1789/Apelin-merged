@@ -719,7 +719,7 @@ actor PetHUDSessionSupervisor {
 
     private nonisolated static func connect() -> Int32 {
         var endpoint = APPetEndpoint()
-        guard APPetEndpointOpenMobile(&endpoint, "/private/var/tmp/com.xyzl.apelin.pet-hud") else { return -1 }
+        guard APPetEndpointOpenMobile(&endpoint, ApelinControlDirectory.path()) else { return -1 }
         let fd = APPetEndpointConnect(&endpoint), error = errno
         APPetEndpointClose(&endpoint); errno = error
         return fd
@@ -754,12 +754,13 @@ actor PetHUDSessionSupervisor {
         return peer.withNativeSnapshot { pointer in bytes.withUnsafeBytes { APPetMirrorRequest(fd, pointer, $0.baseAddress, $0.count) } }
     }
     private nonisolated static func start(executable: String, daemon: String, home: String, interactive: Bool, ticket: UUID) -> Int32 {
-        guard APDaemonProcessIsSessionHost(daemon) else { return -1 }
+        guard APDaemonProcessIsSessionHost(daemon),
+              let temporary = ApelinControlDirectory.ensureTemporaryDirectory(home: home) else { return -1 }
         let null = open("/dev/null", O_RDWR | O_CLOEXEC)
         guard null >= 0 else { return -1 }; defer { close(null) }
         return (try? spawnProcess(path: executable,
             arguments: [executable, interactive ? "--pet-hud-touch" : "--pet-hud", "--pet-instance", ticket.uuidString],
-            environment: ["HOME=" + home, "PATH=/usr/bin:/bin", "TMPDIR=/private/var/tmp"],
+            environment: ["HOME=" + home, "PATH=/usr/bin:/bin", "TMPDIR=" + temporary],
             channel: null, identity: .mobile, newProcessGroup: true)) ?? -1
     }
 }

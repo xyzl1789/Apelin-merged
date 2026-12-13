@@ -593,8 +593,10 @@ class PetBoundary(unittest.TestCase):
         self.assertIn("APDaemonProcessIsSessionHost(daemon)", start)
         self.assertNotIn("AppProcessKernelSnapshot.read(pid: getpid())", start)
         for marker in ("identity: .mobile, newProcessGroup: true", '"--pet-instance", ticket.uuidString',
-                       '"PATH=/usr/bin:/bin"', '"TMPDIR=/private/var/tmp"'):
+                       '"PATH=/usr/bin:/bin"', 'ApelinControlDirectory.ensureTemporaryDirectory(home: home)',
+                       '"TMPDIR=" + temporary'):
             self.assertIn(marker, start)
+        self.assertNotIn('"TMPDIR=/private/var/tmp"', start)
         native = read("Shared/ProcessIdentity/ProcessIdentity.c")
         auth = native[native.index("bool APDaemonProcessIsSessionHost("):native.index("static bool ProtectedDirectory(")]
         for marker in ("APProcessSnapshotRead(getpid(), own)", "APProcessSnapshotIsRoot(own)",

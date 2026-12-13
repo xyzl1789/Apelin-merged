@@ -16,7 +16,7 @@ final class PluginNativeBridge: @unchecked Sendable {
     private var pending: [String: PendingReply] = [:]
 
     var onEvent: ((String, String, JSONValue, PluginExecutorConnection) -> Void)?
-    var onAttach: (() -> Void)?
+    var onAttach: (@Sendable (PluginExecutorConnection, AppProcessKernelSnapshot) -> Void)?
 
     @objc dynamic var isAttached: Bool {
         lock.lock()
@@ -50,7 +50,7 @@ final class PluginNativeBridge: @unchecked Sendable {
         }
         Thread.detachNewThread { [weak self] in self?.readLoop(next) }
         // readLoop 若先发现断线，flush 自己仍会检查 isAttached，不会把旧请求改投新 fd。
-        onAttach?()
+        onAttach?(next, peer)
         return true
     }
 

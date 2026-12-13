@@ -38,7 +38,7 @@ enum AgentPluginHandler {
                       asked["allowsSessionScope"] == .bool(false),
                       let arguments = asked["arguments"]?.stringValue,
                       try AgentPluginWire.parse(arguments) == invocation.approvalArguments,
-                      await AgentSessionTable.shared.consume(entry.sessionID, approvalID: dispatch.approvalID) else { throw denied }
+                      await AgentSessionTable.shared.consume(entry.sessionID, approvalID: dispatch.approvalID, task: entry.task.taskID) else { throw denied }
                 let result = try await host.pluginRelay.dispatch(invocation, taskID: entry.task.taskID.rawValue, approvalSequence: event.seq.rawValue)
                 _ = try await session(invocation.sessionID, request: request, host: host)
                 return AgentPluginDispatchResponse(resultJSON: result)
@@ -49,8 +49,8 @@ enum AgentPluginHandler {
     private static var denied: ApelinError { ApelinError(.denied, "插件桥仅接受原会话的精确逐次批准；不能转授、代批或重放。") }
     private static func session(_ id: String, request: HostRequest, host: SessionHost) async throws -> AgentSessionTable.Entry {
         guard request.descriptors.isEmpty, case let .worker(.agent, instance?) = request.caller, instance == id,
-              let entry = await AgentSessionTable.shared.entry(id),
-              let task = await host.registry.record(entry.task.taskID), !task.state.isTerminal else { throw denied }
+              let entry = await AgentSessionTable.shared.entry(id), request.workerTaskID == entry.task.taskID,
+              let task = await host.registry.record(entry.task.taskID), !task.state.isTerminal, !task.cancelRequested else { throw denied }
         return entry
     }
 }

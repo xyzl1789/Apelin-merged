@@ -54,12 +54,7 @@ enum AgentHandler: DomainHandler {
         // The reader's changes to the history, the app's alone (CallerPolicy):
         // the session's worker makes each one, between runs.
         case .agentRewind:
-            let reply = await forward(request, AgentRewindRequest.self, host: host) { $0.sessionID }
-            // a rewind stops the run first, and what it ran with it
-            if case .success = reply.0.result, let rewind = try? request.decode(AgentRewindRequest.self) {
-                AgentRunCode.stop(session: rewind.sessionID)
-            }
-            return reply
+            return await forward(request, AgentRewindRequest.self, host: host) { $0.sessionID }
         case .agentEditMessage:
             return await forward(request, AgentEditMessageRequest.self, host: host) { $0.sessionID }
         case .agentDeleteReply:
@@ -101,19 +96,7 @@ enum AgentHandler: DomainHandler {
                 ))
             }
         case .agentClose:
-            // Closing a conversation ends a run it has: the turn that ends
-            // says who closed it.
-            let reply = await forward(request, AgentCloseRequest.self, host: host) { $0.sessionID }
-            if case .success = reply.0.result, let close = try? request.decode(AgentCloseRequest.self) {
-                await forgetClosed(close.sessionID, host: host)
-                // Only a deletion retires what the host still owed it. An agent
-                // closing a conversation it opened ends its turn; the user may
-                // reopen that conversation, so its assignment stays.
-                if close.deleted == true {
-                    await retireDeleted(close.sessionID, host: host)
-                }
-            }
-            return reply
+            return await forward(request, AgentCloseRequest.self, host: host) { $0.sessionID }
         case .agentRunCode:
             return await runCode(request, host: host)
         // MCP tool discovery is app-only and reads the protected server config.
@@ -158,13 +141,23 @@ enum AgentHandler: DomainHandler {
         }
     }
 
-    /// A closed session holds nothing it was granted, and no shell_run of
-    /// it goes on.
-    private static func forgetClosed(_ sessionID: String, host: SessionHost) async {
+    /// 仅在持有当前会话的打开顺序时清理，回复迟到不能重置新会话的权限。
+    private static func forgetClosed(_ sessionID: String, task: TaskID, host: SessionHost) async {
         await host.approvals.forgetSession(sessionID)
-        await host.pluginRelay.cancel(sessionID: sessionID)
+        await host.pluginRelay.cancel(sessionID: sessionID, taskID: task.rawValue)
         await AgentSessionTable.shared.forgetGrants(sessionID)
-        AgentRunCode.stop(session: sessionID)
+        await AgentSessionTable.shared.stopCommands(in: sessionID, task: task)
+    }
+
+    /// 进程响应可能很慢，只让清理过程和重开互斥。断线清理已经持有顺序，直接调用 forgetClosed。
+    private static func finishClose(_ sessionID: String, task: TaskID, deleted: Bool, host: SessionHost) async -> Bool {
+        let cleared = await AgentOpenTurns.shared.run(for: sessionID) {
+            guard await AgentSessionTable.shared.entry(sessionID)?.task.taskID == task else { return false }
+            await forgetClosed(sessionID, task: task, host: host)
+            if deleted { await retireDeleted(sessionID, host: host) }
+            return true
+        }
+        return cleared == true
     }
 
     /// The conversation was deleted, not merely idle: its assignment is
@@ -195,8 +188,9 @@ enum AgentHandler: DomainHandler {
     /// task is left `running` on disk, so every launch finds a row that says
     /// it is working with no way to stop it. Ending that task is what makes
     /// Stop mean something, and what the next `agentOpen` resumes from.
-    private static func endDetachedSession(_ sessionID: String, host: SessionHost) async {
-        guard let entry = await AgentSessionTable.shared.entry(sessionID) else { return }
+    private static func endDetachedSession(_ sessionID: String, task: TaskID, host: SessionHost) async {
+        guard let entry = await AgentSessionTable.shared.entry(sessionID), entry.task.taskID == task else { return }
+        await host.workers.endAgent(session: sessionID, task: task)
         if let record = await host.registry.record(entry.task.taskID), !record.state.isTerminal {
             await host.registry.finish(entry.task.taskID, .interrupted, message: "the process that ran it ended")
         }
@@ -209,7 +203,8 @@ enum AgentHandler: DomainHandler {
                 closing: ended.lastSeq.rawValue
             )
         }
-        await forgetClosed(sessionID, host: host)
+        await forgetClosed(sessionID, task: task, host: host)
+        await host.pluginRelay.ended(sessionID: sessionID, taskID: task.rawValue)
     }
 
     /// Closes every running session of a project, each as `agentClose`
@@ -218,7 +213,11 @@ enum AgentHandler: DomainHandler {
     /// keeps the project.
     static func closeSessions(ofProject projectID: String, host: SessionHost) async throws {
         for entry in await AgentSessionTable.shared.running(project: projectID, registry: host.registry) {
-            guard let worker = await host.workers.existing(.agent, instance: entry.sessionID), !worker.channel.isClosed else {
+            guard let worker = await host.workers.existing(.agent, instance: entry.sessionID),
+                  worker.agentTaskID == entry.task.taskID, !worker.channel.isClosed else {
+                if await AgentSessionTable.shared.entry(entry.sessionID)?.task.taskID != entry.task.taskID {
+                    throw ApelinError(.conflict, "会话已重新打开，项目未删除。请重试。")
+                }
                 continue
             }
             do {
@@ -236,9 +235,9 @@ enum AgentHandler: DomainHandler {
                     "the project's conversation “\(entry.title ?? entry.sessionID)” could not be closed (\(reason)), so the project was not deleted"
                 )
             }
-            await forgetClosed(entry.sessionID, host: host)
-            // The project's folder goes, and its conversations with it.
-            await retireDeleted(entry.sessionID, host: host)
+            guard await finishClose(entry.sessionID, task: entry.task.taskID, deleted: true, host: host) else {
+                throw ApelinError(.conflict, "会话已更换或关闭被取消，项目未删除。请重试。")
+            }
         }
     }
 
@@ -281,6 +280,7 @@ enum AgentHandler: DomainHandler {
             return nil
         case let .worker(.agent, instance?):
             guard let entry = await AgentSessionTable.shared.entry(instance),
+                  request.workerTaskID == entry.task.taskID,
                   let record = await host.registry.record(entry.task.taskID), !record.state.isTerminal
             else {
                 throw ApelinError(.denied, "this agent worker serves no open session")
@@ -403,7 +403,9 @@ enum AgentHandler: DomainHandler {
             guard existing.project == project else {
                 return request.fail(ApelinError(.conflict, "This chat belongs to another project. Start a new chat."))
             }
-            if let record = await host.registry.record(existing.task.taskID), !record.state.isTerminal {
+            if let record = await host.registry.record(existing.task.taskID), !record.state.isTerminal, !record.cancelRequested,
+               let worker = await host.workers.existing(.agent, instance: sessionID),
+               worker.agentTaskID == existing.task.taskID, !worker.channel.isClosed {
                 // 已运行的会话也接纳应用恢复的展示名称，不重开任务。
                 await host.registry.petHUDMetadata(existing.task.taskID, title: open.title ?? existing.title,
                                                    project: project.isTemporary ? nil : project.name)
@@ -412,6 +414,13 @@ enum AgentHandler: DomainHandler {
                 await AgentReportRelay.shared.reopened(sessionID)
                 return (.success(request.requestID, AgentOpenResponse(sessionID: sessionID, task: existing.task)), [])
             }
+            if let stale = await host.registry.record(existing.task.taskID), !stale.state.isTerminal {
+                await host.registry.interrupt(existing.task.taskID)
+            }
+            await host.workers.endAgent(session: sessionID, task: existing.task.taskID)
+            // 退出回调可能排在新任务登记之后，先收掉旧命令和仍在等待批准的启动。
+            await AgentSessionTable.shared.stopCommands(in: sessionID, task: existing.task.taskID)
+            await host.toolHosts.closeAll(ownedBy: .worker(.agent, instance: sessionID))
         }
         if open.sessionID != nil {
             let metadataPath = DataFolder(home: host.home).sessions
@@ -492,6 +501,12 @@ enum AgentHandler: DomainHandler {
             title: title ?? existing?.title,
             openedByOpener: opener != nil && open.prompt?.isEmpty == false
         )
+        // 在会话对外可见前交接邮箱，旧任务的迟到停止不能撤销新任务的请求。
+        await host.pluginRelay.register(sessionID: sessionID, taskID: handle.taskID.rawValue)
+        if resolved.prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+           let record = await host.registry.record(handle.taskID) {
+            await host.pluginRelay.beginInput(sessionID: sessionID, taskID: handle.taskID.rawValue, through: record.lastSeq.rawValue)
+        }
         // Authenticate early callbacks against the task before its worker starts.
         // A failed open leaves a terminal task, which cannot mutate authority.
         await AgentSessionTable.shared.add(
@@ -516,7 +531,7 @@ enum AgentHandler: DomainHandler {
         do {
             var wire = try WireRequest(resolved)
             wire.requestID = request.requestID
-            let worker = try await host.workers.worker(.agent, instance: sessionID)
+            let worker = try await host.workers.openAgent(session: sessionID, task: handle.taskID)
             let (reply, _) = try await worker.call(wire, descriptors: [], taskID: handle.taskID)
             if case let .failure(error) = reply.result {
                 throw error
@@ -524,6 +539,8 @@ enum AgentHandler: DomainHandler {
         } catch {
             let failure = (error as? ApelinError)
                 ?? ApelinError(.unavailable, "The chat could not be started. Try again.")
+            await host.workers.endAgent(session: sessionID, task: handle.taskID)
+            await host.pluginRelay.ended(sessionID: sessionID, taskID: handle.taskID.rawValue)
             await host.registry.finish(handle.taskID, .failed, message: failure.description)
             // This is safe even if accounting fails: only an untouched opening
             // seed is removed, never an observed turn or a pending report.
@@ -617,10 +634,12 @@ enum AgentHandler: DomainHandler {
         } catch {
             return request.fail(error)
         }
-        let reply = await deliver(request, wire, to: prompt.sessionID, host: host) {
-            if let entry = await AgentSessionTable.shared.entry(prompt.sessionID),
-               let record = await host.registry.record(entry.task.taskID) {
-                await host.pluginRelay.beginInput(sessionID: prompt.sessionID, taskID: entry.task.taskID.rawValue, through: record.lastSeq.rawValue)
+        let reply = await deliver(wire, descriptors: request.descriptors, to: prompt.sessionID, host: host, expectedTask: prompt.expectedTask) { task in
+            guard let record = await host.registry.record(task), !record.state.isTerminal, !record.cancelRequested else {
+                return false
+            }
+            if !prompt.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.attachments?.isEmpty == false {
+                await host.pluginRelay.beginInput(sessionID: prompt.sessionID, taskID: task.rawValue, through: record.lastSeq.rawValue)
             }
             // Applied before forwarding: the worker can start tools before its reply arrives.
             if let asks = prompt.asksBeforeScreen {
@@ -635,9 +654,11 @@ enum AgentHandler: DomainHandler {
             if let injection = prompt.promptInjection {
                 await AgentSessionTable.shared.setPromptInjection(injection, session: prompt.sessionID)
             }
-            guard let mode = prompt.approvalMode else { return }
-            await host.approvals.setMode(mode, session: prompt.sessionID)
-            await AgentSessionTable.shared.setMode(mode, session: prompt.sessionID)
+            if let mode = prompt.approvalMode {
+                await host.approvals.setMode(mode, session: prompt.sessionID)
+                await AgentSessionTable.shared.setMode(mode, session: prompt.sessionID)
+            }
+            return true
         }
         if case .success = reply.0.result {
             await AgentHostRun.shared.messageReached(prompt.sessionID)
@@ -696,27 +717,49 @@ enum AgentHandler: DomainHandler {
         sessionID: (R) -> String
     ) async -> HostReply {
         do {
-            let id = try await reachable(request, R.self, host: host, sessionID: sessionID)
-            // Closing a conversation ends a run it has, so the turn that ends
-            // there says who closed it: attributed the same way a stop is,
-            // and confirmed by the worker's reply alone.
-            let stopping: AgentTurnStoppedBy? = request.operation == .agentClose
-                ? (request.caller == .app ? .user : .opener)
-                : nil
-            return await deliver(request, request.request, to: id, host: host, stopping: stopping)
+            let (id, input) = try await reachable(request, R.self, host: host, sessionID: sessionID)
+            if let close = input as? AgentCloseRequest {
+                guard let task = await AgentSessionTable.shared.entry(id)?.task.taskID else {
+                    return request.fail(ApelinError(.notFound, "会话已结束。"))
+                }
+                let by: AgentTurnStoppedBy = request.caller == .app ? .user : .opener
+                let reply = await deliver(request.request, descriptors: request.descriptors, to: id, host: host, stopping: by, expectedTask: task)
+                if case .success = reply.0.result {
+                    guard await finishClose(id, task: task, deleted: close.deleted == true, host: host) else {
+                        return request.fail(ApelinError(.conflict, "会话已更换或关闭被取消，请重试。"))
+                    }
+                }
+                return reply
+            }
+            if let rewind = input as? AgentRewindRequest {
+                // 旧客户端没有传任务号时，也把回执绑定到本次转发的任务。
+                guard let task = await AgentSessionTable.shared.entry(id)?.task.taskID,
+                      rewind.expectedTask == nil || rewind.expectedTask == task else {
+                    return request.fail(ApelinError(.conflict, "会话已更换，请重新选择要回退的消息。"))
+                }
+                let reply = await deliver(request.request, descriptors: request.descriptors, to: id, host: host, expectedTask: task)
+                if case .success = reply.0.result,
+                   await AgentSessionTable.shared.stopCommands(in: id, task: task) == false {
+                    return request.fail(ApelinError(.conflict, "会话已重新打开，请核对回退后的历史。"))
+                }
+                return reply
+            }
+            let expectedTask = (input as? AgentQueueRequest)?.expectedTask
+            return await deliver(request.request, descriptors: request.descriptors, to: id, host: host, expectedTask: expectedTask)
         } catch {
             return request.fail(error)
         }
     }
 
-    /// The session a request names, once its caller may reach it.
+    /// 返回已核准的会话和同一次解码的请求，停止与队列操作共用这次权限检查。
     private static func reachable<R: OperationRequest>(
         _ request: HostRequest,
         _: R.Type,
         host: SessionHost,
         sessionID: (R) -> String,
-    ) async throws -> String {
-        let id = try sessionID(request.decode(R.self))
+    ) async throws -> (String, R) {
+        let input = try request.decode(R.self)
+        let id = sessionID(input)
         if let caller = try await callerSession(request, host: host) {
             try await AgentConversationRules.mayStop(
                 AgentSessionTable.shared.entry(id),
@@ -724,7 +767,7 @@ enum AgentHandler: DomainHandler {
                 sessionID: id,
             )
         }
-        return id
+        return (id, input)
     }
 
     /// How long a session's worker has to take a stop before the host ends
@@ -740,35 +783,54 @@ enum AgentHandler: DomainHandler {
     /// continued.
     private static func abort(_ request: HostRequest, host: SessionHost) async -> HostReply {
         let id: String
+        let abort: AgentAbortRequest
         do {
-            id = try await reachable(request, AgentAbortRequest.self, host: host) { $0.sessionID }
+            (id, abort) = try await reachable(request, AgentAbortRequest.self, host: host) { $0.sessionID }
         } catch {
             return request.fail(error)
         }
-        // The stop is bound to the turn this session's task is in before the
-        // request is forwarded, so the report that turn closes says who
-        // stopped it without guessing from a clock.
-        await host.pluginRelay.cancel(sessionID: id)
+        // 旧请求可能在同一会话已经重新打开后才到达。先核对任务，再取消插件和转发停止。
+        guard let target = await AgentSessionTable.shared.entry(id),
+              abort.expectedTask == nil || abort.expectedTask == target.task.taskID else {
+            return request.fail(ApelinError(.notFound, "This chat is no longer running."))
+        }
         let by: AgentTurnStoppedBy = request.caller == .app ? .user : .opener
+        return await stopTurn(request.request, descriptors: request.descriptors, in: id,
+                              task: target.task.taskID, by: by, host: host)
+    }
+
+    /// 仅接受宿主验证后的桌宠票据。直接建立单轮停止请求，不使用主应用的调用身份。
+    static func stopFromPetHUD(sessionID: String, taskID: TaskID, host: SessionHost) async throws {
+        let wire = try WireRequest(AgentAbortRequest(sessionID: sessionID, expectedTask: taskID))
+        let reply = await stopTurn(wire, descriptors: [], in: sessionID, task: taskID, by: .user, host: host)
+        if case let .failure(error) = reply.0.result { throw error }
+    }
+
+    private static func stopTurn(
+        _ wire: WireRequest, descriptors: [OwnedDescriptor], in id: String,
+        task: TaskID, by: AgentTurnStoppedBy, host: SessionHost
+    ) async -> HostReply {
+        await host.pluginRelay.cancel(sessionID: id, taskID: task.rawValue)
         let taken = await Patience.answer(within: stopPatience) {
-            await deliver(request, request.request, to: id, host: host, stopping: by)
+            await deliver(wire, descriptors: descriptors, to: id, host: host, stopping: by, expectedTask: task)
         }
         guard let reply = taken else {
-            NSLog("apelind-session: agent session %@ did not take a stop; ending its worker", id)
-            AgentRunCode.stop(session: id)
-            await host.workers.end(.agent, instance: id)
-            return (.success(request.requestID, Acknowledged()), [])
+            NSLog("apelind-session: 会话 %@ 未及时接收停止请求，正在结束原进程", id)
+            await AgentSessionTable.shared.stopCommands(in: id, task: task)
+            await host.workers.endAgent(session: id, task: task)
+            return (.success(wire.requestID, Acknowledged()), [])
         }
         if case let .failure(error) = reply.0.result {
             // No worker serves it: the run ended with the process that had it,
             // and the task it was recorded under is the only thing still
             // saying otherwise. The reply says so, so the row stops.
             if error.code == .notFound {
-                await endDetachedSession(id, host: host)
+                _ = await AgentOpenTurns.shared.run(for: id) {
+                    await endDetachedSession(id, task: task, host: host)
+                }
             }
         } else {
-            // The shell_run calls the stopped run was waiting on stop with it.
-            AgentRunCode.stop(session: id)
+            await AgentSessionTable.shared.stopCommands(in: id, task: task)
         }
         return reply
     }
@@ -779,32 +841,46 @@ enum AgentHandler: DomainHandler {
     /// worker is handed the request: the worker can start a tool before its
     /// reply arrives, so what that tool reads has to be set first.
     private static func deliver(
-        _ request: HostRequest,
         _ wire: WireRequest,
+        descriptors: [OwnedDescriptor],
         to id: String,
         host: SessionHost,
         stopping: AgentTurnStoppedBy? = nil,
-        prepare: (() async -> Void)? = nil
+        expectedTask: TaskID? = nil,
+        prepare: ((TaskID) async -> Bool)? = nil
     ) async -> HostReply {
-        guard await AgentSessionTable.shared.entry(id) != nil, let worker = await host.workers.existing(.agent, instance: id), !worker.channel.isClosed else {
-            return request.fail(ApelinError(.notFound, "This chat is no longer running."))
+        func failure(_ error: ApelinError) -> HostReply { (.failure(wire.requestID, error), []) }
+        guard let entry = await AgentSessionTable.shared.entry(id),
+              expectedTask == nil || expectedTask == entry.task.taskID,
+              let worker = await host.workers.existing(.agent, instance: id),
+              worker.agentTaskID == entry.task.taskID, !worker.channel.isClosed else {
+            return failure(ApelinError(.notFound, "会话已结束。"))
         }
-        await prepare?()
+        if let prepare {
+            // 会话设置按会话号存放。只在准备期间阻止重开，等待进程回复时不占用顺序。
+            let prepared = await AgentOpenTurns.shared.run(for: id) {
+                guard await AgentSessionTable.shared.entry(id)?.task.taskID == entry.task.taskID,
+                      !worker.channel.isClosed else { return false }
+                return await prepare(entry.task.taskID)
+            }
+            guard prepared == true else {
+                if prepared == nil { return failure(ApelinError(.cancelled, "已取消发送消息。")) }
+                return failure(ApelinError(.notFound, "会话已结束，请重新发送。"))
+            }
+        }
         let token: UUID?
         if let stopping {
-            token = await AgentReportRelay.shared.stopped(session: id, by: stopping)
+            token = await AgentReportRelay.shared.stopped(session: id, by: stopping, expectedTask: entry.task.taskID)
         } else {
             token = nil
         }
         do {
-            let reply = try await worker.call(wire, descriptors: request.descriptors)
+            let reply = try await worker.call(wire, descriptors: descriptors)
             await AgentReportRelay.shared.resolveStop(token, accepted: (try? reply.0.result.get()) != nil)
             return reply
         } catch {
             await AgentReportRelay.shared.resolveStop(token, accepted: false)
-            return request.fail(
-                (error as? ApelinError) ?? ApelinError(.unavailable, "This chat could not be reached. Try again.")
-            )
+            return failure((error as? ApelinError) ?? ApelinError(.unavailable, "暂时无法连接会话，请重试。"))
         }
     }
 
@@ -817,7 +893,8 @@ enum AgentHandler: DomainHandler {
               let entry = await AgentSessionTable.shared.entry(binding.sessionID), entry.task.taskID == binding.taskID,
               await host.registry.petHUDApprovalBinding(taskID: binding.taskID, sessionID: binding.sessionID,
                                                         approvalID: binding.approvalID) == binding,
-              let worker = await host.workers.existing(.agent, instance: binding.sessionID), !worker.channel.isClosed
+              let worker = await host.workers.existing(.agent, instance: binding.sessionID),
+              worker.agentTaskID == binding.taskID, !worker.channel.isClosed
         else { throw ApelinError(.denied, "这张桌宠审批卡片已经失效，请返回原会话处理。") }
         let decision: PetHUDApprovalDecision
         var mask: UInt32 = 0
@@ -884,8 +961,10 @@ enum AgentHandler: DomainHandler {
             // Taken before the checks, so a Stop or Close that comes while
             // they run still ends the process once it spawns.
             let stopsSeen = AgentRunCode.stopCount(session: run.sessionID)
-            guard let entry = await AgentSessionTable.shared.entry(run.sessionID) else {
-                throw ApelinError(.notFound, "no agent session \(run.sessionID)")
+            guard let entry = await AgentSessionTable.shared.entry(run.sessionID),
+                  request.workerTaskID == entry.task.taskID,
+                  let record = await host.registry.record(entry.task.taskID), !record.state.isTerminal, !record.cancelRequested else {
+                throw ApelinError(.notFound, "发起命令的会话任务已结束。")
             }
             let identity = try await AgentApprovals.authorize(
                 run,

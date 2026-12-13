@@ -136,7 +136,7 @@ enum AgentApprovals {
             guard let asked = await requested(approvalID, entry: entry, registry: registry), covers(asked) else {
                 continue
             }
-            if await AgentSessionTable.shared.consume(entry.sessionID, approvalID: approvalID) {
+            if await AgentSessionTable.shared.consume(entry.sessionID, approvalID: approvalID, task: entry.task.taskID) {
                 return true
             }
         }
@@ -233,7 +233,7 @@ enum AgentApprovals {
             else {
                 throw ApelinError(.denied, "\(approvalID) was given for another command or working directory")
             }
-            guard await AgentSessionTable.shared.consume(run.sessionID, approvalID: approvalID) else {
+            guard await AgentSessionTable.shared.consume(run.sessionID, approvalID: approvalID, task: entry.task.taskID) else {
                 throw ApelinError(.denied, "the app has not approved \(approvalID)")
             }
             return .mobile(preset: nil)
@@ -275,7 +275,7 @@ enum AgentApprovals {
         else {
             throw ApelinError(.denied, "\(approvalID) is not the user's approval of this command as root here")
         }
-        guard await AgentSessionTable.shared.consume(run.sessionID, approvalID: approvalID) else {
+        guard await AgentSessionTable.shared.consume(run.sessionID, approvalID: approvalID, task: entry.task.taskID) else {
             throw ApelinError(.denied, "the app has not approved \(approvalID)")
         }
     }
@@ -402,6 +402,15 @@ actor AgentSessionTable {
 
     func entry(_ sessionID: String) -> Entry? {
         entries[sessionID]
+    }
+
+    /// 命令组按会话索引。检查任务号和停止必须在同一次 actor 调用中完成，
+    /// 否则旧回执可能在重开登记后才递增新任务的停止计数。
+    @discardableResult
+    func stopCommands(in sessionID: String, task: TaskID) -> Bool {
+        guard entries[sessionID]?.task.taskID == task else { return false }
+        AgentRunCode.stop(session: sessionID)
+        return true
     }
 
     /// The session whose agent task is `taskID`.
@@ -546,9 +555,10 @@ actor AgentSessionTable {
         entries[sessionID]?.reachableProjects.contains(projectID) == true
     }
 
-    /// An approval is good for one run.
-    func consume(_ sessionID: String, approvalID: String) -> Bool {
-        guard entries[sessionID]?.approvals[approvalID] == .approve else { return false }
+    /// 只消费这次查到批准事件的那个任务。重开期间会话号不变。
+    func consume(_ sessionID: String, approvalID: String, task: TaskID) -> Bool {
+        guard entries[sessionID]?.task.taskID == task,
+              entries[sessionID]?.approvals[approvalID] == .approve else { return false }
         entries[sessionID]?.approvals[approvalID] = nil
         return true
     }

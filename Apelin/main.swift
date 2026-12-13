@@ -1,3 +1,4 @@
+import ApelinProtocol
 import Darwin
 import UIKit
 
@@ -5,6 +6,7 @@ import UIKit
 // 也不能清除主应用的场景恢复记录。后台恢复不经过这个冷启动入口。
 switch AppProcessRole.resolve(arguments: CommandLine.arguments) {
 case .application:
+    ApelinControlDirectory.removeLegacyDirectories()
     #if !targetEnvironment(macCatalyst)
         do {
             if let bundleIdentifier = Bundle.main.bundleIdentifier {

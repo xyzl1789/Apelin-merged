@@ -45,6 +45,8 @@ final class ChatRuntime {
     private let store = ChatStore(folder: .app)
     @objc dynamic private var revision = 0
     private var readers: [UUID: Task<Void, Never>] = [:]
+    private var readerTasks: [UUID: TaskHandle] = [:]
+    private var readerTokens: [UUID: UUID] = [:]
     /// The loop that asks the host which sessions are live, while the app is
     /// in front (`watchHostRuns`).
     private var runReconcile: Task<Void, Never>?
@@ -213,11 +215,14 @@ final class ChatRuntime {
                 unloadedEvents.insert(id)
                 records[id] = record
                 if record.sending != nil {
-                    // Whether the host took a message is read from the events
-                    // that echo it, so this one conversation is read now.
-                    try await prepareEvents(id)
-                    records[id]?.reclaimUnsent(folder: .app)
-                    persist(id, urgent: true)
+                    // 只有读到历史才能识别已投递的消息。单个文件读取失败时保留原稿，继续加载其余会话。
+                    do {
+                        try await prepareEvents(id)
+                        records[id]?.reclaimUnsent(folder: .app)
+                        persist(id, urgent: true)
+                    } catch {
+                        onError?(error)
+                    }
                 }
             }
         } catch {
@@ -287,15 +292,22 @@ final class ChatRuntime {
     /// cleared every row's spinner while its turn was still going.
     func reconcileRuns() async {
         guard isLoaded else { return }
+        let epoch = UUID()
+        reconciliationEpoch = epoch
+        let starting = records.mapValues { ($0.sessionID, $0.task) }
         do {
             let answer = try await ApelinService.app.agentList()
+            guard reconciliationEpoch == epoch else { return }
             petHUDHostCheckedAt = ProcessInfo.processInfo.systemUptime
-            await reconcile(with: answer.sessions)
+            await reconcile(with: answer.sessions, starting: starting, epoch: epoch)
+            guard reconciliationEpoch == epoch else { return }
             if !isReconciled { finishInitialReconciliation(with: answer.sessions) }
             synchronizeNoticeTitles()
         } catch let error as ApelinError where error.code == .backendUnavailable && !isReconciled {
+            guard reconciliationEpoch == epoch else { return }
             // 客户端宽限期已过，允许无特权模式正常使用；短暂断线或超时则继续等。
-            await reconcile(with: [])
+            await reconcile(with: [], starting: starting, epoch: epoch)
+            guard reconciliationEpoch == epoch, !isReconciled else { return }
             finishInitialReconciliation(with: [])
         } catch {
             // 不把连接中断或超时解释成会话全部结束。
@@ -342,9 +354,14 @@ final class ChatRuntime {
         }
     }
 
-    private func reconcile(with live: [AgentSessionSummary]) async {
-        var changedIDs: [UUID] = []
+    private var reconciliationEpoch = UUID()
+
+    private func reconcile(with live: [AgentSessionSummary], starting: [UUID: (String?, TaskHandle?)], epoch: UUID) async {
+        var changedIDs = Set<UUID>()
         for record in records.values {
+            if reconciliationEpoch != epoch { break }
+            guard let start = starting[record.summary.id], start.0 == record.sessionID, start.1 == record.task,
+                  opening[record.summary.id] == nil else { continue }
             // 前一条会话读盘时，其它会话也可能已打开或换过任务。
             guard let current = records[record.summary.id],
                   current.task == record.task,
@@ -352,7 +369,8 @@ final class ChatRuntime {
             if let session = live.first(where: { $0.sessionID == record.sessionID }) {
                 // 切换任务前必须读完旧历史；否则空数组会跳过回放初始化，
                 // 随后装入的旧游标便会过滤新任务的全部事件。
-                if record.task != session.task {
+                let taskChanged = record.task != session.task
+                if taskChanged {
                     do {
                         try await prepareEvents(record.summary.id)
                     } catch {
@@ -360,57 +378,37 @@ final class ChatRuntime {
                         continue
                     }
                     // 读盘期间允许其它操作继续；结果不再属于这次对账就不覆盖。
-                    guard let current = records[record.summary.id],
+                    guard reconciliationEpoch == epoch, opening[record.summary.id] == nil,
+                          let current = records[record.summary.id],
                           current.task == record.task,
                           current.sessionID == session.sessionID else { continue }
                     records[record.summary.id]?.reopen(as: session.task, ended: session.state.isTerminal)
-                    changedIDs.append(record.summary.id)
+                    changedIDs.insert(record.summary.id)
                 }
                 // A task the host reports ended is read to its end too: the
                 // reply, and the run's own end, are in the events after this
-                // row's cursor when the app was killed in the middle of the
-                // turn, and a conversation left saying it is working — with
-                // nothing left to stop — is what not reading them leaves.
+                // row's cursor when the app was killed in the middle of the turn.
                 follow(record.summary.id, task: session.task)
-                if session.state.isTerminal {
-                    let sending = records[record.summary.id]?.isSending == true
-                    if records[record.summary.id]?.run != .ended
-                        || records[record.summary.id]?.summary.isWorking != sending
-                    {
-                        records[record.summary.id]?.summary.isWorking = sending
-                        records[record.summary.id]?.run = .ended
-                        changedIDs.append(record.summary.id)
-                    }
-                } else if record.task != session.task {
-                    // Only a task the host names that this row is not on is a
-                    // run to light up again: `reopen` above has just said so,
-                    // and a report it delivered started another task, so the
-                    // row stops saying it finished and its events are read
-                    // from that task. Judging it by `run` and `isWorking`
-                    // alone made a row that had already read its turn's end —
-                    // `isWorking` false, the saved `run` still `running` —
-                    // look like a new run on every pass, so it span forever
-                    // with nothing to stop.
-                    records[record.summary.id]?.run = .running
-                    records[record.summary.id]?.summary.isWorking = true
-                    changedIDs.append(record.summary.id)
-                }
-            } else if records[record.summary.id]?.isSending == true {
-                // 打开请求失败或旧 session 已消失时，新消息仍在独立发送事务中；
-                // 不能让对账把它提前清成空闲。
-                if records[record.summary.id]?.summary.isWorking != true
-                    || records[record.summary.id]?.run != .ended
+                let wasWorking = records[record.summary.id]?.summary.isWorking
+                let wasRun = records[record.summary.id]?.run
+                records[record.summary.id]?.reconcileRun(
+                    isActive: taskChanged ? true : nil, taskEnded: session.state.isTerminal,
+                )
+                if records[record.summary.id]?.summary.isWorking != wasWorking
+                    || records[record.summary.id]?.run != wasRun
                 {
-                    records[record.summary.id]?.summary.isWorking = true
-                    records[record.summary.id]?.run = .ended
-                    changedIDs.append(record.summary.id)
+                    changedIDs.insert(record.summary.id)
                 }
-            } else if record.summary.isWorking || record.run == .running || record.run == .stopping {
-                // The host has no such session: whatever turn this row shows
-                // as going ended with the process that ran it.
-                records[record.summary.id]?.summary.isWorking = false
-                records[record.summary.id]?.run = .ended
-                changedIDs.append(record.summary.id)
+            } else {
+                // 打开请求失败或 session 消失时，仍在途的发送保留忙碌标记。
+                let wasWorking = records[record.summary.id]?.summary.isWorking
+                let wasRun = records[record.summary.id]?.run
+                records[record.summary.id]?.reconcileRun(isActive: false, taskEnded: true)
+                if records[record.summary.id]?.summary.isWorking != wasWorking
+                    || records[record.summary.id]?.run != wasRun
+                {
+                    changedIDs.insert(record.summary.id)
+                }
             }
         }
         guard !changedIDs.isEmpty else { return }
@@ -916,6 +914,8 @@ final class ChatRuntime {
             let journals = AppJournal.agentDirectory
             Task.detached { JournalFiles.removeConversation(session, in: journals) }
         }
+        readerTasks[id] = nil
+        readerTokens[id] = nil
         readers.removeValue(forKey: id)?.cancel()
         manualCompactions.removeValue(forKey: id)?.task?.cancel()
         endCompaction(id, with: .failure(CancellationError()))
@@ -1431,25 +1431,20 @@ final class ChatRuntime {
         selection: ComposerModelSelection?,
         pending: PendingSend,
     ) async throws {
-        guard records[id] != nil else { return }
-        // 新会话的首条纯文本可以随打开请求直接送入 worker，避免先等会话初始化
-        // 再额外发起第二个请求。若草稿触发的预热已到达 host，则必须在打开完成后
-        // 再单独发送；若预热尚未开始，首条文本就随本次打开请求发送。
-        let canInlinePrompt = records[id]?.sessionID == nil && opening[id] == nil
-            && draft.attachments.isEmpty && !draft.text.isEmpty
-        let inlinePrompt = canInlinePrompt ? draft.text : nil
-        let opened = try await open(
+        guard records[id] != nil, !pending.isWithdrawn else { throw CancellationError() }
+        let (opened, sentWithOpen) = try await open(
             id,
             selection: selection,
-            initialPrompt: inlinePrompt,
-            messageID: inlinePrompt == nil ? nil : draft.id,
+            initialPrompt: draft.attachments.isEmpty && !draft.text.isEmpty ? draft.text : nil,
+            sender: pending,
         )
-        guard records[id] != nil else { return }
+        guard records[id]?.sessionID == opened.sessionID, records[id]?.task == opened.task else {
+            throw CancellationError()
+        }
         guard !pending.isWithdrawn else {
-            // 新会话的纯文本可能已随 open 一并发给 worker；Stop 在 open 期间发生时，
-            // 必须在拿到 sessionID 后补发 abort，其他请求则根本不再递交。
-            if inlinePrompt != nil {
-                try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
+            // 只有真正携带本条消息的打开请求才需要在撤回后补发停止。
+            if sentWithOpen {
+                try? await ApelinService.app.agentAbort(sessionID: opened.sessionID, expectedTask: opened.task.taskID)
             }
             throw CancellationError()
         }
@@ -1480,7 +1475,7 @@ final class ChatRuntime {
             descriptors.append(OwnedDescriptor(adopting: fd))
         }
         let selected = selection ?? ComposerModelSelection.selection(for: id)
-        if inlinePrompt == nil {
+        if !sentWithOpen {
             _ = try await ApelinService.app.send(
                 AgentPromptRequest(
                     sessionID: opened.sessionID,
@@ -1503,13 +1498,14 @@ final class ChatRuntime {
                         project: records[id]?.summary.projectName,
                     ),
                     modelParameters: ModelParameters.values(for: selected?.provider, storeID: selected?.storeID, model: selected?.model).wire,
+                    expectedTask: opened.task.taskID,
                 ),
                 descriptors: descriptors,
             )
         }
         guard !pending.isWithdrawn else {
             // Stop 可能和 host 接收消息竞速；若消息已收下，确保该 turn 也被停掉。
-            try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
+            try? await ApelinService.app.agentAbort(sessionID: opened.sessionID, expectedTask: opened.task.taskID)
             throw CancellationError()
         }
         records[id]?.summary.nameAfterFirstMessage(text: draft.text, attachmentName: draft.attachments.first?.name)
@@ -1528,7 +1524,8 @@ final class ChatRuntime {
                      text: String? = nil, order: [UUID]? = nil) async throws {
         let opened = try await open(id)
         _ = try await ApelinService.app.agentQueue(AgentQueueRequest(
-            sessionID: opened.sessionID, action: action, messageID: messageID, text: text, order: order
+            sessionID: opened.sessionID, action: action, messageID: messageID, text: text, order: order,
+            expectedTask: opened.task.taskID
         ))
     }
 
@@ -1583,33 +1580,34 @@ final class ChatRuntime {
             }
             return
         }
+        let stoppedTask = records[id]?.task
         let continuation = UUID()
         stopContinuations[id] = continuation
         defer {
             if stopContinuations[id] == continuation { stopContinuations[id] = nil }
         }
         do {
-            try await ApelinService.app.agentAbort(sessionID: sessionID)
-            guard stopContinuations[id] == continuation,
+            try await ApelinService.app.agentAbort(sessionID: sessionID, expectedTask: stoppedTask?.taskID)
+            guard stopContinuations[id] == continuation, records[id]?.task == stoppedTask,
                   records[id]?.sessionID == sessionID else { return }
-            // The host has now cancelled the old run's shell calls. Only
-            // then request FIFO continuation; the session waits for cleanup.
-            if records[id]?.summary.isWorking == true {
+            // 只有原任务可以接收续排，避免迟到的回执恢复同名会话的新队列。
+            if records[id]?.summary.isWorking == true, records[id]?.run != .ended {
                 records[id]?.run = .stopping
                 changed(id)
             }
-            if continueQueue {
-                _ = try await ApelinService.app.agentQueue(AgentQueueRequest(sessionID: sessionID, action: .resume))
+            if continueQueue, records[id]?.run != .ended {
+                _ = try await ApelinService.app.agentQueue(AgentQueueRequest(
+                    sessionID: sessionID, action: .resume, expectedTask: stoppedTask?.taskID
+                ))
             }
         } catch let error as ApelinError where error.code == .notFound {
-            guard stopContinuations[id] == continuation else { return }
-            // The session ended with the process that ran it (the app was
-            // quit, or the host restarted): there is no run left to stop, and
-            // the row must not keep saying it is. Waiting on a host that has
-            // nothing to stop is what made Stop look broken.
-            let isWorking = works(id)
-            records[id]?.summary.isWorking = isWorking
-            records[id]?.run = .ended
+            guard stopContinuations[id] == continuation, records[id]?.task == stoppedTask,
+                  records[id]?.sessionID == sessionID else { return }
+            readers.removeValue(forKey: id)?.cancel()
+            readerTasks[id] = nil
+            readerTokens[id] = nil
+            endCompaction(id, with: .failure(error))
+            records[id]?.reconcileRun(isActive: false, taskEnded: true)
             changed(id, urgent: true)
             return
         } catch {
@@ -1628,7 +1626,13 @@ final class ChatRuntime {
     func rewind(_ messageID: UUID, in id: UUID, truncate: Bool) async throws {
         stopContinuations[id] = nil
         let opened = try await open(id)
-        try await ApelinService.app.agentRewind(sessionID: opened.sessionID, messageID: messageID, truncate: truncate)
+        try await ApelinService.app.agentRewind(
+            sessionID: opened.sessionID, messageID: messageID, truncate: truncate, expectedTask: opened.task.taskID
+        )
+        // 恢复代码也依赖这次停止。旧回执不能让它在新任务运行时继续。
+        guard records[id]?.sessionID == opened.sessionID, records[id]?.task == opened.task else {
+            throw CancellationError()
+        }
     }
 
     /// Puts the project's code back as it was before message `messageID`'s
@@ -1813,7 +1817,7 @@ final class ChatRuntime {
         } onCancel: {
             Task { @MainActor in
                 self.endCompaction(id, with: .failure(CancellationError()))
-                try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
+                try? await ApelinService.app.agentAbort(sessionID: opened.sessionID, expectedTask: opened.task.taskID)
             }
         }
     }
@@ -1875,28 +1879,35 @@ final class ChatRuntime {
         _ = try await open(id)
     }
 
+    private func open(_ id: UUID) async throws -> AgentOpenResponse {
+        let result = try await open(id, selection: nil, initialPrompt: nil, sender: nil)
+        return result.response
+    }
+
+    /// 只有创建本次打开请求的发送方才能把消息算作已投递。复用预热的调用仍须单独发送。
     private func open(
         _ id: UUID,
-        selection: ComposerModelSelection? = nil,
-        initialPrompt: String? = nil,
-        messageID: UUID? = nil,
-    ) async throws -> AgentOpenResponse {
+        selection: ComposerModelSelection?,
+        initialPrompt: String?,
+        sender: PendingSend?,
+    ) async throws -> (response: AgentOpenResponse, sentWithOpen: Bool) {
         if let pending = opening[id] {
-            return try await pending.value
+            return (try await pending.value, false)
         }
         // 即使由预热或发送直接打开，也必须先建立旧历史的回放边界。
         try await prepareEvents(id)
         try Task.checkCancellation()
-        // 等待读盘时可能已有另一次打开请求，继续复用，不能创建第二个任务。
+        guard sender?.isWithdrawn != true else { throw CancellationError() }
         if let pending = opening[id] {
-            return try await pending.value
+            return (try await pending.value, false)
         }
         guard let record = records[id] else { throw CancellationError() }
-        if let sessionID = record.sessionID, let task = record.task, readers[id] != nil {
-            return AgentOpenResponse(sessionID: sessionID, task: task)
+        if let sessionID = record.sessionID, let task = record.task, record.run != .ended, readerTasks[id] == task {
+            return (AgentOpenResponse(sessionID: sessionID, task: task), false)
         }
         let selected = selection ?? ComposerModelSelection.selection(for: id)
         let isFreshSession = record.sessionID == nil
+        let prompt = isFreshSession && sender != nil ? initialPrompt : nil
         let mode = AgentPermissions.mode
         let request = AgentOpenRequest(
             projectName: record.summary.projectName,
@@ -1915,50 +1926,42 @@ final class ChatRuntime {
             promptInjection: Preferences.PromptInjection.wire(for: selected?.model, project: record.summary.projectName),
             mcpServers: Preferences.MCPServers.wire,
             modelLimits: selected?.limits,
-            prompt: initialPrompt,
-            runMode: initialPrompt == nil ? nil : ComposerModeStore.mode(for: id).runMode,
-            messageID: messageID,
+            prompt: prompt,
+            runMode: prompt == nil ? nil : ComposerModeStore.mode(for: id).runMode,
+            messageID: prompt == nil ? nil : sender?.draft,
             title: !isFreshSession && !record.summary.isUntitled ? record.summary.title : nil,
         )
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString))
         }
-        let pending = Task { try await ApelinService.app.agentOpen(request) }
-        opening[id] = pending
-        defer { opening[id] = nil }
-        let result: AgentOpenResponse
-        do {
-            result = try await pending.value
-        } catch {
-            // 加载失败不等于有任务在运行；以 host 的回答校准旧状态。
-            // host 暂时失联时保留原状态，避免把仍在执行的任务误标成结束。
-            await reconcileRuns()
-            throw error
-        }
-        guard records[id] != nil else {
-            try? await ApelinService.app.agentClose(sessionID: result.sessionID, deleted: true)
-            throw CancellationError()
-        }
-        records[id]?.sessionID = result.sessionID
-        records[id]?.reopen(as: result.task)
-        synchronizeNoticeTitles()
-        if isFreshSession {
-            if initialPrompt?.isEmpty == false {
-                // worker 已在打开流程中接收首条消息；事件流随后会校准最终状态。
-                records[id]?.summary.isWorking = true
+        // 等待者醒来时必须已经能看到任务和读者，否则可能把预热的回执误判为已失效。
+        let pending = Task<AgentOpenResponse, Error> { [self] in
+            let result: AgentOpenResponse
+            do {
+                result = try await ApelinService.app.agentOpen(request)
+            } catch {
+                opening[id] = nil
+                await reconcileRuns()
+                throw error
             }
-            changed(id)
+            opening[id] = nil
+            guard records[id] != nil else {
+                try? await ApelinService.app.agentClose(sessionID: result.sessionID, deleted: true)
+                throw CancellationError()
+            }
+            records[id]?.sessionID = result.sessionID
+            records[id]?.reopen(as: result.task)
+            if prompt != nil { records[id]?.summary.isWorking = true }
+            synchronizeNoticeTitles()
             follow(id, task: result.task)
-            // 这是新任务，打开响应已足够确定状态；无需再等一次全局会话列表请求。
+            changed(id)
             return result
         }
-        changed(id)
-        follow(id, task: result.task)
-        // The open answer names a task, not its state: a stored session's
-        // newest one is usually over, and waiting for the five-second sweep
-        // leaves its row lit — send turned into Stop — with nothing to stop.
-        await reconcileRuns()
-        return result
+        opening[id] = pending
+        let result = try await pending.value
+        // 已保存会话的打开回执只有任务号，尽快向宿主确认它是否已经结束。
+        if !isFreshSession { await reconcileRuns() }
+        return (result, prompt != nil)
     }
 
     /// 读者有了真实草稿后就开始准备供应商和会话，但不提交消息，也不显示运行中。
@@ -1978,41 +1981,62 @@ final class ChatRuntime {
     }
 
     private func follow(_ id: UUID, task: TaskHandle) {
-        guard readers[id] == nil else { return }
-        // 先后台读取旧事件，再接收并追加新事件，避免覆盖或重复保存历史。
+        guard readerTasks[id] != task else { return }
+        if let old = readers.removeValue(forKey: id) {
+            old.cancel()
+            endCompaction(id, with: .failure(CancellationError()))
+        }
+        let token = UUID()
+        readerTokens[id] = token
+        readerTasks[id] = task
         readers[id] = Task { [weak self] in
             defer {
-                self?.readers[id] = nil
-                self?.endCompaction(id, with: .failure(ApelinError(
-                    .notFound,
-                    String(localized: "This chat is no longer running."),
-                )))
+                if self?.readerTokens[id] == token {
+                    self?.readerTokens[id] = nil
+                    self?.readerTasks[id] = nil
+                    self?.readers[id] = nil
+                    self?.endCompaction(id, with: .failure(ApelinError(
+                        .notFound,
+                        String(localized: "This chat is no longer running."),
+                    )))
+                }
             }
             do {
                 try await self?.prepareEvents(id)
             } catch {
+                guard !Task.isCancelled, self?.readerTokens[id] == token else { return }
                 self?.onError?(error)
                 return
             }
+            guard !Task.isCancelled, self?.readerTokens[id] == token else { return }
             if self?.records[id]?.restoreReplayBoundaries() == true {
                 self?.persist(id, urgent: true)
             }
             // 保留两个运行标记，不把整份事件数组持有到下一次等待。
             var activity = ChatRunActivity(events: self?.records[id]?.events ?? [])
+            // 冷启动时磁盘游标可能已到末尾，先取一次快照，避免空闲会话多显示一轮等待。
+            var needsSnapshot = true
             while !Task.isCancelled {
                 // Only the cursor: a copy of the record held over the wait
                 // would make the next batch copy every event to add to them.
                 guard let self, records[id]?.task == task, let cursor = records[id]?.cursor else { return }
                 do {
-                    let batch = try await ApelinService.app.attach(task, afterSeq: cursor)
-                    guard !Task.isCancelled, records[id]?.task == task,
-                          let previous = records[id]?.summary else { return }
+                    let batch: TaskEventBatch
+                    if needsSnapshot {
+                        batch = try await ApelinService.app.attach(task, afterSeq: cursor, waitMilliseconds: 0)
+                    } else {
+                        batch = try await ApelinService.app.attach(task, afterSeq: cursor)
+                    }
+                    guard !Task.isCancelled, readerTokens[id] == token, records[id]?.task == task,
+                          batch.taskID == task.taskID, let previous = records[id]?.summary else { return }
+                    let previousRun = records[id]?.run
                     if records[id]?.recoverReplayIfAhead(of: batch) == true {
-                        // 先保存修复后的回放游标，再从该任务开头读取，不能把
-                        // 越界请求的空批次误当作已追平或已结束。
+                        // 越界的空批次不能视为追平，修复后立即从头读取。
+                        needsSnapshot = true
                         persist(id, urgent: true)
                         continue
                     }
+                    needsSnapshot = false
                     let fresh = records[id]?.take(batch.events) ?? []
                     if !fresh.isEmpty { eventCounts[id] = records[id]?.events.count ?? 0 }
                     for event in fresh { activity.apply(event) }
@@ -2089,7 +2113,6 @@ final class ChatRuntime {
                     }
                     let runEnded = records[id]?.run == .ended
                     let runsTurn = activity.isActive(runEnded: runEnded)
-                    let isWorking = runsTurn || records[id]?.isSending == true
                     let finishesRun = batch.finished && (!runEnded || records[id]?.replay != nil)
                     var recoveredEnd = false
                     if batch.finished {
@@ -2097,12 +2120,16 @@ final class ChatRuntime {
                             recoveredEnd = await takeMissedEnd(at: end, of: task, from: batch, in: id)
                             guard !Task.isCancelled, records[id]?.task == task else { return }
                         }
-                        records[id]?.run = .ended
+                    }
+                    // 状态更新不改变会话排序；回放无论是否显示都保存新游标。
+                    // 批次结束后重新读取发送状态，避免等待期间新消息被清为空闲。
+                    records[id]?.reconcileRun(
+                        isActive: runsTurn, taskEnded: batch.finished || runEnded,
+                    )
+                    if batch.finished {
                         records[id]?.dropReplay()
                     }
-                    // 状态更新不改变会话排序；空轮询不触碰页面。回放即使不显示，
-                    // 也要保存新的游标，避免下次重复读。
-                    records[id]?.summary.isWorking = isWorking
+                    let runChanged = records[id]?.run != previousRun
                     if let current = records[id]?.summary, current.isWorking != previous.isWorking {
                         ConversationJournal.stateChanged(
                             session: records[id]?.sessionID,
@@ -2112,9 +2139,9 @@ final class ChatRuntime {
                     }
                     guard let summary = records[id]?.summary else { return }
                     let summaryChanged = summary != previous
-                    let presentationChanged = !fresh.isEmpty || summaryChanged || finishesRun || recoveredEnd
+                    let presentationChanged = !fresh.isEmpty || summaryChanged || runChanged || finishesRun || recoveredEnd
                     if !batch.events.isEmpty || presentationChanged {
-                        persist(id, urgent: summary.isWorking != previous.isWorking || batch.finished)
+                        persist(id, urgent: summary.isWorking != previous.isWorking || runChanged || batch.finished)
                     }
                     if presentationChanged {
                         if openedConversation || summary.title != previous.title {
@@ -2133,11 +2160,10 @@ final class ChatRuntime {
                     guard !Task.isCancelled, records[id]?.task == task,
                           let previous = records[id]?.summary,
                           previous.isWorking || records[id]?.run != .ended else { return }
-                    let sending = records[id]?.isSending == true
-                    records[id]?.summary.isWorking = sending
-                    records[id]?.run = .ended
+                    records[id]?.reconcileRun(isActive: false, taskEnded: true)
+                    let working = records[id]?.summary.isWorking == true
                     persist(id, urgent: true)
-                    onEventsChanged?(.init(id: id, summaryChanged: previous.isWorking != sending, filesMayHaveChanged: true))
+                    onEventsChanged?(.init(id: id, summaryChanged: previous.isWorking != working, filesMayHaveChanged: true))
                     return
                 } catch is CancellationError { return }
                 catch {

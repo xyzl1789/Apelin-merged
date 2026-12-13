@@ -229,7 +229,11 @@ final class SessionHost: @unchecked Sendable {
                 case let .event(worker, taskID, kind, payload):
                     // A worker writes only to tasks it was given.
                     guard let record = await registry.record(taskID), record.owner == worker.role,
-                          record.ownerKey == worker.key else { return }
+                          record.ownerKey == worker.key,
+                          worker.agentTaskID == nil || worker.agentTaskID == taskID else { return }
+                    if worker.agentTaskID != nil, let key = worker.key {
+                        guard await AgentSessionTable.shared.entry(key)?.task.taskID == taskID else { return }
+                    }
                     // A build's package, as the build worker itself reported it.
                     if worker.role == .build, kind == "artifact" {
                         await artifacts.record(event: payload, buildID: taskID)
@@ -261,6 +265,24 @@ final class SessionHost: @unchecked Sendable {
                         await channels.relayed(sessionID: worker.key, taskID: taskID, kind: kind, payload: payload)
                     }
                 case let .exit(worker):
+                    if let task = worker.agentTaskID, let session = worker.key {
+                        // 已退出进程的回调可能排在新一轮 open 后面。按任务收尾，不能按会话批量结束。
+                        await registry.ownerExited(role: worker.role, key: session, task: task)
+                        await AgentSessionTable.shared.stopCommands(in: session, task: task)
+                        await pluginRelay.ended(sessionID: session, taskID: task.rawValue)
+                        if let ended = await registry.record(task) {
+                            await AgentReportRelay.shared.interrupted(session: session, task: task, closing: ended.lastSeq.rawValue)
+                        }
+                        // 工具连接按 session 索引。与重开串行，避免检查后、清理前换代。
+                        // 不能在有序事件队列中等待长时间运行的 open。
+                        Task { [self] in
+                            _ = await AgentOpenTurns.shared.run(for: session) {
+                                guard await AgentSessionTable.shared.entry(session)?.task.taskID == task else { return }
+                                await self.toolHosts.closeAll(ownedBy: .worker(.agent, instance: session))
+                            }
+                        }
+                        return
+                    }
                     await registry.ownerExited(role: worker.role, key: worker.key)
                     if worker.role == .agent {
                         await toolHosts.closeAll(ownedBy: .worker(.agent, instance: worker.key))
@@ -279,7 +301,8 @@ final class SessionHost: @unchecked Sendable {
                         HostRequest(
                             request: request.request,
                             descriptors: request.descriptors,
-                            caller: .worker(worker.role, instance: worker.key)
+                            caller: .worker(worker.role, instance: worker.key),
+                            workerTaskID: worker.agentTaskID
                         ),
                         host: self
                     )
@@ -428,8 +451,11 @@ final class SessionHost: @unchecked Sendable {
                 return false
             }
         }
-        guard await AgentSessionTable.shared.entry(opener) != nil,
-              let worker = await workers.existing(.agent, instance: opener), !worker.channel.isClosed
+        // 报告属于会话，单次投递属于一个任务。换代时让发件箱保留原报告并稍后重试。
+        guard let entry = await AgentSessionTable.shared.entry(opener),
+              let record = await registry.record(entry.task.taskID), !record.state.isTerminal, !record.cancelRequested,
+              let worker = await workers.existing(.agent, instance: opener),
+              worker.agentTaskID == entry.task.taskID, !worker.channel.isClosed
         else { return false }
         var wire = prompt
         wire.attachments = nil
@@ -523,29 +549,23 @@ final class SessionHost: @unchecked Sendable {
         }
     }
 
-    /// Cancels exactly the currently registered agent task named by the HUD ticket.
-    /// The session table and task owner are checked again before the worker receives its original cancel frame.
+    /// 桌宠票据只允许停止当前回复。普通会话会继续使用同一个任务，不能给它
+    /// 持久化整项任务的 cancelRequested，否则下一条消息和审批都会被拒绝。
     func cancelAgentTask(sessionID: String, taskID: TaskID) async throws {
         guard UUID(uuidString: sessionID) != nil,
               let entry = await AgentSessionTable.shared.entry(sessionID), entry.task.taskID == taskID,
               let current = await registry.record(taskID), current.kind == .agent, current.owner == .agent,
-              current.ownerKey == sessionID, !current.state.isTerminal else {
-            throw ApelinError(.denied, "桌宠停止票据已过期或不再对应当前agent任务。")
+              current.ownerKey == sessionID, !current.state.isTerminal, !current.cancelRequested else {
+            throw ApelinError(.denied, "桌宠停止票据已过期或不再对应当前会话任务。")
         }
-        let marked = try await registry.requestCancel(taskID)
-        guard marked.kind == .agent, marked.owner == .agent, marked.ownerKey == sessionID else {
-            throw ApelinError(.denied, "桌宠停止票据已过期或不再对应当前agent任务。")
-        }
-        // Do not cancel plugin requests belonging to a replacement task in the same conversation.
-        if await AgentSessionTable.shared.entry(sessionID)?.task.taskID == taskID {
-            await pluginRelay.cancel(sessionID: sessionID)
-        }
-        try await routeCancellation(marked, taskID: taskID)
+        try await AgentHandler.stopFromPetHUD(sessionID: sessionID, taskID: taskID, host: self)
     }
 
     private func routeCancellation(_ record: TaskRegistry.Record, taskID: TaskID) async throws {
         guard !record.state.isTerminal else { return }
-        if let role = record.owner, let worker = await workers.existing(role, instance: record.ownerKey) {
+        // 登录、模型激活和模型测试共用 .agent 进程，只有聊天任务独占进程。
+        if let role = record.owner, let worker = await workers.existing(role, instance: record.ownerKey),
+           record.kind != .agent || worker.agentTaskID == taskID {
             try worker.channel.sendControl(WorkerControl.cancel, taskID: taskID)
         } else {
             await registry.finish(taskID, .cancelled)
@@ -556,6 +576,10 @@ final class SessionHost: @unchecked Sendable {
     /// ends a task no worker is serving.
     func cancel<R: TaskCancelRequest>(_ request: HostRequest, _: R.Type) async -> HostReply {
         await request.serve(R.self) { cancel in
+            // 聊天只能经授权的单轮停止入口处理，不能由其他类型的取消请求改写标记。
+            if await registry.record(cancel.taskID)?.kind == .agent {
+                throw ApelinError(.badRequest, "请在对应的会话中停止当前回复。")
+            }
             let record = try await registry.requestCancel(cancel.taskID)
             try await routeCancellation(record, taskID: cancel.taskID)
             return Acknowledged()

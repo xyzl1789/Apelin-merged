@@ -21,9 +21,26 @@ static BOOL ActionPrivacyAllows(void) {
 }
 
 NSString *LPPetControlDirectory(void) {
-    // 系统临时路径，不是 bootstrap 路径。短名字避免 roothide 完整数据路径超出 AF_UNIX 上限。
-    // 名字只负责发现；同 UID 或同 socket 名字从来不是授权依据。
-    return @"/private/var/tmp/com.xyzl.apelin.pet-hud";
+    for (NSString *path in @[NSBundle.mainBundle.bundlePath, NSBundle.mainBundle.executablePath ?: @""]) {
+        if (![path hasPrefix:@"/"]) continue;
+        NSString *root = @"/";
+        for (NSString *part in path.pathComponents) {
+            if ([part isEqualToString:@"/"]) continue;
+            root = [root stringByAppendingPathComponent:part];
+            if (![part hasPrefix:@".jbroot-"] || part.length != 24) continue;
+            NSString *digits = [part substringFromIndex:8];
+            NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEFabcdef"].invertedSet;
+            if ([digits rangeOfCharacterFromSet:invalid].location != NSNotFound) continue;
+            unsigned long long value = 0;
+            if (![[NSScanner scannerWithString:digits] scanHexLongLong:&value]) continue;
+            uint8_t check = 0;
+            for (int i = 0; i < 8; i++) check ^= (uint8_t)(value >> (8 * i));
+            if (check != 0) continue;
+            if ([root hasPrefix:@"/private/var/"]) root = [root substringFromIndex:8];
+            return [root stringByAppendingPathComponent:@"var/mobile/.l.501"];
+        }
+    }
+    return @"/var/mobile/.l.501";
 }
 int LPPetControlConnect(void) {
     APPetEndpoint endpoint;
