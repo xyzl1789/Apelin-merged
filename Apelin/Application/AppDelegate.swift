@@ -32,6 +32,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NetworkAccess.start()
         EnabledModels.forgetRetiredProviders()
         ForegroundBackground.start()
+        for name in [ForegroundBackground.changed, ForegroundBackground.enabledChanged,
+                     UIApplication.willEnterForegroundNotification, UIApplication.didEnterBackgroundNotification,
+                     UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(syncPetVisibility(_:)), name: name, object: nil)
+        }
+        syncPetVisibility(nil)
         Task { await PetHUDSupervisor.shared.start() }
         LurosPluginUISlotManager.shared.start()
         Task { await PluginHostClient.shared.ensureHostStarted(forceStart: false) }
@@ -60,6 +66,28 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             ChatWidgetPublisher.shared.appearanceChanged()
         }
         return true
+    }
+
+    private var petUIKitForeground = true
+    private var petVisibility = PetHUDVisibility()
+
+    @objc private dynamic func syncPetVisibility(_ notification: Notification?) {
+        let name = notification?.name
+        if name == UIApplication.didEnterBackgroundNotification {
+            petUIKitForeground = false
+        } else if name == UIApplication.willEnterForegroundNotification || name == UIApplication.didBecomeActiveNotification {
+            petUIKitForeground = true
+        } else if notification == nil {
+            petUIKitForeground = UIApplication.shared.applicationState != .background
+        }
+
+        let bridge = ForegroundBackground.enabled ? ForegroundBackground.currentBridgeVisibility : nil
+        if let change = petVisibility.update(uiKitForeground: petUIKitForeground, bridge: bridge) {
+            Task { await PetHUDSupervisor.shared.handleAppForegroundChanged(change.foreground, revision: change.revision) }
+        } else if name == ForegroundBackground.changed {
+            let revision = petVisibility.revision
+            Task { await PetHUDSupervisor.shared.retryPendingVisibility(revision: revision) }
+        }
     }
 
     /// A quit takes the Live Activity with it: nothing would update it

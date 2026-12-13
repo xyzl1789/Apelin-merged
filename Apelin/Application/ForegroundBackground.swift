@@ -81,16 +81,19 @@ enum ForegroundBackground {
         hasFreshStatus && status & 1 != 0
     }
 
+    /// nil 表示没有可用的回报。桌宠需要区分「已离开应用」与「尚未连上模块」。
+    static var currentBridgeVisibility: Bool? {
+        guard isBridgeConnected, statusToken >= 0 else { return nil }
+        // SpringBoard 已发布但主队列回调尚未执行时，不能继续使用旧的后台位。
+        var current: UInt64 = 0
+        guard notify_get_state(statusToken, &current) == NOTIFY_STATUS_OK,
+              current >> 32 == UInt64(UInt32(ProcessInfo.processInfo.processIdentifier)), current & 1 != 0
+        else { return nil }
+        return current & 4 != 0
+    }
+
     static var isActuallyVisible: Bool {
-        if isBridgeConnected {
-            // SpringBoard 已发布但主队列回调尚未执行时，不能继续使用旧的后台位。
-            var current: UInt64 = 0
-            if statusToken >= 0, notify_get_state(statusToken, &current) == NOTIFY_STATUS_OK,
-               current >> 32 == UInt64(UInt32(ProcessInfo.processInfo.processIdentifier)), current & 1 != 0 {
-                return current & 4 != 0
-            }
-            return false
-        }
+        if isBridgeConnected { return currentBridgeVisibility ?? false }
         // 保活时不再用被保持的 active 状态冒充“读者正在看”；未知就不自动清通知。
         return !enabled && UIApplication.shared.applicationState == .active
     }

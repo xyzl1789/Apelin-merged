@@ -1,5 +1,26 @@
 #define APELIN_FOREGROUND_TEST 1
+#import <Foundation/Foundation.h>
+#import <notify.h>
+#include <string.h>
+
+// 捕获生产模块输出的状态字，测试进程不注册或发送设备的通知。
+static uint64_t APFCapturedStatus;
+static unsigned APFStatusPosts;
+static uint32_t APFCaptureState(int token, uint64_t state) {
+    NSCAssert(token == 101, @"测试只能写入模拟状态通道");
+    APFCapturedStatus = state;
+    return NOTIFY_STATUS_OK;
+}
+static uint32_t APFCapturePost(const char *name) {
+    NSCAssert(strcmp(name, "com.xyzl.apelin.foreground.status") == 0, @"只能发布可见性回报");
+    APFStatusPosts++;
+    return NOTIFY_STATUS_OK;
+}
+#define notify_set_state APFCaptureState
+#define notify_post APFCapturePost
 #include "../../Background/ApelinForeground.m"
+#undef notify_set_state
+#undef notify_post
 #include <unistd.h>
 
 // 使用可控对象执行生产 hook；不会向真实 SpringBoard 注入或修改其状态。
@@ -182,9 +203,21 @@ int main(void) {
         SEL update = sel_registerName("updateSettings:withTransitionContext:completion:");
         id transition = [NSObject new];
         id completion = [NSObject new];
+        APFStatusToken = 101;
+        APFTestVisible = YES;
         APFSceneUpdate(scene, update, settings, transition, completion);
         NSCAssert(APFSeenSettings == settings, @"首次配置必须原样转交");
+        NSCAssert(APFStatusPosts == 1 && APFCapturedStatus == (pid | 5), @"首次配置回报本进程可见，尚未保持场景");
+        APFTestVisible = NO;
         APFSceneUpdate(scene, update, settings, transition, completion);
+        NSCAssert(APFStatusPosts == 2 && APFCapturedStatus == (pid | 3), @"离开应用后场景仍保持，但真实可见位必须清零");
+        APFTestVisible = YES;
+        APFPublishStatus();
+        NSCAssert(APFStatusPosts == 3 && APFCapturedStatus == (pid | 7), @"回到应用时仅更新真实可见位");
+        APFTestVisible = NO;
+        APFPublishStatus();
+        NSCAssert(APFStatusPosts == 4 && APFCapturedStatus == (pid | 3), @"再次离开应用，无需 UIKit 后台事件");
+        APFStatusToken = -1;
         APFTestSettings *replacement = APFSeenSettings;
         NSCAssert(replacement != settings && replacement.foreground && !replacement.backgrounded &&
                   replacement.deactivationReasons == 0 && replacement.geometry == 123, @"必须只修改场景副本的激活字段");

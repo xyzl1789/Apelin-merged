@@ -122,6 +122,7 @@ sources=(
 
 # 独立偏好接线回归，不代替后面的 Swift 行为检查。
 python3 -I -B "$root/Tests/ChatTranscript/test_workspace_selection_contract.py"
+python3 -I -B "$root/Tests/ChatTranscript/test_model_routing_contract.py"
 
 # The objects: one per module (the new build system) or one per source file.
 objects=()
@@ -194,6 +195,18 @@ xcrun --sdk macosx swiftc -swift-version 5 \
     "$root/Shared/Protocol/PetHUDIntentOrder.swift" \
     "$root/Tests/PetHUDLifecycle/main.swift" -o "$work/pet-hud-lifecycle"
 "$work/pet-hud-lifecycle"
+# 直接编译主应用桌宠客户端，服务由内存夹具提供，首次配置回执晚于离开应用的事件。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
+    "$root/Shared/Protocol/AppProcessRole.swift" \
+    "$root/Shared/Protocol/PetHUDLifecycle.swift" \
+    "$root/Apelin/Service/PetHUDSupervisor.swift" \
+    "$root/Tests/PetHUDLifecycle/PetVisibilityCheck.swift" -o "$work/pet-visibility"
+"$work/pet-visibility"
+"$work/pet-visibility" --show-in-app
+"$work/pet-visibility" --disabled
+"$work/pet-visibility" --toggle-in-flight
+"$work/pet-visibility" --toggle-in-flight --show-in-app
 # 后台投影只输入合成新事件；直接编译生产模型，不借 UI 或历史加载器。
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
     -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
@@ -230,6 +243,8 @@ bash "$root/Scripts/test-pet-store.sh"
 bash "$root/Scripts/test-pet-official-pack.sh"
 bash "$root/Scripts/test-pet-task-semantics.sh"
 # 旧插件系统已移除；只运行新版宿主实例合同。
+python3 -I -B "$root/Scripts/check-control-directory.py"
+python3 -I -B "$root/Tests/PluginRuntime/test_reconnect_contract.py"
 python3 -I -B "$root/Tests/PluginRuntime/test_ui_coexistence_contract.py"
 python3 -I -B "$root/Tests/PluginRuntime/test_selected_112_contract.py"
 python3 -I -B "$root/Tests/PluginRuntime/test_agent_host_contract.py"

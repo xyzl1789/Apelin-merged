@@ -286,11 +286,113 @@ class KeepAliveContract(unittest.TestCase):
         self.assertIn("refreshViewedConversation()", block(chat, "func refreshRuntime()"))
 
     def test_app_fallback_reads_current_bridge_state(self):
-        visible = block(self.app, "static var isActuallyVisible:")
+        visible = block(self.app, "static var currentBridgeVisibility:")
+        self.assertIn("guard isBridgeConnected, statusToken >= 0 else { return nil }", visible)
         self.assertIn("notify_get_state(statusToken, &current)", visible)
-        self.assertIn("current >> 32", visible)
+        self.assertIn("current >> 32 == UInt64(UInt32(ProcessInfo.processInfo.processIdentifier))", visible)
+        self.assertIn("current & 1 != 0", visible)
         self.assertIn("return current & 4 != 0", visible)
+        connected = block(self.app, "private static var isBridgeConnected:")
+        self.assertIn("hasFreshStatus && status & 1 != 0", connected)
+        self.assertIn("systemUptime - receivedAt < 12", block(self.app, "private static var hasFreshStatus:"))
+        notice = block(self.app, "static var isActuallyVisible:")
+        self.assertIn("if isBridgeConnected { return currentBridgeVisibility ?? false }", notice)
+        self.assertIn("!enabled && UIApplication.shared.applicationState == .active", notice)
         self.assertIn("let wasVisible = hasFreshStatus && status & 5 == 5", self.app)
+
+    def test_pet_hud_visibility_uses_frontmost_feedback_without_heartbeat_resubmits(self):
+        delegate = source("Apelin/Application/AppDelegate.swift")
+        for event in ("ForegroundBackground.changed", "ForegroundBackground.enabledChanged",
+                      "UIApplication.willEnterForegroundNotification", "UIApplication.didEnterBackgroundNotification",
+                      "UIApplication.didBecomeActiveNotification"):
+            self.assertIn(event, delegate)
+        self.assertIn("ForegroundBackground.enabled ? ForegroundBackground.currentBridgeVisibility : nil", delegate)
+        self.assertIn("petVisibility.update(uiKitForeground: petUIKitForeground, bridge: bridge)", delegate)
+        self.assertIn("handleAppForegroundChanged(change.foreground, revision: change.revision)", delegate)
+        rule = block(source("Apelin/Service/PetHUDSupervisor.swift"), "struct PetHUDVisibility {")
+        self.assertIn("let foreground = uiKitForeground && (bridge ?? true)", rule)
+        self.assertIn("guard lastForeground != foreground else { return nil }", rule)
+        self.assertIn("Tests/PetHUDLifecycle/PetVisibilityCheck.swift", source("Scripts/test-chat-transcript.sh"))
+        self.assertNotIn("handleAppForegroundChanged", source("Apelin/Interface/Root/RootInterfaceController.swift"))
+
+    def test_pet_hud_visibility_updates_are_ordered_and_survive_initial_configure(self):
+        supervisor = source("Apelin/Service/PetHUDSupervisor.swift")
+        visibility = block(supervisor, "func handleAppForegroundChanged(")
+        self.assertIn("guard revision > visibilityRevision else { return }", visibility)
+        self.assertIn("guard applicationInForeground != inForeground else { return }", visibility)
+        self.assertIn("guard value.enabled, !value.showInApp else { return }", visibility)
+        self.assertIn("configuringEpoch ?? hostEpoch", visibility)
+        self.assertIn("intentSequence == failedSequence", visibility)
+        self.assertIn("guard latest.enabled, !latest.showInApp else { return }", visibility)
+        self.assertIn("await submit(value, manual: nil, epoch: epoch)", visibility)
+        self.assertNotIn("setManualActivation(", visibility)
+        self.assertNotIn("while ", visibility)
+        submit = block(supervisor, "private func submit(")
+        self.assertIn("configuringEpoch = epoch", submit)
+        self.assertIn("if submitted == intentSequence { configuringEpoch = nil }", submit)
+
+    def test_pet_hud_visibility_recovery_only_retries_outstanding_changes(self):
+        delegate = block(source("Apelin/Application/AppDelegate.swift"), "func syncPetVisibility(")
+        self.assertIn("else if name == ForegroundBackground.changed", delegate)
+        self.assertIn("let revision = petVisibility.revision", delegate)
+        self.assertIn("retryPendingVisibility(revision: revision)", delegate)
+        supervisor = source("Apelin/Service/PetHUDSupervisor.swift")
+        retry = block(supervisor, "func retryPendingVisibility(")
+        for guard in ("revision == visibilityRevision", "let pending = pendingVisibility", "now >= pending.retryAfter",
+                      "hostEpoch == nil", "configuringEpoch == nil", "!refreshing", "value.enabled, !value.showInApp"):
+            self.assertIn(guard, retry)
+        self.assertIn("await refreshVisibility(now: now)", retry)
+        self.assertNotIn("submit(", retry)
+        self.assertNotIn("manualActivation", retry)
+        refresh = block(supervisor, "private func refreshVisibility(")
+        self.assertLess(refresh.index("pendingVisibility?.retryAfter = now + 5"), refresh.index("await refresh()"))
+        self.assertIn("await refreshVisibility()", block(supervisor, "func start()"))
+        self.assertIn("await refreshVisibility()", block(supervisor, "func handleAppForegroundChanged("))
+        self.assertIn("pendingVisibility = nil", block(supervisor, "private func accept("))
+
+    def test_same_state_revision_keeps_the_outstanding_visibility_change(self):
+        supervisor = source("Apelin/Service/PetHUDSupervisor.swift")
+        change = block(supervisor, "func handleAppForegroundChanged(")
+        same = change.index("guard applicationInForeground != inForeground")
+        pending = change.index("pendingVisibility = PendingVisibility(revision: revision)")
+        self.assertLess(change.index("visibilityRevision = revision"), same)
+        self.assertLess(same, pending)
+        self.assertLess(pending, change.index("await submit("))
+        self.assertNotIn("visibilityRevision == revision", change)
+        self.assertGreaterEqual(change.count("pendingVisibility?.revision == revision"), 3)
+        self.assertNotIn("pendingVisibility = nil", block(supervisor, "private func markDisconnected("))
+
+    def test_status_poll_and_mismatched_reply_cannot_acknowledge_visibility(self):
+        supervisor = source("Apelin/Service/PetHUDSupervisor.swift")
+        refresh = block(supervisor, "func refresh()")
+        self.assertLess(refresh.index("guard !refreshing, configuringEpoch == nil"), refresh.index("petHUDStatus()"))
+        submit = block(supervisor, "private func submit(")
+        self.assertLess(submit.index("guard submitted == intentSequence"), submit.index("guard state.epoch == epoch"))
+        self.assertIn("markDisconnected(", block(submit, "guard state.epoch == epoch"))
+        self.assertLess(submit.index("guard state.epoch == epoch"), submit.index("accept(state)"))
+        fixture = source("Tests/PetHUDLifecycle/PetVisibilityCheck.swift")
+        for scenario in ("sameStateThenFailure", "staleFailure", "wrongEpoch", "pollDuringSubmit", "manualThenRestart"):
+            self.assertIn("await service.interleave(." + scenario + ")", fixture)
+
+    def test_cold_start_preferences_supersede_the_unconfirmed_configure_without_clicks(self):
+        client = source("Apelin/Service/PetHUDSupervisor.swift")
+        preferences = block(client, "func preferencesChanged(")
+        first = block(preferences, "if let epoch = configuringEpoch")
+        self.assertIn("await submit(value, manual: nil, epoch: epoch)", first)
+        self.assertNotIn("manual: resetManualActivation", first)
+        refresh = block(client, "func refresh()")
+        revoke = block(refresh, "if hostEpoch != nil, hostEpoch != state.epoch")
+        self.assertIn("markDisconnected(", revoke)
+        self.assertLess(refresh.index("if hostEpoch != nil, hostEpoch != state.epoch"), refresh.index("await submit("))
+        manual = block(client, "func setManualActivation(")
+        self.assertIn("guard let epoch = hostEpoch", manual)
+        self.assertNotIn("configuringEpoch ?? hostEpoch", manual)
+        harness = source("Scripts/test-chat-transcript.sh")
+        self.assertIn('"$work/pet-visibility" --toggle-in-flight\n', harness)
+        self.assertIn('"$work/pet-visibility" --toggle-in-flight --show-in-app', harness)
+        fixture = source("Tests/PetHUDLifecycle/PetVisibilityCheck.swift")
+        self.assertIn("await service.interleave(.toggleDuringRestart)", fixture)
+        self.assertIn("rejectedAfter == rejectedBefore", fixture)
 
     def test_swift_matching_rule_on_xcode_host(self):
         import shutil
