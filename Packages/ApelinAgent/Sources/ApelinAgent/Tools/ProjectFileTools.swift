@@ -97,7 +97,7 @@ struct ProjectFileTools: Sendable {
         if result.skipped > 0 {
             summary += "已跳过 Git 目录中的 \(result.skipped) 个条目。"
         }
-        let names = try list(["path": .string(destination), "depth": .number(3)]).components(separatedBy: "\n")
+        let names = try list(["path": .string(destination), "depth": .int(3)]).components(separatedBy: "\n")
         let more = names.count > 200 ? ["…另有 \(names.count - 200) 行，请用 file_list 查看该文件夹。"] : []
         return ([summary] + names.prefix(200) + more).joined(separator: "\n")
     }

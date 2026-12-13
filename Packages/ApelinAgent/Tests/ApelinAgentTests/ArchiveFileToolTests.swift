@@ -44,6 +44,21 @@ struct ArchiveFileToolTests {
     }
 
     @Test
+    func `解压结果列出三层目录且不展开第四层`() throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        try home.write("out/top.txt", "top")
+        try home.write("out/first/second/visible.txt", "visible")
+        try home.write("out/first/second/deeper/hidden.txt", "hidden")
+        let files = try ProjectFileTools(root: ScopedRoot(home.projectURL))
+        let answer = try files.extracted(.init(extracted: 6, skipped: 0), path: "a.zip", destination: "out")
+        let listing = try files.list(["path": "out", "depth": 3])
+        #expect(listing == "first/\n  second/\n    deeper/\n    visible.txt\ntop.txt")
+        #expect(answer.components(separatedBy: "\n").dropFirst().joined(separator: "\n") == listing)
+        #expect(!answer.contains("hidden.txt"))
+    }
+
+    @Test
     func `解压摘要有界且指出跳过Git条目`() throws {
         let home = try TemporaryHome()
         defer { home.remove() }
