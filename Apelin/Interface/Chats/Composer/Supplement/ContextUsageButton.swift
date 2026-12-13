@@ -6,6 +6,7 @@ final class ContextUsageButton: UIControl {
 
     private let ring = ProgressRing()
     private let label = UILabel()
+    private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
     private let working = ChatRowStatusView()
     private(set) var usage: ChatContextUsage?
     private(set) var compacting = false
@@ -24,6 +25,9 @@ final class ContextUsageButton: UIControl {
         label.minimumScaleFactor = 0.6
         label.isUserInteractionEnabled = false
         addSubview(label)
+        chevron.contentMode = .scaleAspectFit
+        chevron.isUserInteractionEnabled = false
+        addSubview(chevron)
         // 24 pt 外圈内径为 18 pt，圆心的转圈与环线之间留 2 pt。
         let scale = 14 / working.bounds.width
         working.transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -33,7 +37,7 @@ final class ContextUsageButton: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = String(localized: "Context")
-        updateHint()
+        updateIndicator()
         isHidden = true
     }
 
@@ -50,15 +54,29 @@ final class ContextUsageButton: UIControl {
         super.layoutSubviews()
         ring.frame = bounds
         label.frame = bounds.insetBy(dx: 3, dy: 3)
+        chevron.frame = bounds.insetBy(dx: bounds.width / 4, dy: bounds.height / 4)
         working.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
     func setExpanded(_ expanded: Bool) {
+        guard isExpanded != expanded else { return }
         isExpanded = expanded
-        updateHint()
+        updateIndicator()
     }
 
-    private func updateHint() {
+    private func updateIndicator() {
+        // 详情展开时优先显示收起箭头，用量刷新也不能覆盖它。
+        chevron.isHidden = !isExpanded
+        label.isHidden = isExpanded || compacting
+        working.show(compacting && !isExpanded ? .working : nil)
+        var values = [isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed")]
+        if compacting {
+            values.append(String(localized: "Compressing context"))
+        } else if failed {
+            values.append(isExpanded ? "压缩失败" : "压缩失败，打开详情可重试")
+        }
+        if let usage { values.append(usage.spoken) }
+        accessibilityValue = values.joined(separator: "，")
         accessibilityHint = isExpanded
             ? String(localized: "Folds the context details.")
             : String(localized: "Opens the context details.")
@@ -81,19 +99,10 @@ final class ContextUsageButton: UIControl {
         isHidden = usage == nil && !compacting && !failed
         ring.isHidden = usage == nil && !compacting
         ring.set(usage.map { .progress($0.fraction) } ?? .waiting, animated: hadFigure && usage != nil)
-        label.isHidden = compacting
-        working.show(compacting ? .working : nil)
         tintColor = levelColor
         label.textColor = levelColor
         label.text = usage?.percentText ?? "!"
-        if compacting {
-            let status = String(localized: "Compressing context")
-            accessibilityValue = usage.map { "\(status)，\($0.spoken)" } ?? status
-        } else if failed {
-            accessibilityValue = "压缩失败，打开详情可重试"
-        } else {
-            accessibilityValue = usage?.spoken
-        }
+        updateIndicator()
     }
 
     private var isTrackingTap = false

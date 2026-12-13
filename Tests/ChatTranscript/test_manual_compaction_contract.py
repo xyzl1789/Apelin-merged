@@ -22,14 +22,25 @@ class ManualCompactionContract(unittest.TestCase):
         button = read('Composer/Supplement/ContextUsageButton')
         self.assertIn('usageButton.compacting != compacting', bar)
         self.assertIn('ChatRowStatusView()', button)
-        self.assertIn('working.show(compacting ? .working : nil)', button)
         self.assertIn('ring.isHidden = usage == nil && !compacting', button)
         self.assertIn('working.center = CGPoint(x: bounds.midX, y: bounds.midY)', button)
-        self.assertIn('label.isHidden = compacting', button)
         self.assertIn('usage == nil && !compacting && !failed', button)
         panel = read('Composer/Sections/ComposerContextPanel')
         self.assertIn('manual == .running ||', panel)
         self.assertIn('guard canPerformAction', panel)
+
+    def test_expansion_and_usage_updates_share_one_center(self):
+        button = read('Composer/Supplement/ContextUsageButton')
+        expand = button.split('func setExpanded(', 1)[1].split('private func', 1)[0]
+        refresh = button.split('func set(_ usage:', 1)[1].split('\n    }', 1)[0]
+        for change in (expand, refresh):
+            self.assertIn('updateIndicator()', change)
+        self.assertIn('UIImage(systemName: "chevron.down")', button)
+        self.assertIn('addSubview(chevron)', button)
+        self.assertIn('chevron.isHidden = !isExpanded', button)
+        self.assertIn('label.isHidden = isExpanded || compacting', button)
+        self.assertIn('working.show(compacting && !isExpanded ? .working : nil)', button)
+        self.assertIn('modelBar.setContextExpanded(contextPanel.isExpanded)', read('Composer/ComposerView'))
 
     def test_actions_and_feedback_are_scoped(self):
         page = read('ChatController')
