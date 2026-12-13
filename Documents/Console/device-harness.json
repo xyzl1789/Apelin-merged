@@ -62,6 +62,7 @@
       "before": [{"mobile": "echo 'a note from the device harness' > \"$DATA/Projects/I2GitCheck/i2-note.txt\""}],
       "after": [{"removeProject": "I2GitCheck"}]
     },
+    "development-tools": {},
     "environment": {
       "needs": ["sdk"],
       "note": "needs the network: the setup it starts and cancels downloads from Apple; a compatible registered SDK avoids an additional SDK download"
@@ -181,13 +182,13 @@
     "tools": ["tool-host", "i6-tool-attachments"],
     "accounts": ["accounts", "a3-endpoint-beside"],
     "git": ["i2-git", "i2-git-commit", "i2-git-remote", "distribution"],
-    "environment": ["i2-sdk-import", "environment", "r1-resume-sdk-import"],
+    "environment": ["development-tools", "i2-sdk-import", "environment", "r1-resume-sdk-import"],
     "chain": ["t1-toolchain-setup", "i3-chain", "project-build-install"],
     "resume": ["resume", "r1-resume-build", "r1-resume-sdk-import"],
     "toolchain": ["t6-toolchain-beside", "t2-toolchain-remove", "r2-resume-toolchain"],
     "transfer": ["transfer", "transfer-project"],
     "regression": [
-      "hello", "terminal", "logs", "diagnostics", "i3-image-check-refused", "i1-smoke",
+      "hello", "terminal", "logs", "diagnostics", "development-tools", "i3-image-check-refused", "i1-smoke",
       "i5-log-continuity", "tool-host", "i6-tool-attachments", "i2-git", "i2-git-commit", "i2-git-remote",
       "distribution", "i2-sdk-import", "environment", "transfer", "t1-toolchain-setup", "files", "i3-chain", "project-build-install",
       "transfer-project", "resume", "r1-resume-build", "r1-resume-sdk-import", "t6-toolchain-beside", "t2-toolchain-remove", "r2-resume-toolchain",
