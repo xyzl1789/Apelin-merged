@@ -125,9 +125,12 @@ class ExecutorConnectionContract(unittest.TestCase):
         prompt = self.client.split("enum PluginNativeGrantPrompt", 1)[1]
         self.assertIn("withTaskCancellationHandler", prompt)
         self.assertIn("pending.finish(false, dismiss: true)", prompt)
-        self.assertEqual(prompt.count("guard !pending.finished, isCurrent() else"), 2)
-        for branch in prompt.split("try? PluginStore.shared.setNativeGranted(")[:-1]:
-            self.assertTrue(branch.rstrip().endswith("pending.finish(false); return }"))
+        self.assertIn("guard !pending.finished, isCurrent() else", prompt)
+        allow = prompt.split('String(localized: "Allow")', 1)[1].split('String(localized: "Deny")', 1)[0]
+        self.assertLess(allow.index("guard !pending.finished, isCurrent()"), allow.index("try PluginStore.shared.setNativeGranted(true"))
+        self.assertNotIn("try? PluginStore.shared.setNativeGranted(true", allow)
+        self.assertIn("pending.finish(isCurrent() && PluginStore.shared.nativeGranted(pluginID: pluginID))", allow)
+        self.assertIn("} catch {\n                        pending.finish(false)", allow)
         self.assertIn("guard !finished else { return }", prompt)
 
     def test_delayed_js_event_keeps_its_source_connection(self):

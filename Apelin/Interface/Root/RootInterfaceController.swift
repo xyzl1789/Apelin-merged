@@ -399,6 +399,7 @@ final class RootInterfaceController: UIViewController {
     /// Space freed while the app was away lets the chats kept in memory
     /// be written; space still short is said again only after a save worked.
     @objc private dynamic func enteredForeground() {
+        Task { await PetHUDSupervisor.shared.handleAppForegroundChanged(true) }
         chatRuntime.retryUnsaved()
         // A run whose end the app never read — the app was killed in the
         // middle of it, or the host restarted — ends here rather than only
@@ -415,6 +416,7 @@ final class RootInterfaceController: UIViewController {
     /// What streamed or was typed since the last write goes to disk before
     /// the app is suspended, rather than at the end of its interval.
     @objc private dynamic func enteredBackground() {
+        Task { await PetHUDSupervisor.shared.handleAppForegroundChanged(false) }
         let task = UIApplication.shared.beginBackgroundTask(withName: "Save Chats")
         // 后台入口先同步一次宿主状态再落盘：刚结束的回合不至于在盘上
         // 还标着进行中，回前台时实时活动也不必先补一场对齐。

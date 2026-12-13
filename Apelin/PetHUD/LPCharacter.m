@@ -12,6 +12,7 @@ static NSUInteger gExternalCacheGeneration = 1;
 static NSCache<NSString *, NSDictionary *> *gManifestCache = nil;
 static NSCache<NSString *, NSArray *> *gExternalFramesCache = nil;
 static NSCache<NSString *, NSArray *> *gScaledFramesCache = nil;
+static NSCache<NSString *, NSValue *> *gVisibleBoundsCache = nil;
 
 static void LPEnsureCaches(void) {
     static dispatch_once_t once;
@@ -24,6 +25,8 @@ static void LPEnsureCaches(void) {
         gScaledFramesCache = [NSCache new];
         gScaledFramesCache.countLimit = 8;
         gScaledFramesCache.totalCostLimit = 16 * 1024 * 1024;
+        gVisibleBoundsCache = [NSCache new];
+        gVisibleBoundsCache.countLimit = 64;
     });
 }
 
@@ -33,6 +36,7 @@ void LPClearExternalAvatarCache(void) {
     [gManifestCache removeAllObjects];
     [gExternalFramesCache removeAllObjects];
     [gScaledFramesCache removeAllObjects];
+    [gVisibleBoundsCache removeAllObjects];
 }
 
 static void LPReleasePixels(void *info, const void *bytes, size_t count) {
@@ -607,6 +611,67 @@ NSArray *LPCharacterFramesForAvatar(NSString *avatarID,
     if (outLinearFilter) *outLinearFilter = NO;
     if (outPreferredFPS) *outPreferredFPS = 0;
     return LPBuiltinCharacterFrames(isBuiltin ? builtin : LPBuiltinCat, mood, edge);
+}
+
+static CGRect LPUnionVisibleBounds(NSArray *frames) {
+    if (!frames.count) return CGRectMake(0, 0, 1, 1);
+    CGImageRef first = (__bridge CGImageRef)frames.firstObject;
+    size_t imgW = first ? CGImageGetWidth(first) : 0;
+    size_t imgH = first ? CGImageGetHeight(first) : 0;
+    if (!imgW || !imgH) return CGRectMake(0, 0, 1, 1);
+    size_t sampleSide = MIN(MAX(imgW, imgH), (size_t)64);
+    size_t bufSize = sampleSide * sampleSide * 4;
+    uint8_t *buf = calloc(1, bufSize);
+    if (!buf) return CGRectMake(0, 0, 1, 1);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(buf, sampleSide, sampleSide, 8, sampleSide * 4, space,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!ctx) { free(buf); return CGRectMake(0, 0, 1, 1); }
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    CGFloat scale = MIN((CGFloat)sampleSide / imgW, (CGFloat)sampleSide / imgH);
+    CGFloat drawW = imgW * scale, drawH = imgH * scale;
+    CGRect drawRect = CGRectMake((sampleSide - drawW) * 0.5, (sampleSide - drawH) * 0.5, drawW, drawH);
+    size_t minX = sampleSide, minY = sampleSide, maxX = 0, maxY = 0;
+    BOOL found = NO;
+    for (id obj in frames) {
+        CGImageRef img = (__bridge CGImageRef)obj;
+        if (!img) continue;
+        memset(buf, 0, bufSize);
+        CGContextDrawImage(ctx, drawRect, img);
+        for (size_t y = 0; y < sampleSide; y++) {
+            const uint8_t *row = buf + y * sampleSide * 4;
+            for (size_t x = 0; x < sampleSide; x++) {
+                if (row[x * 4 + 3] > 8) {
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x + 1 > maxX) maxX = x + 1;
+                    if (y + 1 > maxY) maxY = y + 1;
+                    found = YES;
+                }
+            }
+        }
+    }
+    CGContextRelease(ctx);
+    free(buf);
+    if (!found || maxX <= minX || maxY <= minY) return CGRectMake(0, 0, 1, 1);
+    return CGRectMake((CGFloat)minX / sampleSide, (CGFloat)minY / sampleSide,
+                      (CGFloat)(maxX - minX) / sampleSide, (CGFloat)(maxY - minY) / sampleSide);
+}
+
+CGRect LPCharacterVisibleBoundsForAvatar(NSString *avatarID, LPMood mood, LPEdge edge, NSString *petsRootPath) {
+    LPEnsureCaches();
+    NSString *resolvedID = avatarID.length ? avatarID : @"builtin.cat";
+    // 额外纳入已审核角色包版本，热更新不能复用旧精灵的命中范围。
+    NSString *cacheKey = [NSString stringWithFormat:@"%lu:%@:%@:%@:%ld:%ld",
+        (unsigned long)gExternalCacheGeneration, petsRootPath ?: @"", resolvedID,
+        LPExternalAvatarRevision(petsRootPath, resolvedID) ?: @"", (long)mood, (long)edge];
+    NSValue *cached = [gVisibleBoundsCache objectForKey:cacheKey];
+    if (cached) return cached.CGRectValue;
+    NSArray *frames = LPCharacterFramesForAvatar(avatarID, mood, edge, petsRootPath, NULL, NULL);
+    CGRect bounds = LPUnionVisibleBounds(frames);
+    [gVisibleBoundsCache setObject:[NSValue valueWithCGRect:bounds] forKey:cacheKey];
+    return bounds;
 }
 
 static NSArray *LPDisplayFrames(NSString *avatarID,

@@ -118,9 +118,41 @@ static void AppearanceRefresh(void) {
     LPNotifyPetAppearanceChanged();
     Require([values isEqualToDictionary:before] && notifications == 2, "目录刷新不借偏好同步重写角色");
 }
+static void NewBehaviorFields(void) {
+    Reset();
+    Require(!LPLoadShowInApp(), "应用内默认隐藏");
+    for (id wrong in @[@1, @"true", NSNull.null]) {
+        values[@"petHUD.showInApp"] = wrong;
+        Require(!LPLoadShowInApp(), "应用内显示只接受真布尔值");
+    }
+    Require(LPSaveShowInApp(YES) && LPLoadShowInApp() && notifications == 1, "应用内显示回读并发外观通知");
+    Require(!LPLoadEnabled(), "应用内显示不能开启总开关");
+    LPSettings next = LPDefaultSettings();
+    next.idleOpacity = 0.55; next.edgeDocking = 0; next.lockPosition = 1; next.tapAction = LPTapOpenMenu;
+    LPFieldMask fields = LPFieldIdleOpacity | LPFieldEdgeDocking | LPFieldLockPosition | LPFieldTapAction;
+    Require(LPSaveFields(next, fields), "写入新版行为字段");
+    LPSettings readback = LPLoadSettings();
+    Require(readback.idleOpacity == 0.55 && readback.edgeDocking == 0 && readback.lockPosition == 1 &&
+            readback.tapAction == LPTapOpenMenu && readback.size == 80 && readback.x == 0.82,
+            "行为往返不覆盖旧位置和尺寸");
+    unsigned count = notifications;
+    next.suppressed = 1;
+    Require(!LPSaveFields(next, LPFieldSuppressed) && notifications == count && !values[@"petHUD.suppressed"],
+            "认证显示抑制只保留内存，不能写成下次启动的持久授权");
+    values[@"petHUD.suppressed"] = @1;
+    Require(LPLoadSettings().suppressed == 0, "旧盘中抑制值不能覆盖当前后台状态");
+    values[@"petHUD.idleOpacity"] = @YES; values[@"petHUD.edgeDocking"] = @YES;
+    values[@"petHUD.lockPosition"] = @YES; values[@"petHUD.tapAction"] = @YES;
+    readback = LPLoadSettings();
+    Require(readback.idleOpacity == 1 && readback.edgeDocking == 1 && readback.lockPosition == 0 &&
+            readback.tapAction == LPTapToggleBubble, "数字偏好拒绝布尔类型混淆");
+    synchronizeOK = NO;
+    Require(!LPLoadShowInApp() && !LPSaveShowInApp(YES) && notifications == count,
+            "显示同步失败不能发成功通知或返回真值");
+}
 int main(void) {
     @autoreleasepool {
-        MasterAndLifecycle(); FieldsAndReadback(); AppearanceRefresh();
+        MasterAndLifecycle(); FieldsAndReadback(); AppearanceRefresh(); NewBehaviorFields();
         printf("生产桌宠偏好（内存依赖）：%u 项断言通过；未访问真实偏好或系统通知。\n", checks);
     }
     return 0;

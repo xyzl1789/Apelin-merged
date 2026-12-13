@@ -106,7 +106,14 @@ int LPPetControlConnect(void) {
             BOOL ready = atomic_load(&owner->_ready) && !atomic_load(&owner->_stopRequested);
             BOOL current = daemonMode ? APDaemonPeerMatches(fd, daemon) : owner->_authorize(fd);
             BOOL actionReply = NO;
-            if (operation == AP_PET_ACTION_PULL && daemonMode && current) {
+            if (operation == AP_PET_APPROVAL_PULL && daemonMode && current) {
+                APPetHUDApprovalResponse response = {0};
+                BOOL allowed = ready && ActionPrivacyAllows();
+                if (!allowed) [owner->_mirror invalidateQueuedAction];
+                BOOL hasResponse = allowed && [owner->_mirror takeApproval:&response daemonSnapshot:daemon];
+                APPetDaemonApprovalReply(fd, daemon, hasResponse ? &response : NULL);
+                actionReply = YES;
+            } else if (operation == AP_PET_ACTION_PULL && daemonMode && current) {
                 APPetHUDClick click = {0};
                 BOOL allowed = ready && ActionPrivacyAllows();
                 if (!allowed) [owner->_mirror invalidateQueuedAction];

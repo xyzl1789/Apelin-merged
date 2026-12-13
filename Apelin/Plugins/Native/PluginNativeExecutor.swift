@@ -15,6 +15,8 @@ final class PluginNativeExecutor {
     var onEvent: ((String, String, JSONValue) -> Void)?
     var onLog: ((String, String, String) -> Void)?
     var windows: () -> [UIWindow] = { UIApplication.shared.windows }
+    /// Swift控制器使用主应用提供的真实初始化器，避免强行调用未桥接的ObjC初始化方法。
+    var createCustomObject: ((String) -> NSObject?)?
 
     private var nextHandle: Int64 = 1
     private var created: [Int64: NSObject] = [:]
@@ -38,6 +40,8 @@ final class PluginNativeExecutor {
     private var propertyOrder: [PropertyID] = []
     private var injected: [(pluginID: String, view: UIView)] = []
     private var injectedLayers: [(pluginID: String, layer: CALayer)] = []
+    private var retainedMenuActions: [String: [UIKit.UIAction]] = [:]
+    private var menuGenerations: [String: UUID] = [:]
     private var constraints: [(pluginID: String, handle: Int64, constraint: NSLayoutConstraint)] = []
     private var subscriptions: [ResourceID: Subscription] = [:]
     private var opStamps: [String: [TimeInterval]] = [:]
@@ -57,8 +61,15 @@ final class PluginNativeExecutor {
     }
 
     private init() {
-        PluginNativeSwizzle.shared.onFire = { [weak self] pluginID, hookID, args in
-            self?.onEvent?(pluginID, hookID, .object(["args": .array(args)]))
+        PluginNativeSwizzle.shared.onFire = { [weak self] pluginID, hookID, target, args in
+            guard let self else { return }
+            var payload: [String: JSONValue] = ["args": .array(args)]
+            if let target {
+                let handle = self.register(target, pluginID: pluginID, weak: true)
+                if handle >= 0 { payload["self"] = .number(Double(handle)) }
+                payload["class"] = .string(NSStringFromClass(type(of: target)))
+            }
+            self.onEvent?(pluginID, hookID, .object(payload))
         }
     }
 
@@ -80,6 +91,8 @@ final class PluginNativeExecutor {
         case PluginNativeOp.query: return try query(pluginID: pluginID, obj)
         case PluginNativeOp.tree: return try tree(pluginID: pluginID, obj)
         case PluginNativeOp.layerTree: return try layerTree(pluginID: pluginID, obj)
+        case PluginNativeOp.controllers: return controllers(pluginID: pluginID, obj)
+        case PluginNativeOp.menuItems: return try await menuItems(pluginID: pluginID, obj)
         case PluginNativeOp.create: return try create(pluginID: pluginID, obj)
         case PluginNativeOp.set: return try set(pluginID: pluginID, obj)
         case PluginNativeOp.add: return try add(pluginID: pluginID, obj)
@@ -113,6 +126,8 @@ final class PluginNativeExecutor {
         injected.removeAll { $0.pluginID == pluginID }
         for entry in injectedLayers where entry.pluginID == pluginID { entry.layer.removeFromSuperlayer() }
         injectedLayers.removeAll { $0.pluginID == pluginID }
+        retainedMenuActions[pluginID] = nil
+        menuGenerations[pluginID] = nil
         for handle in handleOwners.keys.filter({ handleOwners[$0] == pluginID }) { forget(handle, pluginID: pluginID) }
         ownedByPlugin[pluginID] = nil
         opStamps[pluginID] = nil
@@ -127,6 +142,8 @@ final class PluginNativeExecutor {
         injected.removeAll()
         for entry in injectedLayers { entry.layer.removeFromSuperlayer() }
         injectedLayers.removeAll()
+        retainedMenuActions.removeAll()
+        menuGenerations.removeAll()
         for entry in constraints { entry.constraint.isActive = false }
         constraints.removeAll()
         restoreProperties()
@@ -154,7 +171,7 @@ final class PluginNativeExecutor {
         owned.formUnion(PluginNativeSwizzle.shared.pluginIDs)
         for pluginID in owned {
             let entry = state.entry(for: pluginID)
-            if entry?.enabled != true || entry?.nativeGranted != true {
+            if entry?.enabled != true || entry?.hasCurrentNativeGrant != true {
                 restore(pluginID: pluginID)
             }
         }
@@ -371,16 +388,24 @@ final class PluginNativeExecutor {
     // MARK: Define
 
     private func create(pluginID: String, _ obj: [String: JSONValue]) throws -> JSONValue {
-        guard let className = obj["class"]?.stringValue, let cls = NSClassFromString(className) as? NSObject.Type else {
-            throw ApelinError(.badRequest, "Unknown class")
+        guard let className = obj["class"]?.stringValue else {
+            throw ApelinError(.badRequest, "未指定原生类名")
         }
-        var error: NSString?
-        let object = PluginNativeExceptionGuard.catching({
-            cls.init()
-        }, error: &error)
-        if let error { throw ApelinError(.internal, String(error)) }
-        guard let createdObject = object as? NSObject else {
-            throw ApelinError(.badRequest, "Class is not instantiable")
+        let shortName = className.split(separator: ".").last.map(String.init) ?? className
+        let createdObject: NSObject
+        if let custom = createCustomObject?(shortName) ?? createCustomObject?(className) {
+            createdObject = custom
+        } else {
+            guard let cls = Self.resolveClass(className) as? NSObject.Type else {
+                throw ApelinError(.badRequest, "无法找到原生类")
+            }
+            var error: NSString?
+            let object = PluginNativeExceptionGuard.catching({ cls.init() }, error: &error)
+            if let error { throw ApelinError(.internal, String(error)) }
+            guard let instance = object as? NSObject else {
+                throw ApelinError(.badRequest, "该原生类无法实例化")
+            }
+            createdObject = instance
         }
         let handle = register(createdObject, pluginID: pluginID)
         guard handle >= 0 else { throw ApelinError(.unavailable, "Object quota exceeded") }
@@ -814,45 +839,152 @@ final class PluginNativeExecutor {
 
     // MARK: Reflection & hooks
 
+    private static func resolveClass(_ name: String) -> AnyClass? {
+        if let direct = NSClassFromString(name) { return direct }
+        if !name.contains("."), let module = Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String,
+           let cls = NSClassFromString("\(module.replacingOccurrences(of: " ", with: "_")).\(name)") { return cls }
+        if !name.contains("."), let cls = NSClassFromString("Apelin.\(name)") { return cls }
+        return nil
+    }
+
+    private func resolveInvokeValue(_ json: JSONValue, hint: String?, pluginID: String) throws -> Any {
+        if let dict = json.objectValue, let value = dict["$handle"], let handle = numberHandle(value) {
+            guard let object = resolve(handle, pluginID: pluginID) else { throw unavailableHandle(handle) }
+            return object
+        }
+        if hint == nil, let items = json.arrayValue {
+            return try items.map { try resolveInvokeValue($0, hint: nil, pluginID: pluginID) } as NSArray
+        }
+        return PluginNativeValues.decode(json, as: hint) ?? NSNull()
+    }
+
+    private func controllers(pluginID: String, _ obj: [String: JSONValue]) -> JSONValue {
+        let maxDepth = min(max(Int(obj["depth"]?.doubleValue ?? 12), 1), 32)
+        func walk(_ controller: UIViewController, _ depth: Int) -> JSONValue {
+            var fields: [String: JSONValue] = [
+                "handle": .number(Double(register(controller, pluginID: pluginID, weak: true))),
+                "class": .string(NSStringFromClass(type(of: controller))),
+                "isViewLoaded": .bool(controller.isViewLoaded),
+            ]
+            if let title = controller.title ?? controller.navigationItem.title, !title.isEmpty { fields["title"] = .string(title) }
+            if controller.isViewLoaded, let view = controller.view {
+                fields["viewHandle"] = .number(Double(register(view, pluginID: pluginID, weak: true)))
+            }
+            fields["navigationItemHandle"] = .number(Double(register(controller.navigationItem, pluginID: pluginID, weak: true)))
+            if let navigation = controller.navigationController {
+                fields["navigationControllerHandle"] = .number(Double(register(navigation, pluginID: pluginID, weak: true)))
+            }
+            if depth < maxDepth {
+                let children = controller.children.map { walk($0, depth + 1) }
+                if !children.isEmpty { fields["children"] = .array(children) }
+                if let presented = controller.presentedViewController { fields["presented"] = walk(presented, depth + 1) }
+            }
+            return .object(fields)
+        }
+        return .object(["controllers": .array(windows().compactMap(\.rootViewController).map { walk($0, 0) })])
+    }
+
+    private func menuItems(pluginID: String, _ obj: [String: JSONValue]) async throws -> JSONValue {
+        guard let handle = handleJSON(obj), let object = resolve(handle, pluginID: pluginID) else {
+            throw unavailableHandle(handleJSON(obj))
+        }
+        let root: UIMenu?
+        if let menu = object as? UIMenu { root = menu }
+        else if let item = object as? UIBarButtonItem { root = item.menu }
+        else if let button = object as? UIButton { root = button.menu }
+        else { throw ApelinError(.badRequest, "需要菜单、导航按钮或普通按钮的句柄") }
+        let generation = UUID()
+        menuGenerations[pluginID] = generation
+        retainedMenuActions[pluginID] = nil
+        guard let root else { return .object(["items": .array([])]) }
+        var items: [JSONValue] = []
+        var actions: [UIKit.UIAction] = []
+        try await collectMenuElements(root.children, pluginID: pluginID, generation: generation,
+            into: &items, retained: &actions, depth: 0)
+        try Task.checkCancellation()
+        guard menuGenerations[pluginID] == generation, PluginStore.shared.nativeMasterEnabled,
+              PluginStore.shared.nativeGranted(pluginID: pluginID) else { throw CancellationError() }
+        // 延迟菜单的动作原本只被弱句柄引用，保留到下一次目录刷新或撤权。
+        retainedMenuActions[pluginID] = actions
+        return .object(["items": .array(items)])
+    }
+
+    private func collectMenuElements(_ elements: [UIMenuElement], pluginID: String, generation: UUID,
+                                     into output: inout [JSONValue], retained: inout [UIKit.UIAction], depth: Int) async throws {
+        guard depth < 8 else { return }
+        for element in elements {
+            try Task.checkCancellation()
+            guard menuGenerations[pluginID] == generation, PluginStore.shared.nativeMasterEnabled,
+                  PluginStore.shared.nativeGranted(pluginID: pluginID) else { throw CancellationError() }
+            if let action = element as? UIKit.UIAction {
+                retained.append(action)
+                var item: [String: JSONValue] = [
+                    "title": .string(action.title), "identifier": .string(action.identifier.rawValue),
+                    "destructive": .bool(action.attributes.contains(.destructive)),
+                    "disabled": .bool(action.attributes.contains(.disabled)), "hidden": .bool(action.attributes.contains(.hidden)),
+                    "handle": .number(Double(register(action, pluginID: pluginID, weak: true))),
+                ]
+                if let subtitle = action.discoverabilityTitle, !subtitle.isEmpty { item["subtitle"] = .string(subtitle) }
+                output.append(.object(item))
+            } else if let menu = element as? UIMenu {
+                try await collectMenuElements(menu.children, pluginID: pluginID, generation: generation,
+                    into: &output, retained: &retained, depth: depth + 1)
+            } else if let deferred = element as? UIDeferredMenuElement {
+                let resolved = await fulfillDeferred(deferred)
+                try await collectMenuElements(resolved, pluginID: pluginID, generation: generation,
+                    into: &output, retained: &retained, depth: depth + 1)
+            }
+        }
+    }
+
+    private func fulfillDeferred(_ element: UIDeferredMenuElement) async -> [UIMenuElement] {
+        await withCheckedContinuation { continuation in
+            var resumed = false
+            let finish: ([UIMenuElement]) -> Void = { items in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: items)
+            }
+            let started = PluginNativeExceptionGuard.fulfillDeferredMenuElement(element) { items in
+                DispatchQueue.main.async { finish(items ?? []) }
+            }
+            if !started { finish([]); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish([]) }
+        }
+    }
+
     private func invoke(pluginID: String, _ obj: [String: JSONValue]) throws -> JSONValue {
-        let target: NSObject
+        let target: AnyObject
         if let handle = handleJSON(obj), let object = resolve(handle, pluginID: pluginID) {
             target = object
-        } else if let className = obj["class"]?.stringValue, let cls = NSClassFromString(className) {
-            target = unsafeBitCast(cls, to: NSObject.self)
-        } else {
-            throw ApelinError(.badRequest, "Missing handle or class")
-        }
-        guard let selectorName = obj["selector"]?.stringValue else { throw ApelinError(.badRequest, "Missing selector") }
-        let selector = NSSelectorFromString(selectorName)
-        guard target.responds(to: selector) else { throw ApelinError(.badRequest, "Does not respond to \(selectorName)") }
-        let signature = obj["signature"]?.stringValue ?? "v"
+        } else if let className = obj["class"]?.stringValue, let cls = Self.resolveClass(className) {
+            target = cls
+        } else { throw ApelinError(.badRequest, "未指定有效句柄或原生类") }
+        guard let selectorName = obj["selector"]?.stringValue else { throw ApelinError(.badRequest, "未指定方法选择器") }
         let args = obj["args"]?.arrayValue ?? []
-        let imp = target.method(for: selector)
+        let argHints = obj["argHints"]?.arrayValue
+        let defaultHint = obj["hint"]?.stringValue
+        var resolvedArgs: [Any] = []
+        for (index, arg) in args.enumerated() {
+            let hint = argHints.flatMap { index < $0.count ? $0[index].stringValue : nil } ?? defaultHint
+            resolvedArgs.append(try resolveInvokeValue(arg, hint: hint, pluginID: pluginID))
+        }
+        var hasReturn: ObjCBool = false
         var error: NSString?
-        var result: Any?
-        PluginNativeExceptionGuard.catching({
-            switch signature {
-            case "v":
-                unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(target, selector)
-            case "o":
-                result = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> AnyObject?).self)(target, selector)
-            case "vo":
-                let arg = PluginNativeValues.decode(args.first ?? .null, as: obj["hint"]?.stringValue) as AnyObject?
-                unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject?) -> Void).self)(target, selector, arg)
-            case "vd":
-                let arg = args.first?.doubleValue ?? 0
-                unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, Double) -> Void).self)(target, selector, arg)
-            default:
-                error = NSString(string: "Unsupported signature \(signature)")
-            }
-            return NSObject()
-        }, error: &error)
-        if let error { throw ApelinError(.internal, String(error)) }
-        var response: [String: JSONValue] = ["result": PluginNativeValues.encode(result)]
-        if let object = result as? NSObject {
+        let result = PluginNativeExceptionGuard.invokeTarget(target, selector: NSSelectorFromString(selectorName),
+            arguments: resolvedArgs, hasReturnValue: &hasReturn, error: &error)
+        if let error { throw ApelinError(.badRequest, String(error)) }
+        var response: [String: JSONValue] = ["result": hasReturn.boolValue ? PluginNativeValues.encode(result) : .null]
+        if hasReturn.boolValue, let object = result as? NSObject {
             let handle = register(object, pluginID: pluginID, weak: true)
             if handle >= 0 { response["handle"] = .number(Double(handle)) }
+            if let array = object as? [NSObject] {
+                let handles = array.compactMap { item -> JSONValue? in
+                    let value = register(item, pluginID: pluginID, weak: true)
+                    return value >= 0 ? .number(Double(value)) : nil
+                }
+                if !handles.isEmpty { response["handles"] = .array(handles) }
+            }
         }
         return .object(response)
     }
@@ -865,7 +997,8 @@ final class PluginNativeExecutor {
             className: obj["class"]?.stringValue ?? "",
             selectorName: obj["selector"]?.stringValue ?? "",
             mode: obj["mode"]?.stringValue ?? "after",
-            signature: obj["signature"]?.stringValue ?? "v"
+            signature: obj["signature"]?.stringValue ?? "",
+            isClassMethod: obj["classMethod"]?.boolValue ?? false
         )
         if let message { return .object(["error": .string(message)]) }
         return .object(["id": .string(hookID)])

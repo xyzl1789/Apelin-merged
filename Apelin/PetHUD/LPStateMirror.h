@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(snapshot(pinned:focus:));
 - (BOOL)containsSession:(NSString *)session;
 - (BOOL)containsApproval:(NSString *)approval session:(NSString *)session;
+- (BOOL)queueApproval:(NSString *)actionID decision:(uint32_t)decision optionMask:(uint32_t)optionMask;
+- (BOOL)takeApproval:(APPetHUDApprovalResponse *)response daemonSnapshot:(const APDaemonPeerSnapshot *)peer;
 - (BOOL)queueAction:(NSString *)actionID;
 // 仅后台认证路径调用。领取立即消费，不因应答丢失再次投递。
 - (BOOL)takeAction:(APPetHUDClick *)click daemonSnapshot:(const APDaemonPeerSnapshot *)peer;

@@ -16,7 +16,12 @@ LPSettings LPDefaultSettings(void) {
         .fps = 9,
         .action = 0,
         .edge = 0,
-        .bubbleMode = LPBubbleSmartTap
+        .bubbleMode = LPBubbleSmartTap,
+        .idleOpacity = 1.0,
+        .edgeDocking = 1.0,
+        .lockPosition = 0.0,
+        .tapAction = LPTapToggleBubble,
+        .suppressed = 0.0
     };
 }
 
@@ -33,7 +38,12 @@ LPSettings LPSanitizeSettings(LPSettings s) {
         .fps = round(ClampValue(s.fps, 4, 16, d.fps)),
         .action = round(ClampValue(s.action, LPMoodIdle, LPMoodCount - 1, d.action)),
         .edge = round(ClampValue(s.edge, 0, 2, d.edge)),
-        .bubbleMode = round(ClampValue(s.bubbleMode, LPBubbleSmartTap, LPBubbleAlwaysWorking, d.bubbleMode))
+        .bubbleMode = round(ClampValue(s.bubbleMode, LPBubbleSmartTap, LPBubbleAlwaysWorking, d.bubbleMode)),
+        .idleOpacity = round(ClampValue(s.idleOpacity, 0.3, 1.0, d.idleOpacity) * 20.0) / 20.0,
+        .edgeDocking = ClampValue(s.edgeDocking, 0, 1, d.edgeDocking) >= 0.5 ? 1.0 : 0.0,
+        .lockPosition = ClampValue(s.lockPosition, 0, 1, d.lockPosition) >= 0.5 ? 1.0 : 0.0,
+        .tapAction = round(ClampValue(s.tapAction, LPTapToggleBubble, LPTapToggleDock, d.tapAction)),
+        .suppressed = ClampValue(s.suppressed, 0, 1, d.suppressed) >= 0.5 ? 1.0 : 0.0
     };
 }
 
@@ -46,6 +56,11 @@ LPFieldMask LPChangedFields(LPSettings old, LPSettings updated) {
     if (old.action != updated.action) fields |= LPFieldAction;
     if (old.edge != updated.edge) fields |= LPFieldEdge;
     if (old.bubbleMode != updated.bubbleMode) fields |= LPFieldBubbleMode;
+    if (old.idleOpacity != updated.idleOpacity) fields |= LPFieldIdleOpacity;
+    if (old.edgeDocking != updated.edgeDocking) fields |= LPFieldEdgeDocking;
+    if (old.lockPosition != updated.lockPosition) fields |= LPFieldLockPosition;
+    if (old.tapAction != updated.tapAction) fields |= LPFieldTapAction;
+    if (old.suppressed != updated.suppressed) fields |= LPFieldSuppressed;
     return fields;
 }
 
@@ -57,6 +72,11 @@ LPSettings LPMergeFields(LPSettings base, LPSettings updated, LPFieldMask fields
     if (fields & LPFieldAction) base.action = updated.action;
     if (fields & LPFieldEdge) base.edge = updated.edge;
     if (fields & LPFieldBubbleMode) base.bubbleMode = updated.bubbleMode;
+    if (fields & LPFieldIdleOpacity) base.idleOpacity = updated.idleOpacity;
+    if (fields & LPFieldEdgeDocking) base.edgeDocking = updated.edgeDocking;
+    if (fields & LPFieldLockPosition) base.lockPosition = updated.lockPosition;
+    if (fields & LPFieldTapAction) base.tapAction = updated.tapAction;
+    if (fields & LPFieldSuppressed) base.suppressed = updated.suppressed;
     return LPSanitizeSettings(base);
 }
 
@@ -80,7 +100,12 @@ LPSettings LPLoadSettings(void) {
         .fps = PrefNumber(p, @"petHUD.fps", d.fps),
         .action = PrefNumber(p, @"petHUD.action", d.action),
         .edge = PrefNumber(p, @"petHUD.edge", d.edge),
-        .bubbleMode = PrefNumber(p, @"petHUD.bubbleMode", d.bubbleMode)
+        .bubbleMode = PrefNumber(p, @"petHUD.bubbleMode", d.bubbleMode),
+        .idleOpacity = PrefNumber(p, @"petHUD.idleOpacity", d.idleOpacity),
+        .edgeDocking = PrefNumber(p, @"petHUD.edgeDocking", d.edgeDocking),
+        .lockPosition = PrefNumber(p, @"petHUD.lockPosition", d.lockPosition),
+        .tapAction = PrefNumber(p, @"petHUD.tapAction", d.tapAction),
+        .suppressed = 0.0
     });
 }
 
@@ -95,6 +120,10 @@ BOOL LPSaveFields(LPSettings s, LPFieldMask fields) {
     if (fields & LPFieldAction) changes[@"petHUD.action"] = @(s.action);
     if (fields & LPFieldEdge) changes[@"petHUD.edge"] = @(s.edge);
     if (fields & LPFieldBubbleMode) changes[@"petHUD.bubbleMode"] = @(s.bubbleMode);
+    if (fields & LPFieldIdleOpacity) changes[@"petHUD.idleOpacity"] = @(s.idleOpacity);
+    if (fields & LPFieldEdgeDocking) changes[@"petHUD.edgeDocking"] = @(s.edgeDocking);
+    if (fields & LPFieldLockPosition) changes[@"petHUD.lockPosition"] = @(s.lockPosition);
+    if (fields & LPFieldTapAction) changes[@"petHUD.tapAction"] = @(s.tapAction);
     if (!changes.count) return NO;
     CFStringRef domain = (__bridge CFStringRef)LPPreferencesDomain();
     if (!domain) return NO;
@@ -182,6 +211,20 @@ static BOOL LPSaveBoolean(CFStringRef key, BOOL value) {
     if (!domain) return NO;
     CFPreferencesSetAppValue(key, value ? kCFBooleanTrue : kCFBooleanFalse, domain);
     return CFPreferencesAppSynchronize(domain);
+}
+
+BOOL LPLoadShowInApp(void) {
+    CFStringRef domain = (__bridge CFStringRef)LPPreferencesDomain();
+    if (!domain || !CFPreferencesAppSynchronize(domain)) return NO;
+    CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR("petHUD.showInApp"), domain);
+    BOOL visible = value && CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
+    if (value) CFRelease(value);
+    return visible;
+}
+BOOL LPSaveShowInApp(BOOL showInApp) {
+    BOOL saved = LPSaveBoolean(CFSTR("petHUD.showInApp"), showInApp);
+    if (saved) LPNotifyPetAppearanceChanged();
+    return saved;
 }
 
 BOOL LPSaveEnabled(BOOL enabled) { return LPSaveBoolean(CFSTR("petHUD.enabled"), enabled); }

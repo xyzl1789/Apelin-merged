@@ -808,6 +808,46 @@ enum AgentHandler: DomainHandler {
         }
     }
 
+    /// 唯一桌宠监督器的内部入口；不经 Dispatcher，不把 HUD 伪装成主应用 caller。
+    /// 完整绑定从当前内存投影重取，仍复用原账本及 worker 的一次性 gate。
+    static func submitPetHUDApproval(_ binding: PetHUDApprovalBinding, approve: AgentApproveRequest,
+                                     host: SessionHost) async throws {
+        guard approve.sessionID == binding.sessionID, approve.approvalID == binding.approvalID,
+              approve.ownerVerified == nil, approve.note == nil,
+              let entry = await AgentSessionTable.shared.entry(binding.sessionID), entry.task.taskID == binding.taskID,
+              await host.registry.petHUDApprovalBinding(taskID: binding.taskID, sessionID: binding.sessionID,
+                                                        approvalID: binding.approvalID) == binding,
+              let worker = await host.workers.existing(.agent, instance: binding.sessionID), !worker.channel.isClosed
+        else { throw ApelinError(.denied, "这张桌宠审批卡片已经失效，请返回原会话处理。") }
+        let decision: PetHUDApprovalDecision
+        var mask: UInt32 = 0
+        if approve.decision == .deny { decision = .deny }
+        else if let answer = approve.answer, let question = binding.question {
+            guard answer.other == nil else { throw ApelinError(.denied, "其他回答须在原会话填写。") }
+            for (index, option) in question.options.enumerated() where answer.selected.contains(option.label) {
+                mask |= 1 << index
+            }
+            decision = .answer
+        } else { decision = approve.scope == .session ? .allowSession : .allowOnce }
+        guard let expected = binding.request(decision: decision, optionMask: mask),
+              try JSONCoding.encode(expected) == JSONCoding.encode(approve) else {
+            throw ApelinError(.denied, "桌宠回复与原审批的范围或问题选项不一致。")
+        }
+        let wire = try WireRequest(approve)
+        let reply: HostReply = try await AgentApprovals.relay(approve, registry: host.registry,
+            ledger: host.approvals, forward: {
+                guard let current = await AgentSessionTable.shared.entry(binding.sessionID), current.task.taskID == binding.taskID,
+                      await host.registry.petHUDApprovalBinding(taskID: binding.taskID, sessionID: binding.sessionID,
+                                                                approvalID: binding.approvalID) == binding,
+                      !worker.channel.isClosed else {
+                    return (.failure(wire.requestID, ApelinError(.denied, "原审批已结束或会话已被替换。")), [])
+                }
+                do { return try await worker.call(wire, descriptors: []) }
+                catch { return (.failure(wire.requestID, ApelinError(.unavailable, "原会话未确认接纳桌宠回复，不会自动重试。")), []) }
+            }, accepted: { (try? $0.0.result.get()) != nil })
+        _ = try reply.0.result.get()
+    }
+
     /// The app's decision is recorded here before the worker hears it, so
     /// the host knows which approvals it gave when the agent cites one, and
     /// taken back when the worker does not take it (`AgentApprovals.relay`).

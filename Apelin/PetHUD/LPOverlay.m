@@ -4,6 +4,7 @@
 #import "LPAssets.h"
 #import "LPContextMenu.h"
 #import "LPFont.h"
+#import "LPGeometry.h"
 #import "LPMarqueeBubble.h"
 #import "LPPetWindow.h"
 #import "LPSettings.h"
@@ -134,36 +135,11 @@ static os_log_t LPPetHUDLog(void) {
     return log;
 }
 
-typedef struct {
-    CGSize fixed, canvas;
-    CGRect pet;
-    CGFloat angle, scale;
-    CGAffineTransform toFixed;
-} LPGeometry;
-
 static const CGFloat kEdgeInset = 4.0;
 
-static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orientation) {
+static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orientation, CGRect visibleNormalized) {
     UIScreen *screen = UIScreen.mainScreen;
-    LPGeometry g = {.fixed = screen.fixedCoordinateSpace.bounds.size, .scale = screen.scale};
-    if (g.fixed.width <= 0 || g.fixed.height <= 0 || g.scale <= 0) return g;
-    g.canvas = UIInterfaceOrientationIsLandscape(orientation) ? CGSizeMake(g.fixed.height, g.fixed.width) : g.fixed;
-    switch (orientation) {
-        case UIInterfaceOrientationLandscapeLeft: g.angle = -M_PI_2; break;
-        case UIInterfaceOrientationLandscapeRight: g.angle = M_PI_2; break;
-        case UIInterfaceOrientationPortraitUpsideDown: g.angle = M_PI; break;
-        default: break;
-    }
-    CGFloat side = MIN(s.size, MIN(g.canvas.width, g.canvas.height) - 2 * kEdgeInset);
-    if (side <= 0) return g;
-    CGFloat x = kEdgeInset + s.x * (g.canvas.width - side - 2 * kEdgeInset);
-    if (s.edge > 0.5) x = (s.edge < 1.5) ? 0 : MAX(0, g.canvas.width - side);
-    CGFloat y = kEdgeInset + s.y * (g.canvas.height - side - 2 * kEdgeInset);
-    g.pet = CGRectMake(round(x * g.scale) / g.scale, round(y * g.scale) / g.scale, side, side);
-    CGAffineTransform t = CGAffineTransformMakeTranslation(g.fixed.width / 2, g.fixed.height / 2);
-    t = CGAffineTransformRotate(t, g.angle);
-    g.toFixed = CGAffineTransformTranslate(t, -g.canvas.width / 2, -g.canvas.height / 2);
-    return g;
+    return LPPetGeometryForScreen(s, orientation, visibleNormalized, screen.fixedCoordinateSpace.bounds.size, screen.scale);
 }
 
 @interface LPOverlay : NSObject
@@ -196,6 +172,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     BOOL _touchActive, _touchMoved, _longPressFired;
     CGPoint _touchStartCanvas;
     NSUInteger _touchGeneration;
+    NSTimeInterval _lastInteractionAt;
     NSString *_avatarID;
     NSString *_avatarRevision;
     NSString *_petsRoot;
@@ -230,6 +207,21 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     if (_petWindow) return _petWindow.contextID;
     if ([_context respondsToSelector:@selector(valid)] && ![_context valid]) return 0;
     return _context.contextId;
+}
+
+- (LPEdge)currentEdge {
+    if (_settings.edge > 0.5) return _settings.edge < 1.5 ? LPEdgeLeft : LPEdgeRight;
+    return LPEdgeFree;
+}
+
+- (LPGeometry)currentGeometry {
+    LPEdge edge = [self currentEdge];
+    CGRect visible = CGRectMake(0, 0, 1, 1);
+    if (edge != LPEdgeFree) {
+        LPMood mood = _snapshot ? _snapshot.mood : (LPMood)(NSInteger)_settings.action;
+        visible = LPCharacterVisibleBoundsForAvatar(_avatarID.length ? _avatarID : @"builtin.cat", mood, edge, [self petsRootPath]);
+    }
+    return ComputePetGeometry(_settings, _orientation, visible);
 }
 
 - (NSString *)petsRootPath {
@@ -356,12 +348,12 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     if (interactive) {
-        LPGeometry g = ComputePetGeometry(_settings, _orientation);
+        LPGeometry g = [self currentGeometry];
         if (CGRectIsEmpty(g.pet)) {
             os_log_error(LPPetHUDLog(), "桌宠窗口几何为空");
             return NO;
         }
-        _petWindow = [[LPPetWindow alloc] initWithFrame:g.pet];
+        _petWindow = [[LPPetWindow alloc] initWithFrame:CGRectApplyAffineTransform(g.hit, g.toFixed)];
         if (!_petWindow) {
             os_log_error(LPPetHUDLog(), "桌宠窗口创建失败：diagnostic=%{public}@", [LPPetWindow diagnostic]);
             return NO;
@@ -370,7 +362,8 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _petWindow.tap = ^{ [weakOwner handlePetTap]; };
         _petWindow.openMenu = ^{ [weakOwner openContextMenu]; };
         _petWindow.move = ^(CGPoint center, UIGestureRecognizerState phase) {
-            [weakOwner moveToFixedCenter:center phase:phase];
+            LPOverlay *owner = weakOwner;
+            if (owner && !owner->_touchActive) [owner moveToFixedCenter:center phase:phase];
         };
     } else if (![self makePassiveCanvas]) {
         os_log_error(LPPetHUDLog(), "桌宠被动画布创建失败");
@@ -490,17 +483,11 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         if (gReviewApprovalBlock) gReviewApprovalBlock(sessionID, approvalID);
         [s refreshState];
     };
-    _contextMenu.onSubmitApproval = ^(NSString *sessionID,
-                                      NSString *approvalID,
-                                      BOOL approved,
-                                      BOOL sessionScope,
-                                      NSArray<NSString *> *selectedOptions) {
+    _contextMenu.onSubmitApproval = ^(NSString *actionID, uint32_t decision, uint32_t optionMask) {
         LPOverlay *s = weakSelf;
-        if (!s) return;
-        if (gSubmitApprovalBlock) {
-            gSubmitApprovalBlock(sessionID, approvalID, approved, sessionScope, selectedOptions);
-        }
-        // 点击只是交还原会话；未收到原审批真正解决前不播放成功庆祝或乐观清除请求。
+        if (!s || s->_isLocked || s->_isBlanked || s->_settings.suppressed > 0.5) return;
+        if (gSubmitApprovalBlock) gSubmitApprovalBlock(actionID, decision, optionMask);
+        // 等原会话与后台回执；不因点击而乐观清除审批或播放成功庆祝。
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             [s refreshState];
         });
@@ -532,6 +519,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 - (void)reloadSavedSettings {
     if (_closed || _dragging) return; // 拖动完成后先保存当前位置，下一次心跳再应用外部修改。
     LPSettings saved = LPLoadSettings();
+    saved.suppressed = _settings.suppressed;
     NSString *avatar = LPLoadAvatarID();
     NSString *revision = LPExternalAvatarRevision([self petsRootPath], avatar);
     BOOL appearanceChanged = ![_avatarID isEqualToString:avatar] || ![(_avatarRevision ?: @"") isEqualToString:(revision ?: @"")];
@@ -541,7 +529,13 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         LPClearExternalAvatarCache();
         _appearanceEpoch++;
     }
-    if (!LPChangedFields(_settings, saved) && !appearanceChanged) return;
+    LPFieldMask changed = LPChangedFields(_settings, saved);
+    if (!changed && !appearanceChanged) return;
+    if (changed & LPFieldIdleOpacity) _lastInteractionAt = 0;
+    if (saved.edgeDocking < 0.5 && saved.edge != 0) {
+        saved.edge = 0;
+        LPSaveFields(saved, LPFieldEdge);
+    }
     _settings = saved;
     [_contextMenu hide];
     (void)[self layoutPet];
@@ -572,6 +566,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     LPHUDResolvedSnapshot *previous = _snapshot;
     LPHUDResolvedSnapshot *resolved = gSnapshotBlock(_pinnedSessionID, _currentFocusID);
     _snapshot = resolved;
+    _settings.suppressed = resolved.suppressed ? 1.0 : 0.0;
     NSString *oldApproval = previous.pendingApproval.approvalID ?: @"";
     NSString *newApproval = resolved.pendingApproval.approvalID ?: @"";
     if (_contextMenu.visible && (![oldApproval isEqualToString:newApproval] ||
@@ -620,7 +615,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     } else if (![resolved.pluginBubbleID isEqualToString:_lastPluginBubbleID ?: @""]) {
         _lastPluginBubbleID = resolved.pluginBubbleID.copy;
         _activePluginBubbleText = resolved.pluginBubbleText.copy;
-        _pluginBubbleDeadline = fmin(resolved.pluginBubbleExpiresAt, uptime + fmin(8, resolved.pluginBubbleDuration));
+        _pluginBubbleDeadline = fmin(resolved.pluginBubbleExpiresAt, uptime + fmin(15, resolved.pluginBubbleDuration));
     } else if (_activePluginBubbleText.length) {
         // 同事件的新镜像只能缩短，不能延长本次气泡寿命。
         _pluginBubbleDeadline = fmin(_pluginBubbleDeadline, resolved.pluginBubbleExpiresAt);
@@ -718,9 +713,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         if (_petWindow) {
             [_petWindow rebindDisplayContext];
             if (_petWindow.contextID == 0) {
-                LPGeometry g = ComputePetGeometry(_settings, _orientation);
+                LPGeometry g = [self currentGeometry];
                 if (!CGRectIsEmpty(g.pet)) {
-                    LPPetWindow *replacement = [[LPPetWindow alloc] initWithFrame:CGRectApplyAffineTransform(g.pet, g.toFixed)];
+                    LPPetWindow *replacement = [[LPPetWindow alloc] initWithFrame:CGRectApplyAffineTransform(g.hit, g.toFixed)];
                     if (replacement) {
                         [_petWindow close];
                         _petWindow = replacement;
@@ -730,7 +725,8 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
                         _petWindow.openMenu = ^{ [weakMenuOwner openContextMenu]; };
                         __weak LPOverlay *weakOwner = self;
                         _petWindow.move = ^(CGPoint center, UIGestureRecognizerState phase) {
-                            [weakOwner moveToFixedCenter:center phase:phase];
+                            LPOverlay *owner = weakOwner;
+            if (owner && !owner->_touchActive) [owner moveToFixedCenter:center phase:phase];
                         };
                     }
                 }
@@ -812,7 +808,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 }
 
 - (void)handleTouchAtFixedPoint:(CGPoint)fixedPoint down:(BOOL)down move:(BOOL)move up:(BOOL)up {
-    if (_closed || !_petWindow || _isLocked || _isBlanked) return;
+    if (_closed || !_petWindow || _isLocked || _isBlanked || _settings.suppressed > 0.5) return;
     CGPoint canvasPt = CGPointApplyAffineTransform(fixedPoint, CGAffineTransformInvert(_geometry.toFixed));
 
     if (_longPressFired) {
@@ -821,18 +817,21 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     if (_contextMenu.visible) {
+        _lastInteractionAt = CFAbsoluteTimeGetCurrent();
         [_contextMenu handleTouchAtCanvasPoint:canvasPt down:down up:up];
         return;
     }
 
     if (down) {
-        if (!CGRectContainsPoint(_geometry.pet, canvasPt)) return;
+        if (!CGRectContainsPoint(_geometry.hit, canvasPt)) return;
+        _lastInteractionAt = CFAbsoluteTimeGetCurrent();
         _touchActive = YES;
         _touchMoved = NO;
         _longPressFired = NO;
         _touchStartCanvas = canvasPt;
+        _dragOrigin = CGPointMake(_settings.x, _settings.y);
         NSUInteger gen = ++_touchGeneration;
-        [self moveToFixedCenter:fixedPoint phase:UIGestureRecognizerStateBegan];
+        (void)[self layoutPet];
 
         __weak LPOverlay *weakSelf = self;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -851,20 +850,27 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     if (!_touchActive) return;
 
     if (move) {
-        if (hypot(canvasPt.x - _touchStartCanvas.x, canvasPt.y - _touchStartCanvas.y) > 6.0) {
+        _lastInteractionAt = CFAbsoluteTimeGetCurrent();
+        if (!_touchMoved && hypot(canvasPt.x - _touchStartCanvas.x, canvasPt.y - _touchStartCanvas.y) > 6.0) {
             _touchMoved = YES;
             _touchGeneration++;
+            if (_settings.lockPosition < 0.5) [self moveToFixedCenter:fixedPoint phase:UIGestureRecognizerStateBegan];
+        } else if (_touchMoved && _settings.lockPosition < 0.5) {
+            [self moveToFixedCenter:fixedPoint phase:UIGestureRecognizerStateChanged];
         }
-        [self moveToFixedCenter:fixedPoint phase:UIGestureRecognizerStateChanged];
         return;
     }
 
     if (!up) return;
+    _lastInteractionAt = CFAbsoluteTimeGetCurrent();
     _touchActive = NO;
     _touchGeneration++;
 
-    if (_touchMoved) {
+    if (_touchMoved && _settings.lockPosition < 0.5) {
         [self moveToFixedCenter:fixedPoint phase:UIGestureRecognizerStateEnded];
+    } else if (_touchMoved) {
+        _dragging = NO;
+        (void)[self layoutPet];
     } else if (_settings.edge != 0) {
         _dragging = NO;
         _settings.edge = 0;
@@ -885,10 +891,28 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 }
 
 - (void)handlePetTap {
+    if (_settings.suppressed > 0.5 || _isLocked || _isBlanked) return;
+    _lastInteractionAt = CFAbsoluteTimeGetCurrent();
     if ([self effectivePendingApproval] != nil) {
         [self openContextMenu];
         [_petWindow celebrate];
         return;
+    }
+    LPTapAction tapAction = (LPTapAction)(NSInteger)_settings.tapAction;
+    if (tapAction == LPTapOpenMenu) {
+        [self openContextMenu]; [_petWindow celebrate]; return;
+    }
+    if (tapAction == LPTapOpenLuros) {
+        if (_currentFocusID.length) {
+            NSString *escaped = [_currentFocusID stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet] ?: _currentFocusID;
+            LPOpenDeepLink([NSString stringWithFormat:@"apelin://conversation/%@", escaped]);
+        } else LPOpenDeepLink(@"apelin://");
+        [_petWindow celebrate]; return;
+    }
+    if (tapAction == LPTapToggleDock) {
+        _settings.edge = _settings.edge != 0 ? 0 : (_settings.x < 0.5 ? 1.0 : 2.0);
+        LPSaveFields(_settings, LPFieldEdge);
+        (void)[self layoutPet]; [_petWindow celebrate]; return;
     }
     NSTimeInterval now = CFAbsoluteTimeGetCurrent();
     LPBubbleMode mode = (LPBubbleMode)(NSInteger)_settings.bubbleMode;
@@ -909,6 +933,8 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 }
 
 - (void)openContextMenu {
+    if (_isLocked || _isBlanked || _settings.suppressed > 0.5) return;
+    _lastInteractionAt = CFAbsoluteTimeGetCurrent();
     [_bubble hide];
     [self fetchArbitratedState];
     [self layoutPet];
@@ -926,7 +952,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
                      pluginActions:_snapshot.pluginActions ?: @[]
                    pinnedSessionID:_pinnedSessionID
                             tucked:_settings.edge != 0
-                       anchorFrame:_geometry.pet
+                       anchorFrame:_geometry.hit
                         canvasSize:_geometry.canvas
                              scale:_geometry.scale
                              angle:_geometry.angle
@@ -963,7 +989,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     _root.hidden = NO;
     [_petWindow setPrivacyHidden:NO];
     [_petWindow setStatusText:_snapshot.headline ?: @"桌宠"];
-    LPGeometry g = ComputePetGeometry(_settings, _orientation);
+    LPGeometry g = [self currentGeometry];
     if (CGRectIsEmpty(g.pet)) return NO;
     _geometry = g;
     LPEdge edge = LPEdgeFree;
@@ -973,7 +999,8 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     [CATransaction setDisableActions:YES];
     BOOL placed = YES;
     if (_petWindow) {
-        placed = [_petWindow placeInFrame:CGRectApplyAffineTransform(g.pet, g.toFixed) rotation:g.angle edge:edge];
+        CGRect spriteFrame = CGRectMake(g.pet.origin.x - g.hit.origin.x, g.pet.origin.y - g.hit.origin.y, g.pet.size.width, g.pet.size.height);
+        placed = [_petWindow placeInFrame:CGRectApplyAffineTransform(g.hit, g.toFixed) canvasSize:g.hit.size spriteFrame:spriteFrame edge:edge rotation:g.angle];
         [_petWindow setBadgeText:_snapshot.badgeText urgent:_snapshot.badgeUrgent];
     } else {
         _root.bounds = (CGRect){CGPointZero, g.fixed};
@@ -986,7 +1013,10 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _petLayer.frame = g.pet;
         if (_snapshot.badgeText.length) {
             _badgeBg.hidden = NO;
-            _badgeBg.frame = LPPetBadgeFrame(g.pet, edge);
+            CGFloat badgeSize = 18.0;
+            if (edge == LPEdgeLeft) _badgeBg.frame = CGRectMake(MAX(CGRectGetMinX(g.hit), CGRectGetMaxX(g.hit) - badgeSize), CGRectGetMinY(g.hit), badgeSize, badgeSize);
+            else if (edge == LPEdgeRight) _badgeBg.frame = CGRectMake(CGRectGetMinX(g.hit), CGRectGetMinY(g.hit), badgeSize, badgeSize);
+            else _badgeBg.frame = CGRectMake(CGRectGetMaxX(g.pet) - badgeSize + 2, CGRectGetMinY(g.pet) - 2, badgeSize, badgeSize);
             _badgeBg.backgroundColor = _snapshot.badgeUrgent
                 ? [UIColor colorWithRed:0.95 green:0.35 blue:0.22 alpha:1.0].CGColor
                 : [UIColor colorWithRed:0.20 green:0.49 blue:0.92 alpha:1.0].CGColor;
@@ -1032,6 +1062,17 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 
     NSTimeInterval now = CFAbsoluteTimeGetCurrent();
+    BOOL suppressed = _settings.suppressed > 0.5;
+    BOOL active = _dragging || _touchActive || _contextMenu.visible || _bubble.visible ||
+        [self effectivePendingApproval] != nil || _snapshot.badgeUrgent || (now - _lastInteractionAt) < 5.0;
+    CGFloat opacity = active ? 1.0 : (CGFloat)_settings.idleOpacity;
+    if (_petWindow) [_petWindow setSuppressed:suppressed opacity:opacity];
+    else if (_root) _root.opacity = suppressed ? 0 : (float)opacity;
+    if (suppressed) {
+        [_bubble hide]; [_contextMenu hide];
+        _touchActive = NO; _dragging = NO; ++_touchGeneration;
+        return YES;
+    }
     BOOL showPluginBubble = (_activePluginBubbleText.length > 0 && NSProcessInfo.processInfo.systemUptime < _pluginBubbleDeadline &&
         NSProcessInfo.processInfo.systemUptime < _snapshot.pluginBubbleLeaseExpiresAt &&
         !_snapshot.pendingApproval && _snapshot.mood != LPMoodSad && !_snapshot.badgeUrgent &&
@@ -1055,8 +1096,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 }
 
 - (void)moveToFixedCenter:(CGPoint)fixedCenter phase:(UIGestureRecognizerState)phase {
-    if (_closed) return;
-    if (phase == UIGestureRecognizerStateBegan) {
+    if (_closed || _settings.lockPosition > 0.5 || _settings.suppressed > 0.5) return;
+    _lastInteractionAt = CFAbsoluteTimeGetCurrent();
+    if (phase == UIGestureRecognizerStateBegan && !_dragging) {
         _dragOrigin = CGPointMake(_settings.x, _settings.y);
         _dragging = YES;
         if (_settings.edge != 0) _settings.edge = 0;
@@ -1076,9 +1118,11 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _settings = LPSanitizeSettings(_settings);
         if (phase == UIGestureRecognizerStateEnded) {
             _dragging = NO;
-            if (p.x < side * 0.5) _settings.edge = 1;
-            else if (p.x > _geometry.canvas.width - side * 0.5) _settings.edge = 2;
-            else _settings.edge = 0;
+            if (_settings.edgeDocking > 0.5) {
+                if (p.x < side * 0.5) _settings.edge = 1;
+                else if (p.x > _geometry.canvas.width - side * 0.5) _settings.edge = 2;
+                else _settings.edge = 0;
+            } else _settings.edge = 0;
             ++_drops;
             LPSaveFields(_settings, LPFieldPosition | LPFieldEdge);
         }
@@ -1107,16 +1151,22 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     if (op == LPOpReloadAppearance) {
         [self reloadAppearance];
     } else if (op == LPOpApply) {
-        if (_dragging && (fields & (LPFieldSize | LPFieldPosition))) [_petWindow cancelDrag];
+        if (_dragging && (fields & (LPFieldSize | LPFieldPosition | LPFieldLockPosition))) [_petWindow cancelDrag];
         _settings = LPMergeFields(_settings, settings, fields);
         if ((fields & LPFieldHorizontal) && !(fields & LPFieldEdge) && _settings.edge != 0) {
             _settings.edge = 0;
             LPSaveFields(_settings, LPFieldEdge);
         }
+        if ((fields & LPFieldEdgeDocking) && _settings.edgeDocking < 0.5 && _settings.edge != 0) {
+            _settings.edge = 0;
+            LPSaveFields(_settings, LPFieldEdge);
+        }
+        if (fields & LPFieldIdleOpacity) _lastInteractionAt = 0;
+        else if (fields & (LPFieldSize | LPFieldPosition | LPFieldSuppressed)) _lastInteractionAt = CFAbsoluteTimeGetCurrent();
         if (![self layoutPet]) return NO;
     }
     if (out) {
-        CGRect frame = _geometry.pet;
+        CGRect frame = _geometry.hit;
         CAKeyframeAnimation *animation = (id)[_petLayer animationForKey:@"pet.frames"];
         *out = (LPReport){
             .contextID = self.contextID,

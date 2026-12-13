@@ -14,8 +14,11 @@ public struct PetHUDConfigureRequest: OperationRequest {
     public var intentSequence: UInt64
     /// 手动点击和设置都绑定读到的这一轮宿主；旧宿主请求不能在重启后重放。
     public var expectedEpoch: String
+    public var showInApp: Bool?
+    public var applicationInForeground: Bool?
     public init(enabled: Bool, interactive: Bool, lifecycle: Int, applicationPID: Int32,
-                manualActivation: Bool? = nil, intentSequence: UInt64, expectedEpoch: String) {
+                manualActivation: Bool? = nil, intentSequence: UInt64, expectedEpoch: String,
+                showInApp: Bool? = nil, applicationInForeground: Bool? = nil) {
         self.enabled = enabled
         self.interactive = interactive
         self.lifecycle = lifecycle
@@ -23,6 +26,8 @@ public struct PetHUDConfigureRequest: OperationRequest {
         self.manualActivation = manualActivation
         self.intentSequence = intentSequence
         self.expectedEpoch = expectedEpoch
+        self.showInApp = showInApp
+        self.applicationInForeground = applicationInForeground
     }
 }
 public struct PetHUDStatusRequest: OperationRequest {

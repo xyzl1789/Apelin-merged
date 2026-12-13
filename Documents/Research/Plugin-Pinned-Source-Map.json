@@ -1,5 +1,7 @@
 {
   "commit": "93341227eb0d54e5e2cbc53bfe93135f73f8d5f5",
+  "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+  "scope": "仅第8—10项选定增量；基础来源仍为93341227，非整套插件对齐或行为验收证明",
   "files": [
     {
       "source": "Luros/Plugins/Runtime/PluginHostClient.swift",
@@ -19,22 +21,28 @@
       "source": "Luros/Plugins/Runtime/PluginJSContext.swift",
       "destination": "Apelin/Plugins/Runtime/PluginJSContext.swift",
       "sourceSHA256": "cb242c9fb1a429cf2ffbd0f240dc364a188de4ec44aff770a56874f810bf4760",
-      "adaptedSHA256": "724b49d0a2c427a39aa6b8a6de8d22d6f27244877a5116cdf0bc14ed8fae4511",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "2f31f67db3029518bda40e3b6e4b801d12c11d26ff36112e47e7640cb9c608a6",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Runtime/PluginRuntimeEngine.swift",
       "destination": "Apelin/Plugins/Runtime/PluginRuntimeEngine.swift",
       "sourceSHA256": "9f7c1df2ee3fff6afafcc3bb3cc47eeec36fddc03b8a06a11357c394270c94e5",
-      "adaptedSHA256": "fb1075187c171879a41d13faf581926449ea2e78c40a643be5aac6fb182cddb0",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "e445598afd31dfffdd8e719903b20d049563a2ec91b78969c686537f2f64a8da",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Runtime/PluginStore.swift",
       "destination": "Apelin/Plugins/Runtime/PluginStore.swift",
       "sourceSHA256": "6df9e8aeacf8fb60cbae62797275f2dc1e61ad0b741a15f02977a3b14a9284a0",
-      "adaptedSHA256": "3678fe7bcc60d4b212866325c3b76e89bea15e1b2099f12dd6ecbe5f757996e9",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "20948641ccb46c459a865311f3e0a7f1c9ab12d961960a9a5d7732618a59a314",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Runtime/PluginZipArchive.swift",
@@ -47,8 +55,10 @@
       "source": "Luros/Plugins/Runtime/PluginAppExecutorClient.swift",
       "destination": "Apelin/Plugins/Runtime/PluginAppExecutorClient.swift",
       "sourceSHA256": "7ad69831971efdd7bc9eeffc25e75b5074f23a420d2d6203ce4d23c3086908f8",
-      "adaptedSHA256": "c6de87dc01042bcb2018e3ca7c7ef9e0898f6dc1562c3d4085991ae047cef3cd",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "49cfef98f7ded7c1ba459aa6e44c0a0d124f1661f4516e4970e83534f590e914",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Runtime/PluginNativeBridge.swift",
@@ -61,71 +71,91 @@
       "source": "Luros/Plugins/Native/PluginNativeExceptionGuard.h",
       "destination": "Apelin/Plugins/Native/PluginNativeExceptionGuard.h",
       "sourceSHA256": "293d911a1b6f486f910e8e4135826a394f924d0619f1db2f656a964281bc7503",
-      "adaptedSHA256": "293d911a1b6f486f910e8e4135826a394f924d0619f1db2f656a964281bc7503",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "6ff9ea7612e5525fb94fb9ba4293cbf89649761a43536e9e0eedfd27cf291fc0",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Native/PluginNativeExceptionGuard.m",
       "destination": "Apelin/Plugins/Native/PluginNativeExceptionGuard.m",
       "sourceSHA256": "3a10ed54194865f40bbeb93b992b1affb8c89fb27b6b456fb1cd02e671ee4a57",
-      "adaptedSHA256": "3a10ed54194865f40bbeb93b992b1affb8c89fb27b6b456fb1cd02e671ee4a57",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "a49ddc65f2534990a2e5c408b7722fc0db5e5d6bcb28137ed7d411dcf9ae7d64",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Native/PluginNativeExecutor.swift",
       "destination": "Apelin/Plugins/Native/PluginNativeExecutor.swift",
       "sourceSHA256": "2d1e0e441d92ad6469653a39d253eb4a852b5341318618effd2672652382df27",
-      "adaptedSHA256": "db4cc3447c944b39ad5f3eb6033e58f2f248ab3ab3dfdfa115be86a58bd342a0",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "8cc00ad1c39c9c693de4f9b410d62b7b328df379c5799f59f8af8a419f0b06ca",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Native/PluginNativeSwizzle.swift",
       "destination": "Apelin/Plugins/Native/PluginNativeSwizzle.swift",
       "sourceSHA256": "047b3da25687ca3bb6e598af1c390c4df4f587d7125fd5b82a90ed6acb31cafd",
-      "adaptedSHA256": "739781ce10f70ec1d221a9f4132c6e04986dea670ab6808eb43288dc415466bb",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "891a0d326aa16dc9f32a3aea94cc218f51088f1afcc1827b6b3149ef2e0d9bb6",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Plugins/Native/PluginNativeValues.swift",
       "destination": "Apelin/Plugins/Native/PluginNativeValues.swift",
       "sourceSHA256": "760899c93011e7d40422055b646baa8a8d534c7e06c3a76c4e30625e8b8057b7",
-      "adaptedSHA256": "d440670e78c588cf3fe36634684ecbc56360fe2e24f3b12cc6c79b3d27571867",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "bab196c3a3a3841cbc481626ea385877625ecac5925211e233860c79a22e6ce5",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Interface/Plugins/PluginGlobalUIEngine.swift",
       "destination": "Apelin/Interface/Plugins/LurosPluginGlobalUIEngine.swift",
       "sourceSHA256": "2d9d93266a800ce2b04349a98996bbd0fbe4733db99124f0097fb115ec6945b1",
-      "adaptedSHA256": "2ece6ec1d494a9ffccb043566dafaa4802864caff7d3a73e10ca25f0e389d3fe",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "ccca723b87f347bf94e0420f1eb514c011a2af554e39a0e40f5c0fe317126653",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Interface/Plugins/PluginUISlotManager.swift",
       "destination": "Apelin/Interface/Plugins/LurosPluginUISlotManager.swift",
       "sourceSHA256": "a06397d2b6126378ff6beb457f3fcbec560986a5161635fdc232df5958d52fe2",
-      "adaptedSHA256": "408f79eae968960197e7554a6e6d18dc33dc676aff9c7c631da56a179e1373ed",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "b968be3a15d826bc1ae23ec6d5ab92e6893f083fe922cf4b045a4ae748176bc4",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Interface/Plugins/PluginWebPanelController.swift",
       "destination": "Apelin/Interface/Plugins/LurosPluginWebPanelController.swift",
       "sourceSHA256": "aafc4e8e1d9a645667506024a0dda852315d28d91ddf30396cca47e2b716c3fa",
-      "adaptedSHA256": "aaca377ebe2898eb31ed680ba933934d05ab02623d040438f993dfe7469a4826",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "ba3f0d00661585aaa61eb9e7c16011421994223a6d4fee319def8e6ecbc499ce",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Luros/Interface/Settings/Plugins/PluginsController.swift",
       "destination": "Apelin/Interface/Settings/Plugins/PluginsController.swift",
       "sourceSHA256": "13758409955579b246213f6e5f56a0de0ebb9073f2e4a556e1afd871fa71f78b",
-      "adaptedSHA256": "318fe0ce783512b47729568ed7d0cece0a2175c79c7f433f78336077e5a676eb",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "63e4603032ae7995363c5c11834dda66573ce111a04ee5cc23a632120281dbbd",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Packages/LurosKit/Sources/LurosProtocol/Operations/Plugins.swift",
       "destination": "Packages/ApelinKit/Sources/ApelinProtocol/Operations/Plugins.swift",
       "sourceSHA256": "f5a2eb3ff0898f4889a93e959276cffba24e18578668db69ea7566481f48a385",
-      "adaptedSHA256": "bbd2abbbf4e52e8f5905d966a56d63d86fee77193c574657092244c4d898e9de",
-      "matchesAdaptedUpstream": true
+      "adaptedSHA256": "f5593a0f2a75012a39ae4c5f3cef69d1e2feb9ea7d7302489c2c7ec32ac8908a",
+      "matchesAdaptedUpstream": true,
+      "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
+      "hasSelectedFeatureAdaptations": true
     },
     {
       "source": "Lurosd/Session/Plugin/PluginHostSupervisor.swift",

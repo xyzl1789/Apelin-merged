@@ -72,6 +72,11 @@ enum PluginNativeValues {
         case "transform": return decodeTransform(json)
         case "insets", "edgeInsets": return decodeInsets(json)
         case "path": return decodePath(json)
+        case "url": return json.stringValue.flatMap { URL(string: $0) } as NSURL?
+        case "indexPath":
+            guard let value = json.objectValue, let row = value["row"]?.doubleValue.flatMap(Int.init(exactly:)),
+                  let section = value["section"]?.doubleValue.flatMap(Int.init(exactly:)) else { return nil }
+            return NSIndexPath(row: row, section: section)
         default: return decodeBasic(json)
         }
     }

@@ -18,7 +18,8 @@ for module in ApelinCore ApelinProtocol; do
 done
 [[ ${#objects[@]} -ge 2 ]] || { printf '缺少ApelinCore/ApelinProtocol构建对象。\n' >&2; exit 69; }
 xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macos13.0 -I "$modules" \
-    "${objects[@]}" Shared/Protocol/PetHUDMirrorDocument.swift Shared/Protocol/PetHUDTaskProjection.swift \
+    "${objects[@]}" Shared/Protocol/AppProcessRole.swift Shared/Protocol/PetHUDMirrorDocument.swift \
+    Shared/Protocol/PetHUDApproval.swift Shared/Protocol/PetHUDTaskProjection.swift \
     Tests/PetHUDLifecycle/TaskSemanticsCheck.swift -o "${work:?}/tasks"
 "${work:?}/tasks"
 xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macos13.0 -I "$modules" \

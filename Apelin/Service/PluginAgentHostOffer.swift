@@ -46,9 +46,19 @@ struct PluginAgentHostOffer: Sendable {
             guard action.pluginID == binding.pluginID, actionIDs.insert(action.actionID).inserted else { throw AgentPluginWire.invalid }
             try AgentPluginPetAction(binding: binding, identifier: action.actionID, title: action.title).validate()
         }
+        if let event = entry.petBubble {
+            try event.validate()
+            guard event.binding == binding else { throw AgentPluginWire.invalid }
+        }
         self.entry = entry
         self.instance = instance
         self.localNames = names
+    }
+
+    /// 展示事件变化不撤销尚未变化的工具／动作目录；实例及成员变化仍精确失效。
+    func matchesRegistration(_ other: PluginAgentHostOffer) -> Bool {
+        entry.binding == other.entry.binding && entry.tools == other.entry.tools &&
+            entry.hooks == other.entry.hooks && entry.petActions == other.entry.petActions
     }
 
     var petActions: [AgentPluginPetAction] {

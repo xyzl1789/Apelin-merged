@@ -31,12 +31,18 @@ class PetCellUpdateContract(unittest.TestCase):
     def test_settings_reloads_cells_created_by_provider(self):
         source = controller_source(SETTINGS, 'PetHUDSettingsController')
         self.assertTrue(uses_reload_policy(source), '宠物设置必须重载变化行')
-        self.assertIn('UITableViewCell(style: .value1, reuseIdentifier: nil)', source)
+        self.assertIn('tableView.dequeueReusableCell(withIdentifier: "pet-row")', source)
+        self.assertIn('UITableViewCell(style: .value1, reuseIdentifier: "pet-row")', source)
+        self.assertIn('cell.accessoryView = nil', source)
+        self.assertIn('cell.accessoryType = .none', source)
+        self.assertLess(source.index('toggle.removeAction(identifiedBy: actionID'),
+                        source.index('toggle.addAction(UIAction(identifier: actionID'))
 
     def test_choices_reload_cells_when_checkmark_changes(self):
         source = controller_source(SETTINGS, 'PetHUDChoiceController')
         self.assertTrue(uses_reload_policy(source), '选项勾选变化不能重配置新建 cell')
-        self.assertIn('UITableViewCell(style: .default, reuseIdentifier: nil)', source)
+        self.assertIn('tableView.dequeueReusableCell(withIdentifier: "setting-choice")', source)
+        self.assertIn('UITableViewCell(style: .default, reuseIdentifier: "setting-choice")', source)
         self.assertIn('cell.accessoryType = row.selected ? .checkmark : .none', source)
 
     def test_store_reloads_cells_when_status_or_actions_change(self):
@@ -67,8 +73,11 @@ class PetCellUpdateContract(unittest.TestCase):
         update = source[source.index('func updateRows()'):source.index('private func cell(for row:')]
         self.assertLess(update.index('guard !sliderTracking else { return }'),
                         update.index('dataSource.update('))
-        self.assertIn('let mask: LPFieldMask = size ? .size : .rate', source)
-        self.assertIn('LPSaveFields(updated, mask)', source)
+        save = source.split('private func saveSlider(', 1)[1].split('private func changeSwitch(', 1)[0]
+        self.assertEqual(re.findall(r'case \.(\w+): .*?mask = \.(\w+)', save),
+                         [('size', 'size'), ('fps', 'rate'), ('idleOpacity', 'idleOpacity')])
+        self.assertIn('LPSaveFields(updated, mask)', save)
+        self.assertNotIn('LPSaveSettings(', save)
 
 
 if __name__ == '__main__':

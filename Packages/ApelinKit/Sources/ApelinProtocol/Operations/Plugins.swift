@@ -90,21 +90,28 @@ public struct PluginUIManifest: Codable, Sendable, Hashable {
     public var placement: [String]?
     public var title: String?
     public var localizedTitles: [String: String]?
+    public var presentation: String?
 
     public init(
         entry: String,
         placement: [String]? = nil,
         title: String? = nil,
-        localizedTitles: [String: String]? = nil
+        localizedTitles: [String: String]? = nil,
+        presentation: String? = nil
     ) {
         self.entry = entry
         self.placement = placement
         self.title = title
         self.localizedTitles = localizedTitles
+        self.presentation = presentation
     }
 
     public var showsInSidebar: Bool {
         placement?.contains("sidebar") == true
+    }
+
+    public var prefersFullScreen: Bool {
+        presentation?.lowercased() == "fullscreen"
     }
 }
 
@@ -237,6 +244,12 @@ public struct PluginStateEntry: Codable, Sendable, Hashable {
     /// Whether the user granted this plugin the `native` capability. Reversible
     /// from Settings; revoking restores everything the plugin injected/hooked.
     public var nativeGranted: Bool?
+    /// 扩大原生调用范围后须重新取得用户授权，旧布尔值不自动继承。
+    public var nativeGrantRevision: Int?
+    public static let currentNativeGrantRevision = 2
+    public var hasCurrentNativeGrant: Bool {
+        nativeGranted == true && nativeGrantRevision == Self.currentNativeGrantRevision
+    }
 
     public init(
         id: String,
@@ -244,7 +257,8 @@ public struct PluginStateEntry: Codable, Sendable, Hashable {
         sourceURL: String? = nil,
         installedVersion: String? = nil,
         config: [String: JSONValue] = [:],
-        nativeGranted: Bool? = nil
+        nativeGranted: Bool? = nil,
+        nativeGrantRevision: Int? = nil
     ) {
         self.id = id
         self.enabled = enabled
@@ -252,6 +266,7 @@ public struct PluginStateEntry: Codable, Sendable, Hashable {
         self.installedVersion = installedVersion
         self.config = config
         self.nativeGranted = nativeGranted
+        self.nativeGrantRevision = nativeGrantRevision
     }
 
     public init(from decoder: Decoder) throws {
@@ -262,6 +277,7 @@ public struct PluginStateEntry: Codable, Sendable, Hashable {
         installedVersion = try container.decodeIfPresent(String.self, forKey: .installedVersion)
         config = try container.decodeIfPresent([String: JSONValue].self, forKey: .config) ?? [:]
         nativeGranted = try container.decodeIfPresent(Bool.self, forKey: .nativeGranted)
+        nativeGrantRevision = try container.decodeIfPresent(Int.self, forKey: .nativeGrantRevision)
     }
 }
 
@@ -629,6 +645,8 @@ public enum PluginNativeOp {
     public static let query = "query"
     public static let tree = "tree"
     public static let layerTree = "layerTree"
+    public static let controllers = "controllers"
+    public static let menuItems = "menuItems"
     public static let create = "create"
     public static let set = "set"
     public static let add = "add"
@@ -897,6 +915,8 @@ public struct PluginNavBarItem: Codable, Sendable, Hashable {
     public var progress: Double?
     public var symbol: String?
     public var color: String?
+    public var iconSize: Double?
+    public var spacing: Double?
     public var order: Int
 
     public init(
@@ -910,6 +930,8 @@ public struct PluginNavBarItem: Codable, Sendable, Hashable {
         progress: Double? = nil,
         symbol: String? = nil,
         color: String? = nil,
+        iconSize: Double? = nil,
+        spacing: Double? = nil,
         order: Int = 0
     ) {
         self.pluginID = pluginID
@@ -922,6 +944,8 @@ public struct PluginNavBarItem: Codable, Sendable, Hashable {
         self.progress = progress
         self.symbol = symbol
         self.color = color
+        self.iconSize = iconSize
+        self.spacing = spacing
         self.order = order
     }
 }

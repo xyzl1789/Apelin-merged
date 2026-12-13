@@ -84,6 +84,23 @@ struct AgentHostOfferCheck {
         rejects("外部pluginID工具不能进入本目录") { _ = try PluginAgentHostOffer(.init(binding: binding, tools: [malformed], hooks: [], petActions: [])) }
         rejects("同目录重复工具名失败关闭") { _ = try PluginAgentHostOffer(.init(binding: binding, tools: [tool, tool], hooks: [], petActions: [])) }
         rejects("同目录重复hook失败关闭") { _ = try PluginAgentHostOffer(.init(binding: binding, tools: [], hooks: [.beforePrompt, .beforePrompt], petActions: [])) }
+        let bubbleSource = AgentPluginBinding(pluginID: binding.pluginID, version: binding.version,
+            reviewDigest: binding.contentDigest, instanceID: binding.instanceID, source: .jsHost)
+        let bubble = AgentPluginPetBubble(binding: bubbleSource, text: "主动中文气泡", duration: 15, expiresUptime: 115)
+        let bubbleEntry = PluginAgentHostCatalogEntry(binding: binding, tools: entry.tools, hooks: entry.hooks,
+            petActions: entry.petActions, petBubble: bubble)
+        let bubbleOffer = try PluginAgentHostOffer(bubbleEntry)
+        require(bubbleOffer.entry.petBubble == bubble, "目录保留原事件与首次截止时间")
+        require(offer.matchesRegistration(bubbleOffer), "纯展示气泡不撤销同一工具或菜单登记")
+        require(!offer.matchesRegistration(nextOffer), "不同实例登记始终失效")
+        let wrongBubble = AgentPluginPetBubble(binding: old, text: "错误来源", duration: 4, expiresUptime: 104)
+        rejects("其他内容身份不能借当前目录发布气泡") {
+            _ = try PluginAgentHostOffer(.init(binding: binding, tools: [], hooks: [], petActions: [], petBubble: wrongBubble))
+        }
+        let invalidBubble = AgentPluginPetBubble(binding: bubbleSource, text: "过长时长", duration: 16, expiresUptime: 116)
+        rejects("主动气泡仍受闭合预算限制") {
+            _ = try PluginAgentHostOffer(.init(binding: binding, tools: [], hooks: [], petActions: [], petBubble: invalidBubble))
+        }
         print("生产Agent宿主目录映射：\(checks)项断言通过；不代表Swift宿主或整机功能验收")
     }
 }

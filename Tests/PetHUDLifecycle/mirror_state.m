@@ -1,6 +1,7 @@
 // 只测试内存镜像，不建立生产 socket，不读取真实会话或偏好，不创建窗口。
 #import "LPStateMirror.h"
 #include <unistd.h>
+#include <mach/mach.h>
 static unsigned checks;
 static void Require(BOOL ok, const char *why) {
     ++checks;
@@ -22,6 +23,121 @@ static BOOL Accept(LPStateMirror *mirror, id document, const APProcessSnapshot *
 }
 static void Reject(LPStateMirror *mirror, NSDictionary *document, const APProcessSnapshot *peer) {
     Require(!Accept(mirror, document, peer), "畸形镜像必须整体拒绝，不能变成部分成功");
+}
+static void ApprovalChecks(const APProcessSnapshot *own) {
+    // 只测试镜像已经接纳取证结果之后的内存逻辑；不是后台认证的证据。
+    APDaemonPeerSnapshot daemon = {0};
+    audit_token_t audit = {0}; mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+    Require(task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t)&audit, &count) == KERN_SUCCESS,
+        "取得测试进程真实审计代次，避免夹具被误判为已退出");
+    memcpy(daemon.auditToken, &audit, sizeof(audit));
+    strlcpy(daemon.installRoot, "/", sizeof(daemon.installRoot));
+    strlcpy(daemon.executable, "/fixture-only", sizeof(daemon.executable));
+    Require(APDaemonPeerEqual(&daemon, &daemon), "纯内存身份满足镜像输入结构要求");
+    NSString *actionID = @"A448950E-157E-42FB-BB55-FE824B8A7865";
+    NSMutableDictionary *session = [Item() mutableCopy];
+    session[@"approval"] = @{@"id": @"原始审批-ID", @"root": @NO, @"question": @NO};
+    NSMutableDictionary *document = [Document(@[session], 1) mutableCopy];
+    document[@"configurationGeneration"] = @"668CB1AE-A871-4769-8334-9A855DDA6E15";
+    document[@"actions"] = @[];
+    NSMutableDictionary *card = [@{@"actionID": actionID, @"sessionID": Session, @"approvalID": @"原始审批-ID",
+        @"tool": @"file_edit", @"title": @"修改项目文件", @"detail": @"确认本轮已冻结的修改", @"requiresRoot": @NO,
+        @"allowsSessionScope": @YES, @"multiple": @NO, @"options": @[],
+        @"expiresAt": @([document[@"observedAt"] doubleValue] + 3.5)} mutableCopy];
+    document[@"approvalCards"] = @[card];
+    NSData *(^bytes)(id) = ^NSData *(id value) { return [NSJSONSerialization dataWithJSONObject:value options:0 error:nil]; };
+    LPStateMirror *(^accepted)(NSDictionary *) = ^LPStateMirror *(NSDictionary *value) {
+        LPStateMirror *candidate = [LPStateMirror new];
+        Require([candidate acceptData:bytes(value) daemonSnapshot:&daemon], "合法审批卡接入真实生产镜像模型");
+        return candidate;
+    };
+    Require(!Accept([LPStateMirror new], document, own), "主应用来源不能发布可操作审批卡");
+    LPStateMirror *mirror = accepted(document);
+    LPHUDPendingApproval *pending = [mirror snapshotWithPinned:nil focus:nil].pendingApproval;
+    Require(!pending.reviewOnly && [pending.approvalActionID isEqual:actionID] && pending.allowsSessionScope,
+        "卡片保留原配对及一次性动作票据");
+    Require(![mirror queueApproval:actionID decision:AP_PET_APPROVAL_ANSWER optionMask:1] &&
+        ![mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:1] &&
+        ![mirror queueApproval:actionID decision:99 optionMask:0], "审批卡拒绝答案、额外位及未知决定");
+    Require([mirror queueApproval:actionID decision:AP_PET_APPROVAL_SESSION optionMask:0], "仅显式范围卡片可排队会话许可");
+    Require(![mirror queueApproval:actionID decision:AP_PET_APPROVAL_DENY optionMask:0], "排队后不能改为第二个决定");
+    APPetHUDApprovalResponse response; APPetHUDClick click;
+    Require(![mirror takeAction:&click daemonSnapshot:&daemon], "审批回复不能从通用动作领取");
+    Require([mirror takeApproval:&response daemonSnapshot:&daemon] && response.decision == AP_PET_APPROVAL_SESSION &&
+        response.optionMask == 0 && response.click.sequence == 1, "后台只领取冻结决定及票据");
+    Require(![mirror takeApproval:&response daemonSnapshot:&daemon], "响应先消费，不能二次领取");
+    // takeApproval 的失败路径清零输出，重新保留第一次领取的点击用于回执。
+    NSUUID *identifier = [[NSUUID alloc] initWithUUIDString:actionID];
+    [identifier getUUIDBytes:click.identifier]; click.sequence = 1;
+    APDaemonPeerSnapshot other = daemon; other.auditToken[7]++;
+    Require(![mirror acceptActionAck:&click outcome:AP_PET_ACTION_CONFIRMED daemonSnapshot:&other], "不同审计代次不能确认回复");
+    Require([mirror acceptActionAck:&click outcome:AP_PET_ACTION_UNCONFIRMED daemonSnapshot:&daemon], "未知结果只结束在途状态");
+    Require(![mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:0], "未知结果也不能重放相同票据");
+    Require([mirror snapshotWithPinned:nil focus:nil].pendingApproval.reviewOnly, "已使用卡片只保留原会话回跳");
+
+    for (NSDictionary *change in @[
+        @{@"requiresRoot": @YES}, @{@"allowsSessionScope": @1}, @{@"multiple": @YES},
+        @{@"expiresAt": @([document[@"observedAt"] doubleValue] + 4.1)},
+        @{@"approvalID": @"别的请求"}, @{@"sessionID": NSUUID.UUID.UUIDString},
+        @{@"ownerVerified": @YES}, @{@"options": @[@{@"label": @"伪造答案"}]}]) {
+        NSMutableDictionary *badCard = [card mutableCopy]; [badCard addEntriesFromDictionary:change];
+        NSMutableDictionary *badDocument = [document mutableCopy]; badDocument[@"approvalCards"] = @[badCard];
+        Require(![[LPStateMirror new] acceptData:bytes(badDocument) daemonSnapshot:&daemon], "畸形或跨请求卡片整体拒绝");
+    }
+    NSMutableDictionary *duplicate = [document mutableCopy]; duplicate[@"approvalCards"] = @[card, card];
+    Require(![[LPStateMirror new] acceptData:bytes(duplicate) daemonSnapshot:&daemon], "重复动作或所属会话整体拒绝");
+    duplicate = [document mutableCopy]; duplicate[@"actions"] = @[@{@"id": actionID, @"kind": @"plugin", @"title": @"插件动作",
+        @"expiresAt": card[@"expiresAt"]}];
+    Require(![[LPStateMirror new] acceptData:bytes(duplicate) daemonSnapshot:&daemon], "审批与普通动作不能复用票据");
+
+    mirror = accepted(document);
+    Require([mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:0], "排队一次许可等待撤销");
+    NSMutableDictionary *revoked = [document mutableCopy]; revoked[@"sequence"] = @2;
+    revoked[@"configurationGeneration"] = NSUUID.UUID.UUIDString;
+    Require([mirror acceptData:bytes(revoked) daemonSnapshot:&daemon] &&
+        ![mirror takeApproval:&response daemonSnapshot:&daemon], "配置换代后撤销未领取回复");
+    mirror = accepted(document);
+    Require([mirror queueApproval:actionID decision:AP_PET_APPROVAL_DENY optionMask:0], "拒绝也走相同票据");
+    revoked = [document mutableCopy]; revoked[@"sequence"] = @2; revoked[@"suppressed"] = @YES;
+    Require([mirror acceptData:bytes(revoked) daemonSnapshot:&daemon] &&
+        ![mirror takeApproval:&response daemonSnapshot:&daemon], "隐私隐藏时不能领取旧回复");
+    mirror = accepted(document);
+    Require([mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:0], "原请求消失前排队");
+    revoked = [document mutableCopy]; revoked[@"sequence"] = @2; revoked[@"sessions"] = @[];
+    revoked[@"activeWorkCount"] = @0; revoked[@"approvalCards"] = @[];
+    Require([mirror acceptData:bytes(revoked) daemonSnapshot:&daemon] &&
+        ![mirror takeApproval:&response daemonSnapshot:&daemon], "原审批解决后撤销未领取回复");
+
+    session[@"status"] = @"question";
+    session[@"approval"] = @{@"id": @"原始审批-ID", @"root": @NO, @"question": @YES};
+    document[@"sessions"] = @[session];
+    card[@"allowsSessionScope"] = @NO; card[@"questionText"] = @"选哪一项？";
+    card[@"options"] = @[@{@"label": @"甲"}, @{@"label": @"乙", @"detail": @"第二项"}];
+    for (NSNumber *multiple in @[@NO, @YES]) {
+        card[@"multiple"] = multiple;
+        for (uint32_t mask = 0; mask <= 16; ++mask) {
+            mirror = accepted(document);
+            BOOL expected = mask > 0 && mask < 4 && (multiple.boolValue || !(mask & (mask - 1)));
+            Require([mirror queueApproval:actionID decision:AP_PET_APPROVAL_ANSWER optionMask:mask] == expected,
+                "单选多选只能使用原问题范围的非空掩码");
+            if (expected) Require([mirror takeApproval:&response daemonSnapshot:&daemon] && response.optionMask == mask,
+                "领取时保持原始选项位序");
+        }
+    }
+    mirror = accepted(document);
+    Require(![mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:0] &&
+        ![mirror queueApproval:actionID decision:AP_PET_APPROVAL_SESSION optionMask:0] &&
+        [mirror queueApproval:actionID decision:AP_PET_APPROVAL_DENY optionMask:0], "问题可跳过，不能转换成工具授权");
+    card[@"options"] = @[@{@"label": @"甲"}, @{@"label": @"甲"}];
+    Require(![[LPStateMirror new] acceptData:bytes(document) daemonSnapshot:&daemon], "重复选项拒绝，避免回答歧义");
+    [card removeObjectForKey:@"questionText"]; card[@"options"] = @[]; card[@"multiple"] = @NO;
+    session[@"status"] = @"approval";
+    session[@"approval"] = @{@"id": @"原始审批-ID", @"root": @YES, @"question": @NO};
+    card[@"requiresRoot"] = @YES;
+    mirror = accepted(document);
+    Require(![mirror queueApproval:actionID decision:AP_PET_APPROVAL_ONCE optionMask:0] &&
+        ![mirror queueApproval:actionID decision:AP_PET_APPROVAL_SESSION optionMask:0] &&
+        [mirror queueApproval:actionID decision:AP_PET_APPROVAL_DENY optionMask:0], "root 只能拒绝，放行须到原会话验证");
 }
 int main(void) {
     @autoreleasepool {
@@ -92,6 +208,7 @@ int main(void) {
         Require([mirror renewLeaseForPeerSnapshot:&own], "完整恢复成功后可继续正常续租");
         Require(!Accept(mirror, next, &own), "恢复不能绕过重复序号门禁");
         Require(![mirror renewLeaseForPeerSnapshot:&other], "恢复不能绕过内核来源身份校验");
+        ApprovalChecks(&own);
         printf("桌宠只读镜像原生回归通过：%u 项断言；未启动真实桌宠。\n", checks);
     }
     return 0;

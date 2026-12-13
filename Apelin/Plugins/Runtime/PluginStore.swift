@@ -66,8 +66,10 @@ final class PluginStore: @unchecked Sendable {
     let pluginsDirectory: URL
     let stateURL: URL
     private let lock = NSLock()
+    private let commitState: (Data, URL, Bool) throws -> Void
 
-    init(root: URL) {
+    init(root: URL, commitState: @escaping (Data, URL, Bool) throws -> Void = PluginStore.persistAndNotify) {
+        self.commitState = commitState
         self.dataRoot = root
         self.pluginsDirectory = root.appendingPathComponent(PluginPaths.directoryName, isDirectory: true)
         self.stateURL = pluginsDirectory.appendingPathComponent(PluginPaths.stateFileName)
@@ -126,9 +128,13 @@ final class PluginStore: @unchecked Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(state)
-        try data.write(to: stateURL, options: .atomic)
+        try commitState(data, stateURL, state.hasEnabledPlugins)
+    }
+
+    private static func persistAndNotify(_ data: Data, _ url: URL, _ hasEnabledPlugins: Bool) throws {
+        try data.write(to: url, options: .atomic)
         notify_post(PluginPaths.changedNotification)
-        if state.hasEnabledPlugins {
+        if hasEnabledPlugins {
             notify_post(PluginPaths.controlNotification)
         }
     }
@@ -178,13 +184,15 @@ final class PluginStore: @unchecked Sendable {
     }
 
     func setEnabled(_ enabled: Bool, for id: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        var state = readStateUnlocked()
-        var entry = state.entry(for: id) ?? PluginStateEntry(id: id, enabled: enabled)
-        entry.enabled = enabled
-        state.upsert(entry)
-        try writeStateUnlocked(state)
+        do {
+            lock.lock()
+            defer { lock.unlock() }
+            var state = readStateUnlocked()
+            var entry = state.entry(for: id) ?? PluginStateEntry(id: id, enabled: enabled)
+            entry.enabled = enabled
+            state.upsert(entry)
+            try writeStateUnlocked(state)
+        }
         if !enabled { onNativeRestore?(id) }
     }
 
@@ -197,26 +205,34 @@ final class PluginStore: @unchecked Sendable {
     var nativeMasterEnabled: Bool { readState().nativeMasterOn }
 
     func setNativeMasterEnabled(_ enabled: Bool) throws {
-        lock.lock()
-        var state = readStateUnlocked()
-        state.nativeMasterEnabled = enabled
-        try writeStateUnlocked(state)
-        lock.unlock()
+        do {
+            lock.lock()
+            defer { lock.unlock() }
+            var state = readStateUnlocked()
+            state.nativeMasterEnabled = enabled
+            try writeStateUnlocked(state)
+        }
         if !enabled { onNativeRestore?(nil) }
     }
 
     func nativeGranted(pluginID: String) -> Bool {
-        readState().entry(for: pluginID)?.nativeGranted == true
+        let entry = readState().entry(for: pluginID)
+        return entry?.enabled == true && entry?.hasCurrentNativeGrant == true
     }
 
     func setNativeGranted(_ granted: Bool, pluginID: String) throws {
-        lock.lock()
-        var state = readStateUnlocked()
-        var entry = state.entry(for: pluginID) ?? PluginStateEntry(id: pluginID, enabled: true)
-        entry.nativeGranted = granted
-        state.upsert(entry)
-        try writeStateUnlocked(state)
-        lock.unlock()
+        do {
+            lock.lock()
+            defer { lock.unlock() }
+            var state = readStateUnlocked()
+            guard var entry = state.entry(for: pluginID), !granted || entry.enabled else {
+                throw PluginStoreError.pluginNotFound(pluginID)
+            }
+            entry.nativeGranted = granted
+            entry.nativeGrantRevision = granted ? PluginStateEntry.currentNativeGrantRevision : nil
+            state.upsert(entry)
+            try writeStateUnlocked(state)
+        }
         if !granted { onNativeRestore?(pluginID) }
     }
 
@@ -275,11 +291,13 @@ final class PluginStore: @unchecked Sendable {
             }
             try FileManager.default.removeItem(atPath: targetReal)
         }
-        lock.lock()
-        defer { lock.unlock() }
-        var state = readStateUnlocked()
-        state.remove(id: id)
-        try writeStateUnlocked(state)
+        do {
+            lock.lock()
+            defer { lock.unlock() }
+            var state = readStateUnlocked()
+            state.remove(id: id)
+            try writeStateUnlocked(state)
+        }
         onNativeRestore?(id)
     }
 

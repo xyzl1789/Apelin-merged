@@ -2,6 +2,7 @@
 // 桌宠独立渲染层；基于固定上游 Luros 的选择性移植。
 #import "LPContextMenu.h"
 #import "LPFont.h"
+#include "../../Shared/PetControl/PetControl.h"
 #import <dlfcn.h>
 #import <math.h>
 
@@ -506,6 +507,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
 
         NSString *sid = approval.sessionID.copy;
         NSString *aid = approval.approvalID.copy;
+        NSString *actionID = approval.approvalActionID.copy;
 
         if (approval.reviewOnly) {
             CGRect reviewRect = CGRectMake(bx, by, bodyMaxW, actionRowH);
@@ -587,7 +589,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                         [s renderMenu];
                     } else {
                         [s hide];
-                        if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, YES, NO, @[optLabel]);
+                        if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_ANSWER, (uint32_t)1 << i);
                     }
                 }];
                 by += oh + 4.0;
@@ -615,15 +617,15 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 [self addTargetRect:subRect action:^{
                     LPContextMenu *s = weakSelf;
                     if (!s || !s->_selectedLabels.count) return;
-                    NSMutableArray<NSString *> *ordered = [NSMutableArray array];
-                    for (LPHUDQuestionOption *o in s->_currentApproval.questionOptions) {
-                        if ([s->_selectedLabels containsObject:o.label]) {
-                            [ordered addObject:o.label];
-                        }
+                    uint32_t mask = 0;
+                    NSArray<LPHUDQuestionOption *> *currentOptions = s->_currentApproval.questionOptions;
+                    if (![s->_currentApproval.approvalActionID isEqual:actionID]) return;
+                    for (NSUInteger index = 0; index < MIN(currentOptions.count, (NSUInteger)4); ++index) {
+                        if ([s->_selectedLabels containsObject:currentOptions[index].label]) mask |= (uint32_t)1 << index;
                     }
-                    if (!ordered.count) return;
+                    if (!mask) return;
                     [s hide];
-                    if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, YES, NO, ordered.copy);
+                    if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_ANSWER, mask);
                 }];
 
                 CGRect otherRect = CGRectMake(bx + subW + gap, by, otherW, actionRowH);
@@ -653,7 +655,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                     LPContextMenu *s = weakSelf;
                     if (!s) return;
                     [s hide];
-                    if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, NO, NO, @[]);
+                    if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_DENY, 0);
                 }];
             } else {
                 CGFloat gap = 6.0;
@@ -687,7 +689,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                     LPContextMenu *s = weakSelf;
                     if (!s) return;
                     [s hide];
-                    if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, NO, NO, @[]);
+                    if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_DENY, 0);
                 }];
             }
         } else if (approval.requiresRoot) {
@@ -722,7 +724,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, NO, NO, @[]);
+                if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_DENY, 0);
             }];
         } else if (approval.allowsSessionScope) {
             CGFloat gap = 5.0;
@@ -742,7 +744,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, YES, NO, @[]);
+                if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_ONCE, 0);
             }];
 
             CGRect alwaysRect = CGRectMake(bx + allowW + gap, by, alwaysW, actionRowH);
@@ -757,7 +759,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, YES, YES, @[]);
+                if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_SESSION, 0);
             }];
 
             CGRect denyRect = CGRectMake(bx + allowW + gap + alwaysW + gap, by, denyW, actionRowH);
@@ -772,7 +774,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, NO, NO, @[]);
+                if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_DENY, 0);
             }];
         } else {
             CGFloat gap = 6.0;
@@ -791,7 +793,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, YES, NO, @[]);
+                if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_ONCE, 0);
             }];
 
             CGRect denyRect = CGRectMake(bx + allowW + gap, by, denyW, actionRowH);
@@ -806,7 +808,7 @@ static NSDictionary<NSString *, id<CAAction>> *LPNoImplicitActions(void) {
                 LPContextMenu *s = weakSelf;
                 if (!s) return;
                 [s hide];
-                if (s.onSubmitApproval) s.onSubmitApproval(sid, aid, NO, NO, @[]);
+                if (s.onSubmitApproval && actionID.length) s.onSubmitApproval(actionID, AP_PET_APPROVAL_DENY, 0);
             }];
         }
 

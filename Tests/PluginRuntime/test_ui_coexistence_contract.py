@@ -88,7 +88,7 @@ class PluginUIRemovalContract(unittest.TestCase):
         self.assertIn("x.bottom.equalTo(pluginsRow.snp.top).offset(-10)", source)
         menu = source.split("private func openSidebarPlugins()", 1)[1].split("private func refreshProjects()", 1)[0]
         for marker in ("PluginStore.shared.installedPlugins()", "LurosPluginUISlotManager.shared.snapshot.sidebarItems",
-                       "LurosPluginWebPanelController(record: record)", "PluginsController()",
+                       "LurosPluginWebPanelController.present(record: record, from: self)", "PluginsController()",
                        "LurosPluginUISlotManager.shared.performSlotAction", 'surface: "sidebar"',
                        "pluginID: item.pluginID", "targetID: item.itemID"):
             self.assertIn(marker, menu)

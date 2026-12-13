@@ -40,6 +40,7 @@ final class PluginJSContext: @unchecked Sendable {
     private var uiMessageHandlers: [JSValue] = []
     private var panels: [RegisteredPanel] = []
     private var petActions: [String: (action: PluginPetAction, handler: JSValue)] = [:]
+    private var agentHostPetBubble: AgentPluginPetBubble?
     private var composerSlots: [String: (item: PluginComposerSlotItem, handler: JSValue?)] = [:]
     private var bannerSlots: [String: (item: PluginBannerItem, handler: JSValue?)] = [:]
     private var menuSlots: [String: (mutation: PluginMenuSlotMutation, handler: JSValue?)] = [:]
@@ -217,6 +218,7 @@ final class PluginJSContext: @unchecked Sendable {
             hooks.removeAll()
             uiMessageHandlers.removeAll()
             petActions.removeAll()
+            agentHostPetBubble = nil
             composerSlots.removeAll()
             bannerSlots.removeAll()
             menuSlots.removeAll()
@@ -542,13 +544,39 @@ final class PluginJSContext: @unchecked Sendable {
 
     // MARK: - 精确实例 Agent 宿主调用
 
+    /// 回调晚到时沿用调用前捕获的身份，不能借同 ID 的新实例重新发布。
+    func recordPetBubble(_ bubble: PluginPetBubble, binding: PluginAgentHostBinding?) {
+        guard let binding else { return }
+        queue.async { [self] in
+            guard !disposed, state == .running, agentHostIdentity.matches(binding) else { return }
+            recordPetBubbleOnQueue(bubble)
+        }
+    }
+
+    private func recordPetBubbleOnQueue(_ bubble: PluginPetBubble) {
+        guard !disposed, bubble.pluginID == pluginID,
+              let (_, current) = agentHostIdentity.snapshot() else { return }
+        let binding = AgentPluginBinding(pluginID: current.pluginID, version: current.version,
+            reviewDigest: current.contentDigest, instanceID: current.instanceID, source: .jsHost)
+        let now = ProcessInfo.processInfo.systemUptime
+        let event = AgentPluginPetBubble(binding: binding, text: bubble.text, duration: bubble.duration,
+            expiresUptime: now + bubble.duration)
+        guard (try? event.validate()) != nil else { return }
+        agentHostPetBubble = event
+    }
+
     func agentHostCatalog(binding: PluginAgentHostBinding) throws -> PluginAgentHostCatalogEntry {
         try queue.sync {
             guard !disposed, state == .running, agentHostIdentity.matches(binding) else { throw AgentPluginWire.invalid }
+            if let event = agentHostPetBubble,
+               event.expiresUptime <= ProcessInfo.processInfo.systemUptime || event.binding.instanceID != binding.instanceID {
+                agentHostPetBubble = nil
+            }
             return PluginAgentHostCatalogEntry(binding: binding,
                 tools: tools.values.map(\.descriptor).sorted { $0.name < $1.name },
                 hooks: hooks.keys.sorted { $0.rawValue < $1.rawValue },
-                petActions: petActions.values.map(\.action).sorted { $0.actionID < $1.actionID })
+                petActions: petActions.values.map(\.action).sorted { $0.actionID < $1.actionID },
+                petBubble: agentHostPetBubble)
         }
     }
 
@@ -998,6 +1026,8 @@ final class PluginJSContext: @unchecked Sendable {
                 progress: dict["progress"]?.doubleValue,
                 symbol: dict["symbol"]?.stringValue,
                 color: dict["color"]?.stringValue,
+                iconSize: dict["iconSize"]?.doubleValue,
+                spacing: dict["spacing"]?.doubleValue,
                 order: Int(dict["order"]?.doubleValue ?? 0)
             )
             let handler: JSValue? = (!onTapVal.isUndefined && !onTapVal.isNull) ? onTapVal : self.navbarSlots[id]?.handler
@@ -1152,6 +1182,7 @@ final class PluginJSContext: @unchecked Sendable {
                 text: text,
                 duration: max(1.5, min(duration > 0 ? duration : 4.0, 15.0))
             )
+            self.recordPetBubbleOnQueue(bubble)
             let callback = self.onPetBubble
             DispatchQueue.global(qos: .userInitiated).async {
                 callback(bubble)
@@ -1170,6 +1201,8 @@ final class PluginJSContext: @unchecked Sendable {
         }
         let notifyBlock: @convention(block) (String, String) -> Void = { [weak self] title, body in
             guard let self, !self.disposed else { return }
+            self.recordPetBubbleOnQueue(PluginPetBubble(pluginID: self.pluginID,
+                text: title.isEmpty ? body : "\(title): \(body)", duration: 5.0))
             let callback = self.onNotify
             DispatchQueue.global(qos: .userInitiated).async {
                 callback(title, body)
@@ -1432,6 +1465,8 @@ final class PluginJSContext: @unchecked Sendable {
                     },
                     tree: function(opts) { return call('tree', opts || {}); },
                     layerTree: function(opts) { return call('layerTree', opts || {}); },
+                    controllers: function(opts) { return call('controllers', opts || {}); },
+                    menuItems: function(handle) { return call('menuItems', { handle: handle }); },
                     create: function(spec) { return call('create', spec || {}); },
                     set: function(handle, key, value, hint) {
                         return call('set', { handle: handle, key: String(key), value: value, hint: hint || null });

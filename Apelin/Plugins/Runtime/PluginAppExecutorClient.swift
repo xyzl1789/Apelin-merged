@@ -269,7 +269,10 @@ enum PluginNativeGrantPrompt {
 
     static func request(pluginID: String, isCurrent: @escaping @MainActor @Sendable () -> Bool = { true }) async -> Bool {
         guard !Task.isCancelled, isCurrent() else { return false }
-        let name = PluginStore.shared.pluginRecord(id: pluginID)?.manifest.localizedName() ?? pluginID
+        guard let record = PluginStore.shared.pluginRecord(id: pluginID), record.enabled,
+              record.manifest.capabilities?.contains(PluginNativeCapability.native) == true,
+              PluginStore.shared.nativeMasterEnabled else { return false }
+        let name = record.manifest.localizedName()
         let pending = PendingPrompt()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -286,8 +289,15 @@ enum PluginNativeGrantPrompt {
                 pending.alert = alert
                 alert.addAction(UIAlertAction(title: String(localized: "Allow"), style: .default) { _ in
                     guard !pending.finished, isCurrent() else { pending.finish(false); return }
-                    try? PluginStore.shared.setNativeGranted(true, pluginID: pluginID)
-                    pending.finish(true)
+                    guard PluginStore.shared.nativeMasterEnabled,
+                          let current = PluginStore.shared.pluginRecord(id: pluginID), current.enabled,
+                          current.manifest == record.manifest else { pending.finish(false); return }
+                    do {
+                        try PluginStore.shared.setNativeGranted(true, pluginID: pluginID)
+                        pending.finish(isCurrent() && PluginStore.shared.nativeGranted(pluginID: pluginID))
+                    } catch {
+                        pending.finish(false)
+                    }
                 })
                 alert.addAction(UIAlertAction(title: String(localized: "Deny"), style: .cancel) { _ in
                     guard !pending.finished, isCurrent() else { pending.finish(false); return }

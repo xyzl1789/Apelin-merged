@@ -52,6 +52,13 @@ typedef NS_ENUM(NSInteger, LPBubbleMode) {
     LPBubbleAlwaysWorking = 3
 };
 
+typedef NS_ENUM(NSInteger, LPTapAction) {
+    LPTapToggleBubble = 0,
+    LPTapOpenMenu = 1,
+    LPTapOpenLuros = 2,
+    LPTapToggleDock = 3
+};
+
 typedef struct {
     double size;
     double x;
@@ -60,6 +67,11 @@ typedef struct {
     double action;
     double edge;
     double bubbleMode;
+    double idleOpacity;
+    double edgeDocking;
+    double lockPosition;
+    double tapAction;
+    double suppressed;
 } LPSettings;
 
 typedef struct {
@@ -98,8 +110,9 @@ typedef struct {
 @property (nonatomic, copy) NSString *detail;
 @property (nonatomic) BOOL allowsSessionScope;
 @property (nonatomic) BOOL requiresRoot;
-// 认证镜像只提供回跳，不生成批准、拒绝或选项提交按钮。
+// 缺少本轮认证票据时只回跳；直接回复必须携带完整当前卡片的一次性 actionID。
 @property (nonatomic) BOOL reviewOnly;
+@property (nonatomic, copy, nullable) NSString *approvalActionID;
 @property (nonatomic, copy, nullable) NSString *questionText;
 @property (nonatomic, copy) NSArray<LPHUDQuestionOption *> *questionOptions;
 @property (nonatomic) BOOL questionMultiple;
@@ -110,6 +123,7 @@ typedef struct {
 @property (nonatomic, copy) NSString *title;
 @end
 @interface LPHUDResolvedSnapshot : NSObject
+@property (nonatomic) BOOL suppressed;
 @property (nonatomic) LPMood mood;
 @property (nonatomic, copy) NSString *headline;
 @property (nonatomic, copy) NSString *marqueeText;
@@ -136,11 +150,7 @@ typedef void (^LPOpenSessionBlock)(NSString *sessionID);
 typedef void (^LPStopSessionBlock)(NSString *sessionID);
 typedef NSArray<NSString *> * _Nonnull (^LPListAvatarIDsBlock)(void);
 typedef NSString * _Nonnull (^LPResolveLocalizedBlock)(NSString *key);
-typedef void (^LPSubmitApprovalBlock)(NSString *sessionID,
-                                      NSString *approvalID,
-                                      BOOL approved,
-                                      BOOL sessionScope,
-                                      NSArray<NSString *> *selectedOptions);
+typedef void (^LPSubmitApprovalBlock)(NSString *actionID, uint32_t decision, uint32_t optionMask);
 typedef void (^LPReviewApprovalBlock)(NSString *sessionID, NSString *approvalID);
 typedef void (^LPRunPluginActionBlock)(NSString *pluginID, NSString *actionID);
 
@@ -153,7 +163,7 @@ FOUNDATION_EXPORT void LPPetHUDRegisterCallbacks(
 );
 FOUNDATION_EXPORT void LPPetHUDRegisterOpenSessionCallback(LPOpenSessionBlock openSessionBlock);
 FOUNDATION_EXPORT void LPPetHUDRegisterReviewApprovalCallback(LPReviewApprovalBlock reviewApprovalBlock);
-// 旧接口保留给兼容调用者；生产镜像菜单只调用 reviewApprovalBlock。
+// 直接决定仍由后台票据和原会话 gate 复核；此回调不持有通用服务权限。
 FOUNDATION_EXPORT void LPPetHUDRegisterApprovalCallback(LPSubmitApprovalBlock submitApprovalBlock);
 FOUNDATION_EXPORT void LPPetHUDRegisterPluginActionCallback(LPRunPluginActionBlock runPluginActionBlock);
 typedef void (^LPDispatchHUDActionBlock)(NSString *actionID);
@@ -188,9 +198,15 @@ typedef NS_OPTIONS(uint32_t, LPFieldMask) {
     LPFieldRate       = 1 << 3,
     LPFieldAction     = 1 << 4,
     LPFieldEdge       = 1 << 5,
-    LPFieldBubbleMode = 1 << 6,
+    LPFieldBubbleMode   = 1 << 6,
+    LPFieldIdleOpacity  = 1 << 7,
+    LPFieldEdgeDocking  = 1 << 8,
+    LPFieldLockPosition = 1 << 9,
+    LPFieldTapAction    = 1 << 10,
+    LPFieldSuppressed   = 1 << 11,
     LPFieldPosition   = LPFieldHorizontal | LPFieldVertical,
     LPFieldAll        = LPFieldSize | LPFieldPosition | LPFieldRate | LPFieldAction | LPFieldEdge | LPFieldBubbleMode
+                       | LPFieldIdleOpacity | LPFieldEdgeDocking | LPFieldLockPosition | LPFieldTapAction | LPFieldSuppressed
 };
 
 NS_ASSUME_NONNULL_END

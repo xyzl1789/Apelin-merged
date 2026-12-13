@@ -15,6 +15,8 @@ struct PetHUDTaskProjection: Sendable {
         var taskEnded = false
         var phase = "thinking"
         var pending: [PetHUDMirrorSession.Approval] = []
+        // 只有当前请求的完整批准证据；永不混入通用镜像或从历史恢复。
+        var approvalBindings: [String: PetHUDApprovalBinding] = [:]
         var resolved: Set<String> = []
         var tools: Set<String> = []
         var updated = Date.distantPast
@@ -24,6 +26,7 @@ struct PetHUDTaskProjection: Sendable {
 
         mutating func finish(_ phase: String, at now: TimeInterval) {
             working = false; pending = []; tools = []; self.phase = phase
+            approvalBindings.removeAll()
             completedAt = phase == "completed" ? now : nil
             endedAt = now; changedAt = now
         }
@@ -60,7 +63,7 @@ struct PetHUDTaskProjection: Sendable {
                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 entry.title = Self.clean(text, limit: 80)
             }
-            if terminal { entry.taskEnded = true; entry.working = false; entry.pending = []; entry.tools = [] }
+            if terminal { entry.taskEnded = true; entry.working = false; entry.pending = []; entry.tools = []; entry.approvalBindings.removeAll() }
             entries[task] = entry
             return
         }
@@ -86,6 +89,7 @@ struct PetHUDTaskProjection: Sendable {
             if let text = event.payload?["text"]?.stringValue { entry.title = Self.clean(text, limit: 80) }
         case "prompt":
             entry.working = true; entry.phase = "thinking"; entry.pending = []; entry.resolved = []; entry.tools = []
+            entry.approvalBindings.removeAll()
             entry.completedAt = nil; entry.endedAt = nil; entry.changedAt = now
         case "compactionStarted":
             entry.working = true; entry.phase = "compacting"; entry.completedAt = nil; entry.endedAt = nil
@@ -94,6 +98,7 @@ struct PetHUDTaskProjection: Sendable {
             entry.finish(reason == "failed" ? "failed" : (reason == "cancelled" || reason == "aborted" ? "cancelled" : "completed"), at: now)
         case "historyRewound":
             entry.working = false; entry.pending = []; entry.resolved = []; entry.tools = []
+            entry.approvalBindings.removeAll()
             entry.phase = "idle"; entry.completedAt = nil; entry.endedAt = nil
         case "approvalRequested":
             if let id = event.payload?["approvalID"]?.stringValue, !id.isEmpty, id.utf8.count <= 128,
@@ -103,11 +108,15 @@ struct PetHUDTaskProjection: Sendable {
                 entry.pending.append(.init(id: id,
                     root: event.payload?["detail"]?[RunCodeApproval.rootCommandDetail] != nil,
                     question: Self.isQuestion(event.payload)))
+                if let binding = PetHUDApprovalBinding(taskID: task, sessionID: entry.sessionID, event: event) {
+                    entry.approvalBindings[id] = binding
+                }
             }
         case "approvalResolved":
             if let id = event.payload?["approvalID"]?.stringValue, !id.isEmpty, id.utf8.count <= 128,
                !id.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) {
                 entry.pending.removeAll { $0.id == id }
+                entry.approvalBindings.removeValue(forKey: id)
                 if entry.resolved.count < 128 { entry.resolved.insert(id) }
             }
             entry.phase = entry.tools.isEmpty ? "thinking" : "tool"
@@ -131,6 +140,13 @@ struct PetHUDTaskProjection: Sendable {
         // 同阶段文本流不改变镜像；监督器只续租，避免逐块发送相同展示。
         if entry.phase != previousPhase || entry.tools != previousTools || entry.pending != previousPending { entry.changedAt = now }
         entries[task] = entry
+    }
+
+    /// 只取当前活动任务最后一张真实卡片；终止、历史或已解决状态均返回 nil。
+    func approvalBinding(task: TaskID, sessionID: String, approvalID: String) -> PetHUDApprovalBinding? {
+        guard let entry = entries[task], entry.working, !entry.taskEnded, entry.sessionID == sessionID,
+              entry.pending.last?.id == approvalID, !entry.resolved.contains(approvalID) else { return nil }
+        return entry.approvalBindings[approvalID]
     }
 
     func document(epoch: String, sequence: UInt64, observedAt: TimeInterval) -> PetHUDMirrorDocument {

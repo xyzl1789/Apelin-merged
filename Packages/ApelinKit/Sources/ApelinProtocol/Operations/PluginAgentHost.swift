@@ -29,12 +29,16 @@ public struct PluginAgentHostCatalogEntry: Codable, Sendable, Equatable {
     public let tools: [PluginToolDescriptor]
     public let hooks: [PluginHookEvent]
     public let petActions: [PluginPetAction]
+    /// 宿主在 JS 队列上捕获的当前事件；绑定与首次截止时间均不由 JS 提供。
+    public let petBubble: AgentPluginPetBubble?
 
-    public init(binding: PluginAgentHostBinding, tools: [PluginToolDescriptor], hooks: [PluginHookEvent], petActions: [PluginPetAction]) {
+    public init(binding: PluginAgentHostBinding, tools: [PluginToolDescriptor], hooks: [PluginHookEvent], petActions: [PluginPetAction],
+                petBubble: AgentPluginPetBubble? = nil) {
         self.binding = binding
         self.tools = tools
         self.hooks = hooks
         self.petActions = petActions
+        self.petBubble = petBubble
     }
 }
 

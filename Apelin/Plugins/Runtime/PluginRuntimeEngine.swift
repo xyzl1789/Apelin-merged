@@ -273,9 +273,12 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         guard let target else {
             throw ApelinError(.unavailable, "Plugin \(pluginID) is not running")
         }
+        let bubbleBinding = target.agentHostIdentity.snapshot()?.1
         let response = try await target.invokeSlotAction(surface: surface, targetID: targetID, payload: payload)
         if let bubble = response.bubble, !bubble.isEmpty {
-            recordPetBubble(PluginPetBubble(pluginID: target.pluginID, text: bubble))
+            let event = PluginPetBubble(pluginID: target.pluginID, text: bubble)
+            target.recordPetBubble(event, binding: bubbleBinding)
+            recordPetBubble(event)
         }
         return response
     }
@@ -377,9 +380,12 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         guard let ctx else {
             throw ApelinError(.unavailable, "Plugin \(pluginID) is not running")
         }
+        let bubbleBinding = ctx.agentHostIdentity.snapshot()?.1
         let text = try await ctx.invokePetAction(actionID: actionID)
         if let text, !text.isEmpty {
-            recordPetBubble(PluginPetBubble(pluginID: pluginID, text: text))
+            let event = PluginPetBubble(pluginID: pluginID, text: text)
+            ctx.recordPetBubble(event, binding: bubbleBinding)
+            recordPetBubble(event)
         }
         return text
     }

@@ -76,7 +76,7 @@ enum PluginBubbleRelayCheck {
         await rejected("过期事件不能续命") { try await sync(newer) }
         for bad in [bubble(binding: binding, text: ""), bubble(binding: binding, text: String(repeating: "长", count: 161)),
                     bubble(binding: binding, text: "提示\u{0}"), bubble(binding: binding, duration: 0.1),
-                    bubble(binding: binding, duration: 9), bubble(binding: binding, duration: .nan),
+                    bubble(binding: binding, duration: 16), bubble(binding: binding, duration: .nan),
                     bubble(binding: binding, expires: .infinity), bubble(binding: binding, expires: clock.read() + 100)] {
             await rejected("畸形字段/超预算/未来到期拒绝") { try await sync(bad) }
         }

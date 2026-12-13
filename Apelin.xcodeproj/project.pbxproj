@@ -152,6 +152,7 @@
 				PetHUD/LPCharacter.h,
 				PetHUD/LPContextMenu.h,
 				PetHUD/LPFont.h,
+				PetHUD/LPGeometry.h,
 				PetHUD/LPMarqueeBubble.h,
 				PetHUD/LPPetHUD.h,
 				PetHUD/LPPetWindow.h,

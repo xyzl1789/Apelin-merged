@@ -1,13 +1,14 @@
 import ApelinProtocol
 import UIKit
 
-/// 根页结构对齐 Luros 93341227；启停仍只经监督器，下载仍须审核固定字节。
+/// 根页结构对齐 Luros e62b0ca0；启停仍只经监督器，下载仍须审核固定字节。
 @MainActor
 final class PetHUDSettingsController: TableController {
-    private enum Section: Hashable { case control, appearance, installedPets, remoteCatalog }
+    private enum Section: Hashable { case control, behavior, appearance, installedPets, remoteCatalog }
     private enum Row: Hashable {
-        case enabled, lifecycle, interaction
-        case bubble, size, fps, resetPosition
+        case enabled, showInApp, lifecycle, interaction
+        case tapAction, edgeDocking, lockPosition, resetPosition
+        case bubble, size, fps, idleOpacity
         case installedAvatar(String), refreshCatalog, remoteAvatar(String), catalogEmpty
     }
     private struct Content: Equatable {
@@ -37,6 +38,8 @@ final class PetHUDSettingsController: TableController {
     private var official: [PetStoreInstalled] = []
     private var catalog: [PetStoreCatalogEntry] = []
     private var downloadingIDs: Set<String> = []
+    private var selectionIntent = UUID()
+    private var reloadAfterListing = false
     private var localCurrent = false
     private var loadingLocal = false
     private var loadingCatalog = false
@@ -65,23 +68,13 @@ final class PetHUDSettingsController: TableController {
         dataSource.headerTitle = { section in
             switch section {
             case .control: return String(localized: "Floating HUD")
-            case .appearance: return String(localized: "Bubble & Appearance")
-            case .installedPets: return String(localized: "Installed Pets")
-            case .remoteCatalog: return String(localized: "Official Store · LurosPets")
+            case .behavior: return String(localized: "Behavior")
+            case .appearance: return String(localized: "Appearance")
+            case .installedPets: return String(localized: "Installed")
+            case .remoteCatalog: return String(localized: "Store")
             }
         }
-        dataSource.footerTitle = { section in
-            switch section {
-            case .control:
-                return String(localized: "Tap the pet to toggle its Ark Pixel marquee bubble. Drag near a screen edge to dock, or long-press for active conversations and controls.")
-            case .installedPets:
-                return String(localized: "Swipe left to remove a downloaded pet pack or reset a hot-updated built-in pet.")
-            case .remoteCatalog:
-                return String(localized: "Hot-updates sprite sheets directly from github.com/1103945342/LurosPets without restarting Luros.")
-            case .appearance:
-                return nil
-            }
-        }
+        dataSource.footerTitle = { _ in nil }
         preview.frame = CGRect(x: 0, y: 0, width: 320, height: 124)
         tableView.tableHeaderView = preview
         reloadPreferences()
@@ -166,13 +159,18 @@ final class PetHUDSettingsController: TableController {
     }
     @objc private dynamic func updateRows() {
         guard !sliderTracking else { return }
-        let controls = [Content(id: .enabled, title: String(localized: "Show Desktop Pet"), value: statusText, switchOn: enabled),
-                        Content(id: .interaction, title: String(localized: "Interaction Mode"), value: PetHUDChoice.interaction.selectedTitle),
-                        Content(id: .lifecycle, title: String(localized: "Background Lifecycle"), value: PetHUDChoice.lifecycle.selectedTitle)]
+        let controls = [Content(id: .enabled, title: String(localized: "Show Desktop Pet"), switchOn: enabled),
+                        Content(id: .showInApp, title: String(localized: "Show in Luros"), switchOn: LPLoadShowInApp()),
+                        Content(id: .interaction, title: String(localized: "Interaction"), value: LPLoadInteractive() ? String(localized: "Interactive") : String(localized: "Pass-Through")),
+                        Content(id: .lifecycle, title: String(localized: "Lifecycle"), value: PetHUDChoice.lifecycle.selectedTitle)]
+        let behavior = [Content(id: .tapAction, title: String(localized: "Tap Action"), value: PetHUDChoice.tapAction.selectedTitle),
+                        Content(id: .edgeDocking, title: String(localized: "Edge Docking"), switchOn: settings.edgeDocking >= 0.5),
+                        Content(id: .lockPosition, title: String(localized: "Lock Position"), switchOn: settings.lockPosition >= 0.5),
+                        Content(id: .resetPosition, title: String(localized: "Reset Position"))]
         var installed = PetStoreService.builtinIDs.enumerated().map { index, identifier in
             let override = official.first { $0.identifier == identifier }
             return Content(id: .installedAvatar(identifier), title: override?.name ?? builtinNames[index],
-                           value: override.map { String(localized: "Built-in · v\($0.version)") } ?? String(localized: "Built-in"),
+                           value: override.map { "v\($0.version)" } ?? String(localized: "Built-in"),
                            available: !busy && !loadingLocal, selected: avatarID == identifier)
         }
         installed += records.map { record in
@@ -181,38 +179,36 @@ final class PetHUDSettingsController: TableController {
                     available: !busy && localCurrent, selected: avatarID == record.identifier)
         }
         var remote = [Content(id: .refreshCatalog,
-                              title: loadingCatalog ? String(localized: "Checking 1103945342/LurosPets…") : String(localized: "Check Official Pet Repository"),
+                              title: loadingCatalog ? String(localized: "Checking…") : String(localized: "Check for Updates"),
                               value: catalogStatus, available: !loadingCatalog && !busy, busy: loadingCatalog)]
         if catalog.isEmpty && !loadingCatalog {
-            remote.append(Content(id: .catalogEmpty, title: String(localized: "No Remote Pets Loaded"),
-                                  value: String(localized: "Tap above to fetch pets from 1103945342/LurosPets."), available: false))
+            remote.append(Content(id: .catalogEmpty, title: String(localized: "No Pets Loaded"), available: false))
         }
         remote += catalog.map { entry in
             let localVersion = records.first(where: { $0.identifier == entry.identifier })?.version
                 ?? official.first(where: { $0.identifier == entry.identifier })?.version
-            let isBuiltin = PetStoreService.builtinIDs.contains(entry.identifier)
+            let isInstalled = localVersion != nil || PetStoreService.builtinIDs.contains(entry.identifier)
             let label: String
             if downloadingIDs.contains(entry.identifier) {
                 label = String(localized: "Downloading…")
-            } else if let localVersion {
-                label = localVersion == entry.version ? String(localized: "Installed · v\(entry.version)") : String(localized: "Update available · v\(entry.version)")
-            } else if isBuiltin {
-                // 原件将无本地覆盖的内置角色也视为已安装（version == nil）。
-                label = String(localized: "Update available · v\(entry.version)")
+            } else if isInstalled && localVersion != entry.version {
+                label = String(localized: "Update · v\(entry.version)")
             } else {
-                label = entry.summary.isEmpty ? "v\(entry.version)" : entry.summary
+                label = "v\(entry.version)"
             }
             return Content(id: .remoteAvatar(entry.identifier), title: entry.name, value: label,
                            available: !busy && !loadingCatalog && catalogCurrent && localCurrent && !downloadingIDs.contains(entry.identifier),
                            selected: localVersion == entry.version, busy: downloadingIDs.contains(entry.identifier))
         }
         // 保留跟踪中的滑条与异步读取失败时的不可操作快照，不以旧列表授权操作。
+        let idlePercent = Int((settings.idleOpacity * 100).rounded())
         dataSource.update([
             (.control, controls),
-            (.appearance, [Content(id: .bubble, title: String(localized: "Mini Bubble Timing"), value: PetHUDChoice.bubble.selectedTitle),
-                           Content(id: .size, title: String(localized: "Pet Size"), value: "\(Int(settings.size)) pt", number: settings.size),
-                           Content(id: .fps, title: String(localized: "Animation Frame Rate"), value: "\(Int(settings.fps)) fps", number: settings.fps),
-                           Content(id: .resetPosition, title: String(localized: "Reset Position"))]),
+            (.behavior, behavior),
+            (.appearance, [Content(id: .bubble, title: String(localized: "Bubble"), value: PetHUDChoice.bubble.selectedTitle),
+                           Content(id: .size, title: String(localized: "Size"), value: "\(Int(settings.size)) pt", number: settings.size),
+                           Content(id: .fps, title: String(localized: "Frame Rate"), value: "\(Int(settings.fps)) fps", number: settings.fps),
+                           Content(id: .idleOpacity, title: String(localized: "Idle Opacity"), value: "\(idlePercent)%", number: Double(idlePercent))]),
             (.installedPets, installed),
             (.remoteCatalog, remote)
         ], reconfigure: false)
@@ -221,7 +217,7 @@ final class PetHUDSettingsController: TableController {
     private func cell(for row: Content) -> UITableViewCell {
         if let value = row.switchOn {
             let cell = tableView.dequeueReusableCell(withIdentifier: "pet-switch")
-                ?? UITableViewCell(style: .subtitle, reuseIdentifier: "pet-switch")
+                ?? UITableViewCell(style: .default, reuseIdentifier: "pet-switch")
             var content = cell.defaultContentConfiguration()
             content.text = row.title
             content.secondaryText = row.value
@@ -231,27 +227,38 @@ final class PetHUDSettingsController: TableController {
             let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
             toggle.isOn = value
             toggle.accessibilityLabel = row.title
+            let rowID = row.id
             toggle.removeTarget(nil, action: nil, for: .allEvents)
-            toggle.addTarget(self, action: #selector(changeEnabled(_:)), for: .valueChanged)
+            let actionID = UIAction.Identifier("pet-switch")
+            toggle.removeAction(identifiedBy: actionID, for: .valueChanged)
+            toggle.addAction(UIAction(identifier: actionID) { [weak self] action in
+                guard let control = action.sender as? UISwitch else { return }
+                self?.changeSwitch(rowID, control: control)
+            }, for: .valueChanged)
             cell.accessoryView = toggle
             return cell
         }
         if let number = row.number {
             let cell = tableView.dequeueReusableCell(withIdentifier: "pet-slider") as? PetHUDSliderCell
                 ?? PetHUDSliderCell(style: .default, reuseIdentifier: "pet-slider")
-            let size = row.id == .size
+            let id = row.id
+            let opacity = id == .idleOpacity
+            let size = id == .size
             cell.configure(title: row.title, valueText: row.value ?? "", value: Float(number),
-                           min: size ? 32 : 4, max: size ? 144 : 16, step: size ? 2 : 1) { [weak self] value in
-                self?.saveSlider(value, size: size)
+                           min: opacity ? 30 : size ? 32 : 4,
+                           max: opacity ? 100 : size ? 144 : 16,
+                           step: opacity ? 5 : size ? 2 : 1) { [weak self] value in
+                self?.saveSlider(value, row: id)
             }
             return cell
         }
         let cell = tableView.dequeueReusableCell(withIdentifier: "pet-row")
-            ?? UITableViewCell(style: .subtitle, reuseIdentifier: "pet-row")
+            ?? UITableViewCell(style: .value1, reuseIdentifier: "pet-row")
         var content = UIListContentConfiguration.valueCell()
         content.text = row.title
         content.secondaryText = row.value
         content.secondaryTextProperties.color = .secondaryLabel
+        content.textProperties.color = row.id == .resetPosition || row.id == .refreshCatalog ? .tintColor : .label
         cell.contentConfiguration = content
         cell.accessoryView = nil
         cell.selectionStyle = row.available ? .default : .none
@@ -259,7 +266,7 @@ final class PetHUDSettingsController: TableController {
         cell.accessoryType = .none
         cell.accessibilityTraits = .button
         switch row.id {
-        case .interaction, .lifecycle, .bubble: cell.accessoryType = .disclosureIndicator
+        case .interaction, .lifecycle, .bubble, .tapAction: cell.accessoryType = .disclosureIndicator
         case .installedAvatar, .remoteAvatar:
             cell.accessoryType = row.selected ? .checkmark : .none
             cell.accessibilityTraits = row.selected ? [.button, .selected] : .button
@@ -272,15 +279,34 @@ final class PetHUDSettingsController: TableController {
         }
         return cell
     }
-    @objc private dynamic func saveSlider(_ value: Float, size: Bool) {
+    private func saveSlider(_ value: Float, row: Row) {
         guard value.isFinite else { return }
         var updated = LPLoadSettings()
-        if size { updated.size = Double(value) } else { updated.fps = Double(value) }
-        let mask: LPFieldMask = size ? .size : .rate
+        let mask: LPFieldMask
+        switch row {
+        case .size: updated.size = Double(value); mask = .size
+        case .fps: updated.fps = Double(value); mask = .rate
+        case .idleOpacity: updated.idleOpacity = Double(value) / 100.0; mask = .idleOpacity
+        default: return
+        }
         let saved = LPSaveFields(updated, mask)
         readPreferences()
         updatePreview(size: settings.size, fps: settings.fps)
         didWrite(saved)
+    }
+    private func changeSwitch(_ row: Row, control: UISwitch) {
+        let requested = control.isOn
+        switch row {
+        case .enabled: changeEnabled(control)
+        case .showInApp: didWrite(LPSaveShowInApp(requested))
+        case .edgeDocking, .lockPosition:
+            var updated = LPLoadSettings()
+            let mask: LPFieldMask
+            if row == .edgeDocking { updated.edgeDocking = requested ? 1 : 0; mask = .edgeDocking }
+            else { updated.lockPosition = requested ? 1 : 0; mask = .lockPosition }
+            didWrite(LPSaveFields(updated, mask))
+        default: break
+        }
     }
     @objc private dynamic func changeEnabled(_ control: UISwitch) {
         let requested = control.isOn
@@ -318,12 +344,10 @@ final class PetHUDSettingsController: TableController {
         case .remoteAvatar(let identifier):
             guard !busy, !loadingCatalog, catalogCurrent, localCurrent, !downloadingIDs.contains(identifier),
                   let entry = catalog.first(where: { $0.identifier == identifier }) else { return }
-            downloadingIDs.insert(identifier)
-            updateRows()
-            PetStoreController.presentDownload(entry: entry, from: self) { [weak self] in
-                self?.downloadingIDs.remove(identifier)
-                self?.appearanceChanged()
-            }
+            let localVersion = records.first(where: { $0.identifier == identifier })?.version
+                ?? official.first(where: { $0.identifier == identifier })?.version
+            if localVersion == entry.version { presentUpToDateAlert(entry) }
+            else { installRemotePet(entry) }
         case .refreshCatalog: refreshCatalog()
         case .resetPosition:
             let defaults = LPDefaultSettings()
@@ -333,7 +357,56 @@ final class PetHUDSettingsController: TableController {
         case .lifecycle, .bubble:
             openChoice(row.id == .lifecycle ? .lifecycle : .bubble)
         case .interaction: openChoice(.interaction)
+        case .tapAction: openChoice(.tapAction)
         default: break
+        }
+    }
+    private func presentUpToDateAlert(_ entry: PetStoreCatalogEntry) {
+        guard presentedViewController == nil else { return }
+        let alert = UIAlertController(title: entry.name,
+                                      message: String(localized: "Already installed at the latest version (v\(entry.version))."),
+                                      preferredStyle: .alert)
+        if avatarID != entry.identifier {
+            alert.addAction(UIAlertAction(title: String(localized: "Use This Pet"), style: .default) { [weak self] _ in
+                self?.selectAvatar(entry.identifier)
+            })
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Redownload"), style: .default) { [weak self] _ in
+            self?.installRemotePet(entry)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+    private func installRemotePet(_ entry: PetStoreCatalogEntry) {
+        guard !busy, !loadingCatalog, catalogCurrent, localCurrent, !downloadingIDs.contains(entry.identifier),
+              catalog.contains(where: { $0.native === entry.native }) else { return }
+        let intent = UUID()
+        selectionIntent = intent
+        downloadingIDs.insert(entry.identifier)
+        updateRows()
+        Task { [weak self] in
+            do {
+                let prepared = try await PetStoreService.prepare(entry)
+                try Task.checkCancellation()
+                guard let self else { return }
+                // 刷新过目录的旧回调不能提交到新目录。同一角色只能有一个在途写入。
+                guard catalogCurrent, catalog.contains(where: { $0.native === entry.native }) else {
+                    downloadingIDs.remove(entry.identifier)
+                    updateRows()
+                    return
+                }
+                try await PetStoreService.install(prepared)
+                downloadingIDs.remove(entry.identifier)
+                if selectionIntent == intent { saveAvatar(entry.identifier) }
+                LPClearExternalAvatarCache()
+                LPNotifyPetAppearanceChanged()
+                appearanceChanged()
+            } catch {
+                self?.downloadingIDs.remove(entry.identifier)
+                self?.reloadInstalled()
+                self?.updateRows()
+                self?.presentError(error)
+            }
         }
     }
     private func openChoice(_ choice: PetHUDChoice) {
@@ -348,7 +421,13 @@ final class PetHUDSettingsController: TableController {
         reloadInstalled()
     }
     private func reloadInstalled() {
-        guard !busy, !loadingLocal else { return }
+        // 安装可能在一次列表读取或本地校验期间提交，不能把先读到的快照标成最新。
+        guard !busy, !loadingLocal else {
+            reloadAfterListing = true
+            localCurrent = false
+            return
+        }
+        reloadAfterListing = false
         loadingLocal = true; localCurrent = false
         updateRows()
         localLoad = Task { [weak self] in
@@ -357,6 +436,11 @@ final class PetHUDSettingsController: TableController {
                 let overrides = try await PetStoreService.officialListing()
                 try Task.checkCancellation()
                 guard let self else { return }
+                if reloadAfterListing {
+                    loadingLocal = false
+                    reloadInstalled()
+                    return
+                }
                 records = listing.records
                 official = overrides.records
                 localCurrent = true
@@ -370,6 +454,7 @@ final class PetHUDSettingsController: TableController {
                 if !Task.isCancelled { self?.presentError(error) }
             }
             self?.loadingLocal = false; self?.localLoad = nil
+            if !Task.isCancelled, self?.reloadAfterListing == true { self?.reloadInstalled() }
             self?.readPreferences(); self?.updateRows()
         }
     }
@@ -397,10 +482,12 @@ final class PetHUDSettingsController: TableController {
     private func selectAvatar(_ identifier: String) {
         guard !busy, !loadingLocal else { return }
         if PetStoreService.builtinIDs.contains(identifier) {
+            selectionIntent = UUID()
             saveAvatar(identifier)
             return
         }
         guard localCurrent, let record = records.first(where: { $0.identifier == identifier }) else { return }
+        selectionIntent = UUID()
         busy = true; updateRows()
         operation = Task { [weak self] in
             do {
@@ -408,7 +495,10 @@ final class PetHUDSettingsController: TableController {
                 try Task.checkCancellation()
                 self?.saveAvatar(record.identifier)
             } catch { self?.presentError(error) }
-            self?.busy = false; self?.operation = nil; self?.updateRows()
+            guard let self else { return }
+            busy = false; operation = nil
+            if reloadAfterListing { reloadInstalled() }
+            updateRows()
         }
     }
     private func saveAvatar(_ identifier: String) {
@@ -421,32 +511,26 @@ final class PetHUDSettingsController: TableController {
     }
     override func tableView(_: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         guard !busy, !loadingLocal, localCurrent, let row = dataSource.value(at: indexPath),
-              case let .installedAvatar(identifier) = row.id else { return nil }
+              case let .installedAvatar(identifier) = row.id,
+              !downloadingIDs.contains(identifier) else { return nil }
         let action: UIContextualAction
         if let record = official.first(where: { $0.identifier == identifier }) {
             action = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, done in
                 done(false)
-                self?.confirmRestore(record)
+                self?.restoreRecord(record)
             }
         } else if let record = records.first(where: { $0.identifier == identifier }) {
             action = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, done in
                 done(false)
-                self?.confirmRemoval(record)
+                self?.removeRecord(record)
             }
         } else { return nil }
         let configuration = UISwipeActionsConfiguration(actions: [action])
         configuration.performsFirstActionWithFullSwipe = false
         return configuration
     }
-    private func confirmRemoval(_ record: InstalledPetPack) {
-        guard !busy, localCurrent, presentedViewController == nil else { return }
-        let alert = UIAlertController(title: record.name, message: "v\(record.version)", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in self?.removeRecord(record) })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-    }
     private func removeRecord(_ record: InstalledPetPack) {
-        guard !busy, localCurrent else { return }
+        guard !busy, localCurrent, !downloadingIDs.contains(record.identifier) else { return }
         busy = true; localCurrent = false; updateRows()
         operation = Task { [weak self] in
             do { try await PetPackService.remove(record) }
@@ -454,15 +538,8 @@ final class PetHUDSettingsController: TableController {
             self?.finishMutation()
         }
     }
-    private func confirmRestore(_ record: PetStoreInstalled) {
-        guard !busy, localCurrent, presentedViewController == nil else { return }
-        let alert = UIAlertController(title: record.name, message: "v\(record.version)", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in self?.restoreRecord(record) })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-    }
     private func restoreRecord(_ record: PetStoreInstalled) {
-        guard !busy, localCurrent else { return }
+        guard !busy, localCurrent, !downloadingIDs.contains(record.identifier) else { return }
         busy = true; localCurrent = false; updateRows()
         operation = Task { [weak self] in
             do { try await PetStoreService.restore(record) }
@@ -488,12 +565,13 @@ final class PetHUDSettingsController: TableController {
 }
 
 private enum PetHUDChoice {
-    case lifecycle, bubble, interaction
+    case lifecycle, bubble, interaction, tapAction
     var title: String {
         switch self {
         case .lifecycle: return String(localized: "Background Lifecycle")
         case .bubble: return String(localized: "Mini Bubble Timing")
         case .interaction: return String(localized: "Interaction Mode")
+        case .tapAction: return String(localized: "Tap Action")
         }
     }
     var titles: [String] {
@@ -507,6 +585,9 @@ private enum PetHUDChoice {
         case .interaction:
             return [String(localized: "Interactive (tap, drag & long-press menu)"),
                     String(localized: "Pass-Through (touches go to app below)")]
+        case .tapAction:
+            return [String(localized: "Toggle Bubble"), String(localized: "Quick Menu"),
+                    String(localized: "Open Luros"), String(localized: "Dock / Undock")]
         }
     }
     var options: [String] {
@@ -522,7 +603,7 @@ private enum PetHUDChoice {
                          String(localized: "Shows or hides only when you tap the pet."),
                          String(localized: "Tap to show and automatically fold away after a few seconds."),
                          String(localized: "Remains visible while sessions are running and hides when idle.")]
-        case .interaction: return titles
+        case .interaction, .tapAction: return titles
         }
         return zip(titles, subtitles).map { pair in "\(pair.0) — \(pair.1)" }
     }
@@ -531,6 +612,7 @@ private enum PetHUDChoice {
         case .lifecycle: return LPLoadLifecycle()
         case .bubble: return Int(LPLoadSettings().bubbleMode)
         case .interaction: return LPLoadInteractive() ? 0 : 1
+        case .tapAction: return Int(LPLoadSettings().tapAction)
         }
     }
     var selectedTitle: String { titles.indices.contains(selected) ? titles[selected] : titles[0] }
@@ -543,6 +625,10 @@ private enum PetHUDChoice {
             value.bubbleMode = Double(index)
             return LPSaveFields(value, .bubbleMode)
         case .interaction: return LPSaveInteractive(index == 0)
+        case .tapAction:
+            var value = LPLoadSettings()
+            value.tapAction = Double(index)
+            return LPSaveFields(value, .tapAction)
         }
     }
 }

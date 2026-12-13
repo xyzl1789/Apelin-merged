@@ -4,15 +4,21 @@
 #include "../ProcessIdentity/ProcessIdentity.h"
 
 // 只提供传输和单例资源，不授予角色权限。调用方须先验证完整内核角色与可信可执行文件。
-// 反向通道只领取后台签发的一次性动作ID及点击序号；不传命令、PID、参数或审批决定。
+// 反向通道只领取后台签发的一次性动作 ID／点击序号，或该票据的固定审批决定与四位选项掩码。
+// 不传命令、PID、自由文本、会话 ID、设备所有者证据或任意权限字段。
 enum { AP_PET_QUERY = 1, AP_PET_STOP = 2, AP_PET_MIRROR = 3, AP_PET_HEARTBEAT = 4,
-       AP_PET_ACTION_PULL = 5, AP_PET_ACTION_ACK = 6,
+       AP_PET_ACTION_PULL = 5, AP_PET_ACTION_ACK = 6, AP_PET_APPROVAL_PULL = 7,
        AP_PET_DEADLINE_MS = 800, AP_PET_MIRROR_MAX_BYTES = 65536,
-       AP_PET_ACTION_CLICK_BYTES = 24, AP_PET_ACTION_ACK_BYTES = 32 };
+       AP_PET_ACTION_CLICK_BYTES = 24, AP_PET_ACTION_ACK_BYTES = 32,
+       AP_PET_APPROVAL_RESPONSE_BYTES = 32 };
 enum { AP_PET_ACTION_REQUESTED = 1, AP_PET_ACTION_CONFIRMED = 2,
        AP_PET_ACTION_UNCONFIRMED = 3, AP_PET_ACTION_REJECTED = 4 };
 // 此本地结构从不直接上网；线上逐字节编码UUID与网络字节序序号。
 typedef struct { uint8_t identifier[16]; uint64_t sequence; } APPetHUDClick;
+enum { AP_PET_APPROVAL_DENY = 1, AP_PET_APPROVAL_ONCE = 2,
+       AP_PET_APPROVAL_SESSION = 3, AP_PET_APPROVAL_ANSWER = 4 };
+// 后台只将决定解释为已持有票据的请求；不把本结构直接序列化。
+typedef struct { APPetHUDClick click; uint32_t decision; uint32_t optionMask; } APPetHUDApprovalResponse;
 typedef struct {
     int directoryFD, lockFD, socketFD;
     uint64_t directoryDevice, directoryInode;
@@ -58,6 +64,11 @@ bool APPetActionAckRequest(int fd, const APProcessSnapshot *peer, const APPetHUD
 // 仅认证后台源可领取；NULL表示本次没有点击。只有成功应答后调用方才消费队列。
 bool APPetDaemonActionReply(int fd, const APDaemonPeerSnapshot *peer, const APPetHUDClick *click);
 bool APPetActionDecodeAck(const void *body, size_t length, APPetHUDClick *click, uint32_t *outcome);
+// 独立固定格式；只验证线格式，不授予批准权限。编码／解码失败时清空输出。
+bool APPetApprovalEncodeResponse(const APPetHUDApprovalResponse *response, void *body, size_t length);
+bool APPetApprovalDecodeResponse(const void *body, size_t length, APPetHUDApprovalResponse *response);
+bool APPetApprovalPullRequest(int fd, const APProcessSnapshot *peer, APPetHUDApprovalResponse *response, bool *hasResponse);
+bool APPetDaemonApprovalReply(int fd, const APDaemonPeerSnapshot *peer, const APPetHUDApprovalResponse *response);
 #ifdef __cplusplus
 }
 #endif

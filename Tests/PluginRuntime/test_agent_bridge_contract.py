@@ -97,8 +97,8 @@ class AgentPluginBridgeBoundary(unittest.TestCase):
 
     def test_real_instance_ticket_and_expiry_are_checked_at_io(self):
         bridge = self.bridge
-        for text in ("hostOffers[claim.invocation.binding]?.entry == hostOffer.entry",
-                     "hostOffers[claim.action.binding]?.entry == hostOffer.entry",
+        for text in ("hostOffers[claim.invocation.binding]?.matchesRegistration(hostOffer) == true",
+                     "hostOffers[claim.action.binding]?.matchesRegistration(hostOffer) == true",
                      "ProcessInfo.processInfo.systemUptime < claim.expiresUptime",
                      "dispatchAgentHost(request)"):
             self.assertIn(text, bridge)

@@ -49,6 +49,8 @@ mapfile -t sources < <(
     echo Apelind/Session/Files/FileScopes.swift
     echo Apelind/Session/Files/ProtectedEditPolicy.swift
     echo Shared/Protocol/PetHUDMirrorDocument.swift
+    echo Shared/Protocol/AppProcessRole.swift
+    echo Shared/Protocol/PetHUDApproval.swift
     echo Shared/Protocol/PetHUDTaskProjection.swift
     echo Apelind/Session/TaskRegistry.swift
     echo Apelind/Session/Terminal/TerminalSession.swift

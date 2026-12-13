@@ -4,9 +4,9 @@ import subprocess
 import sys
 
 if len(sys.argv) != 2:
-    raise SystemExit("须指定本次项目内已签名的页脚探针")
+    raise SystemExit("须指定本次项目内已签名的回归探针")
 try:
     result = subprocess.run([sys.argv[1]], timeout=45, check=False)
 except subprocess.TimeoutExpired:
-    raise SystemExit("页脚探针超过45秒，已终止本次测试子进程；不代表回归通过")
+    raise SystemExit("回归探针超过45秒，已终止本次测试子进程；不代表回归通过")
 raise SystemExit(result.returncode)

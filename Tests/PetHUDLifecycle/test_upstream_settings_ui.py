@@ -13,7 +13,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PIN = "93341227eb0d54e5e2cbc53bfe93135f73f8d5f5"
+PIN = "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958"
 
 
 def upstream(path):
@@ -58,29 +58,29 @@ class OriginalPetSettingsUI(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn("zh-Hans", CATALOG[key]["localizations"])
 
-    def test_03_four_sections_and_control_order(self):
-        self.assertIn("case control, appearance, installedPets, remoteCatalog", PAGE)
-        block = PAGE.split("let controls =")[1].split("var installed =")[0]
-        self.assertEqual(re.findall(r"Content\(id: \.(\w+)", block), ["enabled", "interaction", "lifecycle"])
+    def test_03_five_sections_and_original_row_order(self):
+        self.assertIn("case control, behavior, appearance, installedPets, remoteCatalog", PAGE)
+        block = PAGE.split("let controls =")[1].split("let behavior =")[0]
+        self.assertEqual(re.findall(r"Content\(id: \.(\w+)", block), ["enabled", "showInApp", "interaction", "lifecycle"])
+        block = PAGE.split("let behavior =")[1].split("var installed =")[0]
+        self.assertEqual(re.findall(r"Content\(id: \.(\w+)", block), ["tapAction", "edgeDocking", "lockPosition", "resetPosition"])
         block = PAGE.split("dataSource.update([", 1)[1].split("], reconfigure:", 1)[0]
-        self.assertEqual(re.findall(r"\(\.(control|appearance|installedPets|remoteCatalog),", block),
-                         ["control", "appearance", "installedPets", "remoteCatalog"])
-        self.assertEqual(re.findall(r"Content\(id: \.(\w+)", block), ["bubble", "size", "fps", "resetPosition"])
+        self.assertEqual(re.findall(r"\(\.(control|behavior|appearance|installedPets|remoteCatalog),", block),
+                         ["control", "behavior", "appearance", "installedPets", "remoteCatalog"])
+        self.assertEqual(re.findall(r"Content\(id: \.(\w+)", block), ["bubble", "size", "fps", "idleOpacity"])
 
     def test_04_original_footers_and_no_extra_menus(self):
-        self.assertIn("case .appearance:\n                return nil", PAGE)
+        self.assertIn("dataSource.footerTitle = { _ in nil }", ORIGINAL)
+        self.assertIn("dataSource.footerTitle = { _ in nil }", PAGE)
         for marker in ("rightBarButtonItem", "updateMenu", "editPosition", "PetPackController(",
-                       "PetBuiltinController(", "case .manual", "case .edge", "localStatus"):
+                       "PetBuiltinController(", "case .manual", "localStatus", "confirmRemoval", "confirmRestore"):
             self.assertNotIn(marker, PAGE)
-        for key in localized_keys(ORIGINAL):
-            if key.startswith(("Tap the pet", "Swipe left", "Hot-updates")):
-                self.assertIn('String(localized: "' + key + '")', PAGE)
 
     def test_05_original_value_cell_and_switch(self):
         self.assertIn("UIListContentConfiguration.valueCell()", ORIGINAL)
         self.assertIn("UIListContentConfiguration.valueCell()", PAGE)
         self.assertNotIn("UIListContentConfiguration.subtitleCell()", PAGE)
-        self.assertIn('UITableViewCell(style: .subtitle, reuseIdentifier: "pet-switch")', PAGE)
+        self.assertIn('UITableViewCell(style: .default, reuseIdentifier: "pet-switch")', PAGE)
         self.assertIn("toggle.accessibilityLabel = row.title", PAGE)
         self.assertIn("[.button, .selected]", PAGE)
 
@@ -104,14 +104,18 @@ class OriginalPetSettingsUI(unittest.TestCase):
         constraints = lambda s: [compact(x) for x in re.findall(r"stack\.\w+Anchor\.constraint\([^\n]+", s)]
         self.assertEqual(constraints(SLIDER), constraints(original))
         for line in ("topRow.axis = .horizontal", "topRow.spacing = 8", "stack.axis = .vertical",
-                     "stack.spacing = 6", "slider.isContinuous = true", "valueLabel.textAlignment = .right"):
+                     "stack.spacing = 6", "valueLabel.textAlignment = .right"):
             self.assertIn(line, original)
             self.assertIn(line, SLIDER)
+        self.assertIn("nativeSlider.isContinuous = true", original)
+        self.assertIn("slider.isContinuous = true", SLIDER)
         self.assertNotIn("firstBaseline", SLIDER)
         self.assertNotIn("touchUpInside", SLIDER)
         self.assertIn('"\\(Int(settings.size)) pt"', PAGE)
         self.assertIn('"\\(Int(settings.fps)) fps"', PAGE)
-        self.assertIn("min: size ? 32 : 4, max: size ? 144 : 16, step: size ? 2 : 1", PAGE)
+        for marker in ("min: opacity ? 30 : size ? 32 : 4", "max: opacity ? 100 : size ? 144 : 16",
+                       "step: opacity ? 5 : size ? 2 : 1", '"\\(idlePercent)%"'):
+            self.assertIn(marker, PAGE)
         self.assertIn("onChange?(stepped)", SLIDER)
 
     def test_09_copies_original_choice_cell_with_safe_reload(self):
@@ -131,20 +135,26 @@ class OriginalPetSettingsUI(unittest.TestCase):
         for value in ('refreshCatalog(silent: true)', 'catalogStatus = silent ? nil : error.localizedDescription',
                       'String(localized: "\\(entries.count) pets available")',
                       'String(localized: "Desktop Pet Error")', 'String(localized: "Close")',
-                      'String(localized: "Built-in · v\\($0.version)")', '"v\\(record.version)"'):
+                      'String(localized: "Update · v\\(entry.version)")', '"v\\(record.version)"',
+                      'String(localized: "Already installed at the latest version (v\\(entry.version)).")',
+                      'String(localized: "Use This Pet")', 'String(localized: "Redownload")'):
             self.assertIn(value, PAGE)
         self.assertNotIn("entry.author", PAGE)
         self.assertNotIn("旧目录仅供查看", PAGE)
-        self.assertIn("else if isBuiltin", PAGE)
+        self.assertIn("else if isInstalled && localVersion != entry.version", PAGE)
 
-    def test_11_supervisor_and_fixed_bytes_approval_are_retained(self):
+    def test_11_supervisor_and_frozen_transactions_are_retained(self):
         for value in ("PetHUDSupervisor.shared.preferencesChanged", "PetHUDSupervisor.shared.setManualActivation(requested)",
-                      "self?.enabledIntent == intent", "PetStoreController.presentDownload(entry: entry, from: self)",
+                      "self?.enabledIntent == intent", "PetStoreService.prepare(entry)", "PetStoreService.install(prepared)",
                       "PetPackService.validate(record)", "PetPackService.remove(record)", "PetStoreService.restore(record)",
                       "guard !busy, !loadingLocal, localCurrent", "LPSaveFields(updated, mask)"):
             self.assertIn(value, PAGE)
-        for value in ("LPSendStop", "posix_spawn", "installOrUpdate", "PetStoreService.install("):
+        for value in ("LPSendStop", "posix_spawn", "installOrUpdate", "ownerVerified", "LPSaveEnabled(true)"):
             self.assertNotIn(value, PAGE)
+        service = read("Apelin/Service/PetStoreService.swift")
+        for value in ("review.token.consume()", "replacing: review.replacing?.native", "try review.store.validate(installed)"):
+            self.assertIn(value, service)
+        # 原版的新目录入口直接安装；旧独立导入页继续使用既有审核流程，不扩大旧授权。
         flow = read("Apelin/Interface/Settings/PetStoreController.swift")
         for value in ("PetStoreService.prepare(entry)", "confirm(review, name: entry.name)", "review.digest", "PetStoreService.install(review)"):
             self.assertIn(value, flow)

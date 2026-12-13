@@ -13,14 +13,16 @@ actor PetHUDSupervisor {
     private var hostEpoch: String?
     private var intentSequence: UInt64 = 0
     private var manualActivation = false
+    private var applicationInForeground = true
     private var summary = "正在连接桌宠后台"
 
     private struct Configuration: Equatable {
         let enabled: Bool
         let interactive: Bool
         let lifecycle: Int
+        let showInApp: Bool
         static func load() -> Configuration {
-            Configuration(enabled: LPLoadEnabled(), interactive: LPLoadInteractive(), lifecycle: LPLoadLifecycle())
+            Configuration(enabled: LPLoadEnabled(), interactive: LPLoadInteractive(), lifecycle: LPLoadLifecycle(), showInApp: LPLoadShowInApp())
         }
     }
 
@@ -46,6 +48,12 @@ actor PetHUDSupervisor {
         let value = Configuration.load()
         guard let epoch = hostEpoch else { await refresh(); return }
         await submit(value, manual: resetManualActivation ? false : nil, epoch: epoch)
+    }
+
+    func handleAppForegroundChanged(_ inForeground: Bool) async {
+        applicationInForeground = inForeground
+        lastConfiguration = nil
+        await preferencesChanged(resetManualActivation: false)
     }
 
     func refresh() async {
@@ -77,7 +85,8 @@ actor PetHUDSupervisor {
         do {
             let state = try await ApelinService.app.petHUDConfigure(.init(enabled: value.enabled,
                 interactive: value.interactive, lifecycle: value.lifecycle, applicationPID: getpid(),
-                manualActivation: manual, intentSequence: submitted, expectedEpoch: epoch))
+                manualActivation: manual, intentSequence: submitted, expectedEpoch: epoch,
+                showInApp: value.showInApp, applicationInForeground: applicationInForeground))
             // 旧成功与旧失败都不能覆盖后来的选择，响应也不能跨宿主轮次。
             guard submitted == intentSequence, state.epoch == epoch else { return }
             lastConfiguration = value

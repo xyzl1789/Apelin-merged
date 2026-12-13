@@ -7337,3 +7337,45 @@ RuntimeBrand、模型偏好与新增偏好回归等可解析；ToolRunner 与 HE
 Swift 测试或真机效果证明。取消／超时、库重签兼容与篡改拒绝、偏好备份和运行器设备
 行为仍需完整构建和实测。实时活动、桌面小组件及其快照／发布器未纳入本轮；并行
 桌宠审批由另一会话负责，本轮没有安装、提交或推送。
+
+## Luros 1.1.2 桌宠和 JS 插件第 1—10 项（2026-12-13，源码接入与隔离回归）
+
+参考 e62b0ca0fa0f0218a76eb42eef7b42d19dfba958，融合版版本保持 1.0.0 / 45。
+插件导入基线仍为 93341227eb0d54e5e2cbc53bfe93135f73f8d5f5。14 份选定增量单列在
+Scripts/plugin-112-selected-patches.json，来源摘要见 Documents/Research/Plugin-Pinned-Source-Map.json。
+修改固定来源文件先逐段审核，再运行 python3 -I -B Scripts/record-plugin-112-selected-patches.py
+及 python3 -I -B Scripts/import-pinned-plugin-source.py --check。本轮 20 份重放一致。
+回归需要本地可读这两个 Git 对象，重放通过仅证明所记录的版本可复现。
+
+桌宠设置按五组顺序，保留滑动期间不刷新及变更行 reload。预览读取窗口状态，手动模式
+只接受当前明确的启停动作。根页点选商店条目后冻结下载与替换目标，提交验证通过才选用。
+新选择使先前下载的自动选用失效，目录换代后旧回调不能开始提交，同一角色下载中不可删除。
+独立导入页保留审核流程。没有改动实时活动、桌面小组件及其快照发布链。
+
+桌宠直接审批和问题回答经认证镜像、一次性票据、当前任务和原会话审批账本及 worker。
+root 授权与其他答案回原会话。插件主动气泡经认证目录绑定运行实例，文本上限 160 个
+UTF-16 单元，持续 0.5 至 15 秒，失联租期独立为 3 秒。事件先消费再发送，心跳不重置
+首次截止时间。桥接实例的已见 ID 上限为 4096，耗尽后拒收新事件，防止旧事件重放。
+
+插件原生授权修订为 2，旧布尔值不自动扩大。弹窗确认前重查连接、开关与清单，设置写入
+失败需回读并提示。停用和撤销在释放状态锁后回收原生对象。GrantPersistenceCheck 使用
+独立目录、无通知写入与注入错误，已接入 Scripts/test-chat-transcript.sh，尚未执行。
+
+设备上运行 bash Scripts/test-脚本名.sh --device，测试程序在项目临时目录签名后运行。
+arm64 和 arm64e 各 8983 项断言通过，分项为 pet-approval-wire 1291、pet-state-mirror 168、
+pet-task-semantics 121、pet-settings 222、pet-settings-geometry 4365、pet-render-assets 328、
+pet-pack-core 812、pet-pack-store 342、pet-official-pack 1167、pet-store 138、
+plugin-native-invocation 29。全部为隔离回归，未启动正式 HUD、应用或真实插件。
+
+python3 -I -B -m unittest discover -s Tests/目录名 分别检查 PetHUDLifecycle 114 项
+（默认跳过 1 项，另用 Tests/PetHUDLifecycle/test_upstream_settings_ui.py --check-catalog
+运行全部 14 项通过）、PetStore 27 项、PluginRuntime 84 项、LurosParity 5 项。
+持久化读取、Objective-C Data、删除保护、聊天配对、应用退出、可访问性、翻译与格式、
+变更脚本语法、make -n harness 及 git diff --check 通过。旧 Swift 前端可解析部分源码，
+PluginsController 的 switch 表达式与 HEAD 同有三条诊断，另有既存调用参数尾逗号限制。
+
+make check 通过 51 项清单后因缺少 xcodebuild 停止。需在可用 Xcode 的主机运行 make check、
+make harness 和完整应用构建，验证 Swift 类型、链接及授权写入、审批、气泡中继等行为。
+新包真机仍需验收生命周期、点按拖动吸边与隐私、设置和商店、真实会话审批与问答、
+插件气泡及动作、原生授权与回收、全屏键盘安全区、工具栏和延迟菜单。不能据此认定
+第 1—10 项完整 1:1 通过。本轮未安装、提交或推送。

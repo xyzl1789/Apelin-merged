@@ -185,6 +185,8 @@ python3 -I -B "$root/Tests/PetHUDLifecycle/test_status_presentation.py"
 python3 -I -B "$root/Tests/PetHUDLifecycle/test_upstream_settings_ui.py"
 python3 -I -B "$root/Tests/LurosParity/test_settings_catalog.py"
 python3 -I -B "$root/Tests/PetStore/test_settings_contract.py"
+python3 -I -B "$root/Tests/PetStore/test_cell_update_contract.py"
+python3 -I -B "$root/Tests/PetStore/test_upstream_root_ui.py"
 xcrun --sdk macosx swiftc -swift-version 5 \
     "$root/Shared/Protocol/AppProcessRole.swift" \
     "$root/Shared/Protocol/PetHUDLifecycle.swift" \
@@ -196,13 +198,24 @@ xcrun --sdk macosx swiftc -swift-version 5 \
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
     -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
     "$root/Shared/Protocol/PetHUDMirrorDocument.swift" \
+    "$root/Shared/Protocol/AppProcessRole.swift" \
+    "$root/Shared/Protocol/PetHUDApproval.swift" \
     "$root/Shared/Protocol/PetHUDTaskProjection.swift" \
     "$root/Tests/PetHUDLifecycle/TaskProjectionCheck.swift" -o "$work/pet-hud-task-projection"
 "$work/pet-hud-task-projection"
+# 审批模型只处理合成事件及内存票据；不会连接生产会话或授予 root 权限。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
+    "$root/Shared/Protocol/AppProcessRole.swift" \
+    "$root/Shared/Protocol/PetHUDMirrorDocument.swift" \
+    "$root/Shared/Protocol/PetHUDApproval.swift" \
+    "$root/Tests/PetHUDLifecycle/ApprovalCheck.swift" -o "$work/pet-hud-approval"
+"$work/pet-hud-approval"
 bash "$root/Scripts/test-pet-task-projection.sh" "$modules"
 # 原生探针只控制项目临时测试子进程；Swift 桥直接链接相同的生产 C 对象。
 bash "$root/Scripts/test-pet-process-identity.sh"
 bash "$root/Scripts/test-pet-control.sh"
+bash "$root/Scripts/test-pet-approval-wire.sh"
 # 无窗口的 iOS ObjC 编译链接；设备上的纯绘制/读取回归显式传 --device。
 bash "$root/Scripts/test-pet-render-assets.sh"
 bash "$root/Scripts/test-pet-state-mirror.sh"
@@ -210,6 +223,7 @@ bash "$root/Scripts/test-pet-control-server.sh"
 # root/mobile 交叉测试先只编译；设备上显式批准 root 后才能运行夹具。
 bash "$root/Scripts/test-pet-daemon-control.sh"
 bash "$root/Scripts/test-pet-settings.sh"
+bash "$root/Scripts/test-pet-settings-geometry.sh"
 bash "$root/Scripts/test-pet-pack-core.sh"
 bash "$root/Scripts/test-pet-pack-store.sh"
 bash "$root/Scripts/test-pet-store.sh"
@@ -217,10 +231,12 @@ bash "$root/Scripts/test-pet-official-pack.sh"
 bash "$root/Scripts/test-pet-task-semantics.sh"
 # 旧插件系统已移除；只运行新版宿主实例合同。
 python3 -I -B "$root/Tests/PluginRuntime/test_ui_coexistence_contract.py"
+python3 -I -B "$root/Tests/PluginRuntime/test_selected_112_contract.py"
 python3 -I -B "$root/Tests/PluginRuntime/test_agent_host_contract.py"
 # 反向执行器：源码合同不冒充运行；下面两项直接编译生产连接与桥接对象。
 python3 -I -B "$root/Tests/PluginRuntime/test_executor_connection_contract.py"
 bash "$root/Scripts/test-plugin-executor-connection.sh"
+bash "$root/Scripts/test-plugin-native-invocation.sh"
 bash "$root/Scripts/test-plugin-reverse-bridge.sh" "$modules"
 # 直接编译生产JS目录映射器与新版Agent宿主桥。
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
@@ -228,6 +244,18 @@ xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple
     "$root/Apelin/Service/PluginAgentHostOffer.swift" \
     "$root/Tests/PluginRuntime/AgentHostOfferCheck.swift" -o "$work/plugin-agent-host-offer"
 "$work/plugin-agent-host-offer"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
+    "$root/Tests/PluginRuntime/SelectedModelsCheck.swift" -o "$work/plugin-selected-models"
+"$work/plugin-selected-models"
+# 独立临时目录，注入提交错误，不连接宿主或发送通知。超时视为锁没有释放。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" -lz \
+    "$root/Apelin/Plugins/Runtime/PluginZipArchive.swift" \
+    "$root/Apelin/Plugins/Runtime/PluginStore.swift" \
+    "$root/Tests/PluginRuntime/GrantPersistenceCheck.swift" -o "$work/plugin-grant-persistence"
+codesign --force --sign - "$work/plugin-grant-persistence"
+python3 -I -B "$root/Tests/PluginRuntime/run_probe.py" "$work/plugin-grant-persistence"
 bash "$root/Scripts/test-plugin-table-footer.sh"
 xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=13.0 -std=c11 -O2 -Wall -Wextra -Werror \
     -c "$root/Shared/ProcessIdentity/ProcessIdentity.c" -o "$work/pet-process-identity.o"

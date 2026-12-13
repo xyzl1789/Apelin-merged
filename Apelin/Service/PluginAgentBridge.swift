@@ -21,10 +21,12 @@ actor PluginAgentBridge {
     private var jobBindings: [UUID: AgentPluginBinding] = [:]
     private var petJobBindings: [UUID: AgentPluginBinding] = [:]
     private var seenClaims: Set<UUID> = []
+    private var seenHostBubbleIDs: Set<UUID> = []
     private struct RunningSnapshot {
         var instances: [AgentPluginInstance]
         var offers: [AgentPluginBinding: PluginAgentHostOffer]
         var actions: [AgentPluginPetAction]
+        var bubbles: [AgentPluginPetBubble]
     }
     private init() {}
 
@@ -40,7 +42,8 @@ actor PluginAgentBridge {
         let ordered = offers.values.sorted { $0.instance.binding.pluginID < $1.instance.binding.pluginID }
         let instances = ordered.map(\.instance)
         let actions = ordered.flatMap(\.petActions).prefix(4)
-        return RunningSnapshot(instances: instances, offers: offers, actions: Array(actions))
+        return RunningSnapshot(instances: instances, offers: offers, actions: Array(actions),
+            bubbles: ordered.compactMap { $0.entry.petBubble })
     }
 
     func start() {
@@ -107,6 +110,32 @@ actor PluginAgentBridge {
         return result
     }
 
+    /// 领取时先消费事件 ID；后续同步失败或撤销均不能把同一个宿主事件重新当新事件。
+    private func adoptHostBubble(_ snapshot: RunningSnapshot, now: TimeInterval) {
+        if let current = petBubble, seenHostBubbleIDs.contains(current.id),
+           !snapshot.bubbles.contains(current) {
+            petBubble = nil; publishedBubbleID = nil
+            if petRevision < UInt64.max { petRevision += 1 }
+        }
+        let fresh = snapshot.bubbles.filter {
+            !seenHostBubbleIDs.contains($0.id) && $0.expiresUptime > now && $0.expiresUptime <= now + $0.duration
+        }
+        guard !fresh.isEmpty, fresh.count <= 4096 - seenHostBubbleIDs.count,
+              petRevision < UInt64.max else { return }
+        for event in fresh { seenHostBubbleIDs.insert(event.id) }
+        // 只有最新一次发起的气泡占用展示位，其余已见事件也不在后来重新冒出。
+        let newest = fresh.max {
+            let lhs = $0.expiresUptime - $0.duration, rhs = $1.expiresUptime - $1.duration
+            return lhs == rhs ? $0.id.uuidString < $1.id.uuidString : lhs < rhs
+        }
+        guard let newest else { return }
+        if let current = petBubble, current.expiresUptime > now,
+           current.expiresUptime - current.duration > newest.expiresUptime - newest.duration { return }
+        petRevision += 1
+        pendingPetBinding = nil
+        petBubble = newest; publishedBubbleID = nil
+    }
+
     private func sendSnapshot() async -> Bool {
         let snapshot = await runningSnapshot()
         let instances = snapshot.instances
@@ -114,6 +143,7 @@ actor PluginAgentBridge {
         for (id, binding) in jobBindings where !instances.contains(where: { $0.binding == binding }) { jobs[id]?.cancel() }
         for (id, binding) in petJobBindings where !instances.contains(where: { $0.binding == binding }) { petJobs[id]?.cancel() }
         let now = ProcessInfo.processInfo.systemUptime
+        adoptHostBubble(snapshot, now: now)
         if let event = petBubble, now >= event.expiresUptime || !instances.contains(where: { $0.binding == event.binding }) {
             petBubble = nil; publishedBubbleID = nil
             if petRevision < UInt64.max { petRevision += 1 }
@@ -189,12 +219,12 @@ actor PluginAgentBridge {
             let text: String?
             guard let hostOffer,
                   claim.action.binding.source == .jsHost,
-                  hostOffers[claim.action.binding]?.entry == hostOffer.entry,
+                  hostOffers[claim.action.binding]?.matchesRegistration(hostOffer) == true,
                   hostOffer.petActions.contains(claim.action) else { throw AgentPluginWire.invalid }
             let request = PluginAgentHostDispatchRequest(invocationID: claim.claimID, binding: hostOffer.entry.binding,
                 kind: .petAction, member: claim.action.identifier, arguments: .object([:]), expiresUptime: claim.expiresUptime)
             let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
-            guard hostOffers[claim.action.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+            guard hostOffers[claim.action.binding]?.matchesRegistration(hostOffer) == true else { throw AgentPluginWire.invalid }
             text = outcome.petText
             try Task.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }
@@ -215,11 +245,11 @@ actor PluginAgentBridge {
             let result: String
             guard let hostOffer,
                   claim.invocation.binding.source == .jsHost,
-                  hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+                  hostOffers[claim.invocation.binding]?.matchesRegistration(hostOffer) == true else { throw AgentPluginWire.invalid }
             let request = try hostOffer.dispatchRequest(claim.invocation, expiresUptime: claim.expiresUptime)
             let outcome = try await PluginHostClient.shared.dispatchAgentHost(request)
             try Task.checkCancellation()
-            guard hostOffers[claim.invocation.binding]?.entry == hostOffer.entry else { throw AgentPluginWire.invalid }
+            guard hostOffers[claim.invocation.binding]?.matchesRegistration(hostOffer) == true else { throw AgentPluginWire.invalid }
             result = try hostOffer.result(outcome, invocation: claim.invocation)
             try Task.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < claim.expiresUptime else { throw AgentPluginWire.invalid }

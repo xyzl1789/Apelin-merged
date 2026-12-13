@@ -64,8 +64,8 @@ static void CheckMenu(LPHUDPendingApproval *pending) {
     menu.onReviewApproval = ^(NSString *sid, NSString *aid) {
         Require([sid isEqualToString:A] && [aid isEqualToString:@"原审批"], "回交保持原ID配对"); reviewed++;
     };
-    menu.onSubmitApproval = ^(NSString *sid, NSString *aid, BOOL allow, BOOL scope, NSArray *options) {
-        (void)sid; (void)aid; (void)allow; (void)scope; (void)options; submitted++;
+    menu.onSubmitApproval = ^(NSString *actionID, uint32_t decision, uint32_t optionMask) {
+        (void)actionID; (void)decision; (void)optionMask; submitted++;
     };
     [menu showWithSessions:@[] pendingApproval:pending pluginActions:@[] pinnedSessionID:nil tucked:NO
         anchorFrame:CGRectMake(100,300,60,60) canvasSize:CGSizeMake(390,844) scale:3 angle:0 fixed:CGSizeMake(390,844)];
@@ -225,7 +225,7 @@ int main(int argc, char **argv) {
         state = [mirror snapshotWithPinned:nil focus:nil];
         Require([state.pluginBubbleText isEqualToString:@"插件合成提示"] && [state.pluginBubbleID containsString:bubble[@"instanceID"]] &&
             [state.pluginBubbleID containsString:bubble[@"reviewDigest"]], "气泡去重绑定真实实例摘要而非仅插件名");
-        for (NSDictionary *change in @[@{@"duration":@YES}, @{@"duration":@9}, @{@"duration":@0.1},
+        for (NSDictionary *change in @[@{@"duration":@YES}, @{@"duration":@16}, @{@"duration":@0.1},
             @{@"expiresAt":@(Now()+20)}, @{@"text":[@"长" stringByPaddingToLength:161 withString:@"长" startingAtIndex:0]},
             @{@"instanceID":@"伪实例"}, @{@"reviewDigest":@"非摘要"}, @{@"pluginID":@"../其他插件"},
             @{@"ownerVerified":@YES}, @{@"sessionID":A}, @{@"leaseExpiresAt":@YES}, @{@"leaseExpiresAt":@(Now()+4)}]) {
@@ -240,7 +240,7 @@ int main(int argc, char **argv) {
         Require([mirror renewLeaseForPeerSnapshot:&own], "通道本身仍可续租");
         Require([mirror snapshotWithPinned:nil focus:nil].pluginBubbleText == nil, "通道续租不能延长气泡到期");
         Require(Accept(mirror,Document(@[],seq++),&own) && ![mirror snapshotWithPinned:nil focus:nil].pluginBubbleID, "移除插件字段即撤销展示");
-        bubble = Bubble(); bubble[@"duration"] = @8; bubble[@"expiresAt"] = @(Now()+7); bubble[@"leaseExpiresAt"] = @(Now()+0.3);
+        bubble = Bubble(); bubble[@"duration"] = @15; bubble[@"expiresAt"] = @(Now()+14); bubble[@"leaseExpiresAt"] = @(Now()+0.3);
         doc = Document(@[],seq++); doc[@"pluginBubble"] = bubble;
         Require(Accept(mirror,doc,&own) && [mirror snapshotWithPinned:nil focus:nil].pluginBubbleID != nil, "插件事件与三秒来源租约分别接纳");
         usleep(400000);
@@ -250,12 +250,13 @@ int main(int argc, char **argv) {
         __block LPHUDResolvedSnapshot *resolved = [LPHUDResolvedSnapshot new];
         resolved.activeSessions = @[]; resolved.pluginActions = @[];
         resolved.pluginBubbleID = @"插件/实例/摘要/事件"; resolved.pluginBubbleText = @"内存提示";
-        resolved.pluginBubbleDuration = 4; resolved.pluginBubbleExpiresAt = Now()+3;
+        resolved.pluginBubbleDuration = 15; resolved.pluginBubbleExpiresAt = Now()+14;
         LPPetHUDRegisterCallbacks(^{ return @""; }, ^LPHUDResolvedSnapshot *(NSString *p, NSString *f) { (void)p;(void)f; return resolved; },
             ^(NSString *sid) { (void)sid; }, ^{ return @[]; }, ^NSString *(NSString *key) { return key; });
         [overlay fetchArbitratedState];
         Require([[overlay valueForKey:@"activePluginBubbleText"] isEqualToString:@"内存提示"], "生产Overlay接气泡");
         double deadline = [[overlay valueForKey:@"pluginBubbleDeadline"] doubleValue];
+        Require(deadline > Now()+13, "显示层保留原版15秒上限内的剩余寿命");
         resolved.pluginBubbleExpiresAt += 2;
         [overlay fetchArbitratedState];
         Require([[overlay valueForKey:@"pluginBubbleDeadline"] doubleValue] == deadline, "同事件重复快照不能延长本地期限");

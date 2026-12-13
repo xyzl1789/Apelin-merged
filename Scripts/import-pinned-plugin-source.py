@@ -340,7 +340,7 @@ def source(path):
     return subprocess.check_output(["git", "show", PIN + ":" + path], cwd=ROOT)
 
 
-def adapted(data, upstream, *, include_executor_patches=True):
+def adapted(data, upstream, *, include_executor_patches=True, include_selected_patches=True):
     text = data.decode("utf-8")
     for before, after in TOKENS.items():
         text = re.sub(r"\b" + re.escape(before) + r"\b", after, text)
@@ -409,6 +409,12 @@ def adapted(data, upstream, *, include_executor_patches=True):
                             "        for (table, state) in pairs {\n            if table.tableFooterView is PluginTableFooterPanelView {",
                             "        for (table, state) in pairs {\n            if APPluginTableFooter.clearLuros(in: table) { continue }\n            if table.tableFooterView is PluginTableFooterPanelView {",
                             "仅移除新版自有页脚")
+    if include_selected_patches:
+        selected = json.loads((ROOT / "Scripts/plugin-112-selected-patches.json").read_text(encoding="utf-8"))
+        if selected["referenceCommit"] != "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958":
+            raise ValueError("选定新版来源不匹配")
+        for index, patch in enumerate(selected["files"].get(FILES[upstream], [])):
+            text = replace_once(text, patch["before"], patch["after"], f"选定新版 {upstream} #{index + 1}")
     return text.encode("utf-8")
 
 

@@ -96,7 +96,7 @@ static BOOL ValidPluginBubble(id value, double observedAt) {
         !Text(digest, 64) || digest.length != 64 ||
         [digest rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"].invertedSet].location != NSNotFound ||
         !Text(value[@"text"], 160) || ![value[@"text"] length] ||
-        !Number(value[@"duration"], 0.5, 8, NO) || !Number(value[@"expiresAt"], 0, observedAt + [value[@"duration"] doubleValue], NO)) return NO;
+        !Number(value[@"duration"], 0.5, 15, NO) || !Number(value[@"expiresAt"], 0, observedAt + [value[@"duration"] doubleValue], NO)) return NO;
     if (value[@"leaseExpiresAt"] && !Number(value[@"leaseExpiresAt"], 0, observedAt + 3, NO)) return NO;
     return YES;
 }
@@ -126,6 +126,32 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
     return [kind isEqual:@"plugin"];
 }
 
+static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
+    if (!Keys(card, @[@"actionID", @"sessionID", @"approvalID", @"tool", @"title", @"detail", @"allowsSessionScope",
+                      @"requiresRoot", @"options", @"multiple", @"expiresAt"], @[@"questionText"]) ||
+        !Identifier(card[@"actionID"]) || !Identifier(card[@"sessionID"]) ||
+        !Text(card[@"approvalID"], 128) || ![card[@"approvalID"] length] || !Text(card[@"tool"], 256) ||
+        !Text(card[@"title"], 320) || ![card[@"title"] length] || !Text(card[@"detail"], 440) ||
+        !LPIsBoolean(card[@"allowsSessionScope"]) || !LPIsBoolean(card[@"requiresRoot"]) ||
+        !LPIsBoolean(card[@"multiple"]) || !Number(card[@"expiresAt"], observedAt, observedAt + 4, NO) ||
+        ![card[@"options"] isKindOfClass:NSArray.class] || [card[@"options"] count] > 4) return NO;
+    NSDictionary *session = Match(sessions, card[@"sessionID"]), *approval = session[@"approval"];
+    if (![session[@"working"] boolValue] || ![approval[@"id"] isEqual:card[@"approvalID"]] ||
+        [approval[@"root"] boolValue] != [card[@"requiresRoot"] boolValue]) return NO;
+    BOOL question = [approval[@"question"] boolValue], root = [card[@"requiresRoot"] boolValue];
+    if (root && [card[@"allowsSessionScope"] boolValue]) return NO;
+    if (!question) return !card[@"questionText"] && [card[@"options"] count] == 0 && ![card[@"multiple"] boolValue];
+    if (root || [card[@"allowsSessionScope"] boolValue] || !Text(card[@"questionText"], 600) ||
+        ![card[@"questionText"] length] || [card[@"options"] count] < 2) return NO;
+    NSMutableSet *seen = [NSMutableSet new];
+    for (id option in card[@"options"]) {
+        if (!Keys(option, @[@"label"], @[@"detail"]) || !Text(option[@"label"], 120) || ![option[@"label"] length] ||
+            (option[@"detail"] && !Text(option[@"detail"], 320)) || [seen containsObject:option[@"label"]]) return NO;
+        [seen addObject:option[@"label"]];
+    }
+    return YES;
+}
+
 @implementation LPStateMirror {
     NSDictionary *_document;
     APProcessSnapshot _source;
@@ -140,7 +166,8 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
     NSDictionary *_inflightAction;
     APPetHUDClick _inflightClick;
     uint64_t _clickSequence;
-    BOOL _queuedAction, _hasInflight;
+    BOOL _queuedAction, _hasInflight, _inflightApproval;
+    uint32_t _approvalDecision, _approvalMask;
     double _inflightDeadline, _feedbackUntil;
     NSString *_actionFeedback;
     NSString *_inflightEpoch, *_inflightGeneration;
@@ -158,7 +185,7 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
     if (!data.length || data.length > 65536 || (!!peer == !!daemon)) return NO;
     // 身份只能由控制层提供；JSON 不能声明角色、PID 或设备所有者确认。
     id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    if (!Keys(root, @[@"version", @"epoch", @"sequence", @"observedAt", @"connected", @"activeWorkCount", @"sessions"], @[@"pluginBubble", @"configurationGeneration", @"actions"])) return NO;
+    if (!Keys(root, @[@"version", @"epoch", @"sequence", @"observedAt", @"connected", @"activeWorkCount", @"sessions"], @[@"pluginBubble", @"configurationGeneration", @"actions", @"suppressed", @"approvalCards"])) return NO;
     double now = NSProcessInfo.processInfo.systemUptime;
     if (!Number(root[@"version"], 1, 1, YES) || !Identifier(root[@"epoch"]) ||
         !Number(root[@"sequence"], 1, 9007199254740991.0, YES) || !Number(root[@"observedAt"], 0, now, NO) ||
@@ -166,6 +193,7 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
         !Number(root[@"activeWorkCount"], 0, 1000000, YES) || ![root[@"sessions"] isKindOfClass:NSArray.class] ||
         [root[@"sessions"] count] > 24) return NO;
     if (![root[@"connected"] boolValue] && ([root[@"sessions"] count] || [root[@"activeWorkCount"] doubleValue] != 0 || root[@"pluginBubble"])) return NO;
+    if (root[@"suppressed"] && !LPIsBoolean(root[@"suppressed"])) return NO;
     if (root[@"pluginBubble"] && !ValidPluginBubble(root[@"pluginBubble"], [root[@"observedAt"] doubleValue])) return NO;
     NSMutableSet *seen = [NSMutableSet new];
     NSUInteger visibleWork = 0;
@@ -191,6 +219,17 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
             } else if ([action[@"kind"] isEqual:@"passThrough"]) {
                 if (++passThroughActions > 1) return NO;
             } else if (++plugins > 4) return NO;
+        }
+    }
+    if (root[@"approvalCards"]) {
+        if (!daemon || ![root[@"connected"] boolValue] || !Identifier(root[@"configurationGeneration"]) ||
+            ![root[@"approvalCards"] isKindOfClass:NSArray.class] || [root[@"approvalCards"] count] > 24) return NO;
+        NSMutableSet *ids = [NSMutableSet new], *owners = [NSMutableSet new];
+        for (id card in root[@"approvalCards"]) {
+            if (!ValidApprovalCard(card, root[@"sessions"], [root[@"observedAt"] doubleValue]) ||
+                [ids containsObject:card[@"actionID"]] || [owners containsObject:card[@"sessionID"]]) return NO;
+            for (NSDictionary *action in root[@"actions"]) if ([action[@"id"] isEqual:card[@"actionID"]]) return NO;
+            [ids addObject:card[@"actionID"]]; [owners addObject:card[@"sessionID"]];
         }
     }
     @synchronized (self) {
@@ -259,6 +298,61 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
     }
     return nil;
 }
+- (NSDictionary *)currentApprovalCard:(NSString *)actionID {
+    NSDictionary *document = [self freshDocument];
+    if (!_hasDaemonSource || !document || [document[@"suppressed"] boolValue]) return nil;
+    double now = NSProcessInfo.processInfo.systemUptime;
+    for (NSDictionary *card in document[@"approvalCards"]) {
+        if ([card[@"actionID"] isEqual:actionID] && [card[@"expiresAt"] doubleValue] > now) return card;
+    }
+    return nil;
+}
+- (BOOL)queueApproval:(NSString *)actionID decision:(uint32_t)decision optionMask:(uint32_t)optionMask {
+    @synchronized (self) {
+        double now = NSProcessInfo.processInfo.systemUptime;
+        if (_hasInflight && now >= _inflightDeadline) [self invalidateQueuedAction];
+        NSDictionary *card = [self currentApprovalCard:actionID];
+        if (!card || _hasInflight || _usedActions.count >= 4096 || [_usedActions containsObject:actionID] ||
+            _clickSequence >= 9007199254740991ULL) return NO;
+        BOOL question = card[@"questionText"] != nil;
+        if (decision == AP_PET_APPROVAL_DENY) { if (optionMask) return NO; }
+        else if (decision == AP_PET_APPROVAL_ONCE || decision == AP_PET_APPROVAL_SESSION) {
+            if (question || optionMask || [card[@"requiresRoot"] boolValue] ||
+                (decision == AP_PET_APPROVAL_SESSION && ![card[@"allowsSessionScope"] boolValue])) return NO;
+        } else if (decision == AP_PET_APPROVAL_ANSWER) {
+            NSUInteger count = [card[@"options"] count];
+            if (!question || !optionMask || optionMask > 15 || optionMask >> count ||
+                (![card[@"multiple"] boolValue] && (optionMask & (optionMask - 1)))) return NO;
+        } else return NO;
+        NSUUID *identifier = [[NSUUID alloc] initWithUUIDString:actionID];
+        if (!identifier) return NO;
+        if (!_usedActions) _usedActions = [NSMutableSet new];
+        [_usedActions addObject:actionID];
+        [identifier getUUIDBytes:_inflightClick.identifier]; _inflightClick.sequence = ++_clickSequence;
+        _inflightAction = @{@"id": actionID, @"kind": @"approval"};
+        _inflightEpoch = _epoch; _inflightGeneration = _document[@"configurationGeneration"];
+        _actionDaemonSource = _daemonSource;
+        _inflightApproval = YES; _approvalDecision = decision; _approvalMask = optionMask;
+        _queuedAction = YES; _hasInflight = YES; _inflightDeadline = now + 8;
+        _actionFeedback = @"回复已排队，等待原会话确认"; _feedbackUntil = now + 12;
+        return YES;
+    }
+}
+- (BOOL)takeApproval:(APPetHUDApprovalResponse *)response daemonSnapshot:(const APDaemonPeerSnapshot *)peer {
+    if (!response || !peer) return NO;
+    memset(response, 0, sizeof(*response));
+    @synchronized (self) {
+        if (!_hasInflight || !_queuedAction || !_inflightApproval) return NO;
+        BOOL current = [self currentApprovalCard:_inflightAction[@"id"]] != nil &&
+            APDaemonPeerEqual(&_actionDaemonSource, peer) && [_epoch isEqual:_inflightEpoch] &&
+            [_document[@"configurationGeneration"] isEqual:_inflightGeneration] &&
+            NSProcessInfo.processInfo.systemUptime < _inflightDeadline;
+        if (!current) { [self invalidateQueuedAction]; return NO; }
+        _queuedAction = NO;
+        response->click = _inflightClick; response->decision = _approvalDecision; response->optionMask = _approvalMask;
+        return YES; // 先消费再发送，丢失应答不重新发。
+    }
+}
 - (void)invalidateQueuedAction {
     @synchronized (self) {
         if (!_hasInflight) return;
@@ -279,6 +373,7 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
         if (!_usedActions) _usedActions = [NSMutableSet new];
         [_usedActions addObject:actionID];
         [identifier getUUIDBytes:_inflightClick.identifier]; _inflightClick.sequence = ++_clickSequence;
+        _inflightApproval = NO;
         _inflightAction = action; _inflightEpoch = _epoch; _inflightGeneration = _document[@"configurationGeneration"];
         _actionDaemonSource = _daemonSource;
         _queuedAction = YES; _hasInflight = YES; _inflightDeadline = now + 8;
@@ -290,7 +385,7 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
     if (!click || !peer) return NO;
     memset(click, 0, sizeof(*click));
     @synchronized (self) {
-        if (!_hasInflight || !_queuedAction) return NO;
+        if (!_hasInflight || !_queuedAction || _inflightApproval) return NO;
         BOOL current = [self currentAction:_inflightAction[@"id"]] != nil &&
             APDaemonPeerEqual(&_actionDaemonSource, peer) && [_epoch isEqual:_inflightEpoch] &&
             [_document[@"configurationGeneration"] isEqual:_inflightGeneration] && NSProcessInfo.processInfo.systemUptime < _inflightDeadline;
@@ -339,6 +434,7 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
         if (instant < _feedbackUntil) result.actionFeedback = _actionFeedback;
         NSDictionary *document = [self freshDocument];
         if (!document) return result;
+        result.suppressed = [document[@"suppressed"] boolValue];
         double now = instant;
         NSMutableDictionary *stopActions = [NSMutableDictionary new];
         NSMutableArray *pluginActions = [NSMutableArray new];
@@ -401,6 +497,21 @@ static BOOL ValidAction(id value, NSArray *sessions, double observedAt) {
                 pending.title = [approval[@"question"] boolValue] ? @"会话正在等待回答" : (pending.requiresRoot ? @"需要设备所有者确认" : @"会话正在等待确认");
                 pending.detail = @"请回到原会话查看完整内容并处理；桌宠不会代替你批准、拒绝或作答。";
                 pending.questionOptions = @[];
+                if (!_hasInflight) for (NSDictionary *card in document[@"approvalCards"]) {
+                    if (![card[@"sessionID"] isEqual:pending.sessionID] || ![card[@"approvalID"] isEqual:pending.approvalID] ||
+                        [card[@"expiresAt"] doubleValue] <= now || [_usedActions containsObject:card[@"actionID"]]) continue;
+                    pending.reviewOnly = NO; pending.approvalActionID = card[@"actionID"];
+                    pending.tool = card[@"tool"]; pending.title = card[@"title"]; pending.detail = card[@"detail"];
+                    pending.allowsSessionScope = [card[@"allowsSessionScope"] boolValue];
+                    pending.questionText = card[@"questionText"]; pending.questionMultiple = [card[@"multiple"] boolValue];
+                    NSMutableArray *options = [NSMutableArray new];
+                    for (NSDictionary *option in card[@"options"]) {
+                        LPHUDQuestionOption *item = [LPHUDQuestionOption new];
+                        item.label = option[@"label"]; item.detail = option[@"detail"]; [options addObject:item];
+                    }
+                    pending.questionOptions = options;
+                    break;
+                }
                 result.pendingApproval = pending;
             }
         }

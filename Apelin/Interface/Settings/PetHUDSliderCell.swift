@@ -13,6 +13,8 @@ final class PetHUDSliderCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
+        clipsToBounds = false
+        contentView.clipsToBounds = false
         titleLabel.font = .preferredFont(forTextStyle: .body)
         valueLabel.font = .preferredFont(forTextStyle: .subheadline)
         valueLabel.textColor = .secondaryLabel
@@ -54,8 +56,9 @@ final class PetHUDSliderCell: UITableViewCell {
         let stepped = (slider.value / step).rounded() * step
         slider.setValue(stepped, animated: false)
         // 保留跟踪中的现有 cell；回读快照之前先同步原版值文字。
-        let suffix = slider.maximumValue == 144 ? "pt" : "fps"
-        let text = "\(Int(stepped)) \(suffix)"
+        let text: String
+        if slider.maximumValue == 100 { text = "\(Int(stepped))%" }
+        else { text = "\(Int(stepped)) \(slider.maximumValue == 144 ? "pt" : "fps")" }
         valueLabel.text = text
         slider.accessibilityValue = text
         onChange?(stepped)

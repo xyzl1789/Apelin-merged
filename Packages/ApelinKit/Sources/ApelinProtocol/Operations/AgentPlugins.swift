@@ -171,7 +171,7 @@ public struct AgentPluginPetBubble: Codable, Sendable, Equatable {
         try binding.validate()
         guard !text.isEmpty, text.utf16.count <= 160,
               !text.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }),
-              duration.isFinite, (0.5 ... 8).contains(duration), expiresUptime.isFinite, expiresUptime >= 0 else {
+              duration.isFinite, (0.5 ... 15).contains(duration), expiresUptime.isFinite, expiresUptime >= 0 else {
             throw AgentPluginWire.invalid
         }
     }

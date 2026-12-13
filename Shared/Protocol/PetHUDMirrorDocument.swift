@@ -14,6 +14,28 @@ struct PetHUDMirrorDocument: Encodable, Sendable {
     // 一次性展示目录；ID的执行含义只保留在后台，不由HUD回传。
     var configurationGeneration: String? = nil
     var actions: [PetHUDMirrorAction]? = nil
+    var suppressed: Bool? = nil
+    // 只经后台认证源发送的当前卡片展示；完整原事件及执行绑定只留在后台内存。
+    var approvalCards: [PetHUDMirrorApprovalCard]? = nil
+}
+
+struct PetHUDMirrorApprovalCard: Encodable, Equatable, Sendable {
+    struct Option: Encodable, Equatable, Sendable {
+        let label: String
+        let detail: String?
+    }
+    let actionID: String
+    let sessionID: String
+    let approvalID: String
+    let tool: String
+    let title: String
+    let detail: String
+    let allowsSessionScope: Bool
+    let requiresRoot: Bool
+    let questionText: String?
+    let options: [Option]
+    let multiple: Bool
+    let expiresAt: TimeInterval
 }
 
 struct PetHUDMirrorAction: Encodable, Equatable, Sendable {

@@ -83,7 +83,10 @@ enum PetHUDHost {
         LPPetHUDRegisterReviewApprovalCallback { sessionID, approvalID in
             if mirror.containsApproval(approvalID, session: sessionID) { openSession(sessionID) }
         }
-        // HUD只排入当前已认证镜像中的不透明actionID；不会回传task命令或审批决定。
+        LPPetHUDRegisterApprovalCallback { actionID, decision, optionMask in
+            _ = mirror.queueApproval(actionID, decision: decision, optionMask: optionMask)
+        }
+        // HUD只排入当前已认证镜像中的不透明actionID；不会回传task命令或审批正文。
         LPPetHUDRegisterActionCallback { actionID in
             _ = mirror.queueAction(actionID)
         }
@@ -106,9 +109,9 @@ enum PetHUDHost {
             "Stop": "在会话中停止", "Pop Out": "移出边缘", "Dock to Edge": "贴靠边缘",
             "Switch Pet": "切换角色", "Pass-Through": "切换为触摸穿透",
             "Pet Settings": "打开主应用", "Close Pet HUD": "关闭桌宠",
-            "Allow": "在会话中确认", "Always": "在会话中设置", "Deny": "在会话中拒绝",
-            "Verify in Apelin": "前往 Apelin 验证", "Submit": "前往会话提交",
-            "Skip": "前往会话跳过", "Other in Apelin": "在 Apelin 填写其他回答",
+            "Allow": "允许", "Always": "始终允许", "Deny": "拒绝",
+            "Verify in Apelin": "前往 Apelin 验证", "Submit": "提交",
+            "Skip": "跳过", "Other in Apelin": "在 Apelin 填写其他回答",
             "Question": "问题", "Multi-Select": "可多选", "Approval Required": "等待审批",
             "Root Approval": "需要设备所有者确认",
         ][key] ?? "桌宠操作"

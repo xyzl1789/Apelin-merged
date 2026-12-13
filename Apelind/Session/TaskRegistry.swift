@@ -335,6 +335,28 @@ actor TaskRegistry {
         return (Array(stops), Array(plugins.prefix(4)))
     }
 
+    /// 后台内存中的当前原审批；不接受 HUD 提供 taskID／正文或据磁盘历史恢复批准。
+    func petHUDApprovalBinding(taskID: TaskID, sessionID: String, approvalID: String) -> PetHUDApprovalBinding? {
+        guard let record = records[taskID], record.kind == .agent, record.owner == .agent,
+              record.ownerKey == sessionID, !record.state.isTerminal, !record.cancelRequested else { return nil }
+        return petHUDProjection.approvalBinding(task: taskID, sessionID: sessionID, approvalID: approvalID)
+    }
+
+    func petHUDApprovalTargets(for document: PetHUDMirrorDocument) -> [PetHUDApprovalBinding] {
+        var result: [PetHUDApprovalBinding] = []
+        for session in document.sessions where session.working {
+            guard let approval = session.approval else { continue }
+            let candidates = records.values.filter {
+                $0.kind == .agent && $0.owner == .agent && $0.ownerKey == session.sessionID && !$0.state.isTerminal
+            }
+            guard candidates.count == 1, let record = candidates.first,
+                  let binding = petHUDApprovalBinding(taskID: record.id, sessionID: session.sessionID, approvalID: approval.id)
+            else { continue }
+            result.append(binding)
+        }
+        return Array(result.prefix(24))
+    }
+
     /// Only routes through the live in-memory relay; it never starts a plugin or restores an old grant.
     func dispatchPetHUDAction(_ action: AgentPluginPetAction, actionID: UUID) async throws {
         guard let relay = petHUDPluginRelay else { throw AgentPluginWire.invalid }

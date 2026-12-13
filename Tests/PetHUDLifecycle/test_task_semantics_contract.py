@@ -14,7 +14,7 @@ class PetTaskSemanticsContract(unittest.TestCase):
         block = source.split("public struct AgentPluginPetBubble:", 1)[1].split("public struct AgentPluginSyncRequest:", 1)[0]
         for field in ("binding", "id", "text", "duration", "expiresUptime"):
             self.assertIn("public let " + field + ":", block)
-        for budget in ("text.utf16.count <= 160", "duration.isFinite", "(0.5 ... 8).contains(duration)", "expiresUptime.isFinite"):
+        for budget in ("text.utf16.count <= 160", "duration.isFinite", "(0.5 ... 15).contains(duration)", "expiresUptime.isFinite"):
             self.assertIn(budget, block)
         self.assertNotIn("approvalID:", block)
         self.assertNotIn("sessionID:", block)
@@ -52,7 +52,7 @@ class PetTaskSemanticsContract(unittest.TestCase):
     def test_native_publisher_checks_running_binding_and_retires_failed_event(self):
         source = read("Apelin/Service/PluginAgentBridge.swift")
         for marker in ("func publishPetBubble(binding: AgentPluginBinding", "func revokePetBubble(binding: AgentPluginBinding)",
-                       "runningInstances()", "$0.binding == binding", "expiresUptime: now + duration", "try event.validate()",
+                       "runningSnapshot().instances", "$0.binding == binding", "expiresUptime: now + duration", "try event.validate()",
                        "if petBubble == event", "petBubble = nil", "pendingPetBinding == binding"):
             self.assertIn(marker, source)
         self.assertNotIn("ownerVerified", source)
@@ -78,16 +78,38 @@ class PetTaskSemanticsContract(unittest.TestCase):
             self.assertIn(marker, source)
         self.assertNotRegex(source, r"ownerVerified\s*=\s*(YES|true|@YES)")
 
-    def test_review_menu_has_no_fake_decision(self):
+    def test_review_fallback_and_direct_reply_keep_separate_bindings(self):
         source = read("Apelin/PetHUD/LPContextMenu.m")
         block = source.split("if (approval.reviewOnly) {", 1)[1].split("} else if (isQuestion)", 1)[0]
         self.assertIn('title:@"前往原会话处理"', block)
         self.assertIn("s.onReviewApproval(sid, aid)", block)
         self.assertNotIn("onSubmitApproval", block)
+        self.assertIn("NSString *actionID = approval.approvalActionID.copy", source)
+        for marker in ("AP_PET_APPROVAL_ANSWER", "AP_PET_APPROVAL_DENY", "AP_PET_APPROVAL_ONCE",
+                       "AP_PET_APPROVAL_SESSION", "if (![s->_currentApproval.approvalActionID isEqual:actionID]) return"):
+            self.assertIn(marker, source)
         host = read("Apelin/PetHUD/PetHUDHost.swift")
         self.assertIn("mirror.containsApproval(approvalID, session: sessionID)", host)
         self.assertIn("LPPetHUDRegisterOpenSessionCallback", host)
-        self.assertNotIn("LPPetHUDRegisterApprovalCallback {", host)
+        self.assertIn("LPPetHUDRegisterApprovalCallback { actionID, decision, optionMask in", host)
+        self.assertIn("mirror.queueApproval(actionID, decision: decision, optionMask: optionMask)", host)
+        self.assertNotIn("ownerVerified:", host)
+
+    def test_direct_reply_is_consumed_before_current_binding_and_original_gate(self):
+        source = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")
+        poll = source.split("private func pollApproval(", 1)[1].split("private struct ApprovalResponse", 1)[0]
+        self.assertLess(poll.index("approvalTickets.removeValue"), poll.index("await registry.petHUDApprovalBinding"))
+        self.assertLess(poll.index("consumedApprovals.insert"), poll.index("try await approvalActionHandler"))
+        for marker in ("approvalSequence == document.sequence", "ticket.consume(", "current: current",
+                       "configuration.interactive", "held?.isSameProcess(as: peer) == true"):
+            self.assertIn(marker, poll)
+        handler = read("Apelind/Dispatch/AgentHandler.swift")
+        submit = handler.split("static func submitPetHUDApproval(", 1)[1].split("private static func approve(", 1)[0]
+        for marker in ("approve.ownerVerified == nil", "approve.note == nil", "entry.task.taskID == binding.taskID",
+                       "host.registry.petHUDApprovalBinding", "binding.request(decision:", "AgentApprovals.relay",
+                       "worker.call(wire, descriptors: [])"):
+            self.assertIn(marker, submit)
+        self.assertNotIn("recordApproval(", submit)
 
     def test_pass_through_uses_current_one_time_ticket_and_supervised_handoff(self):
         mirror = read("Apelin/PetHUD/LPStateMirror.m")
@@ -135,9 +157,12 @@ class PetTaskSemanticsContract(unittest.TestCase):
         block = source.split("private func reconcileOnce() async {", 1)[1].split("private func recordExit(", 1)[0]
         self.assertLess(block.index("Self.probe(executable: path)"), block.index("await registry.petHUDMirror("))
         self.assertRegex(block, r"actionDirectory\(drafts, generation: generation, peer: peer,\s*now: document\.observedAt\)")
-        directory = source.split("private func actionDirectory(", 1)[1].split("private func invalidateActionDirectory(", 1)[0]
+        directory = source.split("private func actionDirectory(", 1)[1].split("private func approvalKey(", 1)[0]
         self.assertIn("actionDirectoryExpiresAt = now + 3.5", directory)
         self.assertNotIn("ProcessInfo", directory)
+        approvals = source.split("private func approvalDirectory(", 1)[1].split("private func pollApproval(", 1)[0]
+        self.assertIn("expiresAt: now + 3.5", approvals)
+        self.assertNotIn("ProcessInfo", approvals)
 
     def test_failed_heartbeat_resends_one_full_snapshot_and_updates_receipt(self):
         source = read("Apelind/Session/Notice/PetHUDSessionSupervisor.swift")

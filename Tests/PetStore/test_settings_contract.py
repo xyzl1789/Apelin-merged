@@ -15,8 +15,8 @@ class PetStoreSettingsContract(unittest.TestCase):
     def setUpClass(cls):
         cls.fixed = runpy.run_path(str(ROOT / 'Tests/PetHUDLifecycle/test_upstream_settings_ui.py'))
         cls.original = cls.fixed['ORIGINAL']
-        if cls.fixed['PIN'] != '93341227eb0d54e5e2cbc53bfe93135f73f8d5f5':
-            raise AssertionError('原件基线必须固定为93341227，不接受分支最新值。')
+        if cls.fixed['PIN'] != 'e62b0ca0fa0f0218a76eb42eef7b42d19dfba958':
+            raise AssertionError('原件基线必须固定为1.1.2的e62b0ca0，不接受分支最新值。')
 
     def test_preview_uses_real_frames_without_launching_or_writing(self):
         text = read('Apelin/Interface/Settings/PetHUDPreviewView.swift')
@@ -34,24 +34,28 @@ class PetStoreSettingsContract(unittest.TestCase):
     def test_sliders_use_existing_ranges_steps_and_commit_selected_mask(self):
         text = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
         for token in ('sliderMin: 32', 'sliderMax: 144', 'sliderMin: 4', 'sliderMax: 16',
-                      'step: isSize ? 2 : 1'):
+                      'case .idleOpacitySlider: 5', 'case .sizeSlider: 2'):
             self.assertIn(token, self.original)
-        for token in ('min: size ? 32 : 4', 'max: size ? 144 : 16', 'step: size ? 2 : 1',
-                      'guard !sliderTracking else { return }'):
+        for token in ('min: opacity ? 30 : size ? 32 : 4', 'max: opacity ? 100 : size ? 144 : 16',
+                      'step: opacity ? 5 : size ? 2 : 1', 'guard !sliderTracking else { return }'):
             self.assertIn(token, text)
-        save = text.split('func saveSlider(', 1)[1].split('func changeEnabled(', 1)[0]
+        save = text.split('func saveSlider(', 1)[1].split('private func changeSwitch(', 1)[0]
         for token in ('guard value.isFinite else { return }', 'var updated = LPLoadSettings()',
-                      'let mask: LPFieldMask = size ? .size : .rate', 'LPSaveFields(updated, mask)',
-                      'readPreferences()', 'didWrite(saved)'):
+                      'case .size: updated.size = Double(value); mask = .size',
+                      'case .fps: updated.fps = Double(value); mask = .rate',
+                      'case .idleOpacity: updated.idleOpacity = Double(value) / 100.0; mask = .idleOpacity',
+                      'LPSaveFields(updated, mask)', 'readPreferences()', 'didWrite(saved)'):
             self.assertIn(token, save)
         self.assertLess(save.index('LPSaveFields(updated, mask)'), save.index('readPreferences()'))
         self.assertNotIn('LPSaveSettings(', save)
         slider = read('Apelin/Interface/Settings/PetHUDSliderCell.swift')
         # 原件在 valueChanged 连续提交步进值，不等 touchUpInside，也没有第二个 onCommit。
+        for token in ('min: Float', 'max: Float', 'let stepped = (rawValue / step).rounded() * step',
+                      'onChange?(stepped)'):
+            self.assertIn(token, self.original)
         for token in ('min: Float', 'max: Float', 'slider.isContinuous = true', 'for: .valueChanged',
                       'let stepped = (slider.value / step).rounded() * step',
                       'slider.setValue(stepped, animated: false)', 'onChange?(stepped)'):
-            self.assertIn(token, self.original)
             self.assertIn(token, slider)
         for token in ('slider.accessibilityValue = text', '!slider.isTracking', 'valueLabel.text = text'):
             self.assertIn(token, slider)
@@ -79,7 +83,7 @@ class PetStoreSettingsContract(unittest.TestCase):
         page = read('Apelin/Interface/Settings/PetHUDSettingsController.swift')
         keys = self.fixed['localized_keys'](page)
         self.assertEqual(keys, self.fixed['EXPECTED_KEYS'])
-        self.assertEqual(len(keys), 53)
+        self.assertEqual(len(keys), 65)
         self.assertNotIn('table: "PetHUD"', page)
         current = json.loads(read('Apelin/Resources/Localizable.xcstrings'))['strings']
         for key in keys:
@@ -105,7 +109,7 @@ class PetStoreSettingsContract(unittest.TestCase):
                 self.assertEqual(catalog[key], self.fixed['CATALOG'][key])
         for first, last, operation in (
             ('private func selectAvatar(', 'private func saveAvatar(', 'PetPackService.validate(record)'),
-            ('private func removeRecord(', 'private func confirmRestore(', 'PetPackService.remove(record)'),
+            ('private func removeRecord(', 'private func restoreRecord(', 'PetPackService.remove(record)'),
             ('private func restoreRecord(', 'private func presentError(', 'PetStoreService.restore(record)'),
         ):
             block = source.split(first, 1)[1].split(last, 1)[0]

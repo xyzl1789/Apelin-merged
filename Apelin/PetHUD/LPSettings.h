@@ -16,6 +16,8 @@ NSInteger LPLoadLifecycle(void);
 BOOL LPSaveLifecycle(NSInteger lifecycle);
 BOOL LPSaveEnabled(BOOL enabled);
 BOOL LPSaveInteractive(BOOL interactive);
+BOOL LPLoadShowInApp(void);
+BOOL LPSaveShowInApp(BOOL showInApp);
 // 只使已运行 HUD 重新读取外观，不改任何偏好或申请主应用保活。
 void LPNotifyPetAppearanceChanged(void);
 void LPOpenDeepLink(NSString *urlString);

@@ -703,7 +703,10 @@ class PetBoundary(unittest.TestCase):
         # 固定原件没有旧版坐标输入框；仍逐项检查实际可达控件的写入边界。
         slider = settings.split("func saveSlider(", 1)[1].split("func changeEnabled(", 1)[0]
         for marker in ("guard value.isFinite else { return }", "var updated = LPLoadSettings()",
-                       "let mask: LPFieldMask = size ? .size : .rate", "LPSaveFields(updated, mask)",
+                       "case .size: updated.size = Double(value); mask = .size",
+                       "case .fps: updated.fps = Double(value); mask = .rate",
+                       "case .idleOpacity: updated.idleOpacity = Double(value) / 100.0; mask = .idleOpacity",
+                       "LPSaveFields(updated, mask)",
                        "readPreferences()", "didWrite(saved)"):
             self.assertIn(marker, slider)
         self.assertLess(slider.index("LPSaveFields(updated, mask)"), slider.index("readPreferences()"))
@@ -778,9 +781,9 @@ class PetBoundary(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("pet_fixed_settings_ui", path)
         original = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(original)
-        self.assertEqual(original.PIN, "93341227eb0d54e5e2cbc53bfe93135f73f8d5f5")
+        self.assertEqual(original.PIN, "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958")
         self.assertEqual(original.USED_KEYS, original.EXPECTED_KEYS)
-        self.assertEqual(len(original.USED_KEYS), 53)
+        self.assertEqual(len(original.USED_KEYS), 65)
         current = json.loads(read("Apelin/Resources/Localizable.xcstrings"))["strings"]
         for key in original.USED_KEYS:
             with self.subTest(key=key):
@@ -918,12 +921,19 @@ class PetBoundary(unittest.TestCase):
         root = read("Apelin/Interface/Settings/PetHUDSettingsController.swift")
         self.assertNotIn("PetPackController(", root)
         for marker in ("PetPackService.validate(record)", "PetPackService.remove(record)", "PetStoreService.restore(record)",
-                       "guard !busy, !loadingLocal, localCurrent", "guard !busy, localCurrent else { return }"):
+                       "guard !busy, !loadingLocal, localCurrent", "!downloadingIDs.contains(identifier) else { return nil }"):
             self.assertIn(marker, root)
+        self.assertEqual(root.count("guard !busy, localCurrent, !downloadingIDs.contains(record.identifier) else { return }"), 2)
         for forbidden in ("LPSaveEnabled(true)", "agentApprove", "posix_spawn", "BKSProcessAssertion",
-                          "ChatWidgetPublisher", "PetStoreService.install("):
+                          "ChatWidgetPublisher"):
             self.assertNotIn(forbidden, root)
-        self.assertIn("PetStoreController.presentDownload(entry: entry, from: self)", root)
+        installation = root.split("private func installRemotePet(", 1)[1].split("private func openChoice(", 1)[0]
+        for marker in ("let prepared = try await PetStoreService.prepare(entry)", "try Task.checkCancellation()",
+                       "try await PetStoreService.install(prepared)", "saveAvatar(entry.identifier)"):
+            self.assertIn(marker, installation)
+        self.assertLess(installation.index("PetStoreService.prepare(entry)"), installation.index("PetStoreService.install(prepared)"))
+        for forbidden in ("LPSaveEnabled", "ownerVerified", "agentApprove", "UserDefaults"):
+            self.assertNotIn(forbidden, installation)
         self.assertIn('LPNotifyPetAppearanceChanged()', ui)
 
     def test_failed_listing_preserves_old_records_and_unknown_disk_entries(self):

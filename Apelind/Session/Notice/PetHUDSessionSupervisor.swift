@@ -42,6 +42,7 @@ actor PetHUDSessionSupervisor {
     }
     typealias StopActionHandler = @Sendable (String, TaskID) async throws -> Void
     typealias PluginActionHandler = @Sendable (AgentPluginPetAction, UUID) async throws -> Void
+    typealias ApprovalActionHandler = @Sendable (PetHUDApprovalBinding, AgentApproveRequest) async throws -> Void
     private enum Probe: Sendable {
         case absent
         case found(AppProcessKernelSnapshot, ready: Bool)
@@ -58,6 +59,8 @@ actor PetHUDSessionSupervisor {
     private var model = PetHUDLifecycle()
     private var application: AppProcessKernelSnapshot?
     private var applicationAlive = false
+    private var applicationInForeground = true
+    private var showInApp = false
     private var intentOrder = PetHUDIntentOrder()
     private var intentRevision = UUID()
     private var manualActivation = false
@@ -77,6 +80,13 @@ actor PetHUDSessionSupervisor {
     private var lastPeer: AppProcessKernelSnapshot?
     private var stopActionHandler: StopActionHandler?
     private var pluginActionHandler: PluginActionHandler?
+    private var approvalActionHandler: ApprovalActionHandler?
+    private var approvalTickets: [String: PetHUDApprovalTicket] = [:]
+    private var approvalTargets: [PetHUDApprovalBinding] = []
+    private var approvalSequence: UInt64 = 0
+    private var lastApprovalClickSequence: UInt64 = 0
+    // 已领取的原请求即使应答丢失、配置变化或 HUD 重启也不重新签票；有界且不保留正文。
+    private var consumedApprovals: Set<String> = []
     private var actionDrafts: [ActionDraft] = []
     private var actionTickets: [String: ActionTicket] = [:]
     private var actionGeneration: String?
@@ -134,10 +144,12 @@ actor PetHUDSessionSupervisor {
         }
     }
 
-    func configureActionHandlers(stop: @escaping StopActionHandler, plugin: @escaping PluginActionHandler) {
-        guard stopActionHandler == nil, pluginActionHandler == nil, !stopping else { return }
+    func configureActionHandlers(stop: @escaping StopActionHandler, plugin: @escaping PluginActionHandler,
+                                 approval: @escaping ApprovalActionHandler) {
+        guard stopActionHandler == nil, pluginActionHandler == nil, approvalActionHandler == nil, !stopping else { return }
         stopActionHandler = stop
         pluginActionHandler = plugin
+        approvalActionHandler = approval
     }
 
     func configure(_ request: PetHUDConfigureRequest, source: ChannelApplicationPeer) async throws -> PetHUDStatus {
@@ -170,6 +182,8 @@ actor PetHUDSessionSupervisor {
             manualActivation = false
         }
         if application?.isSameProcess(as: app) != true { manualActivation = false }
+        if let foreground = request.applicationInForeground { applicationInForeground = foreground }
+        if let show = request.showInApp { showInApp = show }
         application = app
         applicationAlive = true
         intentOrder = ordered
@@ -257,6 +271,7 @@ actor PetHUDSessionSupervisor {
         lastStatusProbe = probe
         // 探测可能消耗一次完整事务期限，不能提前消耗状态快照的租约。
         var document = await registry.petHUDMirror(epoch: epoch, sequence: sequence)
+        document.suppressed = applicationAlive && applicationInForeground && !showInApp
         guard isCurrent(revision) else { return }
         if configuration.enabled, case let .found(peer, ready) = probe {
             let sources = await registry.petHUDActionTargets(for: document)
@@ -281,11 +296,16 @@ actor PetHUDSessionSupervisor {
             // 动作期限必须与快照共用观察时刻；异步目录查询不能把期限推到接收端上限之外。
             document.actions = actionDirectory(drafts, generation: generation, peer: peer,
                                                now: document.observedAt)
+            let approvals = configuration.interactive && ready && approvalActionHandler != nil
+                ? await registry.petHUDApprovalTargets(for: document) : []
+            guard isCurrent(revision) else { return }
+            document.approvalCards = approvalDirectory(approvals, peer: peer, now: document.observedAt)
             let unchanged = lastPeer?.isSameProcess(as: peer) == true && lastDocument.map {
                 $0.epoch == document.epoch && $0.connected == document.connected &&
                     $0.activeWorkCount == document.activeWorkCount && $0.sessions == document.sessions &&
-                    $0.pluginBubble == document.pluginBubble &&
-                    $0.configurationGeneration == document.configurationGeneration && $0.actions == document.actions
+                    $0.pluginBubble == document.pluginBubble && $0.suppressed == document.suppressed &&
+                    $0.configurationGeneration == document.configurationGeneration && $0.actions == document.actions &&
+                    $0.approvalCards == document.approvalCards
             } == true
             let outgoing = document
             var sent = await perform {
@@ -310,9 +330,12 @@ actor PetHUDSessionSupervisor {
                         ticket.sequence = document.sequence
                         actionTickets[id] = ticket
                     }
+                    approvalSequence = document.sequence
                 }
                 if configuration.interactive, ready, passThroughTransition == nil,
                    let accepted = lastDocument {
+                    await pollApproval(peer: peer, document: accepted, revision: revision)
+                    guard isCurrent(revision) else { return }
                     await pollAction(peer: peer, document: accepted, revision: revision)
                 }
             } else {
@@ -487,7 +510,96 @@ actor PetHUDSessionSupervisor {
         }
     }
 
+    private func approvalKey(_ binding: PetHUDApprovalBinding) -> String {
+        "\(binding.taskID.rawValue)/\(binding.requestSequence)/\(binding.approvalID)"
+    }
+
+    private func approvalDirectory(_ targets: [PetHUDApprovalBinding], peer: AppProcessKernelSnapshot,
+                                   now: TimeInterval) -> [PetHUDMirrorApprovalCard] {
+        let available = targets.filter { !consumedApprovals.contains(approvalKey($0)) }
+        let current = approvalTickets.values.allSatisfy {
+            $0.hud == peer.identity && $0.generation == intentRevision && $0.expiresAt > now + 0.5
+        }
+        if !current || approvalTargets != available || approvalTickets.count != available.count {
+            if approvalTickets.values.contains(where: { $0.hud != peer.identity }) { lastApprovalClickSequence = 0 }
+            approvalTickets.removeAll(keepingCapacity: true)
+            approvalTargets = available
+            guard let sourceEpoch = UUID(uuidString: epoch), consumedApprovals.count < 4096 else { return [] }
+            for binding in available {
+                let id = UUID()
+                if let ticket = PetHUDApprovalTicket(id: id, epoch: sourceEpoch, generation: intentRevision,
+                    hud: peer.identity, issuedAt: now, expiresAt: now + 3.5, binding: binding) {
+                    approvalTickets[id.uuidString] = ticket
+                }
+            }
+        }
+        return approvalTickets.values.sorted { $0.id.uuidString < $1.id.uuidString }.map {
+            $0.binding.card(actionID: $0.id, expiresAt: $0.expiresAt)
+        }
+    }
+
+    private func pollApproval(peer: AppProcessKernelSnapshot, document: PetHUDMirrorDocument, revision: UUID) async {
+        guard !approvalTickets.isEmpty, let approvalActionHandler else { return }
+        let path = executable
+        let response = await perform { Self.pullApproval(expected: peer, executable: path) }
+        guard let response else { return }
+        let click = ActionClick(id: response.id, sequence: response.sequence)
+        // 先取走票据和记下原请求，不在第一个 await 之后才消费。
+        guard var ticket = approvalTickets.removeValue(forKey: response.id.uuidString) else {
+            _ = await perform { Self.acknowledgeAction(click, outcome: UInt32(AP_PET_ACTION_REJECTED), expected: peer, executable: path) }
+            return
+        }
+        consumedApprovals.insert(approvalKey(ticket.binding))
+        let ordered = response.sequence > lastApprovalClickSequence
+        lastApprovalClickSequence = max(lastApprovalClickSequence, response.sequence)
+        let current = await registry.petHUDApprovalBinding(taskID: ticket.binding.taskID,
+            sessionID: ticket.binding.sessionID, approvalID: ticket.binding.approvalID)
+        guard ordered, isCurrent(revision), configuration.interactive, windowReady,
+              lastPeer?.isSameProcess(as: peer) == true, held?.isSameProcess(as: peer) == true,
+              model.running == peer.identity, lastDocument?.sequence == document.sequence,
+              approvalSequence == document.sequence, document.configurationGeneration == revision.uuidString,
+              document.approvalCards?.contains(where: { $0.actionID == response.id.uuidString }) == true,
+              let sourceEpoch = UUID(uuidString: document.epoch),
+              let request = ticket.consume(id: response.id, epoch: sourceEpoch, generation: revision,
+                  hud: peer.identity, now: ProcessInfo.processInfo.systemUptime, current: current,
+                  decision: response.decision, optionMask: response.mask) else {
+            _ = await perform { Self.acknowledgeAction(click, outcome: UInt32(AP_PET_ACTION_REJECTED), expected: peer, executable: path) }
+            return
+        }
+        var outcome = UInt32(AP_PET_ACTION_UNCONFIRMED)
+        do {
+            try await approvalActionHandler(ticket.binding, request)
+            outcome = isCurrent(revision) ? UInt32(AP_PET_ACTION_CONFIRMED) : UInt32(AP_PET_ACTION_UNCONFIRMED)
+        } catch { /* 不重试；结果由原审批事件与 worker 最终决定。 */ }
+        _ = await perform { Self.acknowledgeAction(click, outcome: outcome, expected: peer, executable: path) }
+    }
+
+    private struct ApprovalResponse: Sendable {
+        let id: UUID
+        let sequence: UInt64
+        let decision: PetHUDApprovalDecision
+        let mask: UInt32
+    }
+    private nonisolated static func pullApproval(expected: AppProcessKernelSnapshot, executable: String) -> ApprovalResponse? {
+        let fd = connect()
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        guard let peer = hud(on: fd, executable: executable), peer.isSameProcess(as: expected) else { return nil }
+        var response = APPetHUDApprovalResponse(), hasResponse = false
+        guard peer.withNativeSnapshot({ APPetApprovalPullRequest(fd, $0, &response, &hasResponse) }), hasResponse,
+              let decision = PetHUDApprovalDecision(rawValue: response.decision) else { return nil }
+        let bytes = withUnsafeBytes(of: response.click.identifier) { Array($0.prefix(16)) }
+        guard bytes.count == 16 else { return nil }
+        let id = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+        return ApprovalResponse(id: id, sequence: response.click.sequence, decision: decision, mask: response.optionMask)
+    }
+
     private func invalidateActionDirectory() {
+        approvalTickets.removeAll(keepingCapacity: true)
+        approvalTargets.removeAll(keepingCapacity: true)
+        approvalSequence = 0
+        lastApprovalClickSequence = 0
         actionDrafts.removeAll(keepingCapacity: true)
         actionTickets.removeAll(keepingCapacity: true)
         actionGeneration = nil
@@ -597,7 +709,7 @@ actor PetHUDSessionSupervisor {
         lastPeer = nil; lastDocument = nil
         passThroughTransition = nil
         invalidateActionDirectory()
-        stopActionHandler = nil; pluginActionHandler = nil
+        stopActionHandler = nil; pluginActionHandler = nil; approvalActionHandler = nil
         // 串行 I/O 屏障也等正在执行的 spawn 结束；此后只探测/停止，不发送镜像或心跳。
         let path = executable
         let probe = await perform { Self.probe(executable: path) }

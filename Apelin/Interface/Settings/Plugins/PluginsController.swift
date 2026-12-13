@@ -343,9 +343,14 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 let toggle = UISwitch()
                 toggle.isOn = PluginStore.shared.readState().nativeMasterOn
                 toggle.accessibilityLabel = String(localized: "Native Capability")
-                toggle.addAction(UIAction { [weak toggle] _ in
-                    guard let toggle else { return }
-                    try? PluginStore.shared.setNativeMasterEnabled(toggle.isOn)
+                toggle.addAction(UIAction { [weak self, weak toggle] _ in
+                    guard let self, let toggle else { return }
+                    do {
+                        try PluginStore.shared.setNativeMasterEnabled(toggle.isOn)
+                    } catch {
+                        toggle.setOn(PluginStore.shared.nativeMasterEnabled, animated: false)
+                        self.presentNotice(title: "Plugin Error", message: error.localizedDescription)
+                    }
                 }, for: .valueChanged)
                 cell.accessoryView = toggle
                 cell.contentConfiguration = config
@@ -642,12 +647,22 @@ final class LurosPluginDetailController: TableController {
             cell.contentConfiguration = config
             cell.selectionStyle = .none
             let toggle = UISwitch()
-            toggle.isOn = PluginStore.shared.nativeGranted(pluginID: summary.manifest.id)
+            let pluginID = summary.manifest.id
+            let stored = PluginStore.shared.readState().entry(for: pluginID)
+            toggle.isOn = stored?.hasCurrentNativeGrant == true
+            toggle.isEnabled = stored?.enabled == true || toggle.isOn
             toggle.accessibilityLabel = String(localized: "Grant Native Access")
             toggle.addAction(UIAction { [weak self, weak toggle] _ in
                 guard let self, let toggle else { return }
-                try? PluginStore.shared.setNativeGranted(toggle.isOn, pluginID: self.summary.manifest.id)
-                self.onChanged()
+                do {
+                    try PluginStore.shared.setNativeGranted(toggle.isOn, pluginID: pluginID)
+                    self.onChanged()
+                } catch {
+                    self.presentNotice(title: "Plugin Error", message: error.localizedDescription)
+                }
+                let current = PluginStore.shared.readState().entry(for: pluginID)
+                toggle.setOn(current?.hasCurrentNativeGrant == true, animated: false)
+                toggle.isEnabled = current?.enabled == true || toggle.isOn
             }, for: .valueChanged)
             cell.accessoryView = toggle
             return cell
@@ -704,7 +719,11 @@ final class LurosPluginDetailController: TableController {
                     let panel = LurosPluginWebPanelController(record: record) { prompt in
                         NotificationCenter.default.post(name: .apelinOpenPluginCreatorPrompt, object: prompt)
                     }
-                    navigationController?.pushViewController(panel, animated: true)
+                    if record.manifest.ui?.prefersFullScreen == true {
+                        presentPageFullScreen(panel)
+                    } else {
+                        navigationController?.pushViewController(panel, animated: true)
+                    }
                 }
             case 1:
                 Task { [weak self] in

@@ -9,57 +9,17 @@ extension Notification.Name {
     static let apelinPluginUISlotsDidChange = Notification.Name("com.xyzl.apelin.plugins.ui-slots-changed")
 }
 
-/// Safe iOS 16+ SF Symbol lookup using literal names so `check-symbol-availability.py`
-/// validates every icon at build time and unknown names gracefully fall back.
+/// 接受当前系统实际支持的插件声明图标；空白或不可用名称统一回退。
 enum PluginSafeSymbol {
     static func image(named raw: String?, configuration: UIImage.SymbolConfiguration? = nil) -> UIImage? {
         let key = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        switch key {
-        case "waveform.path.ecg": return UIImage(systemName: "waveform.path.ecg", withConfiguration: configuration)
-        case "gauge": return UIImage(systemName: "gauge", withConfiguration: configuration)
-        case "flame": return UIImage(systemName: "flame", withConfiguration: configuration)
-        case "bolt": return UIImage(systemName: "bolt", withConfiguration: configuration)
-        case "bolt.fill": return UIImage(systemName: "bolt.fill", withConfiguration: configuration)
-        case "cpu": return UIImage(systemName: "cpu", withConfiguration: configuration)
-        case "memorychip": return UIImage(systemName: "memorychip", withConfiguration: configuration)
-        case "shield": return UIImage(systemName: "shield", withConfiguration: configuration)
-        case "shield.lefthalf.filled": return UIImage(systemName: "shield.lefthalf.filled", withConfiguration: configuration)
-        case "sparkles": return UIImage(systemName: "sparkles", withConfiguration: configuration)
-        case "star": return UIImage(systemName: "star", withConfiguration: configuration)
-        case "bell": return UIImage(systemName: "bell", withConfiguration: configuration)
-        case "hammer": return UIImage(systemName: "hammer", withConfiguration: configuration)
-        case "hammer.circle": return UIImage(systemName: "hammer.circle", withConfiguration: configuration)
-        case "gearshape": return UIImage(systemName: "gearshape", withConfiguration: configuration)
-        case "globe": return UIImage(systemName: "globe", withConfiguration: configuration)
-        case "doc.text": return UIImage(systemName: "doc.text", withConfiguration: configuration)
-        case "terminal": return UIImage(systemName: "terminal", withConfiguration: configuration)
-        case "wand.and.stars": return UIImage(systemName: "wand.and.stars", withConfiguration: configuration)
-        case "chart.bar": return UIImage(systemName: "chart.bar", withConfiguration: configuration)
-        case "slider.horizontal.3": return UIImage(systemName: "slider.horizontal.3", withConfiguration: configuration)
-        case "eye": return UIImage(systemName: "eye", withConfiguration: configuration)
-        case "trash": return UIImage(systemName: "trash", withConfiguration: configuration)
-        case "arrow.clockwise": return UIImage(systemName: "arrow.clockwise", withConfiguration: configuration)
-        case "link": return UIImage(systemName: "link", withConfiguration: configuration)
-        case "dot.radiowaves.left.and.right": return UIImage(systemName: "dot.radiowaves.left.and.right", withConfiguration: configuration)
-        case "puzzlepiece.extension": return UIImage(systemName: "puzzlepiece.extension", withConfiguration: configuration)
-        case "info.circle": return UIImage(systemName: "info.circle", withConfiguration: configuration)
-        case "checkmark.circle": return UIImage(systemName: "checkmark.circle", withConfiguration: configuration)
-        case "exclamationmark.triangle": return UIImage(systemName: "exclamationmark.triangle", withConfiguration: configuration)
-        default: return UIImage(systemName: "cube.transparent", withConfiguration: configuration)
-        }
+        if !key.isEmpty, let image = UIImage(systemName: key, withConfiguration: configuration) { return image }
+        return UIImage(systemName: "cube.transparent", withConfiguration: configuration)
     }
 
     static func symbolName(for raw: String?) -> String {
         let key = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let allowed: Set<String> = [
-            "waveform.path.ecg", "gauge", "flame", "bolt", "bolt.fill", "cpu", "memorychip",
-            "shield", "shield.lefthalf.filled", "sparkles", "star", "bell", "hammer", "hammer.circle",
-            "gearshape", "globe", "doc.text", "terminal", "wand.and.stars", "chart.bar",
-            "slider.horizontal.3", "eye", "trash", "arrow.clockwise", "link",
-            "dot.radiowaves.left.and.right", "puzzlepiece.extension", "info.circle",
-            "checkmark.circle", "exclamationmark.triangle",
-        ]
-        return allowed.contains(key) ? key : "cube.transparent"
+        return !key.isEmpty && UIImage(systemName: key) != nil ? key : "cube.transparent"
     }
 }
 
@@ -287,10 +247,9 @@ final class LurosPluginUISlotManager {
            let record = PluginStore.shared.pluginRecord(id: pluginID),
            let presenter
         {
-            let panel = LurosPluginWebPanelController(record: record) { prompt in
+            LurosPluginWebPanelController.present(record: record, from: presenter) { prompt in
                 NotificationCenter.default.post(name: .apelinOpenPluginCreatorPrompt, object: prompt)
             }
-            presenter.presentPageAsFormSheet(panel)
             return
         }
         if let message = response.message, !message.isEmpty {
@@ -314,10 +273,9 @@ final class LurosPluginUISlotManager {
         switch directive.kind {
         case "panel":
             if let record = PluginStore.shared.pluginRecord(id: directive.pluginID), let presenter {
-                let panel = LurosPluginWebPanelController(record: record) { prompt in
+                LurosPluginWebPanelController.present(record: record, from: presenter) { prompt in
                     NotificationCenter.default.post(name: .apelinOpenPluginCreatorPrompt, object: prompt)
                 }
-                presenter.presentPageAsFormSheet(panel)
             }
         case "alert":
             if let presenter {
