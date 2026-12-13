@@ -51,7 +51,7 @@ enum CallerPolicy {
         // The installations it lists are every project's, as removal takes
         // any build's; a toolchain's or a file's is listed as not its to remove.
         .installPackage, .removePackage, .installationList, .respring, .approvalDigestState,
-        .fileRead,
+        .fileRead, .archiveExtract,
         .logStream, .crashList, .crashOpen, .crashSymbolicate,
         // A load check it started, stopped with the call that waited on it
         // (DiagnosticsHandler holds the cancel to the session's own checks).

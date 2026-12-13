@@ -20,11 +20,11 @@ let package = Package(
         .library(name: "ApelinAgentWorker", targets: ["ApelinAgentWorker"]),
     ],
     dependencies: [
-        // yellowplushq/kwwk 0.1.139 更新模型目录并增加运行时 host-provider 注册；
-        // 上游同时退役只支持 AirRelay 的 Antigravity，Apelin 在 0.4.12 跟进移除。
+        // 固定 yellowplushq/kwwk 0.1.164（2b7cf9cb），随上游更新工具执行策略、
+        // 缓存感知压缩、认证池及模型目录；只在明确升级时修改精确版本（#73、#88）。
         .package(
             url: "https://github.com/yellowplushq/kwwk.git",
-            exact: "0.1.139",
+            exact: "0.1.164",
         ),
         // kwwk's swift-nio, held below 2.104.0. That release made
         // ByteToMessageHandler's decoder `~Copyable`, and an iOS runtime

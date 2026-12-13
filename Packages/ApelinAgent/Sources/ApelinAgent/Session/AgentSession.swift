@@ -384,7 +384,7 @@ public actor AgentSession {
             maxTurns: configuration.maxTurns,
             // Before any request past three quarters of the window, said
             // here rather than left to kwwk's default (owner, 2026-11-21)
-            autoCompact: AgentAutoCompactOptions(
+            compaction: AgentCompactionOptions(
                 threshold: AgentContextBudget.automaticCompaction,
                 config: journal.observingCompaction(NativeCompactionFallback.configuration),
             ),
@@ -1677,7 +1677,7 @@ public actor AgentSession {
             }
             return try await agent.withMaintenance { cancellation in
                 guard !Task.isCancelled else { return .failed("压缩已取消。") }
-                var config = agent.autoCompact?.config ?? NativeCompactionFallback.configuration
+                var config = agent.compaction?.config ?? NativeCompactionFallback.configuration
                 let originalMessages = agent.state.messages
                 if recoveringTurnLimit {
                     // 有些供应商把拒绝作为助手错误消息，有些直接抛错；只移除前者。
@@ -1704,7 +1704,7 @@ public actor AgentSession {
                     config.keepRecentTokens = 1
                     let outcome = await AgentContextCompactor.compactAgent(
                         agent: agent,
-                        backgroundManager: agent.autoCompact?.backgroundManager,
+                        backgroundManager: agent.compaction?.backgroundManager,
                         sessionId: sessionID,
                         config: config,
                         ignoreStreaming: true,
@@ -1724,7 +1724,7 @@ public actor AgentSession {
                 }
                 return await AgentContextCompactor.compactAgent(
                     agent: agent,
-                    backgroundManager: agent.autoCompact?.backgroundManager,
+                    backgroundManager: agent.compaction?.backgroundManager,
                     sessionId: sessionID,
                     config: config,
                     // the maintenance window is what keeps a run out
@@ -1836,9 +1836,9 @@ public actor AgentSession {
         let outcome: AgentContextCompactionOutcome = if agent.state.messages == context.messages {
             await AgentContextCompactor.compactAgent(
                 agent: agent,
-                backgroundManager: agent.autoCompact?.backgroundManager,
+                backgroundManager: agent.compaction?.backgroundManager,
                 sessionId: id,
-                config: agent.autoCompact?.config ?? NativeCompactionFallback.configuration,
+                config: agent.compaction?.config ?? NativeCompactionFallback.configuration,
                 // the run is this step's, and waits for it
                 ignoreStreaming: true,
                 cancellation: cancellation,
@@ -1894,7 +1894,7 @@ public actor AgentSession {
     /// The share of the window past which the conversation is compacted
     /// before a request.
     var automaticCompactionThreshold: Double? {
-        agent.autoCompact?.threshold
+        agent.compaction?.threshold
     }
 
     /// How full the context is as kwwk measures it before a request: the

@@ -74,7 +74,7 @@ struct ApprovalMatrixTests {
     func `Leaving the project is refused in both modes`() {
         defer { home.remove() }
         for mode in [ApprovalMode.relaxed, .confirm] {
-            for tool in [AgentToolName.fileWrite, .fileRead, .shellRun] {
+            for tool in [AgentToolName.fileWrite, .fileRead, .fileExtract, .shellRun] {
                 #expect(isDeny(verdict(mode, InvocationFacts(tool: .local(tool), pathCheck: .outside("../x")))))
             }
         }
@@ -84,7 +84,7 @@ struct ApprovalMatrixTests {
     func `Confirm: the table of §7`() {
         defer { home.remove() }
         // Project edits run.
-        for tool in [AgentToolName.fileWrite, .fileEdit, .fileCreate] {
+        for tool in [AgentToolName.fileWrite, .fileEdit, .fileCreate, .fileExtract] {
             #expect(verdict(.confirm, InvocationFacts(tool: .local(tool), pathCheck: .inside)) == .allow(.notRequired))
         }
         // These tools are self-contained actions rather than user-editable presets.

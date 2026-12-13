@@ -4,12 +4,9 @@ import KWWKAI
 
 /// How a catalog entry becomes the model a conversation talks to.
 ///
-/// An endpoint that serves models of its own invention describes every one of
-/// them the same way — kwwk's OpenAI-compatible login writes `[.text]`,
-/// 131 072 tokens and 32 000 of reply into each — so `cn:deepseek-v4.1-flash`
-/// arrives as a text-only model with a 32k reply ceiling. The entry the
-/// catalogs hold for the same name knows better, and this is the one place it
-/// is written into the model.
+/// 通用 OpenAI 兼容端点在未显式声明时默认接受文本和图片，并给每个模型
+/// 相同的 131072 上下文与 32000 回复上限。目录能提供更准确的能力和限额；
+/// 这是将目录数据写入会话模型的唯一入口。
 extension ModelCatalogIndex.Entry {
     /// The model with this entry's figures written into it. Its own name, API,
     /// provider, address and headers are the endpoint's and stay: only what the

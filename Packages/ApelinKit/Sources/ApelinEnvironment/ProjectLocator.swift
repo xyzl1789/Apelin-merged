@@ -59,6 +59,18 @@ public struct ProjectLocator: Sendable {
         throw ApelinError(.notFound, "no project \(projectID.debugDescription)")
     }
 
+    /// 查找项目，或 temporary:<uuid> 指定的普通聊天工作区。
+    public func workspace(_ id: String) throws -> Project {
+        let prefix = "temporary:"
+        guard id.hasPrefix(prefix) else { return try locate(id) }
+        let name = String(id.dropFirst(prefix.count))
+        guard UUID(uuidString: name) != nil,
+              let folder = CanonicalPath.resolve(layout.data.root.appendingPathComponent("Temporary").path),
+              let workspace = project(named: name, under: folder)
+        else { throw ApelinError(.notFound, "此聊天的工作区已不存在") }
+        return workspace
+    }
+
     /// The folder a new project named `name` would have; refuses a bad name
     /// and one that exists.
     public func newProjectRoot(named name: String) throws -> URL {
@@ -99,7 +111,7 @@ public struct ProjectLocator: Sendable {
             }
             let parent = candidate.deletingLastPathComponent()
             guard parent.path != candidate.path,
-                  CanonicalPath.isCanonical(parent.standardizedFileURL.path, inside: project.root.path)
+                  CanonicalPath.isCanonical(parent.path, inside: project.root.path)
             else {
                 return path
             }

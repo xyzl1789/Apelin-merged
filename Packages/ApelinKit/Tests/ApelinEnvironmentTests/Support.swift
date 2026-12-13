@@ -123,7 +123,7 @@ enum SDKFixture {
 
 /// Writes archives with libarchive, so the import tests need no tool.
 enum ArchiveFixture {
-    enum Kind { case tarXZ, tarZstd, zip }
+    enum Kind { case tarXZ, tarZstd, zip, sevenZip }
 
     struct Entry {
         var name: String
@@ -162,6 +162,8 @@ enum ArchiveFixture {
             archive_write_add_filter_zstd(archive)
         case .zip:
             archive_write_set_format_zip(archive)
+        case .sevenZip:
+            archive_write_set_format_7zip(archive)
         }
         guard archive_write_open_filename(archive, url.path) == ARCHIVE_OK else {
             throw NSError(domain: "ArchiveFixture", code: 1, userInfo: [NSLocalizedDescriptionKey: String(cString: archive_error_string(archive))])

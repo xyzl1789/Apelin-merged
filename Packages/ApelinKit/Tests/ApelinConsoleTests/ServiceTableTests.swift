@@ -133,6 +133,10 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: FileReadResponse(descriptor: Self.slot, version: Self.version, path: "/p/f")) {
                 _ = try await $0.fileRead(scopeID: "p", relativePath: "f")
             }
+        case .archiveExtract:
+            return Row(reply: handle) {
+                _ = try await $0.archiveExtract(.init(projectID: "p", path: "a.zip", destination: "unpacked"))
+            }
         case .protectedEditOpen:
             return Row(reply: ProtectedEditOpenResponse(grantID: "g", expiresIn: 60, descriptor: Self.slot, path: "/etc/f", version: Self.version)) {
                 _ = try await $0.protectedEditOpen(path: "/etc/f")

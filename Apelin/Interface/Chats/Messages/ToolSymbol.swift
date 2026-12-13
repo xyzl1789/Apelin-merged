@@ -17,6 +17,9 @@ enum ToolSymbol {
             return "trash.slash"
         case .fileRead, .fileList, .fileGrep, .fileFind, .fileShow:
             return "doc.text.magnifyingglass"
+        // 保持实时活动共用图标的既有兜底样式，不引入展示改版。
+        case .fileExtract:
+            return fallback
         case .fileWrite, .fileEdit, .fileCreate:
             return "square.and.pencil"
         case .shellRun:

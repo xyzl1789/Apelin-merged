@@ -19,6 +19,8 @@ public protocol AgentHostBackend: Sendable {
     func pluginDispatch(_ request: AgentPluginDispatchRequest) async throws -> AgentPluginDispatchResponse
     /// Run a command or script inside the project, as mobile.
     func runCode(_ request: RunCodeRequest) async throws -> RunCodeResponse
+    /// 由宿主再次验证项目归属，解压到本项目尚不存在的新文件夹。
+    func extractArchive(path: String, destination: String) async throws -> ArchiveExtractResult
     /// Build the project with the registered toolchain and SDK.
     func build(_ request: BuildRequest) async throws -> BuildResponse
     /// Package and install a built artifact through Irisin's daemon.
@@ -200,6 +202,10 @@ public protocol AgentHostBackend: Sendable {
 
 /// A backend with no repository behind it saves no checkpoint.
 public extension AgentHostBackend {
+    func extractArchive(path _: String, destination _: String) async throws -> ArchiveExtractResult {
+        throw ToolDeniedError(message: "此后台不支持附件解压。")
+    }
+
     func pluginCatalog() async throws -> [AgentPluginInstance] { [] }
     func pluginDispatch(_: AgentPluginDispatchRequest) async throws -> AgentPluginDispatchResponse {
         throw ToolDeniedError(message: "此后台没有已连接的插件桥。")

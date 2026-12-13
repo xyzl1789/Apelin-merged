@@ -1,6 +1,7 @@
 import ApelinCore
 import ApelinProtocol
 import ArchiveKit
+import CoreFoundation
 import Darwin
 import Foundation
 
@@ -43,15 +44,21 @@ public struct ArchiveExtractor: Sendable {
     }
 
     /// Unpacks `input` into `destination`, which must exist and be empty.
-    /// Returns the number of entries written.
+    /// Returns the number of entries written. skipping 在任何目录或文件创建前排除条目。
     @discardableResult
-    public func extract(_ input: Input, into destination: URL, reporter: TaskReporter = .silent) throws -> Int {
+    public func extract(
+        _ input: Input, into destination: URL, reporter: TaskReporter = .silent,
+        skipping: ([String]) -> Bool = { _ in false },
+    ) throws -> Int {
         guard let archive = archive_read_new() else { throw ApelinError(.internal, "archive_read_new failed") }
         defer { archive_read_free(archive) }
         archive_read_support_filter_all(archive)
         archive_read_support_format_tar(archive)
         archive_read_support_format_zip(archive)
         archive_read_support_format_cpio(archive)
+        archive_read_support_format_7zip(archive)
+        archive_read_support_format_rar(archive)
+        archive_read_support_format_rar5(archive)
 
         let status: Int32 = switch input {
         case let .path(path): archive_read_open_filename(archive, path, 1 << 20)
@@ -60,11 +67,13 @@ public struct ArchiveExtractor: Sendable {
         guard status == ARCHIVE_OK else { throw failure(archive, "open the archive") }
 
         return try Self.withUTF8Names {
-            try walk(archive, into: destination.standardizedFileURL, reporter: reporter)
+            try walk(archive, into: destination.standardizedFileURL, reporter: reporter, skipping: skipping)
         }
     }
 
-    private func walk(_ archive: OpaquePointer, into root: URL, reporter: TaskReporter) throws -> Int {
+    private func walk(
+        _ archive: OpaquePointer, into root: URL, reporter: TaskReporter, skipping: ([String]) -> Bool,
+    ) throws -> Int {
         var seen = Set<String>()
         var written: Int64 = 0
         var count = 0
@@ -83,11 +92,10 @@ public struct ArchiveExtractor: Sendable {
             }
             try reporter.checkCancelled()
 
-            let rawName = archive_entry_pathname_utf8(entry).map { String(cString: $0) }
-                ?? archive_entry_pathname(entry).map { String(cString: $0) }
+            let rawName = Self.entryName(entry)
             guard let rawName else { throw ApelinError(.badRequest, "an archive entry has no name") }
             let components = try Self.components(of: rawName, maximumDepth: limits.maximumDepth)
-            if components.isEmpty {
+            if components.isEmpty || skipping(components) {
                 continue
             }
             let relative = components.joined(separator: "/")
@@ -112,7 +120,8 @@ public struct ArchiveExtractor: Sendable {
                     throw ApelinError(.badRequest, "\(relative) links to \(linked), which comes later or not at all")
                 }
                 var metadata = stat()
-                let source = root.appendingPathComponent(linked).path
+                let sourceParent = try makeDirectories(Array(linkComponents.dropLast()), under: root)
+                let source = sourceParent.appendingPathComponent(linkComponents.last ?? "").path
                 guard lstat(source, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else {
                     throw ApelinError(.badRequest, "\(relative) links to \(linked), which is not a file")
                 }
@@ -208,6 +217,18 @@ public struct ArchiveExtractor: Sendable {
         guard !components.contains("..") else { throw ApelinError(.badRequest, "\(name) leads outside the archive") }
         guard components.count <= maximumDepth else { throw ApelinError(.badRequest, "\(name) is nested too deep") }
         return components
+    }
+
+    /// 先使用归档的 UTF-8 名称，再兼容中文 Windows 写入的 GB 18030。
+    private static func entryName(_ entry: OpaquePointer) -> String? {
+        if let name = archive_entry_pathname_utf8(entry) {
+            return String(cString: name)
+        }
+        guard let name = archive_entry_pathname(entry) else { return nil }
+        let encoding = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        return String(validatingCString: name)
+            ?? String(cString: name, encoding: String.Encoding(rawValue: encoding))
+            ?? String(cString: name)
     }
 
     private func failure(_ archive: OpaquePointer, _ what: String) -> ApelinError {

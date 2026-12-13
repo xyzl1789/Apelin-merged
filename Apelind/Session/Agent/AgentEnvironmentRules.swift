@@ -19,6 +19,16 @@ import Foundation
 /// (TaskResume), and a setup's job record stays for the next setup of the
 /// same release to pick up.
 enum AgentEnvironmentRules {
+    /// 使用 socket 记录的会话身份，不相信请求声称的项目归属。
+    static func checkArchiveScope(_ extract: ArchiveExtractRequest, caller: Caller) async throws {
+        guard case let .worker(.agent, session) = caller else { return }
+        guard let session, let entry = await AgentSessionTable.shared.entry(session),
+              extract.projectID == entry.project.id || extract.projectID == entry.project.name
+        else {
+            throw ApelinError(.denied, "智能体只能解压自己项目或聊天工作区内的附件")
+        }
+    }
+
     static let setupTool = AgentToolName.toolchainSetup.rawValue
     static let importTool = AgentToolName.sdkImport.rawValue
 

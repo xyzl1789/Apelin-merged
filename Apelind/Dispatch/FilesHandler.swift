@@ -8,6 +8,15 @@ enum FilesHandler: DomainHandler {
         switch request.operation {
         case .fileRead:
             return await fileRead(request, host: host)
+        case .archiveExtract:
+            do {
+                let extract = try request.decode(ArchiveExtractRequest.self)
+                try await AgentEnvironmentRules.checkArchiveScope(extract, caller: request.caller)
+                // 解压发布不可重入：宿主重启后不自动重复本次写入。
+                return await host.startTask(request, kind: .environment, role: .environment, resumable: false)
+            } catch {
+                return request.fail(error)
+            }
         case .protectedEditOpen:
             do {
                 let open = try request.decode(ProtectedEditOpenRequest.self)

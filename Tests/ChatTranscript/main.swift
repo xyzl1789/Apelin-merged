@@ -111,6 +111,8 @@ do {
         record.events.append(event(3, "toolResult", ["id": .string("icon")]))
         precondition(record.widgetRecentTools().first?.symbol == expected, "最近工具图标不一致：\(name)")
     }
+    precondition(ChatTranscript.toolTitle("file_extract", values: nil) == String(localized: "Unpack an archive"))
+    precondition(ToolSymbol.name(for: "file_extract") == ToolSymbol.name(for: "mcp__test__unknown"), "新工具保持既有兜底图标")
     for name in ["file_read", "file_grep", "file_find", "read_file", "grep", "find"] {
         precondition(ToolSymbol.name(for: name) == "doc.text.magnifyingglass", "读取和搜索文件使用文件放大镜图标")
     }

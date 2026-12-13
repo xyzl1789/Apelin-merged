@@ -660,6 +660,11 @@ actor ToolRunner {
 
         case .fileShow: return try files.show(arguments)
 
+        case .fileExtract:
+            let (path, destination) = try files.archiveToExtract(arguments)
+            let result = try await backend.extractArchive(path: path, destination: destination)
+            return try text(files.extracted(result, path: path, destination: destination))
+
         case .projectCheckDistribution:
             let bootstrap = try Self.bootstrap(arguments)
             return try await json(backend.checkDistribution(DistributionCheckRequest(

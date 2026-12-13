@@ -537,6 +537,8 @@ do {
     check(CallerPolicy.allows(.app, .protectedEditCommit), "the app may edit")
     check(CallerPolicy.allows(.app, .agentMCPTools), "the app may inspect a configured MCP server")
     check(!CallerPolicy.allows(.worker(.agent, instance: "s"), .agentMCPTools), "an agent cannot read MCP secrets or probe servers")
+    check(CallerPolicy.allows(.worker(.agent, instance: "s"), .archiveExtract), "智能体可请求项目内附件解压")
+    check(!CallerPolicy.allows(.worker(.environment, instance: nil), .archiveExtract), "环境 worker 不能再次请求解压")
     check(CallerPolicy.allows(.worker(.agent, instance: "s"), .buildStart), "the agent may build")
     check(CallerPolicy.allows(.worker(.agent, instance: "s"), .approvalDigestState), "the agent may read the ledger")
     check(CallerPolicy.allows(.worker(.agent, instance: "s"), .installationList), "the agent may list installations")
@@ -601,6 +603,30 @@ do {
     // Only an agent worker reaches agentRunCode.
     check(CallerPolicy.allows(.worker(.agent, instance: "s"), .agentRunCode), "the agent runs code through the host")
     check(!CallerPolicy.allows(environment, .agentRunCode), "the environment worker does not")
+}
+
+// MARK: - 附件解压的会话归属
+
+do {
+    let registry = TaskRegistry(directory: scratch.appendingPathComponent("archive-scope"))
+    _ = await registry.load()
+    let session = "archive-scope-session"
+    let project = ResolvedProject(id: "archive-project", name: "Archives", path: scratchPath)
+    let task = await registry.create(kind: .agent, owner: .agent, ownerKey: session)
+    await AgentSessionTable.shared.add(.init(
+        sessionID: session, task: task, project: project, mode: .relaxed, createdAt: Date(),
+    ))
+    for id in [project.id, project.name] {
+        try await AgentEnvironmentRules.checkArchiveScope(.init(projectID: id, path: "a.zip", destination: "out"), caller: .worker(.agent, instance: session))
+    }
+    for id in ["another-project", project.id + "/sub", "temporary:" + UUID().uuidString] {
+        await expectErrorAsync("不能解压其他项目或聊天的文件", code: .denied) {
+            try await AgentEnvironmentRules.checkArchiveScope(.init(projectID: id, path: "a.zip", destination: "out"), caller: .worker(.agent, instance: session))
+        }
+    }
+    await expectErrorAsync("未知会话没有解压权限", code: .denied) {
+        try await AgentEnvironmentRules.checkArchiveScope(.init(projectID: project.id, path: "a.zip", destination: "out"), caller: .worker(.agent, instance: "missing-archive-session"))
+    }
 }
 
 // MARK: - An agent and Apelin's own screen

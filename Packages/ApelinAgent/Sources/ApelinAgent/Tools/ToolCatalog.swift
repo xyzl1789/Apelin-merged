@@ -77,7 +77,7 @@ public extension AgentToolName {
         // configuration; a push that uses one still asks. Compacting
         // rewrites the conversation the model reads, nothing of the user's,
         // and is no read the user could take off the presets.
-        case .fileWrite, .fileEdit, .fileCreate, .memorySave, .memoryDelete, .projectCreate, .projectRename,
+        case .fileWrite, .fileEdit, .fileCreate, .fileExtract, .memorySave, .memoryDelete, .projectCreate, .projectRename,
              .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitFetch, .gitPull, .gitClone,
              .gitRemoteSet, .gitRemoteRemove,
              .gitBranchCreate, .gitBranchCheckout, .gitBranchRename, .gitMerge, .gitMergeAbort,
@@ -140,6 +140,7 @@ public extension AgentToolName {
         case .fileWrite: "Create a file or replace its whole content, inside the project."
         case .fileEdit: "Replace an exact snippet of a project file with new text; returns a diff. The snippet must occur exactly once unless replace_all is set."
         case .fileCreate: "Create a new project file; fails if it already exists."
+        case .fileExtract: "将项目中的归档（含聊天附件）解压到尚不存在的新文件夹，并列出结果。按内容识别 ZIP/IPA、TAR 及压缩 TAR、7z、RAR、CPIO；无需设备安装 unzip 或 7z。跳过归档中的 .git，最多解压 2 GB、10 万个条目。不能用于安装 IPA；.deb 请通过 shell_run 调用 dpkg-deb -x。"
         case .fileRead: "Read a project file, optionally a range of lines. An image (PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP), such as an attached one, comes back as a picture you can see, scaled down; frame picks one frame of an animated image. Also reads, never writes, Apelin's development extensions and the registered SDKs by absolute path."
         case .fileList: "List a project folder, or by absolute path a folder of Apelin's development extensions or the registered SDKs."
         case .fileGrep: "Search project files with a regular expression, or by absolute path those of Apelin's development extensions or the registered SDKs."
@@ -648,6 +649,11 @@ public extension AgentToolName {
                 "path": Schema.string("Path relative to the project root."),
                 "content": Schema.string("Content of the new file."),
             ], required: ["path", "content"])
+        case .fileExtract:
+            Schema.object([
+                "path": Schema.string("项目根目录内的归档相对路径。"),
+                "destination": Schema.string("项目内尚不存在的新文件夹相对路径。"),
+            ], required: ["path", "destination"])
         case .fileRead:
             Schema.object([
                 "path": Schema.string("Path relative to the project root, or an absolute path inside the development extensions or SDKs folder # Environment names."),

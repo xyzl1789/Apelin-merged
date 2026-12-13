@@ -1,6 +1,6 @@
 {
   "name": "LLVM libc++ headers (in libghostty)",
   "url": "https://github.com/llvm/llvm-project",
-  "version": "as shipped in Zig 0.16.0",
-  "note": "Compiled into libghostty.a (ghostty 1e9e14af5df1 as built into libghostty-spm 2.2.2026101502 (GhosttyKit.xcframework upstream.1e9e14af5df1-3)), a prebuilt static library with no license file of its own. Fetched from https://codeberg.org/ziglang/zig/raw/tag/0.16.0/lib/libcxx/LICENSE.TXT. Header templates instantiated in libghostty's C++ objects; the LLVM exception waives attribution for compiled code, and the notice ships anyway."
+  "version": "Zig 0.17.1 随附版本",
+  "note": "编入 libghostty-spm 2.2.2026120701 的预编译静态库 libghostty.a（Ghostty e92100b9874c，GhosttyKit.xcframework upstream.e92100b9874c）；该静态库未附独立许可文件。许可来源：https://codeberg.org/ziglang/zig/raw/tag/0.17.1/lib/libcxx/LICENSE.TXT。头文件模板在 libghostty 的 C++ 对象中实例化；LLVM 例外免除编译代码的署名要求，仍随包保留完整许可。"
 }

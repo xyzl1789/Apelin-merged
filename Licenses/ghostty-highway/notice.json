@@ -2,5 +2,5 @@
   "name": "Highway (in libghostty)",
   "url": "https://github.com/google/highway",
   "version": "1.2.0 (66486a10623f)",
-  "note": "Compiled into libghostty.a (ghostty 1e9e14af5df1 as built into libghostty-spm 2.2.2026101502 (GhosttyKit.xcframework upstream.1e9e14af5df1-3)), a prebuilt static library with no license file of its own. Fetched from https://deps.files.ghostty.org/highway-66486a10623fa0d72fe91260f96c892e41aceb06.tar.gz -> LICENSE, LICENSE-BSD3."
+  "note": "编入 libghostty-spm 2.2.2026120701 的预编译静态库 libghostty.a（Ghostty e92100b9874c，GhosttyKit.xcframework upstream.e92100b9874c）；该静态库未附独立许可文件。许可来源：https://deps.files.ghostty.org/highway-66486a10623fa0d72fe91260f96c892e41aceb06.tar.gz 中的 LICENSE、LICENSE-BSD3。"
 }

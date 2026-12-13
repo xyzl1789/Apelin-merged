@@ -38,6 +38,7 @@ public final class EnvironmentWorker: @unchecked Sendable {
     var issues: GitHubIssueService
     let toolchains: ToolchainService
     let transfers: TransferService
+    let archives: ProjectArchives
     let android: AndroidEnvironmentService
     let adb: AndroidADBService
     let localRuntime: AndroidLocalRuntimeService
@@ -67,6 +68,7 @@ public final class EnvironmentWorker: @unchecked Sendable {
         issues = GitHubIssueService(layout: layout, credentials: credentials)
         toolchains = ToolchainService(layout: layout, backend: backend)
         transfers = TransferService(layout: layout, toolchains: toolchains, sdk: sdk)
+        archives = ProjectArchives(layout: layout)
         android = AndroidEnvironmentService(layout: layout)
         adb = AndroidADBService(layout: layout)
         localRuntime = AndroidLocalRuntimeService(layout: layout)
@@ -342,6 +344,14 @@ public final class EnvironmentWorker: @unchecked Sendable {
             await WorkerMain.serve(GitIssueCreateRequest.self, request) { [self] in try await issues.create($0) }
         case .gitSquash:
             await WorkerMain.serve(GitSquashRequest.self, request) { [self] in try git.squash($0) }
+        case .archiveExtract:
+            await startTask(ArchiveExtractRequest.self, request, resultInState: true) { [self] typed, _ in
+                let prepared = try archives.prepare(typed)
+                return { reporter, staging in
+                    let result = try self.archives.run(prepared, staging: staging, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: result))
+                }
+            }
         case .transferInspect:
             await WorkerMain.serve(TransferInspectRequest.self, request) { [self] in
                 try transfers.inspect($0, descriptors: request.descriptors)

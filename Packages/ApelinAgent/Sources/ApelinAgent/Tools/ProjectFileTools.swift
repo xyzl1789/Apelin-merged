@@ -1,3 +1,4 @@
+import struct ApelinProtocol.ArchiveExtractResult
 import Foundation
 import KWWKAI
 
@@ -79,11 +80,33 @@ struct ProjectFileTools: Sendable {
         return "Patched \(relative) (\(replaceAll ? occurrences : 1) replacement\(replaceAll && occurrences > 1 ? "s" : ""), \(change))\n\(diff)"
     }
 
+    // MARK: - 归档
+
+    func archiveToExtract(_ arguments: JSONValue) throws -> (path: String, destination: String) {
+        let archive = try root.resolveExisting(arguments.requireString("path"))
+        let requested = try arguments.requireString("destination")
+        let target: WriteTarget
+        do { target = try root.resolveForWrite(requested) }
+        catch PathPolicyError.notAFile { throw PathPolicyError.alreadyExists(requested) }
+        guard !target.exists else { throw PathPolicyError.alreadyExists(requested) }
+        return (root.relative(archive), root.relative(target.finalPath))
+    }
+
+    func extracted(_ result: ArchiveExtractResult, path: String, destination: String) throws -> String {
+        var summary = "已将 \(path) 解压到 \(destination)（\(result.extracted) 个条目）。"
+        if result.skipped > 0 {
+            summary += "已跳过 Git 目录中的 \(result.skipped) 个条目。"
+        }
+        let names = try list(["path": .string(destination), "depth": .number(3)]).components(separatedBy: "\n")
+        let more = names.count > 200 ? ["…另有 \(names.count - 200) 行，请用 file_list 查看该文件夹。"] : []
+        return ([summary] + names.prefix(200) + more).joined(separator: "\n")
+    }
+
     // MARK: - Reads
 
     /// What file_read says of a file it cannot show, too large or not text.
     static let unreadableHint = "file_read shows a PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP image as a picture; "
-        + "for a video, extract frames as image files first (ffmpeg through shell_run, where it is installed) and read those"
+        + "for a video, extract frames as image files first (ffmpeg through shell_run, where it is installed) and read those; 归档文件请用 file_extract 解压"
 
     func readFile(_ arguments: JSONValue) throws -> String {
         let path = try arguments.requireString("path")

@@ -65,6 +65,32 @@ public struct FileReadResponse: Codable, Sendable, Equatable {
     }
 }
 
+/// 解压本项目或普通聊天工作区内的归档，只写入尚不存在的新文件夹。
+public struct ArchiveExtractRequest: OperationRequest {
+    public typealias Response = TaskHandle
+    public static let operation = AppOperation.archiveExtract
+    public var projectID: String
+    public var path: String
+    public var destination: String
+
+    public init(projectID: String, path: String, destination: String) {
+        self.projectID = projectID
+        self.path = path
+        self.destination = destination
+    }
+}
+
+/// 解压任务的结果；skipped 是归档中被排除的 Git 目录条目数。
+public struct ArchiveExtractResult: Codable, Sendable, Equatable {
+    public var extracted: Int
+    public var skipped: Int
+
+    public init(extracted: Int, skipped: Int) {
+        self.extracted = extracted
+        self.skipped = skipped
+    }
+}
+
 public struct ProtectedEditOpenRequest: OperationRequest {
     public typealias Response = ProtectedEditOpenResponse
     public static let operation = AppOperation.protectedEditOpen
@@ -158,6 +184,10 @@ public struct ProtectedEditCommitResponse: Codable, Sendable, Equatable {
 }
 
 public extension ApelinService {
+    func archiveExtract(_ request: ArchiveExtractRequest) async throws -> TaskHandle {
+        try await send(request)
+    }
+
     /// The read-only descriptor comes back owned by the caller.
     func fileRead(scopeID: String, relativePath: String) async throws -> (FileReadResponse, OwnedDescriptor?) {
         let (response, descriptors) = try await sendReturningDescriptors(

@@ -2,5 +2,5 @@
   "name": "Oniguruma (in libghostty)",
   "url": "https://github.com/kkos/oniguruma",
   "version": "6.9.9",
-  "note": "Compiled into libghostty.a (ghostty 1e9e14af5df1 as built into libghostty-spm 2.2.2026101502 (GhosttyKit.xcframework upstream.1e9e14af5df1-3)), a prebuilt static library with no license file of its own. Fetched from https://deps.files.ghostty.org/oniguruma-1220c15e72eadd0d9085a8af134904d9a0f5dfcbed5f606ad60edc60ebeccd9706bb.tar.gz -> COPYING."
+  "note": "编入 libghostty-spm 2.2.2026120701 的预编译静态库 libghostty.a（Ghostty e92100b9874c，GhosttyKit.xcframework upstream.e92100b9874c）；该静态库未附独立许可文件。许可来源：https://deps.files.ghostty.org/oniguruma-1220c15e72eadd0d9085a8af134904d9a0f5dfcbed5f606ad60edc60ebeccd9706bb.tar.gz 中的 LICENSE。"
 }

@@ -2588,7 +2588,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   the conversation before any request that finds it past 75 % of the
   model's window, as it measures it (`AgentContextCompactor.currentUsage`:
   the system prompt, the tools and the messages, pending ones included);
-  the session passes the 75 % to `AgentAutoCompactOptions` itself
+  the session passes the 75 % to `AgentCompactionOptions` itself
   (`AgentContextBudget.automaticCompaction`) rather than leave it to kwwk's
   default, and the window is the user's when they set one (Agent sign-in ▸
   Model limits). The agent can compact sooner, at a stopping point of its
@@ -7263,3 +7263,34 @@ ADB 持续 offline；串口显示 system_server 看门狗输出及 zygote 重启
 定位，不能只当首次启动慢。测试进程与临时 ADB 已关闭；原 NVRAM 和两块磁盘的
 大小／修改时间未变。忽略的 .build/android-splitwx-acceptance.json 与
 .build/android-splitwx-serial.log 保存本轮诊断，继续调查从这些后续日志开始。
+
+## 原版 0.4.13 选择性接入（2026-12-13，源码阶段）
+
+只接入固定原版 aed2d1e7 的附件解压、上下文计数与依赖更新，不合入 Wave 2 重构。
+file_extract 经现有 AgentHostBackend、文件域 archiveExtract 和环境 worker 执行；宿主
+以已登记会话验证项目归属。项目及普通聊天的归档仅发布到不存在的新文件夹，暂存区
+完整解压后独占重命名；限额 2 GiB／10 万条目，跳过 .git 目录及指针文件。默认 SDK
+导入不启用这项过滤。保留安全解压器原边界并检查硬链接源父目录；支持中文 Windows
+文件名及 ZIP／IPA、压缩 TAR、7z、RAR、CPIO。解压 IPA 不安装应用。
+
+kwwk 固定 0.1.164（2b7cf9cb），会话只做压缩 API 迁移。真实 currentUsage 使用有效
+提供商用量锚点加后续消息估算，无有效锚点才完整估算；75% 自动／50% 提示阈值不变。
+保留错误分类、配额、网络恢复、会话恢复和本地目录叠加。六份锁文件与上游目标一致，
+NIO 保持 2.103.0，许可证只同步对应增量，融合版自有许可保留。
+
+新增包内回归 ProjectArchivesTests、ArchiveFileToolTests、ArchiveBackendTests、
+ContextUsageTests、CompactionCancellationTests；现有服务表、审批矩阵、宿主归属和
+聊天标题测试补新操作。在具备 Xcode 的环境执行 make check、make harness 和两包
+swift test，再完整构建主应用及真机验收。本机无法编译 Swift，当前独立逆向扩展的
+构建入口不证明主应用构建。
+
+实际通过：持久化读取、Objective-C Data、Shell 删除守卫、聊天配对、可访问性、格式
+字符串、陈旧目录键和完整翻译检查，schema／摘要夹具，以及安卓 16 项、插件桥 24 项
+源码契约。锁定及许可证本地子集检查通过；远程 checkout 的完整许可证仍待 CI。
+make check 通过 51 项清单后缺少 xcodebuild 停止。模板 no-build 检查随后因环境没有
+/private/tmp 停止，未改系统目录或降低门禁。tree-sitter C 检查器已编译签名作基线
+对照，但旧 grammar 不支持 Testing 宏等现代语法，不算 Swift 语法或类型检查通过。
+
+本批未安装、提交或推送；附件实际解压、聊天标题、真实计数、自动／手动／工具压缩
+取消、登录及更新依赖的旧版 iOS 行为均未验收。实时活动实现、快照及发布器未改；
+共用工具图标仅补新枚举的既有兜底映射，不改现有工具图标或布局。

@@ -2,5 +2,5 @@
   "name": "simdutf (in libghostty)",
   "url": "https://github.com/simdutf/simdutf",
   "version": "9.0.0",
-  "note": "Compiled into libghostty.a (ghostty 1e9e14af5df1 as built into libghostty-spm 2.2.2026101502 (GhosttyKit.xcframework upstream.1e9e14af5df1-3)), a prebuilt static library with no license file of its own. Fetched from https://raw.githubusercontent.com/simdutf/simdutf/v9.0.0/LICENSE-MIT and LICENSE-APACHE."
+  "note": "编入 libghostty-spm 2.2.2026120701 的预编译静态库 libghostty.a（Ghostty e92100b9874c，GhosttyKit.xcframework upstream.e92100b9874c）；该静态库未附独立许可文件。许可来源：https://raw.githubusercontent.com/simdutf/simdutf/v9.0.0/LICENSE-MIT 及同目录的 LICENSE-APACHE。"
 }
