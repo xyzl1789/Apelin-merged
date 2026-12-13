@@ -100,6 +100,18 @@ extension BuiltInSkills {
           points one at another address) with the address the user gave, and
           `git_remote_remove` takes one away. `git_fetch`, `git_pull` and
           `git_push` name a remote, never its address.
+        - Issues and pull requests are not git, and libgit2 never helps with
+          them: `git_issue` reads a GitHub repository's issues, comments on,
+          closes, reopens or edits one; `git_pull_request` reads its pull
+          requests and can open, merge, close or review one — all through
+          GitHub's REST API with the sign-in from Settings ▸ Git. Name the
+          repository as `owner/name`. A pull request's code can still be
+          fetched as the ref `refs/pull/<number>/head`; the request itself,
+          its reviews and its merge are GitHub's alone. Reading asks nobody;
+          every other action changes what everyone who can see the repository
+          reads. Only act on the user’s explicit request. Each change needs
+          approval for exactly that call, in every mode.
+          Creating an issue is `apelin_git_create_issue`.
         - When the user explicitly asks for the project to match a remote,
           overwriting what is local ("make it the same as the remote",
           "overwrite my code with the latest"), `git_reset_to_remote` does

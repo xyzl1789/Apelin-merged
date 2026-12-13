@@ -26,13 +26,17 @@ public enum StorageArea: String, Codable, CaseIterable, Sendable {
     case sdks
     /// `Environment/`: the registered toolchains and their staging.
     case toolchains
+    /// Android 开发组件、运行时和签名库，单独统计的 Gradle 缓存除外。
+    case android
+    /// Android/gradle-home 下的共享构建缓存。
+    case gradleCache
 
     /// Whether `storagePurge` may empty this one: the folders no model
     /// indexes. The others are the app's to delete, one item at a time.
     public var isPurgeable: Bool {
         switch self {
-        case .builds, .temporary, .exports, .logs, .backups: true
-        case .projects, .chats, .sessions, .sdks, .toolchains: false
+        case .builds, .gradleCache, .temporary, .exports, .logs, .backups: true
+        case .projects, .chats, .sessions, .sdks, .toolchains, .android: false
         }
     }
 }

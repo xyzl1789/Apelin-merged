@@ -47,6 +47,7 @@ final class SettingsViewController: TableController {
         case toolchain
         case sdks
         case android
+        case developmentTools
         /// Settings ▸ Apps: the apps under the bootstrap's `Applications`.
         case apps
         case templates
@@ -79,6 +80,7 @@ final class SettingsViewController: TableController {
             case .toolchain: "toolchain"
             case .sdks: "sdks"
             case .android: "android"
+            case .developmentTools: "developmentTools"
             case .apps: "apps"
             case .templates: "templates"
             case .storage: "storage"
@@ -209,7 +211,7 @@ final class SettingsViewController: TableController {
         let base: [Row] = switch section {
         case .chat: [.preferences]
         case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .mcpServers, .autoAssistant, .usageStats, .checkIn, .memories, .skills, .lurosPlugins]
-        case .environment: [.toolchain, .sdks, .android, .apps, .templates]
+        case .environment: [.toolchain, .sdks, .android, .developmentTools, .apps, .templates]
         case .other: [.storage, .git, .clawBot, .foregroundBackground, .petHUD]
         case .about: [.about]
         }
@@ -347,6 +349,9 @@ final class SettingsViewController: TableController {
         case .android:
             content.text = String(localized: "Android")
             content.leadingGlyph(.android)
+        case .developmentTools:
+            content.text = String(localized: "Third-Party Tools")
+            content.leadingGlyph(.developmentTools)
         case .apps:
             content.text = String(localized: "Apps")
             content.leadingGlyph(.apps)
@@ -417,6 +422,7 @@ final class SettingsViewController: TableController {
         case .toolchain: page = ToolchainController()
         case .sdks: page = SDKListController()
         case .android: page = AndroidEnvironmentController()
+        case .developmentTools: page = DevelopmentToolController()
         case .apps: page = AppsController()
         case .templates: page = TemplatesController()
         case .storage: page = StorageController()

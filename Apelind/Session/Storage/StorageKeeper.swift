@@ -29,11 +29,14 @@ enum StorageKeeper {
             var files: Int64 = 0
             var entries: [StorageEntry]?
             for folder in folders {
-                let walk = try walk(folder)
+                // 缓存是 Android 根下独立的统计区，汇总和明细必须跳过同一条路径。
+                let excluded = area == .android ? data.androidGradleHome.path : nil
+                let walk = try walk(folder, excluding: excluded)
                 bytes += walk.bytes
                 files += walk.files
                 guard children else { continue }
-                entries = (entries ?? []) + (area == .chats ? try chatEntries(folder) : try childEntries(folder))
+                let items = area == .chats ? try chatEntries(folder) : try childEntries(folder, excluding: excluded)
+                entries = (entries ?? []) + items
             }
             return StorageUsage(
                 area: area,
@@ -140,6 +143,8 @@ enum StorageKeeper {
         case .sessions: names = ["sessions"]
         case .sdks: names = ["SDKs"]
         case .toolchains: names = ["Environment"]
+        case .android: names = ["Android"]
+        case .gradleCache: names = ["Android/gradle-home"]
         }
         let root = try checked(data.root, inside: data.root)
         var folders = try names.map { name in
@@ -205,11 +210,11 @@ enum StorageKeeper {
     /// A folder's cost: every regular file below it, `st_size` for `st_size`.
     /// A symbolic link is neither followed nor counted, and a device, FIFO
     /// or socket is passed over — they hold no bytes of their own.
-    private static func walk(_ folder: URL) throws -> (bytes: Int64, files: Int64) {
+    private static func walk(_ folder: URL, excluding excluded: String? = nil) throws -> (bytes: Int64, files: Int64) {
         var walk = Walk()
         var pending: [String] = [folder.path]
         while let path = pending.popLast() {
-            for child in try children(ofPath: path) {
+            for child in try children(ofPath: path) where child != excluded {
                 var metadata = stat()
                 guard lstat(child, &metadata) == 0 else { continue }
                 switch metadata.st_mode & S_IFMT {
@@ -237,8 +242,9 @@ enum StorageKeeper {
     }
 
     /// Each folder directly below `folder`, by its own size, largest first.
-    private static func childEntries(_ folder: URL) throws -> [StorageEntry] {
+    private static func childEntries(_ folder: URL, excluding excluded: String?) throws -> [StorageEntry] {
         try children(of: folder).compactMap { child in
+            guard child.path != excluded else { return nil }
             var metadata = stat()
             guard lstat(child.path, &metadata) == 0 else { return nil }
             let walk = cost(child)

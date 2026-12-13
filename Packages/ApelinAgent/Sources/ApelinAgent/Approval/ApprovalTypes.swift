@@ -130,6 +130,10 @@ public enum ApprovalDetail: Sendable, Hashable, Codable {
     /// user chose: the repository and the whole title and body. The host
     /// lets through only the issue it names, once.
     case issueCreate(IssueCreateApproval)
+    /// A comment on, close or reopen of an issue, or a pull request made or
+    /// merged, on a GitHub repository the user named: the card shows what
+    /// the host then matches, once.
+    case githubWrite(GitHubWriteApproval)
     /// Another project deleted for good. The host lets through only the
     /// deletion of the project it names, once.
     case projectDelete(ProjectDeleteApproval)

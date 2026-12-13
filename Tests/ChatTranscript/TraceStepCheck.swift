@@ -86,6 +86,16 @@ func checkTraceStep() {
         event(9, "pluginDiagnostic", ["message": .string("附注失败不改变原工具结果")]),
         event(10, "message", ["text": .string("Done")]), event(11, "finished"),
     ]
+    let cardEvents = Array(pluginEvents.prefix(9)) + [
+        event(10, "pluginCard", ["id": .string("test"), "pluginID": .string("test.plugin"),
+            "pluginName": .string("插件"), "title": .string("结果"), "html": .string("<b>42</b>")]),
+        event(11, "pluginCard", ["html": .string("")]),
+        event(12, "message", ["text": .string("Done")]), event(13, "finished"),
+    ]
+    let replay = ChatTranscript(events: cardEvents, attachment: { _ in nil })
+    let cards = replay.messages.compactMap(\.pluginCard)
+    precondition(cards.count == 1 && cards.first?.html == "<b>42</b>", "历史回放仅接纳完整卡片")
+    precondition(replay.messages.contains { $0.text == "Done" && $0.pluginCard == nil }, "卡片不占用助手回复")
     let withPlugins = ChatTranscript(events: pluginEvents, attachment: { _ in nil })
     let separated = withPlugins.messages.flatMap { TraceStep.messages(of: $0) }
     let original = separated.first { $0.tool == "file_read" }

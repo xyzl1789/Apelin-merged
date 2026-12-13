@@ -12,6 +12,14 @@ enum EnvironmentHandler: DomainHandler {
             return await host.forward(request, to: .environment)
         case .androidInstall, .androidRemove, .androidSelfTest, .androidLocalRuntimeImport:
             return await host.startTask(request, kind: .environment, role: .environment, resumable: false)
+        case .developmentTools:
+            do { _ = try request.decode(DevelopmentToolsRequest.self) }
+            catch { return request.fail(error) }
+            let root = host.installRoot
+            let rows = await Task.detached(priority: .utility) {
+                DevelopmentToolStatus.rows(installRoot: root)
+            }.value
+            return (.success(request.requestID, DevelopmentToolsResponse(tools: rows)), [])
         case .environmentAttach:
             if case let .worker(.agent, instance) = request.caller {
                 guard let instance, let attach = try? request.decode(EnvironmentAttachRequest.self),

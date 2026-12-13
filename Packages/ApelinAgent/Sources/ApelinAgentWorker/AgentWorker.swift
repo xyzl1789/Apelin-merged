@@ -996,6 +996,9 @@ actor EventRelay {
                 resolved.append((TaskEvent.stateKind, .object(["state": .string(TaskState.running.rawValue)])))
             }
             return resolved
+        case let .pluginCard(card):
+            guard let payload = try? ApelinCore.JSONValue(encoding: card) else { return [] }
+            return [("pluginCard", payload)]
         case let .pluginDiagnostic(message):
             return [("pluginDiagnostic", .object(["message": .string(message)]))]
         case let .pluginAnnotation(invocation, resultJSON):
@@ -1128,6 +1131,16 @@ actor EventRelay {
         // gitIssueCreate to (AgentIssueCreateRules).
         case let .issueCreate(issue):
             payload["detail"] = .object(["issueCreate": (try? ApelinCore.JSONValue(encoding: issue)) ?? .null])
+        // What the host matches an agent's comment, edit, close, reopen, pull
+        // request made, merged, closed or reviewed to
+        // (AgentGitHubWriteRules).
+        case let .githubWrite(write):
+            let fields: ApelinCore.JSONValue?
+            switch write {
+            case let .issue(query): fields = try? ApelinCore.JSONValue(encoding: query)
+            case let .pull(query): fields = try? ApelinCore.JSONValue(encoding: query)
+            }
+            payload["detail"] = .object(["githubWrite": fields ?? .null])
         // The project the host matches an agent's projectDelete to
         // (AgentProjectDeleteRules).
         case let .projectDelete(deletion):

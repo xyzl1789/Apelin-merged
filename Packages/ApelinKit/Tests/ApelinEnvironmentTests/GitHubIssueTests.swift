@@ -89,6 +89,66 @@ final class GitHubIssueTests: XCTestCase {
         XCTAssertEqual(body["body"], "Installing a package from the inbox stops at 90%.\n\n---\nSent with Apelin 0.3.0 (23) · iOS 17.3.1 · rootless")
     }
 
+    func testIssueAndPullQueriesUseMockExchange() async throws {
+        let home = try TemporaryHome(self)
+        var client = try service(home, github: FakeGitHub())
+        client.exchange = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.host, "api.github.com")
+            let fields = try request.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let reply: String
+            switch (request.httpMethod ?? "", url.path) {
+            case ("GET", "/repos/org/repo/issues"):
+                XCTAssertEqual(url.query, "state=all&sort=updated&direction=desc&per_page=3")
+                reply = #"[{"number":7,"title":"示例","state":"open","html_url":"https://github.com/org/repo/pull/7","pull_request":{},"body":"详情"}]"#
+            case ("PATCH", "/repos/org/repo/issues/7"):
+                XCTAssertEqual(fields?["body"] as? String, "")
+                XCTAssertNil(fields?["title"])
+                reply = #"{"number":7,"title":"示例","state":"open","html_url":"https://github.com/org/repo/issues/7"}"#
+            case ("POST", "/repos/org/repo/issues/7/comments"):
+                XCTAssertEqual(fields?["body"] as? String, "评论")
+                reply = #"{"html_url":"https://github.com/org/repo/issues/7#comment"}"#
+            case ("GET", "/repos/org/repo/pulls"):
+                reply = #"[{"number":7,"title":"示例","state":"closed","merged_at":"2026-01-01T00:00:00Z","html_url":"https://github.com/org/repo/pull/7","head":{"ref":"work"},"base":{"ref":"main"}}]"#
+            case ("POST", "/repos/org/repo/pulls"):
+                XCTAssertEqual(fields?["draft"] as? Bool, true)
+                XCTAssertEqual(fields?["head"] as? String, "work")
+                reply = #"{"number":7,"title":"示例","state":"open","draft":true,"html_url":"https://github.com/org/repo/pull/7","head":{"ref":"work"},"base":{"ref":"main"}}"#
+            case ("PUT", "/repos/org/repo/pulls/7/merge"):
+                XCTAssertEqual(fields?["merge_method"] as? String, "squash")
+                reply = #"{"merged":false,"message":"conflict"}"#
+            case ("POST", "/repos/org/repo/pulls/7/reviews"):
+                XCTAssertEqual(fields?["event"] as? String, "REQUEST_CHANGES")
+                reply = "{}"
+            case ("GET", "/repos/org/repo/issues/7"), ("GET", "/repos/org/repo/pulls/7"):
+                throw URLError(.timedOut)
+            default:
+                XCTFail("未预期的请求：\(url.path)")
+                throw URLError(.badURL)
+            }
+            return (Data(reply.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let repo = "org/repo"
+        let issues = try await client.query(IssueQueryRequest(repository: repo, action: .list, state: "all", limit: 3))
+        XCTAssertEqual(issues.issues?.first?.isPullRequest, true)
+        XCTAssertNil(issues.issues?.first?.body)
+        _ = try await client.query(IssueQueryRequest(repository: repo, action: .edit, number: 7, body: ""))
+        let comment = try await client.query(IssueQueryRequest(repository: repo, action: .comment, number: 7, body: "评论"))
+        XCTAssertNotNil(comment.commentURL)
+        let pulls = try await client.query(PullRequestQueryRequest(repository: repo, action: .list))
+        XCTAssertEqual(pulls.pullRequests?.first?.merged, true)
+        let draft = try await client.query(PullRequestQueryRequest(repository: repo, action: .create, title: "示例", head: "work", base: "main", draft: true))
+        XCTAssertEqual(draft.pullRequest?.draft, true)
+        let result = try await client.query(PullRequestQueryRequest(repository: repo, action: .merge, number: 7, method: "squash"))
+        XCTAssertEqual(result.merged, false)
+        XCTAssertEqual(result.message, "conflict")
+        let review = try await client.query(PullRequestQueryRequest(repository: repo, action: .review, number: 7, body: "请补测试", verdict: "requestChanges"))
+        XCTAssertNotNil(review.message)
+        XCTAssertNotNil(IssueQueryRequest(repository: repo, action: .comment, number: 1, body: " ").problem)
+        XCTAssertNotNil(PullRequestQueryRequest(repository: repo, action: .review, number: 1, verdict: "comment").problem)
+        XCTAssertNotNil(PullRequestQueryRequest(repository: repo, action: .merge, number: 1, method: "unknown").problem)
+    }
+
     func testGitHubsRefusalsSayWhatBlocksItInItsWords() async throws {
         let home = try TemporaryHome(self)
         let github = FakeGitHub()

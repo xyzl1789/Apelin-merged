@@ -258,6 +258,9 @@ extension ToolRunner {
                 throw ToolArgumentError("未发布：\(refusal.explanation).")
             }
             facts.issueCreate = IssueCreateApproval(repository: request.repository, title: request.title, body: request.body)
+        case .gitIssue, .gitPullRequest:
+            let query = try GitHubWriteApproval.query(name, arguments: arguments)
+            if query.isWrite { facts.githubWrite = query }
         case .packageConfirmLoaded where arguments.argBool("respring") == true:
             // It resprings the device, so it is gated as respring is.
             facts.tool = .local(.deviceRespring)

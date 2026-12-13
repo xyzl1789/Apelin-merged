@@ -129,7 +129,7 @@ struct StorageChecks {
         note("logs spare the inbox and the running script")
 
         // The areas holding a model are never emptied here.
-        for area in [StorageArea.projects, .chats, .sessions, .sdks, .toolchains] {
+        for area in [StorageArea.projects, .chats, .sessions, .sdks, .toolchains, .android] {
             check(!area.isPurgeable, "\(area.rawValue) is not the host's to empty")
             var refused: ApelinError?
             do {
@@ -188,6 +188,33 @@ struct StorageChecks {
         check(toolchains.bytes == 1590, "a toolchain is measured where it is unpacked, not only its registry")
         check(toolchains.failure == nil, "the toolchains area reads both folders")
         note("toolchains are measured in the bootstrap")
+
+        // 缓存独立计量，清空时保留开发工具、虚拟机镜像和签名库。
+        write(800, to: data.androidJDK.appendingPathComponent("17/bin/java"))
+        write(400, to: data.androidKeystores.appendingPathComponent("release.jks"))
+        write(300, to: data.androidRuntime.appendingPathComponent("image.img"))
+        write(950, to: data.androidGradleHome.appendingPathComponent("caches/modules.jar"))
+        let android = StorageKeeper.measure(.android, data: data, installRoot: bootstrap.path, children: true)
+        check(android.bytes == 1500 && android.files == 3, "android excludes the Gradle cache")
+        check(android.entries?.map(\.name) == ["jdk", "keystores", "runtime"], "android details exclude the cache")
+        let gradle = StorageKeeper.measure(.gradleCache, data: data, installRoot: bootstrap.path, children: false)
+        check(gradle.bytes == 950 && gradle.files == 1, "Gradle cache is measured separately")
+        let gradleReclaimed = try StorageKeeper.purge(.gradleCache, data: data)
+        check(gradleReclaimed == 950 && !FileManager.default.fileExists(atPath: data.androidGradleHome.path),
+              "clearing Gradle cache removes only the cache")
+        let after = StorageKeeper.measure(.android, data: data, installRoot: bootstrap.path, children: true)
+        check(after.entries == android.entries && after.bytes == android.bytes, "android components are untouched")
+        try FileManager.default.createSymbolicLink(at: data.androidGradleHome, withDestinationURL: data.androidKeystores)
+        var refusedCache: ApelinError?
+        do {
+            _ = try StorageKeeper.purge(.gradleCache, data: data)
+        } catch {
+            refusedCache = error as? ApelinError
+        }
+        check(refusedCache?.code == .denied, "refuse a cache linked to the keystores")
+        check(FileManager.default.fileExists(atPath: data.androidKeystores.appendingPathComponent("release.jks").path),
+              "a linked cache cannot clear a signing keystore")
+        note("Android environment and Gradle cache are separated")
 
         // A running build or environment task stops an emptying; nothing else does.
         check(StorageKeeper.busy(["build": 1])?.code == .conflict, "a running build refuses an emptying")

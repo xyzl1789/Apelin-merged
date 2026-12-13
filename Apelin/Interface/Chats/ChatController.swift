@@ -636,6 +636,20 @@ final class ChatController: UIViewController {
                         )
                     }
                 }
+            ListRow(ChatPluginCardRow.self)
+                .estimatedHeight(220)
+                .when { $0.pluginCard != nil }
+                .height { message, context in ChatPluginCardRow.height(for: message, width: context.width) }
+                .configure { [weak self] row, message, _ in
+                    row.show(message)
+                    row.onOpenPanel = { [weak self] pluginID in
+                        guard let self, let record = PluginStore.shared.pluginRecord(id: pluginID),
+                              record.enabled, record.manifest.ui != nil else { return }
+                        LurosPluginWebPanelController.present(record: record, from: self) { prompt in
+                            NotificationCenter.default.post(name: .apelinOpenPluginCreatorPrompt, object: prompt)
+                        }
+                    }
+                }
             ListRow(ChatMessageRow.self)
                 .estimatedHeight(120)
                 .height { [weak self] message, context in

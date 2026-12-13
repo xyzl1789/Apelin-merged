@@ -110,6 +110,10 @@ enum ApprovalCardText {
         if let released = releasedPackages(payload) {
             return ToolCallDetail(detail: released, title: title)
         }
+        if let write = payload?["detail"]?["githubWrite"], let data = try? JSONCoding.encode(write) {
+            // 审批展示只取宿主会逐字匹配的字段，保留空正文和草稿标记。
+            return ToolCallDetail(detail: String(decoding: data, as: UTF8.self), title: title)
+        }
         if let edited = editedIssue(payload) {
             return ToolCallDetail(detail: edited, title: title)
         }

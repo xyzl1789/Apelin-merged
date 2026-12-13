@@ -3727,6 +3727,64 @@ do {
     check(relaxed == nil && full == nil, "Relaxed and Full open it without asking")
     let noSession = await authorized(nil)
     check(noSession?.code == .denied, "a worker with no session opens nothing")
+
+    for mode in [ApprovalMode.confirm, .relaxed, .full] {
+        let entry = await session("queries-\(mode.rawValue)", mode: mode)
+        let id = entry.sessionID
+        let issueClose = IssueQueryRequest(repository: "org/repo", action: .close, number: 3)
+        let pullClose = PullRequestQueryRequest(repository: "org/repo", action: .close, number: 3)
+        let before = await AgentGitHubWriteRules.authorize(issueClose, session: id, registry: registry)
+        check(before?.code == .denied, "所有模式先审批")
+        func approveQuery(_ key: String, _ tool: String, _ query: JSONValue) async {
+            await registry.append(entry.task.taskID, kind: "approvalRequested", payload: .object([
+                "approvalID": .string(key), "tool": .string(tool), "detail": .object(["githubWrite": query]),
+            ]))
+            await sessions.record(id, approvalID: key, decision: .approve)
+        }
+        await approveQuery("close", "git_issue", try JSONValue(encoding: issueClose))
+        let wrong = await AgentGitHubWriteRules.authorize(pullClose, session: id, registry: registry)
+        let exact = await AgentGitHubWriteRules.authorize(issueClose, session: id, registry: registry)
+        let replay = await AgentGitHubWriteRules.authorize(issueClose, session: id, registry: registry)
+        check(wrong?.code == .denied && exact == nil && replay?.code == .denied, "关闭授权不可跨工具或重复使用")
+        var create = PullRequestQueryRequest(repository: "org/repo", action: .create, title: "A", body: "B", head: "work", base: "main", draft: true)
+        await approveQuery("create", "git_pull_request", try JSONValue(encoding: create))
+        create.draft = false
+        let changed = await AgentGitHubWriteRules.authorize(create, session: id, registry: registry)
+        check(changed?.code == .denied, "草稿不能改为正式 PR")
+        var edit = IssueQueryRequest(repository: "org/repo", action: .edit, number: 7, title: "更新")
+        await approveQuery("edit", "git_issue", try JSONValue(encoding: edit))
+        edit.body = ""
+        let cleared = await AgentGitHubWriteRules.authorize(edit, session: id, registry: registry)
+        check(cleared?.code == .denied, "仅修改标题不能顺带清空正文")
+    }
+}
+
+// MARK: - 第三方工具在每次读取时按当前安装根解析
+
+do {
+    for folder in ["test-root-one", "test-root-two"] {
+        let root = scratch.appendingPathComponent(folder)
+        let bin = root.appendingPathComponent("usr/bin")
+        let dpkg = root.appendingPathComponent("var/lib/dpkg")
+        let manager = FileManager.default
+        try manager.createDirectory(at: bin, withIntermediateDirectories: true)
+        try manager.createDirectory(at: dpkg, withIntermediateDirectories: true)
+        for item in ["ldid", "python3.11"] {
+            let file = bin.appendingPathComponent(item)
+            try Data().write(to: file)
+            try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        try manager.createSymbolicLink(atPath: bin.appendingPathComponent("python3").path, withDestinationPath: "python3.11")
+        try manager.createDirectory(at: bin.appendingPathComponent("git"), withIntermediateDirectories: false)
+        let status = "Package: ldid\nStatus: install ok installed\nVersion: \(folder)\n\nPackage: git\nStatus: install ok installed\nVersion: 1\n"
+        try Data(status.utf8).write(to: dpkg.appendingPathComponent("status"))
+        let rows = DevelopmentToolStatus.rows(installRoot: root.path)
+        check(rows.map(\.program) == ["ldid", "git", "python3"], "只读取三种工具")
+        check(rows.first?.version == folder, "版本来自当前环境")
+        check(rows.first { $0.program == "git" }?.present == false, "目录和残留包记录不能代替可执行文件")
+        let python = rows.first { $0.program == "python3" }
+        check(python?.present == true && python?.version == nil, "无版本的可执行链接仍可用")
+    }
 }
 
 // MARK: - A forced push goes only on the user's approval of exactly it, in every mode

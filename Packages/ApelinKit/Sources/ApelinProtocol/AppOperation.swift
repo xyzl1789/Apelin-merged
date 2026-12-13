@@ -23,6 +23,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
 
     case environmentAttach
     case environmentCancel
+    case developmentTools
 
     /// 安卓环境、无线 ADB 与本地运行时操作。
     case androidStatus
@@ -167,6 +168,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case gitCredentialRemove
     case gitRepositoryCreate
     case gitIssueCreate
+    case gitIssue
+    case gitPullRequest
     case gitSquash
     case gitRemoteList
     case gitRemoteSet
@@ -244,7 +247,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .hello: .hello
         case .toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainRemove, .toolchainSelfTest, .toolchainSetDefault: .toolchain
         case .sdkList, .sdkImport, .sdkRemove: .sdk
-        case .environmentAttach, .environmentCancel,
+        case .environmentAttach, .environmentCancel, .developmentTools,
              .androidStatus, .androidCatalog, .androidInstall, .androidRemove, .androidSelfTest,
              .androidDevices, .androidPair, .androidConnect, .androidInstallAPK, .androidLogcat,
              .androidKeystoreList, .androidKeystoreCreate, .androidSetDefaults,
@@ -272,7 +275,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitClone, .gitCloneInto, .gitFetch,
              .gitPull,
              .gitPush, .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate,
-             .gitIssueCreate, .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview,
+             .gitIssueCreate, .gitIssue, .gitPullRequest, .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview,
              .gitResetToRemote, .gitBranches, .gitBranchCreate, .gitBranchCheckout, .gitBranchDelete,
              .gitBranchRename, .gitMerge, .gitMergeAbort, .gitTagCreate, .gitTagDelete, .gitLog,
              .gitCommitDetail, .gitCommitFileDiff, .gitFileVersions, .gitRestore, .gitDeletePaths,
@@ -309,6 +312,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .sdkRemove: SDKRemoveRequest.self
         case .environmentAttach: EnvironmentAttachRequest.self
         case .environmentCancel: EnvironmentCancelRequest.self
+        case .developmentTools: DevelopmentToolsRequest.self
         case .androidStatus: AndroidStatusRequest.self
         case .androidCatalog: AndroidCatalogRequest.self
         case .androidInstall: AndroidInstallRequest.self
@@ -425,6 +429,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitCredentialRemove: GitCredentialRemoveRequest.self
         case .gitRepositoryCreate: GitRepositoryCreateRequest.self
         case .gitIssueCreate: GitIssueCreateRequest.self
+        case .gitIssue: IssueQueryRequest.self
+        case .gitPullRequest: PullRequestQueryRequest.self
         case .gitSquash: GitSquashRequest.self
         case .gitRemoteList: GitRemoteListRequest.self
         case .gitRemoteSet: GitRemoteSetRequest.self

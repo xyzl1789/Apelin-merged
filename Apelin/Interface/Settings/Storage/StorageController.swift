@@ -32,9 +32,9 @@ final class StorageController: TableController {
     }
 
     /// 本页测量、由运行时或各自的页面删除。
-    static let areas: [StorageArea] = [.projects, .chats, .sessions, .sdks, .toolchains]
+    static let areas: [StorageArea] = [.projects, .chats, .sessions, .sdks, .toolchains, .android]
     /// 由守护进程清空。
-    static let purgeable: [StorageArea] = [.builds, .temporary, .exports, .logs, .backups]
+    static let purgeable: [StorageArea] = [.builds, .gradleCache, .temporary, .exports, .logs, .backups]
 
     private lazy var dataSource = TableDataSource<Section, Row, RowContent>(
         tableView: tableView,
@@ -148,7 +148,8 @@ final class StorageController: TableController {
         case .disk: nil
         case .areas:
             String(localized: """
-            项目与对话会连同 Git 历史和消息一并永久删除。SDK 与工具链在各自的页面移除。
+            A project and a conversation are deleted here for good, with their Git history and their \
+            messages. SDKs, toolchains, and the Android environment are removed on their own pages.
             """)
         case .purgeable:
             String(localized: """
@@ -228,6 +229,8 @@ final class StorageController: TableController {
         case .sessions: String(localized: "Session Records")
         case .sdks: String(localized: "SDKs")
         case .toolchains: String(localized: "Toolchains")
+        case .android: String(localized: "Android Environment")
+        case .gradleCache: String(localized: "Gradle Cache")
         }
     }
 
@@ -309,7 +312,9 @@ final class StorageController: TableController {
             push(SDKListController())
         case .toolchains:
             push(ToolchainController())
-        case .builds, .temporary, .exports, .logs, .backups:
+        case .android:
+            push(AndroidEnvironmentController())
+        case .builds, .gradleCache, .temporary, .exports, .logs, .backups:
             break
         }
     }
@@ -386,7 +391,7 @@ final class StorageController: TableController {
         }
         presentConfirmation(
             title: "清空以上全部？",
-            message: "构建、临时文件、导出、日志和编辑备份都会清空，共 \(size)。",
+            message: "Builds, Gradle cache, temporary files, exports, logs and backups go: \(size) in all.",
             confirmTitle: "清空",
             destructive: true,
         ) { [weak self] in

@@ -53,6 +53,8 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: handle) { _ = try await $0.sdkImport(.inbox(path: "iPhoneOS.sdk")) }
         case .sdkRemove:
             return Row(reply: ack) { try await $0.sdkRemove(id: "sdk") }
+        case .developmentTools:
+            return Row(reply: DevelopmentToolsResponse()) { _ = try await $0.developmentTools() }
         case .environmentAttach:
             return Row(reply: batch) { _ = try await $0.environmentAttach(EnvironmentAttachRequest(taskID: id)) }
         case .environmentCancel:
@@ -423,6 +425,14 @@ final class ServiceTableTests: XCTestCase {
         case .gitIssueCreate:
             return Row(reply: GitIssueCreateResponse(number: 1, url: "https://github.com/u/r/issues/1", repository: "u/r")) {
                 _ = try await $0.gitIssueCreate(repository: "u/r", title: "t", body: "b")
+            }
+        case .gitIssue:
+            return Row(reply: IssueQueryResponse(repository: "u/r", issues: [])) {
+                _ = try await $0.gitIssue(IssueQueryRequest(repository: "u/r", action: .list))
+            }
+        case .gitPullRequest:
+            return Row(reply: PullRequestQueryResponse(repository: "u/r", pullRequests: [])) {
+                _ = try await $0.gitPullRequest(PullRequestQueryRequest(repository: "u/r", action: .list))
             }
         case .gitSquash:
             let squashed = GitSquashResponse(branch: "main", previousHead: "h", base: "b", commits: [], count: 2)

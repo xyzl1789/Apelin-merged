@@ -1,0 +1,10 @@
+{
+  "name": "只读检测三个第三方工具，不执行程序或安装软件包",
+  "steps": [
+    {"op": "hello"},
+    {"op": "developmentTools", "label": "tools"},
+    {"op": "expect", "request": {"step": "tools", "path": "response.tools.0.program", "equals": "ldid"}},
+    {"op": "expect", "request": {"step": "tools", "path": "response.tools.1.program", "equals": "git"}},
+    {"op": "expect", "request": {"step": "tools", "path": "response.tools.2.program", "equals": "python3"}}
+  ]
+}

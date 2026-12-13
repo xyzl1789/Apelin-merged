@@ -59,6 +59,28 @@ struct IssueBackendTests {
     }
 
     @Test
+    func githubQueryDispatchAndApproval() async throws {
+        let fixture = try Fixture()
+        let backend: any AgentHostBackend = fixture.backend
+        let issue = IssueQueryRequest(repository: "org/repo", action: .edit, number: 5, body: "")
+        let pull = PullRequestQueryRequest(repository: "org/repo", action: .create, title: "标题", body: "正文", head: "work", base: "main", draft: true)
+        fixture.host.on(.gitIssue, reply: IssueQueryResponse(repository: issue.repository))
+        fixture.host.on(.gitPullRequest, reply: PullRequestQueryResponse(repository: pull.repository))
+        _ = try await backend.gitIssue(.init(context: fixture.context(), query: issue))
+        _ = try await backend.gitPullRequest(.init(context: fixture.context(), query: pull))
+        #expect(fixture.host.requests(IssueQueryRequest.self) == [issue])
+        #expect(fixture.host.requests(PullRequestQueryRequest.self) == [pull])
+        let request = ApprovalRequest(
+            id: "a", toolCallID: "c", tool: "git_pull_request", arguments: "{}", workingDirectory: ".",
+            projectID: "p", fingerprint: "f", reason: "创建草稿", detail: .githubWrite(.pull(pull)), allowsSessionScope: false
+        )
+        let payload = EventRelay.approvalPayload(request)
+        let expected = try ApelinCore.JSONValue(encoding: pull)
+        #expect(payload["detail"]?["githubWrite"] == expected)
+        #expect(payload["allowsSessionScope"] == .bool(false))
+    }
+
+    @Test
     func `the approval carries the issue the host matches`() {
         let request = ApprovalRequest(
             id: "a", toolCallID: "c", tool: "apelin_git_create_issue", arguments: "{}", workingDirectory: ".",

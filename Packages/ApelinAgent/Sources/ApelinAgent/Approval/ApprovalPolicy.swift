@@ -160,6 +160,9 @@ public struct InvocationFacts: Sendable, Hashable {
     /// For apelin_git_create_issue: the repository and the issue, checked
     /// before asking, as they are sent.
     public var issueCreate: IssueCreateApproval?
+    /// For git_issue and git_pull_request, when the action writes: exactly
+    /// what the card shows and the host matches.
+    public var githubWrite: GitHubWriteApproval?
     /// For apelin_project_delete: the project, resolved before asking,
     /// which is the one deleted.
     public var projectDeletion: ProjectDeleteApproval?
@@ -297,6 +300,9 @@ public struct ApprovalPolicy: Sendable, Hashable {
         // the user's credential: it asks in every mode, as a push does.
         if case .local(.gitTag) = facts.tool, let tag = facts.tagChange, let remote = tag.remote {
             return Self.tagRemoteVerdict(tag, remote: remote)
+        }
+        if let write = facts.githubWrite {
+            return .ask(reason: Self.githubWriteReason(write), detail: .githubWrite(write))
         }
         if mode != .confirm {
             return .allow(.relaxed)
@@ -688,6 +694,10 @@ public struct ApprovalPolicy: Sendable, Hashable {
             }
             return .ask(reason: Self.repositoryReason(repository), detail: .repositoryCreate(repository))
 
+        // 修改已在模式分流前逐次审批。此处仅剩完成参数校验的 list / read。
+        case .gitIssue, .gitPullRequest:
+            return .allow(.preset(tool.rawValue))
+
         // An issue under the user's GitHub account on a repository they
         // chose, as feedback is filed: every one asks, the card showing the
         // repository and the whole text.
@@ -831,6 +841,31 @@ public struct ApprovalPolicy: Sendable, Hashable {
 
     static func issueReason(_ issue: IssueCreateApproval) -> String {
         "Opens this issue on \(issue.repository) under your GitHub account, where everyone who can see that repository can read it; Apelin adds its version, the iOS version and the bootstrap below it. Each one needs your approval."
+    }
+
+    static func githubWriteReason(_ write: GitHubWriteApproval) -> String {
+        switch write {
+        case let .issue(request):
+            let target = "\(request.repository) #\(request.number ?? 0)"
+            switch request.action {
+            case .comment: return "将使用你的 GitHub 账号在 \(target) 发表评论。"
+            case .edit: return "将替换 \(target) 的指定内容。空正文会清除现有正文。"
+            case .close: return "将关闭议题 \(target)。"
+            case .reopen: return "将重新打开议题 \(target)。"
+            case .read, .list: return "读取 GitHub 议题。"
+            }
+        case let .pull(request):
+            let target = "\(request.repository) #\(request.number ?? 0)"
+            switch request.action {
+            case .create:
+                let kind = request.draft == true ? "草稿拉取请求" : "拉取请求"
+                return "将在 \(request.repository) 创建\(kind)，从 \(request.head ?? "") 合入 \(request.base ?? "")。"
+            case .merge: return "将使用 \(request.method ?? "merge") 合并拉取请求 \(target)，目标分支会改变。"
+            case .close: return "将关闭拉取请求 \(target)，不合并代码。"
+            case .review: return "将使用你的 GitHub 账号在 \(target) 提交评审（\(request.verdict ?? "")）。"
+            case .read, .list: return "读取 GitHub 拉取请求。"
+            }
+        }
     }
 
     static func feedbackEditReason(_ edit: FeedbackEditApproval) -> String {

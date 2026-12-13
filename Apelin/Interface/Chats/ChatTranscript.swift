@@ -145,7 +145,7 @@ struct ChatTranscript {
     /// What ends `attempt`: anything but its stream, or news that may come
     /// meanwhile (a title, a message queued, the count).
     private static let endsAttempt: Set<String> = [
-        "prompt", "steer", "message", "toolCall", "toolResult", "approvalRequested", "approvalResolved", "pluginAnnotation", "pluginDiagnostic",
+        "prompt", "steer", "message", "toolCall", "toolResult", "approvalRequested", "approvalResolved", "pluginAnnotation", "pluginDiagnostic", "pluginCard",
         "error", "finished", "compactionStarted", "compactionFinished", TaskEvent.stateKind,
     ]
     /// What ends `reconnecting`: the request answered, or the run moved on.
@@ -415,6 +415,16 @@ struct ChatTranscript {
                         message.generatedFilesTarget = group.target
                         add(message)
                     }
+                }
+            case "pluginCard":
+                if let payload, let data = try? JSONCoding.encode(payload), data.count <= 64 * 1024,
+                   let card = try? JSONCoding.decode(PluginChatCard.self, from: data),
+                   !card.pluginID.isEmpty, !card.html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    var row = ChatMessage(id: id, role: .assistant, text: title.isEmpty ? card.pluginID : title)
+                    row.pluginCard = card
+                    row.turnMessageID = turns.last?.messageID
+                    add(row)
                 }
             case "pluginAnnotation":
                 // 独立附注行，不查找或改写 toolRows；历史回放只画文字，不会再次派发。
@@ -1187,6 +1197,8 @@ struct ChatTranscript {
         case .gitRemoveCredential: return String(localized: "Remove a Git credential")
         case .gitCreateRepository: return String(localized: "Create a GitHub repository")
         case .gitCreateIssue: return String(localized: "Create a GitHub issue")
+        case .gitIssue: return String(localized: "GitHub Issues")
+        case .gitPullRequest: return String(localized: "GitHub Pull Requests")
         case .conversationCreate: return String(localized: "Create a chat")
         case .conversationSend: return String(localized: "Send to a chat")
         case .conversationList: return String(localized: "List chats")

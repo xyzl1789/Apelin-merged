@@ -1,0 +1,71 @@
+import ApelinProtocol
+import Foundation
+import KWWKAI
+
+/// 预审、调用宿主和请求 GitHub 都使用同一份强类型请求。
+public struct IssueQueryToolRequest: Sendable {
+    public let context: HostCallContext
+    public let query: IssueQueryRequest
+
+    public init(context: HostCallContext, query: IssueQueryRequest) {
+        self.context = context
+        self.query = query
+    }
+}
+
+public struct PullRequestQueryToolRequest: Sendable {
+    public let context: HostCallContext
+    public let query: PullRequestQueryRequest
+
+    public init(context: HostCallContext, query: PullRequestQueryRequest) {
+        self.context = context
+        self.query = query
+    }
+}
+
+public typealias IssueQueryToolResponse = IssueQueryResponse
+public typealias PullRequestQueryToolResponse = PullRequestQueryResponse
+
+public extension AgentHostBackend {
+    func gitIssue(_: IssueQueryToolRequest) async throws -> IssueQueryToolResponse {
+        throw ToolDeniedError(message: "当前后端不支持 GitHub 议题。")
+    }
+
+    func gitPullRequest(_: PullRequestQueryToolRequest) async throws -> PullRequestQueryToolResponse {
+        throw ToolDeniedError(message: "当前后端不支持 GitHub 拉取请求。")
+    }
+}
+
+/// 通过同一解码入口构造预审和实际执行的请求。只读操作不生成写入授权。
+public enum GitHubWriteApproval: Hashable, Sendable, Codable {
+    case issue(IssueQueryRequest)
+    case pull(PullRequestQueryRequest)
+
+    static func query(_ name: AgentToolName, arguments: KWWKAI.JSONValue) throws -> Self {
+        let data = try JSONEncoder().encode(arguments)
+        let decoder = JSONDecoder()
+        switch name {
+        case .gitIssue:
+            guard let request = try? decoder.decode(IssueQueryRequest.self, from: data) else {
+                throw ToolArgumentError("请检查议题操作、仓库名和参数类型。")
+            }
+            if let problem = request.problem { throw ToolArgumentError(problem) }
+            return .issue(request)
+        case .gitPullRequest:
+            guard let request = try? decoder.decode(PullRequestQueryRequest.self, from: data) else {
+                throw ToolArgumentError("请检查拉取请求操作、仓库名和参数类型。")
+            }
+            if let problem = request.problem { throw ToolArgumentError(problem) }
+            return .pull(request)
+        default:
+            throw ToolArgumentError("无效的 GitHub 工具。")
+        }
+    }
+
+    var isWrite: Bool {
+        switch self {
+        case let .issue(request): return request.isWrite
+        case let .pull(request): return request.isWrite
+        }
+    }
+}

@@ -116,7 +116,17 @@ extension ToolRunner {
         let response = try await backend.pluginDispatch(.init(invocation: invocation, approvalID: request.id))
         try checkPluginGeneration(generation)
         try cancellation?.throwIfCancelled(); try Task.checkCancellation()
-        _ = try invocation.result(response.resultJSON)
+        let value = try invocation.result(response.resultJSON)
+        if invocation.binding.source == .jsHost,
+           invocation.hook == nil || invocation.hook == .postToolUse,
+           let raw = value["upstream"],
+           let outcome = try? JSONCoding.decode(PluginAgentHostDispatchResponse.self, from: JSONCoding.encode(raw)),
+           let card = outcome.tool?.card ?? outcome.hook?.card {
+            // result 已核对调用、实例和卡片所属插件。展示失败不改变原工具结果。
+            try? await record?(.pluginCard(card))
+            try checkPluginGeneration(generation)
+            try cancellation?.throwIfCancelled(); try Task.checkCancellation()
+        }
         if invocation.hook != nil { try await record?(.pluginAnnotation(invocation: invocation, resultJSON: response.resultJSON)) }
         return response.resultJSON
     }

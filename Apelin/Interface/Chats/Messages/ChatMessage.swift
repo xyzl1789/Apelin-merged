@@ -84,6 +84,8 @@ struct ChatMessage: Identifiable, Hashable {
     var isReconnecting = false
     /// An error row's failure, said once with a title and what to do about it.
     var failure: ChatFailure?
+    /// 单独显示，历史回放不产生新的插件调用。
+    var pluginCard: PluginChatCard?
     /// What a run is doing about a failed request: waiting for a route, or
     /// making the request again.
     enum Recovery: Hashable {

@@ -20,6 +20,8 @@ final class ConsoleScriptsTests: XCTestCase {
         .agentSetTitle: "会话展示标题由主应用按读者改名和分支继承同步，不提供脚本入口。",
         .agentSetRunMode: "A conversation's mode is the composer's pill, which records the reader's choice and tells the open session; a console script has no page to show it on.",
         .gitCredentialSet: "A git credential comes only from Sign In with GitHub in Settings ▸ Git; the console refuses it before sending.",
+        .gitIssue: "An issue list is GitHub's answer to the reader's own sign-in; a console script has no account to read.",
+        .gitPullRequest: "Pull requests are GitHub's answer to the reader's own sign-in; a console script has no account to read.",
         .feedbackStar: "A star is given on the reader's GitHub account only by their tap in the app; the console refuses it before sending.",
         .channelStatus: "A channel is read on its Settings page, where the code it is waiting for is drawn; the console has nothing to show for it.",
         .channelSignIn: "A sign-in is a QR code scanned with a phone and drawn on the page that asked for it.",

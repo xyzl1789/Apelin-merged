@@ -25,6 +25,7 @@ enum BuiltInSkills {
         fridaDebugging,
         nativeReverseAnalysis,
         gitWorkflow,
+        createPlugin,
         githubActions,
         packageRepository,
         packageDepiction,
@@ -36,6 +37,7 @@ enum BuiltInSkills {
     /// 同名用户技能仍由 SkillCatalog 明确报告冲突，不能覆盖内置技能。
     /// 旧记录中的不带前缀名称，在没有同名技能时由 legacyNames 解析。
     static let legacyNames: [String: String] = [
+        "luros-create-plugin": "apelin-create-plugin",
         "tweak-development": "apelin-tweak-development",
         "bootstrap-paths": "apelin-bootstrap-paths",
         "tweak-runtime": "apelin-tweak-runtime",

@@ -527,6 +527,7 @@ actor ToolRunner {
         case .local(.packageRemove), .local(.gitPush), .local(.toolchainSetup), .local(.sdkImport),
              .local(.skillSave), .local(.skillRemove), .local(.feedbackSend), .local(.gitCreateRepository),
              .local(.projectDelete), .local(.packageRelease), .local(.packagePublish), .local(.feedbackEdit), .local(.gitCreateIssue),
+             .local(.gitIssue), .local(.gitPullRequest),
              .local(.gitSquash), .local(.gitResetToRemote), .local(.gitBranchDelete),
              .local(.gitTag), .local(.gitStash), .local(.gitRestore), .local(.gitClean),
              .local(.gitBranchCreate), .local(.gitBranchCheckout), .local(.gitBranchRename),
@@ -537,7 +538,7 @@ actor ToolRunner {
         }
         switch detail {
         case .gitSettings, .descriptionChanged, .toolchainSetup, .sdkImport, .otherProject, .externalBuild, .skillChange,
-             .projectRename, .rootCommand, .feedback, .feedbackEdit, .repositoryCreate, .issueCreate, .projectDelete,
+             .projectRename, .rootCommand, .feedback, .feedbackEdit, .repositoryCreate, .issueCreate, .githubWrite, .projectDelete,
              .packageRelease, .packagePublish, .screenControl, .forcePush, .squash, .resetToRemote, .question, .runMode:
             return false
         case .none, .command, .packageRemoval, .gitPush:
@@ -1062,6 +1063,14 @@ actor ToolRunner {
 
         case .gitRemoteList:
             return try await json(backend.gitRemoteList(GitRemoteListToolRequest(context: context)))
+
+        case .gitIssue, .gitPullRequest:
+            switch try GitHubWriteApproval.query(name, arguments: arguments) {
+            case let .issue(query):
+                return try await json(backend.gitIssue(IssueQueryToolRequest(context: context, query: query)))
+            case let .pull(query):
+                return try await json(backend.gitPullRequest(PullRequestQueryToolRequest(context: context, query: query)))
+            }
 
         case .gitRemoteSet:
             return try await json(backend.gitRemoteSet(GitRemoteSetToolRequest(

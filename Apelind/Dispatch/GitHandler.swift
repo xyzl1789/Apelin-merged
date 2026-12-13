@@ -52,6 +52,32 @@ enum GitHandler: DomainHandler {
             return await host.forward(request, to: .environment)
         case .gitRepositoryCreate:
             return await createRepository(request, host: host)
+        case .gitIssue:
+            if case let .worker(.agent, instance) = request.caller {
+                let issue: IssueQueryRequest
+                do {
+                    issue = try request.decode(IssueQueryRequest.self)
+                } catch {
+                    return request.fail(error)
+                }
+                if let refusal = await AgentGitHubWriteRules.authorize(issue, session: instance, registry: host.registry) {
+                    return request.fail(refusal)
+                }
+            }
+            return await host.forward(request, to: .environment)
+        case .gitPullRequest:
+            if case let .worker(.agent, instance) = request.caller {
+                let pull: PullRequestQueryRequest
+                do {
+                    pull = try request.decode(PullRequestQueryRequest.self)
+                } catch {
+                    return request.fail(error)
+                }
+                if let refusal = await AgentGitHubWriteRules.authorize(pull, session: instance, registry: host.registry) {
+                    return request.fail(refusal)
+                }
+            }
+            return await host.forward(request, to: .environment)
         case .gitIssueCreate:
             return await createIssue(request, host: host)
         case .gitClone:
@@ -74,9 +100,13 @@ enum GitHandler: DomainHandler {
     /// What names no project: the device's author and credentials, which an
     /// agent changes only through the user's approval of each call, a
     /// repository made on GitHub, which AgentRepositoryCreateRules decides,
-    /// and an issue opened on one, which AgentIssueCreateRules decides.
+    /// an issue opened on one, which AgentIssueCreateRules decides, and a
+    /// repository's issues and pull requests read or changed there, which
+    /// name their repository rather than a project
+    /// (AgentGitHubWriteRules).
     private static let unscoped: Set<AppOperation> = [
         .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate, .gitIssueCreate,
+        .gitIssue, .gitPullRequest,
     ]
 
     /// An agent's git call acts on its own session's project and no other:

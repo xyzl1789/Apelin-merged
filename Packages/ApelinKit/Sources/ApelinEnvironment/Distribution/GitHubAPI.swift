@@ -256,6 +256,139 @@ struct GitHubAPI: Sendable {
         try await send("GET", "/repos/\(fullName)/issues/\(number)", as: IssueDetail.self)
     }
 
+    /// An issue as a list names it, with the mark that makes a pull request
+    /// one too.
+    struct IssueRow: Decodable, Sendable {
+        let number: Int
+        let title: String
+        let state: String
+        let htmlURL: String
+        let body: String?
+        let user: Owner?
+        let comments: Int?
+        let pullRequest: IssueDetail.PullRequestMark?
+
+        enum CodingKeys: String, CodingKey {
+            case number, title, state, body, user, comments
+            case htmlURL = "html_url"
+            case pullRequest = "pull_request"
+        }
+    }
+
+    /// The repository's issues, most recently updated first. GitHub counts
+    /// its pull requests among them; `issueRow` tells which is which.
+    func listIssues(_ fullName: String, state: String, limit: Int) async throws -> [IssueRow] {
+        try await send("GET", "/repos/\(fullName)/issues?state=\(state)&sort=updated&direction=desc&per_page=\(limit)", as: [IssueRow].self)
+    }
+
+    /// A pull request as GitHub's REST API shows it: never the diff.
+    struct PullRow: Decodable, Sendable {
+        let number: Int
+        let title: String
+        let state: String
+        let htmlURL: String
+        let body: String?
+        let user: Owner?
+        let head: Branch
+        let base: Branch
+        let draft: Bool?
+        let mergedFlag: Bool?
+        let mergedAt: String?
+        // 列表接口通常只提供 merged_at。
+        var merged: Bool { mergedFlag ?? (mergedAt != nil) }
+
+        struct Branch: Decodable, Sendable {
+            let ref: String
+            /// `owner:branch`, which names the fork a head comes from.
+            let label: String?
+            let user: Owner?
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case number, title, state, body, user, head, base, draft
+            case mergedFlag = "merged"
+            case mergedAt = "merged_at"
+            case htmlURL = "html_url"
+        }
+    }
+
+    /// The repository's pull requests, most recently updated first.
+    func listPulls(_ fullName: String, state: String, limit: Int) async throws -> [PullRow] {
+        try await send("GET", "/repos/\(fullName)/pulls?state=\(state)&sort=updated&direction=desc&per_page=\(limit)", as: [PullRow].self)
+    }
+
+    /// Pull request `number` on `fullName`.
+    func pull(_ fullName: String, number: Int) async throws -> PullRow {
+        try await send("GET", "/repos/\(fullName)/pulls/\(number)", as: PullRow.self)
+    }
+
+    /// Pull request `number` closed without merging.
+    func setPullState(_ fullName: String, number: Int, state: String) async throws -> PullRow {
+        try await send("PATCH", "/repos/\(fullName)/pulls/\(number)", body: ["state": state], as: PullRow.self)
+    }
+
+    /// A review on pull request `number`: `event` is APPROVE,
+    /// REQUEST_CHANGES or COMMENT, and the body may be empty.
+    func reviewPull(_ fullName: String, number: Int, event: String, body: String) async throws {
+        try await sendExpectingNothing(
+            "POST",
+            "/repos/\(fullName)/pulls/\(number)/reviews",
+            body: ["event": event, "body": body],
+        )
+    }
+
+    /// A comment added to issue `number`; answers its page.
+    func commentIssue(_ fullName: String, number: Int, body: String) async throws -> String {
+        struct Comment: Decodable {
+            let htmlURL: String
+            enum CodingKeys: String, CodingKey { case htmlURL = "html_url" }
+        }
+        return try await send(
+            "POST",
+            "/repos/\(fullName)/issues/\(number)/comments",
+            body: ["body": body],
+            as: Comment.self,
+        ).htmlURL
+    }
+
+    /// Issue `number` closed or reopened.
+    func setIssueState(_ fullName: String, number: Int, state: String) async throws -> IssueDetail {
+        try await send("PATCH", "/repos/\(fullName)/issues/\(number)", body: ["state": state], as: IssueDetail.self)
+    }
+
+    /// A pull request from `head` into `base`.
+    func createPull(
+        _ fullName: String,
+        title: String,
+        body: String,
+        head: String,
+        base: String,
+        draft: Bool,
+    ) async throws -> PullRow {
+        var fields: [String: Any] = ["title": title, "body": body, "head": head, "base": base]
+        if draft {
+            fields["draft"] = true
+        }
+        return try await send("POST", "/repos/\(fullName)/pulls", body: fields, as: PullRow.self)
+    }
+
+    /// Pull request `number` merged on GitHub, by `method` — merge, squash or
+    /// rebase. GitHub answers 200 with `merged: false` and why for one it
+    /// could not merge.
+    func mergePull(_ fullName: String, number: Int, method: String) async throws -> (merged: Bool, message: String?) {
+        struct Answer: Decodable {
+            let merged: Bool
+            let message: String?
+        }
+        let answer = try await send(
+            "PUT",
+            "/repos/\(fullName)/pulls/\(number)/merge",
+            body: ["merge_method": method],
+            as: Answer.self,
+        )
+        return (answer.merged, answer.message)
+    }
+
     /// The title, the body or both of issue `number` on `fullName` changed;
     /// a field not given is not sent, and GitHub keeps it.
     func editIssue(_ fullName: String, number: Int, title: String?, body: String?) async throws -> IssueDetail {

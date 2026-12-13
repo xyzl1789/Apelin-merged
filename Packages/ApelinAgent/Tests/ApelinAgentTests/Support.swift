@@ -598,6 +598,18 @@ actor MockBackend: AgentHostBackend {
         return GitSettingsToolResponse()
     }
 
+    private(set) var githubRequests: [GitHubWriteApproval] = []
+
+    func gitIssue(_ request: IssueQueryToolRequest) async throws -> IssueQueryToolResponse {
+        githubRequests.append(.issue(request.query))
+        return IssueQueryToolResponse(repository: request.query.repository)
+    }
+
+    func gitPullRequest(_ request: PullRequestQueryToolRequest) async throws -> PullRequestQueryToolResponse {
+        githubRequests.append(.pull(request.query))
+        return PullRequestQueryToolResponse(repository: request.query.repository)
+    }
+
     func createIssue(_ request: IssueCreateToolRequest) -> IssueCreateToolResponse {
         let issue = IssueCreateApproval(repository: request.repository, title: request.title, body: request.body)
         calls.append(.createIssue(issue, evidence: request.context.approval))
