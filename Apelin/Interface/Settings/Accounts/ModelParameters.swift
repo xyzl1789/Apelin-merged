@@ -27,10 +27,14 @@ enum ModelParameters {
         /// Whether the catalog's figures apply at all: an endpoint that
         /// refuses a figure it does not honour. Absent is on.
         var followsCatalog: Bool?
+        var reasoningEfforts: [AgentReasoningEffort]?
+        var serviceTiers: [AgentServiceTier]?
+        var wireAPI: String?
 
         var isEmpty: Bool {
             contextWindow == nil && maxTokens == nil && acceptsImages == nil
                 && reasoning == nil && followsCatalog == nil
+                && reasoningEfforts?.isEmpty != false && serviceTiers == nil && wireAPI?.isEmpty != false
         }
 
         var wire: AgentModelParameters? {
@@ -40,8 +44,18 @@ enum ModelParameters {
                 acceptsImages: acceptsImages,
                 reasoning: reasoning,
                 followsCatalog: followsCatalog,
+                reasoningEfforts: reasoningEfforts?.isEmpty == false ? reasoningEfforts : nil,
+                serviceTiers: serviceTiers,
+                wireAPI: wireAPI?.isEmpty == false ? wireAPI : nil,
             )
         }
+    }
+
+    static func testRequest(for account: AgentAccount, model: String) -> AgentModelTestRequest {
+        AgentModelTestRequest(
+            provider: account.provider, accountID: account.storeID, model: model,
+            modelParameters: values(for: account.provider, storeID: account.storeID, model: model).wire,
+        )
     }
 
     private static func key(_ provider: AgentProvider, storeID: String?, model: String) -> String {
@@ -52,12 +66,18 @@ enum ModelParameters {
         guard let provider, let model, !model.isEmpty,
               let stored = defaults.dictionary(forKey: key(provider, storeID: storeID, model: model))
         else { return Values() }
+        let efforts = (stored["reasoningEfforts"] as? [String])?.compactMap(AgentReasoningEffort.init(rawValue:))
+        let tiers = (stored["serviceTiers"] as? [String])?.compactMap(AgentServiceTier.init(rawValue:))
+        let wire = stored["wireAPI"] as? String
         return Values(
             contextWindow: stored["contextWindow"] as? Int,
             maxTokens: stored["maxTokens"] as? Int,
             acceptsImages: stored["acceptsImages"] as? Bool,
             reasoning: stored["reasoning"] as? Bool,
             followsCatalog: stored["followsCatalog"] as? Bool,
+            reasoningEfforts: efforts?.isEmpty == false ? efforts : nil,
+            serviceTiers: provider == .openAICodex ? tiers : nil,
+            wireAPI: provider.kind == .openAICompatible || provider == .githubCopilot ? wire : nil,
         )
     }
 
@@ -76,6 +96,9 @@ enum ModelParameters {
             if let acceptsImages = values.acceptsImages { stored["acceptsImages"] = acceptsImages }
             if let reasoning = values.reasoning { stored["reasoning"] = reasoning }
             if let followsCatalog = values.followsCatalog { stored["followsCatalog"] = followsCatalog }
+            if let efforts = values.reasoningEfforts, !efforts.isEmpty { stored["reasoningEfforts"] = efforts.map(\.rawValue) }
+            if let tiers = values.serviceTiers { stored["serviceTiers"] = tiers.map(\.rawValue) }
+            if let wire = values.wireAPI, !wire.isEmpty { stored["wireAPI"] = wire }
             defaults.set(stored, forKey: storageKey)
         }
         NotificationCenter.default.post(name: .modelParametersChanged, object: nil)

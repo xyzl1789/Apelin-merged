@@ -140,7 +140,7 @@ enum ModelSpeedPicker {
     private static func measure(_ account: AgentAccount, model: String) async -> Probe {
         do {
             let handle = try await ApelinService.app.agentModelTest(
-                AgentModelTestRequest(provider: account.provider, accountID: account.storeID, model: model)
+                ModelParameters.testRequest(for: account, model: model)
             )
             return await withTaskGroup(of: Probe.self) { group in
                 group.addTask {

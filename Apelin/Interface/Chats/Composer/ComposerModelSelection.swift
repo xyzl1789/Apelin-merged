@@ -30,7 +30,20 @@ struct ComposerModelSelection: Codable, Equatable {
 
     /// The effort sent: the reader's where the model offers it, else High,
     /// else its strongest; nil for a model that offers none.
+    // 持久化供应商原始档位，读取时再叠加单模型设置，清空设置可立即回退。
+    var effectiveEfforts: [AgentReasoningEffort] {
+        let values = ModelParameters.values(for: provider, storeID: storeID, model: model)
+        if values.reasoning == false { return [] }
+        guard let efforts = values.reasoningEfforts, !efforts.isEmpty else { return supportedEfforts }
+        return AgentReasoningEffort.allCases.filter { efforts.contains($0) }
+    }
+
+    var effectiveTiers: [AgentServiceTier] {
+        ModelParameters.values(for: provider, storeID: storeID, model: model).serviceTiers ?? supportedTiers ?? []
+    }
+
     var effort: AgentReasoningEffort? {
+        let supportedEfforts = effectiveEfforts
         let chosen = conversationScoped == true ? preferredEffort : ComposerModelPreferences.effort
         if let chosen, supportedEfforts.contains(chosen) {
             return chosen
@@ -42,7 +55,7 @@ struct ComposerModelSelection: Codable, Equatable {
     /// standard one (nil).
     var tier: AgentServiceTier? {
         let chosen = conversationScoped == true ? preferredTier : ComposerModelPreferences.tier
-        return chosen.flatMap { (supportedTiers ?? []).contains($0) ? $0 : nil }
+        return chosen.flatMap { effectiveTiers.contains($0) ? $0 : nil }
     }
 
     /// The model the last conversation used, written on every pick and read

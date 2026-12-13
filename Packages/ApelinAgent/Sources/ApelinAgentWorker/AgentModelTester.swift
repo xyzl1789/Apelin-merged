@@ -50,7 +50,9 @@ enum AgentModelTester {
         }
         let configuration = try AgentWorker.provider(provider: request.provider, model: request.model, accountID: request.accountID)
         report.begin(.credentials)
-        let resolved = try await ProviderResolver.resolve(configuration, credentials: credentials) { diagnostic in
+        let resolved = try await ProviderResolver.resolve(
+            configuration, credentials: credentials, modelParameters: request.modelParameters,
+        ) { diagnostic in
             // The resolver emits this only after the saved credential read.
             // Do not keep the diagnostic or any credential in the report.
             if diagnostic.hasPrefix("provider credentials read in ") { report.begin(.preparation) }
@@ -64,8 +66,8 @@ enum AgentModelTester {
         report.beginRequest()
         let stream = try await KWWKAI.stream(
             model: resolved.model,
-            context: context(),
-            options: options(auth: auth, cancellation: cancellation),
+            context: context(for: resolved.model),
+            options: options(for: resolved.model, auth: auth, cancellation: cancellation),
         )
         for await event in stream {
             try Task.checkCancellation()
@@ -81,6 +83,23 @@ enum AgentModelTester {
         } else {
             report.finish()
         }
+    }
+
+    static func context(for model: Model) -> Context {
+        guard model.api == "chatgpt-codex" || model.api == "openai-codex-responses" else { return context() }
+        return Context(systemPrompt: "请简短回答用户的问题。", messages: [.user(UserMessage(text: "Hi"))], tools: nil)
+    }
+
+    static func options(for model: Model, auth: ResolvedProviderAuth?, cancellation: CancellationHandle) -> StreamOptions {
+        var result = options(auth: auth, cancellation: cancellation)
+        guard model.reasoning, model.api == "chatgpt-codex" || model.api == "openai-codex-responses" else { return result }
+        let map = model.thinkingLevelMap
+        if map == nil || (map?.keys.contains("off") == true && (map?["off"] ?? nil) == nil) {
+            let levels = supportedThinkingLevels(model).map(\.rawValue)
+            if levels.contains("low") || map == nil { result.reasoning = .low }
+            else if let first = levels.first(where: { $0 != "off" }) { result.reasoning = .init(rawValue: first) }
+        }
+        return result
     }
 
     static func context() -> Context {
@@ -151,7 +170,20 @@ enum AgentModelTester {
         case .quotaExhausted: reason = "模型账户的配额已用尽。"
         case .rateLimited: reason = "模型供应商对请求进行了限速。"
         case .contextTooLong: reason = "模型供应商拒绝了过大的输入。"
-        case .requestRejected: reason = "模型供应商拒绝了该请求。"
+        case .requestRejected:
+            let text = failure.message.lowercased()
+            // 只展示可识别的原因，拒绝内容可能带有请求头或完整地址。
+            if text.contains("reasoning_effort") || text.contains("reasoning.effort") {
+                reason = "模型供应商拒绝了推理档位，请检查模型参数。"
+            } else if text.contains("service_tier") {
+                reason = "模型供应商拒绝了服务档位，请检查模型参数。"
+            } else if text.contains("instructions") || text.contains("system prompt") {
+                reason = "模型供应商拒绝了系统指令。"
+            } else if text.contains("/responses") || text.contains("/chat/completions") {
+                reason = "模型供应商拒绝了请求，请核对账号接口格式与单模型协议。"
+            } else {
+                reason = "模型供应商拒绝了该请求。"
+            }
         case .serviceUnavailable: reason = "模型供应商不可用。"
         case .timeout: reason = "模型请求超时。"
         case .network: reason = "与模型供应商的连接失败。"

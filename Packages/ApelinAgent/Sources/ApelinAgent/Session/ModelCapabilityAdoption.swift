@@ -16,7 +16,7 @@ extension ModelCatalogIndex.Entry {
         if contextWindow > 0 {
             adopted.contextWindow = contextWindow
         }
-        if maxTokens > 0 {
+        if !["chatgpt-codex", "openai-codex-responses"].contains(model.api), maxTokens > 0 {
             adopted.maxTokens = maxTokens
         }
         var input: [InputModality] = [.text]
@@ -27,6 +27,14 @@ extension ModelCatalogIndex.Entry {
         adopted.reasoning = reasoning
         if let thinkingLevelMap, !thinkingLevelMap.isEmpty {
             adopted.thinkingLevelMap = thinkingLevelMap
+        } else if fromSnapshot, reasoning, !efforts.isEmpty {
+            let levels = Set(efforts.map { $0.lowercased() })
+            if !levels.contains("none"), !levels.contains("off") {
+                var map: [String: String?] = ["off": nil]
+                for level in levels { map[level] = level }
+                if !levels.contains("minimal"), levels.contains("low") { map["minimal"] = "low" }
+                adopted.thinkingLevelMap = map
+            }
         }
         return adopted
     }
@@ -96,18 +104,7 @@ public enum ModelResolver {
                 resolved.input = model.input
             }
         }
-        if let window = parameters?.contextWindow, window > 0 {
-            resolved.contextWindow = window
-        }
-        if let tokens = parameters?.maxTokens, tokens > 0 {
-            resolved.maxTokens = tokens
-        }
-        if let acceptsImages = parameters?.acceptsImages {
-            resolved.input = acceptsImages ? [.text, .image] : [.text]
-        }
-        if let reasoning = parameters?.reasoning {
-            resolved.reasoning = reasoning
-        }
+        if let parameters { resolved = ProviderResolver.applying(parameters, to: resolved) }
         return resolved
     }
 

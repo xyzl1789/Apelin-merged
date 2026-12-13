@@ -435,6 +435,12 @@ public struct AgentModelParameters: Codable, Sendable, Equatable, Hashable {
     /// endpoint that refuses a figure it does not honour, and leaves the model
     /// with nothing its entry says.
     public var followsCatalog: Bool?
+    /// 未指定或空列表沿用模型支持的推理档位。
+    public var reasoningEfforts: [AgentReasoningEffort]?
+    /// 未指定时自动选择，空列表明确关闭可选的加速档位。
+    public var serviceTiers: [AgentServiceTier]?
+    /// 仅对当前账号的这个模型生效。留空时沿用账号接口格式。
+    public var wireAPI: String?
 
     public init(
         contextWindow: Int? = nil,
@@ -442,18 +448,25 @@ public struct AgentModelParameters: Codable, Sendable, Equatable, Hashable {
         acceptsImages: Bool? = nil,
         reasoning: Bool? = nil,
         followsCatalog: Bool? = nil,
+        reasoningEfforts: [AgentReasoningEffort]? = nil,
+        serviceTiers: [AgentServiceTier]? = nil,
+        wireAPI: String? = nil,
     ) {
         self.contextWindow = contextWindow
         self.maxTokens = maxTokens
         self.acceptsImages = acceptsImages
         self.reasoning = reasoning
         self.followsCatalog = followsCatalog
+        self.reasoningEfforts = reasoningEfforts
+        self.serviceTiers = serviceTiers
+        self.wireAPI = wireAPI
     }
 
     /// Whether anything here overrides the model's own record.
     public var hasAnythingToSay: Bool {
         contextWindow != nil || maxTokens != nil || acceptsImages != nil
             || reasoning != nil || followsCatalog != nil
+            || reasoningEfforts?.isEmpty == false || serviceTiers != nil || wireAPI?.isEmpty == false
     }
 }
 
@@ -482,8 +495,10 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
     /// The catalog it came from: a provider key of the one kwwk bundles
     /// (`deepseek`), or `models.dev`'s (`anthropic`).
     public var catalogProvider: String?
-    /// `models.dev` or `catalog`: which copy the entry was read from.
+    /// 可来自实时列表、同系列继承、内置目录或 models.dev。
     public var source: String?
+    /// 仅供显示，不能据此替换用户在账号选定的格式。
+    public var wireAPI: String?
 
     public init(
         contextWindow: Int? = nil,
@@ -495,6 +510,7 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
         catalogTitle: String? = nil,
         catalogProvider: String? = nil,
         source: String? = nil,
+        wireAPI: String? = nil,
     ) {
         self.contextWindow = contextWindow
         self.maxTokens = maxTokens
@@ -505,6 +521,7 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
         self.catalogTitle = catalogTitle
         self.catalogProvider = catalogProvider
         self.source = source
+        self.wireAPI = wireAPI
     }
 }
 

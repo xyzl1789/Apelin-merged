@@ -84,6 +84,32 @@ func checkAccountPreferences() {
     precondition(AccountNames.customName(for: provider, storeID: nil, defaults: defaults) == "主账号")
     precondition(ModelParameters.values(for: provider, model: model, defaults: defaults).contextWindow == 10_000)
 
+    // 老数据没有单模型协议。单独保存和清除协议，不得改变原来的参数或其他账号。
+    let relay = AgentProvider.openAICompatible
+    let otherRelay = AgentProvider.openAICompatibleEndpoint(2)
+    defaults.set(["contextWindow": 18_000, "acceptsImages": false], forKey: "modelParameters.\(relay.rawValue).\(model)")
+    var custom = ModelParameters.values(for: relay, model: model, defaults: defaults)
+    precondition(custom.wire?.wireAPI == nil && custom.contextWindow == 18_000 && custom.acceptsImages == false)
+    custom.wireAPI = AgentAPIFormat.responses.rawValue
+    custom.reasoningEfforts = [.low, .high]
+    ModelParameters.save(custom, for: relay, model: model, defaults: defaults)
+    precondition(ModelParameters.values(for: relay, model: model, defaults: defaults) == custom)
+    precondition(ModelParameters.values(for: otherRelay, model: model, defaults: defaults).wire == nil)
+    precondition(ModelParameters.values(for: relay, model: "other-model", defaults: defaults).wire == nil)
+    custom.wireAPI = nil
+    ModelParameters.save(custom, for: relay, model: model, defaults: defaults)
+    let restored = ModelParameters.values(for: relay, model: model, defaults: defaults)
+    precondition(restored.wire?.wireAPI == nil && restored.contextWindow == 18_000 && restored.acceptsImages == false)
+    precondition(restored.wire?.reasoningEfforts == [.low, .high])
+    precondition(defaults.dictionary(forKey: "modelParameters.\(relay.rawValue).\(model)")?["wireAPI"] == nil)
+    ModelParameters.save(.init(wireAPI: "anthropic-messages"), for: .githubCopilot, model: model, defaults: defaults)
+    precondition(ModelParameters.values(for: .githubCopilot, model: model, defaults: defaults).wire?.wireAPI == "anthropic-messages")
+    ModelParameters.save(.init(serviceTiers: [], wireAPI: "openai-completions"), for: .openAICodex, model: model, defaults: defaults)
+    let standard = ModelParameters.values(for: .openAICodex, model: model, defaults: defaults).wire
+    precondition(standard?.serviceTiers == [] && standard?.wireAPI == nil)
+    ModelParameters.save(.init(), for: .openAICodex, model: model, defaults: defaults)
+    precondition(ModelParameters.values(for: .openAICodex, model: model, defaults: defaults).wire == nil)
+
     // 首兼容端点的旧前缀不能吞掉其他兼容端点的参数。
     let endpoint = AgentProvider.openAICompatibleEndpoint(2)
     ModelParameters.save(.init(maxTokens: 123), for: .openAICompatible, model: model, defaults: defaults)

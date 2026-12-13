@@ -107,6 +107,8 @@ public actor AgentSession {
     /// The model the provider's record gives, before the app's settings
     /// override its figures: a later change of those starts from it again.
     private var recordModel: Model?
+    // 会话复用的模型已包含当时的覆盖。清除覆盖也必须重新注册。
+    private var recordParameters = AgentModelParameters()
     /// The model as it resolved, before the user's limits: what a change of
     /// the limits alone is applied to again.
     private var resolvedModel: Model
@@ -398,6 +400,7 @@ public actor AgentSession {
         restartUntold = configuration.hostRestarted && !transcript.isEmpty
         resolvedFrom = (configuration.provider, resolved.credentials)
         recordModel = resolved.model
+        recordParameters = configuration.modelParameters
         resolvedModel = resolved.model
         self.configuration = configuration
         self.credentials = credentials
@@ -486,6 +489,7 @@ public actor AgentSession {
         let before = (agent.state.model.id, agent.state.model.contextWindow)
         let limits = modelLimits?.sanitized
         if provider == resolvedFrom.provider, stored == resolvedFrom.credentials,
+           modelParameters == recordParameters,
            let record = recordModel
         {
             guard runTask == nil, pendingDrain == nil, !historyMutation else { return false }
@@ -508,6 +512,7 @@ public actor AgentSession {
         )
         guard runTask == nil, pendingDrain == nil, !historyMutation else { return false }
         recordModel = resolved.model
+        recordParameters = modelParameters
         resolvedModel = resolved.model
         let base = ProviderResolver.applying(modelParameters, to: resolved.model)
         agent.state.model = limits?.applied(to: base) ?? base
@@ -1300,7 +1305,8 @@ public actor AgentSession {
                 if let choice = item.modelChoice {
                     let providerStarted = Date()
                     let stored = try await ProviderResolver.storedCredentials(choice.provider, in: credentials)
-                    if choice.provider == resolvedFrom.provider, stored == resolvedFrom.credentials, let recordModel {
+                    if choice.provider == resolvedFrom.provider, stored == resolvedFrom.credentials,
+                       choice.parameters == recordParameters, let recordModel {
                         resolvedChoice = ResolvedProvider(model: recordModel, authResolver: agent.authResolver, credentials: stored)
                     } else {
                         resolvedChoice = try await ProviderResolver.resolve(
@@ -1400,6 +1406,7 @@ public actor AgentSession {
             if !steering {
                 if let choice = item.modelChoice, let resolved = resolvedChoice {
                     recordModel = resolved.model
+                    recordParameters = choice.parameters
                     resolvedModel = resolved.model
                     let configured = ProviderResolver.applying(choice.parameters, to: resolved.model)
                     agent.state.model = choice.modelLimits?.sanitized?.applied(to: configured) ?? configured

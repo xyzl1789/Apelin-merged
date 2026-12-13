@@ -22,6 +22,30 @@ enum ModelDataRefresh {
     private static let retryInterval: TimeInterval = 24 * 60 * 60
 
     /// Starts the work of the launch: the copy in place, then maybe a newer one.
+    // 自动和手动共用写入权，防止较早发出的慢请求覆盖后来的目录。
+    private final class RefreshGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var busy = false
+
+        func acquire() -> Bool {
+            lock.withLock {
+                guard !busy else { return false }
+                busy = true
+                return true
+            }
+        }
+
+        func release() { lock.withLock { busy = false } }
+    }
+
+    private static let gate = RefreshGate()
+    enum RefreshError: Error { case inProgress }
+
+    static func currentSummary() -> (count: Int, updatedAt: Date?)? {
+        guard let snapshot = ModelDataSnapshot.read(DataFolder.app.modelDataFile) ?? ModelDataSnapshot.bundled() else { return nil }
+        return (snapshot.count, snapshot.generatedAt)
+    }
+
     static func start() {
         Task.detached(priority: .utility) { await run() }
     }
@@ -33,6 +57,8 @@ enum ModelDataRefresh {
         defaults: UserDefaults = .standard,
         fetch: (URL) async throws -> ModelDataSnapshot = { try await download($0) },
     ) async {
+        guard gate.acquire() else { return }
+        defer { gate.release() }
         let folder = DataFolder.app
         let url = folder.modelDataFile
         var current = ModelDataSnapshot.read(url)
@@ -50,21 +76,39 @@ enum ModelDataRefresh {
             return
         }
         defaults.set(now, forKey: attemptKey)
-        // This repository's copy first: the workflow refreshes it every day, so
-        // it is at most a day behind, and it comes through jsDelivr, which
-        // answers where models.dev does not (it does not from mainland China).
+        _ = try? await replaceCatalog(fetch: fetch)
+    }
+
+    static func forceRefresh(
+        now: Date = Date(), defaults: UserDefaults = .standard,
+        fetch: (URL) async throws -> ModelDataSnapshot = { try await download($0) },
+    ) async throws -> ModelDataSnapshot {
+        guard gate.acquire() else { throw RefreshError.inProgress }
+        defer { gate.release() }
+        let fresh = try await replaceCatalog(fetch: fetch)
+        defaults.set(now, forKey: attemptKey)
+        return fresh
+    }
+
+    private static func replaceCatalog(fetch: (URL) async throws -> ModelDataSnapshot) async throws -> ModelDataSnapshot {
+        let folder = DataFolder.app
+        var lastError: Error = CocoaError(.fileReadUnknown)
         for source in [ModelDataSnapshot.mirrorURL, ModelDataSnapshot.remoteURL] {
             do {
+                try Task.checkCancellation()
                 let fresh = try await fetch(source)
-                // A copy with nothing in it is no copy: keep what is there.
+                try Task.checkCancellation()
                 guard fresh.count > 0 else { throw CocoaError(.fileReadCorruptFile) }
-                try fresh.write(to: url, makeLevels: folder.makeLevels)
-                logger.notice("model data updated from \(source.host() ?? "?", privacy: .public): \(fresh.count, privacy: .public) models")
-                return
-            } catch {
-                logger.notice("model data not read from \(source.host() ?? "?", privacy: .public): \(error.localizedDescription, privacy: .public)")
+                try fresh.write(to: folder.modelDataFile, makeLevels: folder.makeLevels)
+                logger.notice("本机模型目录已更新，共 \(fresh.count, privacy: .public) 个模型。")
+                return fresh
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                lastError = error
+                logger.notice("无法从 \(source.host() ?? "?", privacy: .public) 更新模型目录。")
             }
         }
+        throw lastError
     }
 
     /// models.dev answers with its whole catalog, which is trimmed here; this

@@ -42,15 +42,28 @@ struct ModelConnectivityTests {
         #expect(reply.stages.contains { $0.name == .firstText })
     }
 
-    @Test func `missing credentials and required prompt providers fail explicitly`() async {
+    @Test func `Codex 测试携带指令，禁用关闭档位时仅用模型支持的推理强度`() {
+        var model = Model(id: "test", api: "chatgpt-codex", provider: "openai-codex")
+        model.reasoning = true
+        let context = AgentModelTester.context(for: model)
+        #expect(context.systemPrompt?.isEmpty == false)
+        #expect(context.messages.count == 1 && context.tools == nil)
+        let custom = ProviderResolver.applying(.init(reasoningEfforts: [.low, .high]), to: model)
+        let options = AgentModelTester.options(for: custom, auth: nil, cancellation: CancellationHandle())
+        #expect(options.reasoning == .low)
+        let automatic = ProviderResolver.applying(.init(reasoningEfforts: [.off, .low]), to: model)
+        #expect(AgentModelTester.options(for: automatic, auth: nil, cancellation: CancellationHandle()).reasoning == nil)
+        model.api = "openai-completions"
+        #expect(AgentModelTester.context(for: model).systemPrompt == nil)
+        #expect(AgentModelTester.options(for: model, auth: nil, cancellation: CancellationHandle()).reasoning == nil)
+    }
+
+    @Test func `各登录方式缺少凭据时均在发送前停止并提示登录`() async {
         let source = DeliveredCredentialSource()
-        let missing = await AgentModelTester.run(.init(provider: .anthropic, model: "test"), credentials: source)
-        #expect(!missing.success && missing.failure?.contains("sign-in") == true)
-        #expect(missing.stages.map(\.name) == [.credentials, .total])
-        for provider in [AgentProvider.anthropicOAuth, .cursor, .qoder, .qoderCN, .workBuddy, .workBuddyAI] {
+        for provider in [AgentProvider.anthropic, .anthropicOAuth, .cursor, .qoder, .qoderCN, .workBuddy, .workBuddyAI, .openAICodex] {
             let reply = await AgentModelTester.run(.init(provider: provider, model: "test"), credentials: source)
-            #expect(!reply.success && reply.failure?.contains("pure Hi") == true)
-            #expect(reply.stages.map(\.name) == [.total])
+            #expect(!reply.success && reply.failure?.contains("没有已保存的登录") == true)
+            #expect(reply.stages.map(\.name) == [.credentials, .total])
         }
     }
 

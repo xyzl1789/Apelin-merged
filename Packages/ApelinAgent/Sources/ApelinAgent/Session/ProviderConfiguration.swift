@@ -133,9 +133,26 @@ public enum ProviderResolver {
         if let acceptsImages = parameters.acceptsImages {
             model.input = acceptsImages ? [.text, .image] : [.text]
         }
+        if let efforts = parameters.reasoningEfforts, !efforts.isEmpty {
+            if parameters.reasoning == nil { model.reasoning = efforts.contains { $0 != .off } }
+            if model.api == "chatgpt-codex" || model.api == "openai-codex-responses" {
+                var map: [String: String?] = [:]
+                for level in AgentReasoningEffort.allCases {
+                    // 字典中显式的空值表示不支持，直接下标赋空会删除这个键。
+                    map.updateValue(efforts.contains(level) ? level.rawValue : nil, forKey: level.rawValue)
+                }
+                model.thinkingLevelMap = map
+            }
+        }
+        if let tiers = parameters.serviceTiers, model.api == "chatgpt-codex" || model.api == "openai-codex-responses" {
+            var compat = model.compat ?? ModelCompat()
+            compat.serviceTiers = tiers.compactMap { ServiceTier(rawValue: $0.rawValue) }
+            model.compat = compat
+        }
         if let reasoning = parameters.reasoning {
             model.reasoning = reasoning
         }
+        // 协议只在注册时按账号校验，通用参数不能改动已注册的传输方式。
         return model
     }
 

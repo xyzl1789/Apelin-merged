@@ -140,7 +140,7 @@ final class DefaultModelsController: TableController {
                         isSelected: current.map {
                             AccountPreferences.matching(account, provider: $0.provider, storeID: $0.storeID) && model == $0.model
                         } ?? false,
-                        modelTest: AgentModelTestRequest(provider: account.provider, accountID: account.storeID, model: model),
+                        modelTest: ModelParameters.testRequest(for: account, model: model),
                     ) { [weak self] in
                         Preferences.DefaultModels.save(
                             .init(provider: account.provider, model: model, storeID: account.storeID),

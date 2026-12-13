@@ -807,6 +807,38 @@ struct AccountDeskTests {
     }
 
     @Test
+    func `兼容账号仅在明确指定时切换单模型协议，清除后恢复账号格式`() async throws {
+        let id = "openai-compatible.3"
+        for accountFormat: AgentAPIFormat? in [nil, .chatCompletions, .responses] {
+            var saved = OAuthCredentials(access: "test-key", refresh: "", expires: .max, extras: [
+                "baseUrl": .string("https://relay.example.invalid/v1"), "defaultModel": .string("model-a"),
+            ])
+            if let accountFormat { saved.extras["apiFormat"] = .string(accountFormat.rawValue) }
+            let source = DeliveredCredentialSource([id: saved])
+            let manager = OAuthManager(source: source)
+            let expected = (accountFormat ?? .chatCompletions).rawValue
+            let alternate = accountFormat == .responses ? AgentAPIFormat.chatCompletions : .responses
+            let cases: [(String, String?, String)] = [
+                ("model-a", nil, expected), ("model-a", alternate.rawValue, alternate.rawValue),
+                ("model-b", nil, expected), ("model-a", "anthropic-messages", "anthropic-messages"),
+                ("model-a", "unknown", expected), ("model-a", "", expected), ("model-a", nil, expected),
+            ]
+            for (model, override, api) in cases {
+                let resolved = try #require(try await ProviderRegistration.resolve(
+                    storeID: id, manager: manager, modelOverride: model,
+                    parameters: AgentModelParameters(contextWindow: 12_000, wireAPI: override),
+                ))
+                #expect(resolved.model.id == model)
+                #expect(resolved.model.api == api)
+                #expect(resolved.model.contextWindow == 12_000)
+                #expect(await APIRegistry.shared.provider(scope: resolved.model.provider, api: api) != nil)
+                #expect(try await resolved.authResolver?(resolved.model, nil)?.token == "test-key")
+                #expect(await source.credentials(for: id) == saved)
+            }
+        }
+    }
+
+    @Test
     func `Azure 的端点校验、模型发现与两种传输使用同一版本和鉴权`() async throws {
         let base = "https://sample.openai.azure.com/openai/deployments/example/chat/completions?api-version=2025-04-01-preview"
         let fields: [AgentSignInField: String] = [.apiKey: "test-key", .baseURL: base, .defaultModel: "example", .azure: "true"]

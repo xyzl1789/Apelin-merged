@@ -37,7 +37,10 @@ public enum AgentWorker {
             // never ends, and the journal says so while it can
             SessionJournal.interruptAll(reason: "the session host closed the worker's channel")
         }) { request, context in
-            await handle(request, context: context, state: state)
+            let home = URL(fileURLWithPath: context.assignment.home, isDirectory: true)
+            return await ApelinDataRoot.$assignedModelRoot.withValue(ApelinDataRoot(home: home)) {
+                await handle(request, context: context, state: state)
+            }
         }
     }
 
@@ -288,7 +291,7 @@ public enum AgentWorker {
                 // The probe can take a minute: the handle goes back at once and
                 // each stage is emitted as it starts and ends, then the report
                 // travels as the `result` of the final `state`.
-                Task.detached(priority: .userInitiated) {
+                Task(priority: .userInitiated) {
                     let response = await AgentModelTester.run(
                         query,
                         credentials: KeychainCredentialSource(accessGroup: keychainAccessGroup),

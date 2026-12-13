@@ -236,6 +236,8 @@ public struct AgentAccount: Codable, Sendable, Equatable {
     public var models: [String]?
     /// The completed sign-in used a typed API key, including alternate methods.
     public var usesAPIKey: Bool?
+    /// 供单模型选单排除 Azure 不支持的协议，旧账号数据可缺省。
+    public var isAzureEndpoint: Bool?
     /// Known reasoning levels from the provider catalog, keyed by model ID.
     public var reasoningEfforts: [String: [AgentReasoningEffort]]?
     /// Processing tiers the provider catalog lists, keyed by model ID; a

@@ -57,8 +57,19 @@ public struct ApelinDataRoot: Sendable, Hashable {
         url.appendingPathComponent("Quota", isDirectory: true)
     }
 
-    /// `ModelData/models.json`: the model data the app updates and the agent
-    /// reads.
+    /// 账号标识编码成单个文件名，不把运行时数据根写入缓存。
+    public func providerModelsFile(for storeID: String) -> URL {
+        let key = Data(storeID.utf8).base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-")
+        return url.appendingPathComponent("ModelData/Accounts", isDirectory: true)
+            .appendingPathComponent(key + ".json")
+    }
+
+    // 工作进程可能服务于不同的主目录，不能让后一个任务改写前一个任务的缓存位置。
+    @TaskLocal public static var assignedModelRoot: ApelinDataRoot?
+    public static var modelRoot: ApelinDataRoot { assignedModelRoot ?? .current }
+
     public var modelDataFile: URL {
         ModelDataSnapshot.url(in: url)
     }

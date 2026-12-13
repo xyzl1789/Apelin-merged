@@ -369,6 +369,7 @@ final class ChatController: UIViewController {
             name: ForegroundBackground.becameVisible,
             object: nil,
         )
+        NotificationCenter.default.addObserver(self, selector: #selector(accountNamesChanged), name: .modelParametersChanged, object: nil)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(sayUnsent),
@@ -1599,8 +1600,8 @@ final class ChatController: UIViewController {
         composer.modelBar.setModel(selection?.provider, accountName: selection.flatMap {
             AccountNames.customName(for: $0.provider, storeID: $0.storeID)
         }, model: selection?.model)
-        composer.modelBar.setEfforts(selection?.supportedEfforts ?? [], selected: selection?.effort)
-        composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
+        composer.modelBar.setEfforts(selection?.effectiveEfforts ?? [], selected: selection?.effort)
+        composer.modelBar.setTiers(selection?.effectiveTiers ?? [], selected: selection?.tier)
         updateBalanceRing()
         // 切换到还没有余额行的连接，或距上次查询已超时，就查一次。worker
         // 侧有短缓存兜底、且会跳过不支持查询的连接，不会打满服务商接口。
@@ -1881,7 +1882,7 @@ final class ChatController: UIViewController {
                         isSelected: selected.map {
                             AccountPreferences.matching(account, provider: $0.provider, storeID: $0.storeID) && model == $0.model
                         } ?? false,
-                        modelTest: AgentModelTestRequest(provider: account.provider, accountID: account.storeID, model: model),
+                        modelTest: ModelParameters.testRequest(for: account, model: model),
                         badges: account.abilityBadges(for: model),
                     ) { [weak self] in
                         guard let self, self.chat?.id == id else { return }
@@ -2074,11 +2075,11 @@ final class ChatController: UIViewController {
     /// model that offers it gets it back.
     private func presentEffortSheet() {
         guard let id = chat?.id, let selection = ComposerModelSelection.selection(for: id),
-              !selection.supportedEfforts.isEmpty,
+              !selection.effectiveEfforts.isEmpty,
               presentedViewController == nil
         else { return }
         let current = selection.effort
-        let choices = selection.supportedEfforts.map { effort in
+        let choices = selection.effectiveEfforts.map { effort in
             ComposerChoiceSheet.Choice(
                 title: ComposerModelBar.title(for: effort),
                 isSelected: effort == current,
@@ -2097,9 +2098,10 @@ final class ChatController: UIViewController {
     /// offers. A model with one tier hides the control, so this is never empty.
     private func presentTierSheet() {
         guard let id = chat?.id, let selection = ComposerModelSelection.selection(for: id),
-              let tiers = selection.supportedTiers, !tiers.isEmpty,
+              !selection.effectiveTiers.isEmpty,
               presentedViewController == nil
         else { return }
+        let tiers = selection.effectiveTiers
         let current = selection.tier
         let choices = ([nil] + tiers.map { $0 as AgentServiceTier? }).map { tier in
             ComposerChoiceSheet.Choice(

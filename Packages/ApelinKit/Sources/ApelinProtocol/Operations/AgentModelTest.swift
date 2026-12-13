@@ -64,11 +64,17 @@ public struct AgentModelTestRequest: OperationRequest {
     public var provider: AgentProvider
     public var accountID: String?
     public var model: String
+    /// 与聊天共用单模型参数，旧客户端不传时继续使用账号配置。
+    public var modelParameters: AgentModelParameters?
 
-    public init(provider: AgentProvider, accountID: String? = nil, model: String) {
+    public init(
+        provider: AgentProvider, accountID: String? = nil, model: String,
+        modelParameters: AgentModelParameters? = nil,
+    ) {
         self.provider = provider
         self.accountID = accountID
         self.model = model
+        self.modelParameters = modelParameters
     }
 }
 

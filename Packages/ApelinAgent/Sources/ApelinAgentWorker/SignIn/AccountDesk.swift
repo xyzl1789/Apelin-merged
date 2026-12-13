@@ -185,7 +185,7 @@ public actor AccountDesk {
                         account.expiresAt = Self.lapses(credentials)
                         let models = onlyExtraModels
                             ? Self.narrowed(requested)
-                            : Self.widened(requested, provider: provider, credentials: credentials)
+                            : Self.widened(requested, provider: provider, credentials: credentials, storeID: id)
                         account.models = models
                         // 窄列表未指定模型时不读目录，指定时也只携带这些模型的字段。
                         if !models.isEmpty || !onlyExtraModels {
@@ -193,7 +193,7 @@ public actor AccountDesk {
                                 _ = await WorkBuddyModelCache.shared.load(site: site, credentials: credentials, storeID: id)
                             }
                             let facts = ProviderModels.catalogFacts(provider, credentials: credentials, models: models, storeID: id)
-                            let tiers = ProviderModels.serviceTiers(provider, credentials: credentials)
+                            let tiers = facts.serviceTiers
                             if onlyExtraModels {
                                 let asked = Set(models)
                                 account.reasoningEfforts = facts.reasoningEfforts.filter { asked.contains($0.key) }
@@ -207,6 +207,9 @@ public actor AccountDesk {
                         }
                         let usesAPIKey = ProviderModels.usesAPIKey(provider, credentials: credentials)
                         account.usesAPIKey = usesAPIKey ? true : nil
+                        if provider.kind == .openAICompatible {
+                            account.isAzureEndpoint = ProviderRegistration.extra(AgentSignInField.azure.rawValue, in: credentials) == "true"
+                        }
                         account.poolID = QuotaPoolIdentity.poolID(
                             provider: provider, storeID: id,
                             credentials: credentials, usesAPIKey: usesAPIKey,
@@ -267,8 +270,9 @@ public actor AccountDesk {
         _ extraModels: [String],
         provider: AgentProvider,
         credentials: OAuthCredentials,
+        storeID: String? = nil,
     ) -> [String] {
-        var models = ProviderModels.list(provider, credentials: credentials)
+        var models = ProviderModels.list(provider, credentials: credentials, storeID: storeID)
         var known = Set(models)
         for id in extraModels where known.insert(id).inserted {
             models.append(id)
@@ -591,6 +595,7 @@ public actor AccountDesk {
             let credentials = try? await store.credentials(for: id)
             do {
                 try await store.remove(id)
+                ProviderModelCache.shared.remove(storeID: id, dataRoot: dataRoot)
                 removedPools.insert("oauth:\(id)")
                 if let credentials {
                     removedPools.insert(QuotaPoolIdentity.poolID(
@@ -878,19 +883,77 @@ public actor AccountDesk {
 
     /// The models the provider lists and, for an API-key account, the
     /// limits each of them and of `limitsFor` has when the user sets none.
+    private var discoveryIDs: [String: UUID] = [:]
+
+    private func discoverModels(
+        _ provider: AgentProvider, accountID: String, generation: UInt64, credentials: OAuthCredentials,
+    ) async throws -> [String] {
+        let requestID = UUID()
+        discoveryIDs[accountID] = requestID
+        defer { if discoveryIDs[accountID] == requestID { discoveryIDs[accountID] = nil } }
+        var current = credentials
+        do {
+            var live: [ProviderCachedModel]?
+            do {
+                live = try await ProviderModels.fetchOAuthModels(provider, storeID: accountID, credentials: current)
+            } catch let error as ProviderLiveDiscovery.DiscoveryError where error.status == 401 && !credentials.refresh.isEmpty {
+                guard isCurrent(accountID, generation: generation), discoveryIDs[accountID] == requestID else { throw CancellationError() }
+                current = try await renewForDiscovery(provider, accountID: accountID, generation: generation, credentials: credentials)
+                guard current.access != credentials.access else { throw error }
+                live = try await ProviderModels.fetchOAuthModels(provider, storeID: accountID, credentials: current)
+            }
+            guard try await store.credentials(for: accountID) == current,
+                  isCurrent(accountID, generation: generation), discoveryIDs[accountID] == requestID else { throw CancellationError() }
+            var seen: Set<String> = []
+            let usable = (live ?? []).filter {
+                !$0.id.isEmpty && $0.id.count <= 256 && !$0.id.contains(where: \.isNewline) && seen.insert($0.id).inserted
+            }
+            guard !usable.isEmpty else { return ProviderModels.list(provider, credentials: current, storeID: accountID) }
+            if !ProviderModelCache.shared.store(usable, for: accountID) {
+                Self.log.notice("模型缓存写入失败，本次仍使用新列表。")
+            }
+            return usable.map(\.id)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let status = (error as? ProviderLiveDiscovery.DiscoveryError)?.status
+            let suffix = status.map { "（HTTP \($0)）" } ?? ""
+            throw ApelinError(.unavailable, "无法获取模型\(suffix)，已保留原列表。")
+        }
+    }
+
+    private func renewForDiscovery(
+        _ provider: AgentProvider, accountID: String, generation: UInt64, credentials: OAuthCredentials,
+    ) async throws -> OAuthCredentials {
+        // 先在内存中刷新，避免迟到的刷新在退出后重新写回钥匙串。
+        let source = DeliveredCredentialSource([accountID: credentials])
+        let refreshers = Self.scoped(KimiIdentity.refreshers(for: provider.storeID), accountID: accountID, provider: provider)
+        let manager = OAuthManager(source: source, providers: refreshers)
+        _ = try await manager.reportRejected(credentials.access, for: accountID)
+        guard let updated = await source.credentials(for: accountID), updated != credentials,
+              try await store.credentials(for: accountID) == credentials,
+              isCurrent(accountID, generation: generation), credentialWrites[accountID] == nil
+        else { return credentials }
+        try await persist(updated, accountID: accountID, generation: generation)
+        return updated
+    }
+
     public func models(
         for provider: AgentProvider,
         accountID: String? = nil,
         limitsFor asked: [String] = [],
     ) async throws -> AgentModelListResponse {
         let accountID = try Self.validatedAccountID(accountID, for: provider)
+        let generation = accountGenerations[accountID, default: 0]
         guard let credentials = try await store.credentials(for: accountID) else {
             throw ApelinError(.notFound, "请先登录该供应商。")
         }
-        let models = try await ProviderModels.fetch(provider, credentials: credentials, storeID: accountID)
-        guard ProviderModels.usesAPIKey(provider, credentials: credentials) else {
-            return AgentModelListResponse(models: models)
+        guard isCurrent(accountID, generation: generation) else { throw CancellationError() }
+        if !ProviderModels.usesAPIKey(provider, credentials: credentials) {
+            let ids = try await discoverModels(provider, accountID: accountID, generation: generation, credentials: credentials)
+            return AgentModelListResponse(models: ids)
         }
+        let models = try await ProviderModels.fetch(provider, credentials: credentials, storeID: accountID)
         let limits = await ProviderModels.automaticLimits(
             provider,
             credentials: credentials,
@@ -1189,7 +1252,27 @@ public actor AccountDesk {
                 // A store error names a status, never the secret.
                 throw ApelinError(.internal, "无法保存登录信息：\(error.localizedDescription)。请重试。")
             }
-            reporter.finish(taskID, .succeeded, "You are signed in.")
+            discoveryIDs[run.accountID] = nil
+            if !(store is DeliveredCredentialSource) {
+                ProviderModelCache.shared.remove(storeID: run.accountID)
+                if !ProviderModels.usesAPIKey(run.provider, credentials: signedIn) {
+                    let accountID = run.accountID
+                    let provider = run.provider
+                    let generation = run.generation
+                    let initial = signedIn
+                    Task { [weak self] in
+                        guard let self else { return }
+                        do {
+                            _ = try await Self.withDeadline(5) {
+                                try await self.discoverModels(provider, accountID: accountID, generation: generation, credentials: initial)
+                            }
+                        } catch {
+                            Self.log.notice("登录后未能预取模型，将沿用内置目录。")
+                        }
+                    }
+                }
+            }
+            reporter.finish(taskID, .succeeded, "登录成功。")
         } catch {
             reporter.finish(taskID, run.isCancelled ? .cancelled : Self.state(of: error), Self.message(error))
         }

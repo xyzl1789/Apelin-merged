@@ -66,14 +66,31 @@ public enum ProviderRegistration {
         // the catalogs: a relay's `cn:deepseek-v4.1-flash` is DeepSeek's model,
         // with its window, its ceiling and its images. An endpoint whose
         // figures are already the catalog's changes nothing here.
-        var model = ModelResolver.resolving(
-            liveModel ?? (DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model),
-            catalogKey: catalogKey(storeID: baseStoreID),
-            parameters: parameters,
-        )
+        let key = catalogKey(storeID: baseStoreID)
+        var model = liveModel ?? (DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model)
+        if parameters?.followsCatalog ?? true {
+            let live = ProviderModelCache.shared.model(for: storeID, id: model.id)
+            let known = key.flatMap { ModelsCatalog.model(provider: $0, id: model.id) } != nil
+            let matched = ModelResolver.entry(for: model.id, catalogKey: key) != nil
+            let copilot = baseStoreID == CredentialProviderID.githubCopilot
+            if matched { model = ModelResolver.resolving(model, catalogKey: key) }
+            if !known, liveModel == nil,
+               let family = ModelFamilyFallback.resolve(for: model.id, storeID: storeID, catalogKey: key) {
+                if !matched, live == nil {
+                    model = family.applying(to: model, allowWireAPIOverride: copilot)
+                } else {
+                    if model.compat == nil { model.compat = family.compat }
+                    if model.thinkingLevelMap == nil { model.thinkingLevelMap = family.thinkingLevelMap }
+                }
+            }
+            if let live, liveModel == nil {
+                model = live.applying(to: model, allowWireAPIOverride: copilot)
+            }
+        }
         if let liveModel {
             model = WorkBuddyModelCache.applyingReasoning(from: liveModel, to: model, parameters: parameters)
         }
+        if let parameters { model = ProviderResolver.applying(parameters, to: model) }
         model = try await AnthropicClaudeCodeCompatibility.applying(to: model, storeID: storeID, credentials: credentials)
         if let quotaStore {
             model = await observingQuota(model, storeID: storeID, baseStoreID: baseStoreID, store: quotaStore)
@@ -94,7 +111,18 @@ public enum ProviderRegistration {
         }
         let compatible = CredentialProviderID.isOpenAICompatible(baseStoreID)
         let azure = compatible && ProviderRegistration.extra(AgentSignInField.azure.rawValue, in: credentials) == "true"
-        if compatible, !azure, format == .responses {
+        // 未选择单模型协议时，仍然完整走账号的接口格式及原有注册流程。
+        let wire = Self.wireOverride(parameters?.wireAPI, baseStoreID: baseStoreID, azure: azure)
+        if let wire, let override = AgentAPIFormat(rawValue: wire), compatible {
+            format = override
+        }
+        if let wire, !azure {
+            model.api = wire
+            if compatible, wire == "anthropic-messages" {
+                await APIRegistry.shared.register(AnthropicProvider(), scope: model.provider)
+            }
+        }
+        if compatible, !azure, wire != "anthropic-messages", format == .responses {
             // kwwk 的 Responses 传输只把 `StreamOptions.headers` 带进普通流式
             // 请求，模型自身的头会被丢掉；中转站按 User-Agent 白名单放行，
             // 所以这里包一层把模型头补进去，否则站点回“仅支持编程客户端”。
@@ -180,6 +208,14 @@ public enum ProviderRegistration {
             providerSlots: resolved.providerSlots,
             authResolvers: resolved.authResolvers,
         )
+    }
+
+    static func wireOverride(_ value: String?, baseStoreID: String, azure: Bool) -> String? {
+        guard let value,
+              CredentialProviderID.isOpenAICompatible(baseStoreID) || baseStoreID == AgentProvider.githubCopilot.storeID
+        else { return nil }
+        if AgentAPIFormat(rawValue: value) != nil { return value }
+        return !azure && value == "anthropic-messages" ? value : nil
     }
 
     static func apiKeyAuthScheme(for baseStoreID: String) -> AuthScheme {

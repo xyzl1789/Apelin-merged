@@ -28,11 +28,9 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         let available = account.models ?? []
         let enabled = EnabledModels.ids(for: account.provider, storeID: account.storeID)
         custom = Set(EnabledModels.customIDs(for: account.provider, storeID: account.storeID))
-        hidden = account.isAPIKeyAccount ? EnabledModels.hiddenIDs(for: account.provider, storeID: account.storeID) : []
-        selected = account.isAPIKeyAccount ? enabled.subtracting(hidden) : enabled.intersection(available)
-        models = account.isAPIKeyAccount
-            ? Array(Set(available).union(custom).union(selected).subtracting(hidden)).sorted()
-            : available
+        hidden = EnabledModels.hiddenIDs(for: account.provider, storeID: account.storeID)
+        selected = enabled.subtracting(hidden)
+        models = Self.merged(available, custom: custom, selected: selected, hidden: hidden, sort: account.isAPIKeyAccount)
         shown = models
         super.init(style: .insetGrouped)
     }
@@ -40,6 +38,12 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("Use init(account:)")
+    }
+
+    private static func merged(_ listed: [String], custom: Set<String>, selected: Set<String>, hidden: Set<String>, sort: Bool) -> [String] {
+        var seen = hidden
+        let result = (listed + custom.union(selected).sorted()).filter { seen.insert($0).inserted }
+        return sort ? result.sorted() : result
     }
 
     override func viewDidLoad() {
@@ -63,9 +67,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         fetch.accessibilityLabel = String(localized: "刷新模型", table: "Quota")
         fetchItem = fetch
         fetchSpinner.accessibilityLabel = String(localized: "正在拉取模型", table: "Quota")
-        navigationItem.rightBarButtonItems = usesAPIKey
-            ? [save, addModelItem(), fetch]
-            : [save, fetch]
+        navigationItem.rightBarButtonItems = [save, addModelItem(), fetch]
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
         search.searchBar.placeholder = String(localized: "Search Models")
@@ -93,7 +95,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     @objc private dynamic func updateRows() {
         dataSource.headerTitle = { [weak self] _ in self.map { AccountNames.groupTitle(for: $0.account) } }
         dataSource.footerTitle = { _ in String(localized: "Choose the models to show in the chat model picker. You can change this later in Model Providers.") }
-        dataSource.allowsEditing = usesAPIKey
+        dataSource.allowsEditing = true
         let rows = shown.map { model in
             ModelRow(
                 id: model,
@@ -157,14 +159,16 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                 guard !Task.isCancelled else { return }
                 automaticLimits = fetched.limits ?? automaticLimits
                 if !fetched.models.isEmpty {
-                    models = Array(Set(fetched.models).union(custom).union(selected).subtracting(hidden)).sorted()
+                    models = Self.merged(fetched.models, custom: custom, selected: selected, hidden: hidden, sort: usesAPIKey)
                 } else {
                     navigationItem.prompt = String(localized: "无法拉取模型", table: "Quota")
                 }
                 updateSearchResults(for: search)
             } catch {
                 guard !Task.isCancelled else { return }
-                navigationItem.prompt = String(localized: "无法拉取模型", table: "Quota")
+                let message = error.localizedDescription
+                let status = message.range(of: #"HTTP \d{3}"#, options: .regularExpression)
+                navigationItem.prompt = "无法拉取模型" + (status.map { " · " + String(message[$0]) } ?? "")
                 updateSearchResults(for: search)
             }
         }
@@ -283,7 +287,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard usesAPIKey, !saving, let model = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        guard !saving, let model = dataSource.itemIdentifier(for: indexPath) else { return nil }
         let delete = UIContextualAction(
             style: .destructive,
             title: String(localized: "Delete"),
@@ -320,7 +324,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             }
             custom.insert(id)
             hidden.remove(id)
-            models = Array(Set(models + [id])).sorted()
+            models = Self.merged(models, custom: custom, selected: selected, hidden: hidden, sort: usesAPIKey)
             selected.insert(id)
             updateSearchResults(for: search)
         }

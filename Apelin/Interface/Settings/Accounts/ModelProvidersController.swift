@@ -35,15 +35,18 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     private enum Section: Hashable {
         case group(Group)
         case status
+        case catalog
     }
 
     private enum Row: Equatable {
+        case catalog(String)
         case account(AgentAccount, note: String?, quota: AgentQuotaSnapshot?)
         case status(Status)
         var id: String {
             switch self {
             case let .account(account, _, _): (account.signedIn ? "account:" : "add:") + (account.storeID ?? account.provider.rawValue)
             case .status: "status"
+            case .catalog: "catalog"
             }
         }
     }
@@ -56,6 +59,57 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         switch row {
         case let .account(account, note, quota): return accountCell(account, note: note, quota: quota)
         case let .status(status): return statusCell(status)
+        case let .catalog(detail):
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            var content = cell.defaultContentConfiguration()
+            content.text = "更新模型目录"
+            content.secondaryText = detail
+            content.secondaryTextProperties.numberOfLines = 0
+            content.image = UIImage(systemName: "arrow.triangle.2.circlepath")
+            cell.contentConfiguration = content
+            cell.accessibilityTraits.insert(.button)
+            if updatingCatalog { cell.accessibilityTraits.insert(.notEnabled) }
+            return cell
+        }
+    }
+
+    private var updatingCatalog = false
+    private var catalogDetail = "下载最新的模型定义，仅更新本机"
+    private var summaryTask: Task<Void, Never>?
+
+    private func readCatalogSummary() {
+        summaryTask?.cancel()
+        summaryTask = Task { [weak self] in
+            let summary = await Task.detached(priority: .utility) { ModelDataRefresh.currentSummary() }.value
+            guard !Task.isCancelled, let self, let summary, !updatingCatalog else { return }
+            catalogDetail = Self.summaryLine(summary.count, date: summary.updatedAt)
+            regroup()
+        }
+    }
+
+    private static func summaryLine(_ count: Int, date: Date?) -> String {
+        let dateText = date.map { " · 更新于 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
+        return "\(count.formatted()) 个模型" + dateText
+    }
+
+    private func refreshCatalog() {
+        guard !updatingCatalog else { return }
+        summaryTask?.cancel()
+        updatingCatalog = true
+        regroup()
+        Task { [weak self] in
+            defer { self?.updatingCatalog = false; self?.regroup() }
+            do {
+                let fresh = try await ModelDataRefresh.forceRefresh()
+                let line = Self.summaryLine(fresh.count, date: fresh.generatedAt)
+                self?.catalogDetail = line
+                self?.load()
+                self?.presentNotice(title: "本机目录已更新", message: line)
+            } catch ModelDataRefresh.RefreshError.inProgress {
+                self?.presentNotice(title: "正在更新模型目录", message: "后台正在更新，请稍后再试。")
+            } catch {
+                self?.presentNotice(title: "未能更新模型目录", message: "本机仍使用原有目录，请稍后重试。")
+            }
         }
     }
 
@@ -104,14 +158,17 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
         dataSource.allowsEditing = true
+        readCatalogSummary()
         dataSource.headerTitle = { section in
+            if section == .catalog { return "模型目录" }
             if case let .group(group) = section {
                 return group.title
             }
             return nil
         }
         dataSource.footerTitle = { [weak self] section in
-            guard let self, section == sections.last?.0, case .group = section else { return nil }
+            guard let self, case .group = section,
+                  section == sections.last(where: { $0.0 != .catalog })?.0 else { return nil }
             // kwwk signs in and talks to every provider here: its version
             // is what a report about one needs.
             guard let kwwk = LinkedPackage.kwwkVersion else {
@@ -224,6 +281,9 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             if sections.isEmpty {
                 sections = [(.status, [.status(.noResults)])]
             }
+        }
+        if query.isEmpty, loaded {
+            sections.append((.catalog, [.catalog(updatingCatalog ? "正在更新…" : catalogDetail)]))
         }
         dataSource.update(sections)
     }
@@ -408,7 +468,8 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     }
 
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
-        account(at: indexPath) != nil
+        if case .catalog? = dataSource.value(at: indexPath) { return !updatingCatalog }
+        return account(at: indexPath) != nil
     }
 
     override func tableView(
@@ -424,6 +485,10 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if case .catalog? = dataSource.value(at: indexPath) {
+            refreshCatalog()
+            return
+        }
         guard let account = account(at: indexPath) else { return }
         if account.signedIn { openQuotaDetail(account) }
         else { signIn(account) }

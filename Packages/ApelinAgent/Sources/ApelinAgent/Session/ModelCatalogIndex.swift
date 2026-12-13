@@ -394,9 +394,11 @@ private final class SharedIndex: @unchecked Sendable {
     /// it was read from changed. A file that does not read is no copy at all:
     /// a conversation falls back to the catalog kwwk ships rather than fail.
     func snapshot() -> ModelCatalogIndex.Table {
-        let url = ApelinDataRoot.current.modelDataFile
+        let url = ApelinDataRoot.modelRoot.modelDataFile
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
         let signature = [
+            url.path,
+            String(attributes?[.systemFileNumber] as? UInt64 ?? 0),
             String(attributes?[.size] as? Int ?? -1),
             String((attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1),
         ].joined(separator: "-")
