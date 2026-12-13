@@ -104,7 +104,7 @@ lines are kept in `build/Device/<target>/<runID>-<script>.jsonl`.
 
 | key | meaning |
 |---|---|
-| `needs` | skip the script unless the device has these: `package:<id>` (optionally `>=`, `<=`, `>>`, `<<`, `=` a version; `Provides` count), `!package:<id>`, `toolchain` / `!toolchain` (registered), `installed-toolchain` (one installed through irisind, with an installation to remove; a toolchain registered by hand has none), `sdk` (registered), `sdk-source` (an SDK registered or `inbox/iPhoneOS.sdk`), `project:<name>` |
+| `needs` | 满足条件才运行：`package:<id>`（可带 `>=`、`<=`、`>>`、`<<`、`=` 版本约束，也识别 `Provides`）、`!package:<id>`、`toolchain` / `!toolchain`（已注册）、`installed-toolchain`（有安装记录）、`toolchain-in-use` / `!toolchain-in-use`（仍有项目绑定工具链）、`sdk`、`sdk-source`（已注册 SDK 或 `inbox/iPhoneOS.sdk`）、`project:<name>`。占用判断只扣除本次实际执行 `before` 时会清理的测试项目；`--no-setup` 不扣除。 |
 | `before` | setup actions, in order: `{"root": sh}`, `{"mobile": sh}` (`$DATA` is the data folder and `$JB` the install root, both as the ssh shell sees them), `{"push": <repository path>, "to": <path in the data folder>}`, `{"removeProject": <name>}`, `{"stageSDK": <inbox name>}` (a copy of a registered SDK when the inbox has none, removed after the run; an SDK already in the inbox is left alone) |
 | `during` | `{"when": {"start" \| "result" \| "task": <step label>}, "delay": s, "do": "killSessionHost" \| "killApp"}`, run on the device by a watcher started before the drop, so it fires within 50 ms of the line |
 | `verify` | actions that must succeed after a passing run |
@@ -438,11 +438,10 @@ error, or on `ok: false` where the exact refusal is the worker's to choose.
   and of it as a toolchain refused (`badRequest`), a path outside
   `Exports/` refused, exports of a toolchain and a project that do not
   exist `notFound`. Leaves `Exports/` for the harness to delete.
-- `transfer-project.json` — needs `Projects/I3 Chain Tweak`. Exports it,
-  inspects the file (`suggestedName` `I3 Chain Tweak 2`), is refused an
-  import under the taken name, imports it as `Transfer Copy` under a new
-  project ID, and `projectCheck`s that. The harness removes `Transfer Copy`
-  and `Exports/`.
+- `transfer-project.json`：需要已注册的工具链、SDK 和 tweak 模板。
+  自建 `Transfer Original` 后导出，检查重名建议 `Transfer Original 2`，
+  验证同名导入被拒，再以新项目身份导入为 `Transfer Copy` 并检查项目。
+  运行器清理这两个测试项目及导出文件，无需先运行构建链套件。
 - `transfer-toolchain.json` — by name only: exports the first toolchain as
   an `.apetc` (a GB or more, minutes; RootHide's runtime brand undone),
   inspects it (already set up here) and is refused an import of it.

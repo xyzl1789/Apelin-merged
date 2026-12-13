@@ -103,7 +103,8 @@
       "expectOutput": [{"line": "run.resumed", "min": 2}]
     },
     "t2-toolchain-remove": {
-      "needs": ["installed-toolchain"],
+      "needs": ["installed-toolchain", "!toolchain-in-use"],
+      "note": "其他项目仍绑定工具链时跳过删除测试；只扣除本测试会先清理的项目。",
       "before": [
         {"removeProject": "Hello"},
         {"removeProject": "I3 Chain Tweak"},
@@ -162,9 +163,9 @@
       "after": [{"mobile": "rm -rf \"${DATA:?}/Exports\""}]
     },
     "transfer-project": {
-      "needs": ["project:I3 Chain Tweak"],
-      "before": [{"removeProject": "Transfer Copy"}],
-      "after": [{"removeProject": "Transfer Copy"}, {"mobile": "rm -rf \"${DATA:?}/Exports\""}]
+      "needs": ["toolchain", "sdk", "package:wiki.qaq.apelin.dev.tweak"],
+      "before": [{"removeProject": "Transfer Original"}, {"removeProject": "Transfer Copy"}],
+      "after": [{"removeProject": "Transfer Original"}, {"removeProject": "Transfer Copy"}, {"mobile": "rm -rf \"${DATA:?}/Exports\""}]
     },
     "transfer-toolchain": {
       "needs": ["installed-toolchain"],

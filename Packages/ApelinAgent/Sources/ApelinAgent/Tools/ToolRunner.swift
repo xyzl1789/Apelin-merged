@@ -1425,7 +1425,11 @@ actor ToolRunner {
         let stop: @Sendable () -> Void = {
             work.cancel()
             Task {
-                try? await Task.sleep(for: grace)
+                do {
+                    try await Task.sleep(for: grace)
+                } catch {
+                    return
+                }
                 race.finish(.failure(CancellationError()))
             }
         }

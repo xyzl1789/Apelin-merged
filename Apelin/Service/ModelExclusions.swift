@@ -35,16 +35,30 @@ enum ModelExclusions {
 
     static var stored: Stored {
         get {
+            // persisted-read: 读取失败不改原值；setter 覆盖前先保存并核对原始数据备份。
             guard let data = UserDefaults.standard.data(forKey: storageKey),
                   let decoded = try? JSONDecoder().decode(Stored.self, from: data)
             else { return Stored() }
             return decoded
         }
         set {
-            let data = try? JSONEncoder().encode(newValue)
-            UserDefaults.standard.set(data, forKey: storageKey)
+            guard save(newValue, to: .standard) else { return }
             NotificationCenter.default.post(name: .modelExclusionsChanged, object: nil)
         }
+    }
+
+    /// 保存前隔离坏偏好的原始字节；注入独立偏好域供回归验证，不触碰真实设置。
+    @discardableResult
+    static func save(_ value: Stored, to defaults: UserDefaults) -> Bool {
+        if let original = defaults.data(forKey: storageKey),
+           (try? JSONDecoder().decode(Stored.self, from: original)) == nil {
+            let backupKey = storageKey + ".unreadable-" + UUID().uuidString
+            defaults.set(original, forKey: backupKey)
+            guard defaults.data(forKey: backupKey) == original else { return false }
+        }
+        guard let data = try? JSONEncoder().encode(value) else { return false }
+        defaults.set(data, forKey: storageKey)
+        return true
     }
 
     // MARK: - Rules

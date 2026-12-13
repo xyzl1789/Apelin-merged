@@ -1184,6 +1184,7 @@ actor WeChatChannel {
             onlyExtraModels: enabled == nil ? nil : true
         )) else { return [] }
         let reply = await route(wire, [])
+        // persisted-read: 仅解码本次 worker 回复供模型菜单显示，不将空结果写回任何保存记录。
         guard case let .success(data) = reply.result,
               let answer = try? JSONCoding.decode(AgentAccountListResponse.self, from: data)
         else { return [] }

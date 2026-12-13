@@ -223,7 +223,7 @@ def step_index(steps, label):
     return None
 
 
-NEED = re.compile(r'^(!?)(package):([A-Za-z0-9.+-]+?)(?:(>=|<=|>>|<<|=)(\S+))?$|^(!?)(toolchain|installed-toolchain|sdk|sdk-source)$|^(project):(.+)$')
+NEED = re.compile(r'^(!?)(package):([A-Za-z0-9.+-]+?)(?:(>=|<=|>>|<<|=)(\S+))?$|^(!?)(toolchain|installed-toolchain|toolchain-in-use|sdk|sdk-source)$|^(project):(.+)$')
 
 
 def parse_need(text):
@@ -263,6 +263,8 @@ def need_met(need, facts):
         return bool(facts['toolchains'])
     if kind == 'installed-toolchain':
         return any(toolchain.get('installationID') for toolchain in facts['toolchains'])
+    if kind == 'toolchain-in-use':
+        return bool(facts['toolchainProjects'])
     if kind == 'sdk':
         return bool(facts['sdks'])
     if kind == 'sdk-source':
@@ -541,6 +543,7 @@ daemon=$(dpkg -L wiki.qaq.apelin 2>/dev/null | grep '/usr/libexec/apelind$' | he
 echo; echo "@@app"; dpkg -L wiki.qaq.apelin 2>/dev/null | grep '/Applications/Apelin.app$' | head -1
 echo; echo "@@packages"; dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Provides}\n' 2>/dev/null | grep '^ii'
 echo; echo "@@toolchains"; cat "$data/Environment/Toolchains/registry.json" 2>/dev/null
+echo; echo "@@toolchain-projects"; grep -l '"toolchain"' "$data"/Projects/*/apelin-project.json 2>/dev/null
 echo; echo "@@sdks"; ls -A "$data/SDKs" 2>/dev/null
 echo; echo "@@sdk-records"; ls "$data/SDKs/.registry" 2>/dev/null
 echo; echo "@@inbox"; ls -A "$data/inbox" 2>/dev/null
@@ -600,6 +603,7 @@ echo; echo "@@end"
             'orphanSDKs': sorted(name for name in sdk_folders if name not in sdk_records),
             'inbox': [name for name in sections.get('inbox', []) if name],
             'projects': [name for name in sections.get('projects', []) if name],
+            'toolchainProjects': [Path(name).parent.name for name in sections.get('toolchain-projects', []) if name],
             'console': console,
             'running': [name for name in sections.get('running', []) if name.endswith('.json')],
             'appRunning': one('running-app') == 'yes',
@@ -626,6 +630,13 @@ echo; echo "@@end"
         result = guest_rpc(self.machine, 'apps.foreground')
         return None if result is None else result.get('bundle_id') == BUNDLE_ID
 
+    def stop_app(self):
+        """仅在运行器已确认空闲后，停止 App 并等待它真正退出。"""
+        self.run('killall -TERM Apelin 2>/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do '
+                 'killall -0 Apelin 2>/dev/null || exit 0; sleep 0.5; done; '
+                 'killall -9 Apelin 2>/dev/null; sleep 0.5; '
+                 '! killall -0 Apelin 2>/dev/null')
+
     def open_app(self, fresh=False):
         """Brings Apelin to the front. With `fresh`, an app already running
         is quit first, so the launch reads the inbox: one already in front
@@ -635,9 +646,7 @@ echo; echo "@@end"
         if self.machine:
             launchpad('guest', 'unlock', self.machine, timeout=30)
         if fresh and self.app_running():
-            self.run('killall -TERM Apelin 2>/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do '
-                     'killall -0 Apelin 2>/dev/null || exit 0; sleep 0.5; done; killall -9 Apelin 2>/dev/null; sleep 0.5',
-                     check=False)
+            self.stop_app()
         return self.launch(BUNDLE_ID)
 
     def launch(self, bundle_id):
@@ -798,6 +807,12 @@ echo "fired at $(date +%H:%M:%S.%N | cut -c1-12)"
         say(Style.bold(f'▸ {self.name}') + Style.dim(f'  {target.describe()}'))
         if self.entry.get('manual') and not self.options.explicit:
             return self.done('SKIP', f'manual: {self.entry["manual"]}')
+        # 仅扣除本次确实会先清理的测试项目；--no-setup 不能假装已经释放占用。
+        facts = dict(facts)
+        removed = set() if self.options.no_setup else {
+            action['removeProject'] for action in self.entry.get('before', []) if 'removeProject' in action
+        }
+        facts['toolchainProjects'] = [name for name in facts['toolchainProjects'] if name not in removed]
         if not self.options.force:
             unmet = unmet_needs(self.entry.get('needs', []), facts)
             if unmet:
@@ -810,11 +825,14 @@ echo "fired at $(date +%H:%M:%S.%N | cut -c1-12)"
         tag = f'dh{int(time.time())}-{self.path.stem}.json'
         try:
             self.start_hooks(tag)
+            # 投递前关闭，防止 App 先领取脚本又被本轮冷启动中断。
+            if target.app_running():
+                target.stop_app()
             target.run(f'mkdir -p "$DATA/console/inbox" && cat > "$DATA/console/inbox/.{tag}" '
                        f'&& mv "$DATA/console/inbox/.{tag}" "$DATA/console/inbox/{tag}"',
                        stdin=self.path.read_bytes())
             self.started = time.time()
-            target.open_app(fresh=True)
+            target.open_app()
             self.find_run(tag)
             self.follow()
         finally:

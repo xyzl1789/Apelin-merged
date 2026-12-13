@@ -461,7 +461,11 @@ actor TaskRegistry {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 waiters[id, default: [:]][token] = continuation
                 Task {
-                    try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                    do {
+                        try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                    } catch {
+                        return
+                    }
                     self.timeOut(id, token)
                 }
             }

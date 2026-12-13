@@ -419,6 +419,8 @@ check:
 	@"$(SHELL_DELETES_CHECK)" "$(ROOT_DIR)"
 	@# One saved entry that does not decode never takes the others with it,
 	@# nor turns into an empty state the next save writes (issue #33).
+	@python3 -I -B "$(ROOT_DIR)/Tests/Scripts/test_persisted_reads.py"
+	@python3 -I -B "$(ROOT_DIR)/Tests/Scripts/test_device_harness.py"
 	@"$(PERSISTED_READS_CHECK)" "$(ROOT_DIR)"
 	@# The system prompt is edited in Prompts/*.md; the Swift it compiles to
 	@# is generated (CI regenerates it first, sync-prompts.sh), never by hand.
@@ -571,6 +573,7 @@ harness:
 	kit_flags="$$(module_flags "$(SWIFTPM_SCRATCH)")"; \
 	"$(ROOT_DIR)/Scripts/test-chat-transcript.sh" "$$modules" && \
 	bash "$(ROOT_DIR)/Scripts/test-notice-title-sync.sh" "$$modules" && \
+	bash "$(ROOT_DIR)/Scripts/test-model-exclusions.sh" "$$modules" && \
 	"$(ROOT_DIR)/Scripts/test-onboarding.sh" "$$modules" && \
 	"$(ROOT_DIR)/Scripts/test-github-skills.sh" "$$modules" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" -I "$(IRISIN_SHIM_DIR)" -I "$(ROOT_DIR)/Shared/ProcessIdentity" -I "$(ROOT_DIR)/Shared/PetControl" $$kit_flags -I "$$toolhost_modules" \

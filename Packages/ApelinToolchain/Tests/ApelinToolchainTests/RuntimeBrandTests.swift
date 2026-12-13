@@ -103,4 +103,54 @@ struct RuntimeBrandTests {
             #expect(try !matchesToolchainDigest(file, expected: sha256(fixture.data)))
         }
     }
+
+    #if os(macOS)
+        /// 用系统签名器模拟设备重新签署安装库的结果。
+        private func resigned(_ data: Data, named name: String, in directory: URL) throws -> Data {
+            let file = directory.appendingPathComponent(name)
+            try data.write(to: file)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            process.arguments = ["--force", "--sign", "-", "--pagesize", "4096", "--identifier", name, file.path]
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+            return try Data(contentsOf: file)
+        }
+
+        @Test(arguments: ["Fixture.dylib", "FixtureBundle"])
+        func `库重签后可还原摘要但仍拒绝篡改`(name: String) throws {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let resources = try #require(Bundle.module.resourceURL)
+            var image = try MachOImage(Data(contentsOf: resources.appendingPathComponent("Fixtures/input/" + name)))
+            let original = try image.signed(identifier: name)
+            let changed = try resigned(original, named: name, in: directory)
+            let file = directory.appendingPathComponent(name)
+            #expect(changed != original)
+            #expect(try matchesToolchainDigest(file, expected: sha256(original)))
+            #expect(try Data(contentsOf: file) == changed, "校验不能改写安装库")
+
+            let code = try MachOImage(changed).firstContent
+            var broken = changed
+            broken[code] ^= 1
+            try broken.write(to: file)
+            #expect(try !matchesToolchainDigest(file, expected: sha256(original)), "分页签名已失效")
+            _ = try resigned(broken, named: name, in: directory)
+            #expect(try !matchesToolchainDigest(file, expected: sha256(original)), "篡改后重签也不能匹配清单")
+        }
+
+        @Test func `可执行文件不能通过重签兼容放行`() throws {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let resources = try #require(Bundle.module.resourceURL)
+            var image = try MachOImage(Data(contentsOf: resources.appendingPathComponent("Fixtures/input/FixtureCodesigned")))
+            let original = try image.signed(identifier: "tool")
+            _ = try resigned(original, named: "tool", in: directory)
+            #expect(try !matchesToolchainDigest(directory.appendingPathComponent("tool"), expected: sha256(original)))
+        }
+    #endif
 }

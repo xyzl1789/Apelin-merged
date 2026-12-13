@@ -415,6 +415,7 @@ public enum AndroidGradleBuild {
     public static func savedDefaultVersions(dataFolder: DataFolder) -> [String: String] {
         struct Partial: Decodable { var defaultVersions: [String: String]? }
         guard let data = try? Data(contentsOf: dataFolder.androidRegistry) else { return [:] }
+        // persisted-read: 构建只读取默认版本，不保存或改写 Android 注册表。
         guard let decoded = try? JSONDecoder().decode(Partial.self, from: data) else { return [:] }
         return decoded.defaultVersions ?? [:]
     }
