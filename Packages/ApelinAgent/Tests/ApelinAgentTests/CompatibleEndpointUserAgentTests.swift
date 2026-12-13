@@ -6,11 +6,11 @@ import Testing
 @Suite("自建/中转端点的客户端标识", .serialized)
 struct CompatibleEndpointUserAgentTests {
     @Test
-    func `缺少标识时补上 Minis UA，已有的 User-Agent 原样保留且不重复添加`() {
+    func `缺少标识时补上 Codex CLI 身份，已有的 User-Agent 原样保留且不重复添加`() {
         let model = Model(id: "m", api: "openai-completions", provider: "openai-compatible")
         let injected = CompatibleEndpointUserAgent.applying(to: model)
-        #expect(injected.headers?["User-Agent"]?.hasPrefix("Minis/") == true)
-        #expect(injected.headers?["User-Agent"]?.contains("iOS") == true)
+        #expect(injected.headers?["User-Agent"] == "codex_cli_rs")
+        #expect(injected.headers?["Originator"] == "codex_cli_rs")
         #expect(injected.id == model.id)
         #expect(injected.api == model.api)
         #expect(injected.baseURL == model.baseURL)
@@ -20,16 +20,19 @@ struct CompatibleEndpointUserAgentTests {
         let kept = CompatibleEndpointUserAgent.applying(to: custom)
         #expect(kept.headers?["user-agent"] == "Custom/2.0")
         #expect(kept.headers?["User-Agent"] == nil)
+        #expect(kept.headers?["Originator"] == nil)
     }
 
     @Test
-    func `自定义 User-Agent 非空时替代默认标识，空白时沿用默认`() {
+    func `自定义 User-Agent 非空时替代默认身份且不带 Originator，空白时沿用默认`() {
         let model = Model(id: "m", api: "openai-completions", provider: "openai-compatible")
         let custom = CompatibleEndpointUserAgent.applying(to: model, customUserAgent: "claude-cli/1.0 (iOS)")
         #expect(custom.headers?["User-Agent"] == "claude-cli/1.0 (iOS)")
+        #expect(custom.headers?["Originator"] == nil)
 
         let blank = CompatibleEndpointUserAgent.applying(to: model, customUserAgent: "   ")
-        #expect(blank.headers?["User-Agent"]?.hasPrefix("Minis/") == true)
+        #expect(blank.headers?["User-Agent"] == "codex_cli_rs")
+        #expect(blank.headers?["Originator"] == "codex_cli_rs")
     }
 
     @Test

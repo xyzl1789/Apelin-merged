@@ -96,8 +96,8 @@ struct ProviderKeyVerificationTests {
             #expect(header.hasPrefix("POST /v1/chat/completions HTTP/1.1"))
             #expect(header.lowercased().contains("authorization: bearer candidate-secret"))
             // xingchiapi 这类中转站按 User-Agent 白名单放行客户端；验证请求
-            // 必须和真实会话一样带标识，否则会回“仅支持编程客户端”。
-            #expect(header.lowercased().contains("user-agent: minis/") == expectCompatibleUA)
+            // 必须和真实会话一样带 Codex CLI 标识，否则会回“仅支持编程客户端”。
+            #expect(header.lowercased().contains("user-agent: codex_cli_rs") == expectCompatibleUA)
             let payload = try? JSONSerialization.jsonObject(with: Data(request[separator.upperBound...])) as? [String: Any]
             #expect(payload?["model"] as? String == "verification-model")
             #expect(payload?["stream"] as? Bool == true)

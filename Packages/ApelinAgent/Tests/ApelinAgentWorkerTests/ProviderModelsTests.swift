@@ -120,7 +120,8 @@ struct ProviderModelsTests {
             "baseUrl": .string("https://relay.example.invalid/v1"),
         ])
         let request = try #require(ProviderModels.modelRequest(.openAICompatible, credentials: relay))
-        #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("Minis/") == true)
+        #expect(request.value(forHTTPHeaderField: "User-Agent") == "codex_cli_rs")
+        #expect(request.value(forHTTPHeaderField: "Originator") == "codex_cli_rs")
         let deepseek = OAuthCredentials(access: "key", refresh: "", expires: .max)
         let official = try #require(ProviderModels.modelRequest(.deepSeek, credentials: deepseek))
         #expect(official.value(forHTTPHeaderField: "User-Agent") == nil)

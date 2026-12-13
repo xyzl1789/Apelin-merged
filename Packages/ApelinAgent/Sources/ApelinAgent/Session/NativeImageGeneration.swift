@@ -176,6 +176,9 @@ enum NativeImageGeneration {
             trimmed.isEmpty ? CompatibleEndpointUserAgent.default : trimmed,
             forHTTPHeaderField: "User-Agent",
         )
+        if trimmed.isEmpty {
+            request.setValue(CompatibleEndpointUserAgent.default, forHTTPHeaderField: "Originator")
+        }
     }
 
     private static func generateViaImagesAPI(

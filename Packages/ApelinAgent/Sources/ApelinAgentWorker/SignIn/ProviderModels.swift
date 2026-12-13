@@ -272,6 +272,9 @@ enum ProviderModels {
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let ua = trimmed.isEmpty ? CompatibleEndpointUserAgent.default : trimmed
             request.setValue(ua, forHTTPHeaderField: "User-Agent")
+            if trimmed.isEmpty {
+                request.setValue(CompatibleEndpointUserAgent.default, forHTTPHeaderField: "Originator")
+            }
         }
         if azure {
             request.setValue(credentials.access, forHTTPHeaderField: "api-key")
