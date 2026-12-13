@@ -24,6 +24,9 @@ final class ContextUsageButton: UIControl {
         label.minimumScaleFactor = 0.6
         label.isUserInteractionEnabled = false
         addSubview(label)
+        // 24 pt 外圈内径为 18 pt，圆心的转圈与环线之间留 2 pt。
+        let scale = 14 / working.bounds.width
+        working.transform = CGAffineTransform(scaleX: scale, y: scale)
         addSubview(working)
         addTarget(self, action: #selector(tapped), for: .primaryActionTriggered)
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
@@ -76,20 +79,21 @@ final class ContextUsageButton: UIControl {
         self.compacting = compacting
         self.failed = failed
         isHidden = usage == nil && !compacting && !failed
-        ring.isHidden = compacting || usage == nil
+        ring.isHidden = usage == nil && !compacting
+        ring.set(usage.map { .progress($0.fraction) } ?? .waiting, animated: hadFigure && usage != nil)
         label.isHidden = compacting
         working.show(compacting ? .working : nil)
         tintColor = levelColor
         label.textColor = levelColor
         label.text = usage?.percentText ?? "!"
         if compacting {
-            accessibilityValue = String(localized: "Compressing context")
+            let status = String(localized: "Compressing context")
+            accessibilityValue = usage.map { "\(status)，\($0.spoken)" } ?? status
         } else if failed {
             accessibilityValue = "压缩失败，打开详情可重试"
         } else {
             accessibilityValue = usage?.spoken
         }
-        if let usage { ring.set(.progress(usage.fraction), animated: hadFigure) }
     }
 
     private var isTrackingTap = false

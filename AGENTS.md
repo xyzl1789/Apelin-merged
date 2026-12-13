@@ -5130,7 +5130,7 @@ leaves it: the icon beside the sidebar, a conversation behind a drawer. A conver
 renamed keeps that name (`ChatSummary.isNamedByReader`, saved with the chat):
 the agent's `title` events and the first message's opening no longer replace
 it, and a name of only spaces changes nothing. 手动压缩只在会话空闲时受理，确认后由 `ChatRuntime` 按会话持有任务。
-输入栏的上下文百分比原位切换为 `ChatRowStatusView` 的工作转圈，点开详情可取消。
+压缩期间保留输入栏的上下文占用环，仅将环内的百分比数字换成居中的 `ChatRowStatusView` 工作转圈，点开详情可取消。
 切换页面不停止压缩。同会话新消息在本地排队，压缩或取消结束后顺序投递。
 「压缩并切换」先确认新用量符合目标窗口且用户没有另选模型，再应用选择。
 完成时仅提示当前会话，失败原因和重试留在该会话的上下文面板。

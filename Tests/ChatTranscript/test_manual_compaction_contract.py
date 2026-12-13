@@ -23,6 +23,8 @@ class ManualCompactionContract(unittest.TestCase):
         self.assertIn('usageButton.compacting != compacting', bar)
         self.assertIn('ChatRowStatusView()', button)
         self.assertIn('working.show(compacting ? .working : nil)', button)
+        self.assertIn('ring.isHidden = usage == nil && !compacting', button)
+        self.assertIn('working.center = CGPoint(x: bounds.midX, y: bounds.midY)', button)
         self.assertIn('label.isHidden = compacting', button)
         self.assertIn('usage == nil && !compacting && !failed', button)
         panel = read('Composer/Sections/ComposerContextPanel')
