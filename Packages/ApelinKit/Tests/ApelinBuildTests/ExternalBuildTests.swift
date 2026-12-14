@@ -258,9 +258,9 @@ final class ExternalBuildTests: XCTestCase {
     }
 
     /// A workspace has no description for the distribution check to read,
-    /// so its release build reads the package: a made-up identifier, a
-    /// version already packaged for the target, and a package other than
-    /// the other target's latest release. A debug build says nothing.
+    /// so its release build reads the package: a made-up identifier or a
+    /// package other than the other target's latest release. A repeated
+    /// build is a distinct artifact, not a warning. A debug build says nothing.
     func testReleaseBuildReportsWhatThePackageShouldNotCarry() throws {
         let local = try package(.roothide, id: "local.apelin.imported")
         let rootless = try package(.rootless, id: "com.example.other")
@@ -273,11 +273,19 @@ final class ExternalBuildTests: XCTestCase {
             return events.payloads("diagnostic").compactMap { $0["code"]?.stringValue }.filter { $0.hasPrefix("distribution.") }
         }
         XCTAssertEqual(try findings(build(project.id).1), [], "a debug build is not for distribution")
-        XCTAssertEqual(try findings(build(project.id, configuration: .release).1), ["distribution.package.id.local"])
-        XCTAssertEqual(
-            try findings(build(project.id, configuration: .release).1),
-            ["distribution.package.id.local", "distribution.version.packaged"],
-        )
+        let (firstID, first) = try build(project.id, configuration: .release)
+        let (secondID, second) = try build(project.id, configuration: .release)
+        XCTAssertEqual(findings(first), ["distribution.package.id.local"])
+        XCTAssertEqual(findings(second), ["distribution.package.id.local"])
+        let firstArtifact = try XCTUnwrap(first.payloads("artifact").first).decode(BuildArtifact.self)
+        let secondArtifact = try XCTUnwrap(second.payloads("artifact").first).decode(BuildArtifact.self)
+        XCTAssertEqual(firstArtifact.version, secondArtifact.version)
+        XCTAssertEqual(firstArtifact.artifactID, firstID.rawValue)
+        XCTAssertEqual(secondArtifact.artifactID, secondID.rawValue)
+        XCTAssertNotEqual(firstArtifact.artifactID, secondArtifact.artifactID)
+        for artifact in [firstArtifact, secondArtifact] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(artifact.path)))
+        }
         let other = try build(project.id, configuration: .release, bootstrap: .rootless).1
         XCTAssertEqual(findings(other), ["distribution.package.id.differs"])
         XCTAssertEqual(other.payloads("diagnostic").first?["severity"]?.stringValue, "warning", "never stops the build")

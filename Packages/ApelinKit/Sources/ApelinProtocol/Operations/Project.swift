@@ -304,9 +304,8 @@ public struct ProjectDiagnostic: Codable, Sendable, Equatable {
 /// What a check is for beyond building.
 public enum ProjectCheckPurpose: String, Codable, Sendable, CaseIterable {
     /// Also warn about what a package for other people should not carry:
-    /// metadata still the template's, local identifiers, no app icon, a
-    /// version already packaged for the target. Warnings only (`distribution.*`
-    /// codes); the build is never refused for them.
+    /// metadata still the template's, local identifiers or no app icon.
+    /// Warnings only (`distribution.*` codes). The build is never refused for them.
     case distribution
 }
 
@@ -352,7 +351,7 @@ public struct ProjectCheckRequest: OperationRequest {
     public static let operation = AppOperation.projectCheck
     public var projectID: String
     public var purpose: ProjectCheckPurpose?
-    /// The distribution target, for the already-packaged check; absent, any.
+    /// Optional distribution target. Kept for wire compatibility.
     public var bootstrap: BuildBootstrap?
     /// Check as if the project were bound to these registered components,
     /// before it is switched to them; one that is not registered is

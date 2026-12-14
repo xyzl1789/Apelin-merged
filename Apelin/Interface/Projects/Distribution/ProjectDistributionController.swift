@@ -11,8 +11,7 @@ import UIKit
 /// second build. Below them, pick a target, see what the package should not
 /// carry yet, then build on its own page (`DistributionBuildController`).
 /// What the check finds is advice: Build still goes ahead after a
-/// confirmation, which a version packaged before does not ask for when its
-/// package is listed above, and Ask Agent to Prepare hands the work to the
+/// confirmation. Ask Agent to Prepare hands the work to the
 /// project's conversation. What stops the build — an error the check
 /// finds, such as a workspace script that is not in the project — is listed
 /// and Build waits for it to be fixed. A workspace is built by its own
@@ -547,9 +546,7 @@ final class ProjectDistributionController: TableController {
                 animated: true,
             )
         }
-        // a version packaged before needs no question when its package is listed above
-        let asked = issues.filter { $0.code != DistributionAdvice.versionPackaged || packages[target] == nil }
-        guard !asked.isEmpty else {
+        guard !issues.isEmpty else {
             open()
             return
         }

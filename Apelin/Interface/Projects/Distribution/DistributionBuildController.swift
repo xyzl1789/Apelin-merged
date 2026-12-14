@@ -12,7 +12,7 @@ import UIKit
 /// Publishing creates or links one, and Publish to GitHub Release puts it
 /// on the release of its version on the project's GitHub repository. A
 /// workspace's build runs its own script, and what the build finds in the
-/// package it wrote (a placeholder identifier, a version packaged before,
+/// package it wrote (a placeholder identifier or
 /// another package for the other target) is listed under the outcome. The
 /// `…` menu holds the build's whole log and, once the package is ready,
 /// the same choices.
@@ -54,13 +54,18 @@ final class DistributionBuildController: TableController {
     }
 
     private enum Row: Hashable {
-        case stage(Stage), outcome, finding(Int), install
+        case stage(Stage), log(Stage), total, outcome, finding(Int), install
     }
 
     private struct RowContent: Equatable {
         var row: Row
         var text: String?
         var secondaryText: String?
+        var symbol: String?
+        var time: String?
+        var isExpanded = false
+        var revision = 0
+        var runID: UUID?
     }
 
     private let projectName: String
@@ -81,7 +86,13 @@ final class DistributionBuildController: TableController {
     private var work: Task<Void, Never>?
     @objc private dynamic var outcome: String?
     private var finishedState: TaskState?
-    private lazy var stepCells = Dictionary(uniqueKeysWithValues: Stage.stages(for: method).map { ($0, TaskStepCell(stage: String($0.rawValue))) })
+    private var clock = BuildWorkflowClock(first: Stage.preparing, fallback: Date())
+    private var expanded: Set<Stage> = []
+    private var followsStage = true
+    private var stepLogs: [Stage: BuildWorkflowLog] = [:]
+    private var attempt = UUID()
+    private var ticker: Task<Void, Never>?
+    private var logRefresh: Task<Void, Never>?
     private var logLines: [String] = []
     @objc private dynamic weak var logPage: TaskLogController?
     private var dataSource: TableDataSource<Section, Row, RowContent>!
@@ -185,12 +196,22 @@ final class DistributionBuildController: TableController {
             : target.rawValue
         navigationItem.largeTitleDisplayMode = .never
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Build")
+        tableView.register(BuildWorkflowStepCell.self, forCellReuseIdentifier: BuildWorkflowStepCell.reuseID)
+        tableView.register(BuildWorkflowLogCell.self, forCellReuseIdentifier: BuildWorkflowLogCell.reuseID)
         dataSource = TableDataSource(
             tableView: tableView,
             identifier: { $0.row },
         ) { [weak self] tableView, indexPath, content in
-            if case let .stage(stage) = content.row {
-                return self?.stepCells[stage]
+            if case .stage = content.row {
+                let cell = tableView.dequeueReusableCell(withIdentifier: BuildWorkflowStepCell.reuseID, for: indexPath) as! BuildWorkflowStepCell
+                cell.show(title: content.text ?? "", status: content.secondaryText, time: content.time,
+                          symbol: content.symbol, expanded: content.isExpanded)
+                return cell
+            }
+            if case let .log(item) = content.row, let self {
+                let cell = tableView.dequeueReusableCell(withIdentifier: BuildWorkflowLogCell.reuseID, for: indexPath) as! BuildWorkflowLogCell
+                cell.show(stepLogs[item]?.lines ?? [], attempt: attempt)
+                return cell
             }
             let cell = tableView.dequeueReusableCell(withIdentifier: "Build", for: indexPath)
             self?.configure(cell, value: content)
@@ -218,7 +239,7 @@ final class DistributionBuildController: TableController {
         cell.accessibilityTraits = .staticText
         cell.accessibilityValue = nil
         switch value.row {
-        case .stage:
+        case .stage, .log, .total:
             break
         case .outcome:
             content.textProperties.numberOfLines = 0
@@ -240,31 +261,88 @@ final class DistributionBuildController: TableController {
         cell.accessibilityLabel = [value.text, value.secondaryText].compactMap(\.self).joined(separator: ", ")
     }
 
-    @objc private dynamic func updateRows() {
-        for item in Stage.stages(for: method) {
-            let state: EnvironmentTaskProgress.StageState = if finishedState == .succeeded || item.rawValue < stage.rawValue {
-                .done
-            } else if item == stage {
-                finishedState == nil ? .running(nil) : .failed
-            } else {
-                .pending
+    private var revisions: [Stage: Int] = [:]
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard case let .stage(item)? = dataSource.itemIdentifier(for: indexPath) else { return }
+        if !expanded.insert(item).inserted { expanded.remove(item) }
+        followsStage = expanded == [stage]
+        updateRows()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        updateRows()
+        startTicker()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        stopRefreshing()
+    }
+
+    private func startTicker() {
+        guard ticker == nil, work != nil else { return }
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                guard let self, work != nil else { return }
+                updateRows()
             }
-            let status: String = switch state {
-            case .done: String(localized: "Completed")
-            case .running: String(localized: "In Progress")
-            case .failed: finishedState == .cancelled ? String(localized: "Stopped") : String(localized: "Failed")
-            default: finishedState == nil ? String(localized: "Waiting") : String(localized: "Not Started")
-            }
-            stepCells[item]?.show(state, status: status, animated: tableView.window != nil && !UIAccessibility.isReduceMotionEnabled, title: item.title)
         }
-        var sections: [(Section, [RowContent])] = [
-            (.progress, Stage.stages(for: method).map { item in
-                RowContent(
-                    row: .stage(item),
-                    text: item.title,
-                )
-            }),
-        ]
+    }
+
+    private func stopRefreshing() {
+        ticker?.cancel()
+        ticker = nil
+        logRefresh?.cancel()
+        logRefresh = nil
+    }
+
+    private func scheduleRefresh() {
+        guard logRefresh == nil, expanded.contains(stage), viewIfLoaded?.window != nil else { return }
+        logRefresh = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 125_000_000) } catch { return }
+            guard let self else { return }
+            logRefresh = nil
+            updateRows()
+        }
+    }
+
+    @objc private dynamic func updateRows() {
+        let now = Date()
+        var progress: [RowContent] = []
+        for item in Stage.stages(for: method) {
+            let status: String
+            let symbol: String?
+            if finishedState == .succeeded || item.rawValue < stage.rawValue {
+                status = String(localized: "Completed")
+                symbol = "checkmark.circle.fill"
+            } else if item != stage {
+                status = finishedState == nil ? String(localized: "Waiting") : String(localized: "Not Started")
+                symbol = nil
+            } else if finishedState == nil {
+                status = String(localized: "In Progress")
+                symbol = "hourglass"
+            } else if finishedState == .cancelled {
+                status = String(localized: "Stopped")
+                symbol = "stop.circle"
+            } else {
+                status = String(localized: "Failed")
+                symbol = "exclamationmark.circle.fill"
+            }
+            let time = clock.duration(of: item, now: now).map(BuildWorkflowDuration.format) ?? "—"
+            let open = expanded.contains(item)
+            progress.append(RowContent(row: .stage(item), text: item.title, secondaryText: status,
+                                       symbol: symbol, time: time, isExpanded: open))
+            if open {
+                progress.append(RowContent(row: .log(item), revision: revisions[item] ?? 0, runID: attempt))
+            }
+        }
+        progress.append(RowContent(row: .total, text: String(localized: "Total Time"),
+                                   secondaryText: BuildWorkflowDuration.format(clock.elapsed(now: now))))
+        var sections: [(Section, [RowContent])] = [(.progress, progress)]
         if let outcome {
             let title = switch finishedState {
             case .succeeded: String(localized: "Completed")
@@ -319,7 +397,14 @@ final class DistributionBuildController: TableController {
         finishedState = nil
         findings = []
         installStatus = nil
+        stopRefreshing()
         stage = .preparing
+        attempt = UUID()
+        clock = BuildWorkflowClock(first: stage, fallback: Date())
+        expanded = [stage]
+        followsStage = true
+        stepLogs = [:]
+        revisions = [:]
         logLines = []
         logPage?.update(logLines)
         work = Task { [weak self] in
@@ -340,6 +425,9 @@ final class DistributionBuildController: TableController {
                 finishedState = .failed
                 outcome = error.readableMessage
             }
+            clock.finish(at: Date())
+            stopRefreshing()
+            if finishedState == .failed, followsStage { expanded = [stage] }
             work = nil
             updateNavigation()
             updateRows()
@@ -347,6 +435,7 @@ final class DistributionBuildController: TableController {
                 askToInstall()
             }
         }
+        startTicker()
         updateNavigation()
         updateRows()
     }
@@ -363,23 +452,27 @@ final class DistributionBuildController: TableController {
             var failure: String?
             for try await event in ApelinService.app.events(of: handle) {
                 try Task.checkCancellation()
-                record(event)
+                clock.observe(at: event.time)
+                var moved = false
                 if event.kind == "stage", let name = event.payload?["stage"]?.stringValue {
                     let next = Stage(event: name)
-                    if next != stage {
+                    if Stage.stages(for: method).contains(next), clock.enter(next, at: event.time) {
                         stage = next
-                        updateRows()
+                        if followsStage { expanded = [stage] }
+                        moved = true
                     }
-                } else if event.kind == "artifact" {
+                }
+                record(event)
+                if moved { updateRows() }
+                if event.kind == "artifact" {
                     // persisted-read: a live task event, not saved data
                     artifact = try event.payload?.decode(BuildArtifact.self)
-                } else if event.kind == "diagnostic",
-                          let finding = try? event.payload?.decode(ProjectDiagnostic.self),
-                          finding.code.hasPrefix("distribution.")
-                {
-                    findings.append(finding)
-                } else if event.kind == TaskEvent.stateKind {
-                    succeeded = event.payload?["state"]?.stringValue == TaskState.succeeded.rawValue
+                } else if event.kind == TaskEvent.stateKind,
+                          let raw = event.payload?["state"]?.stringValue,
+                          let state = TaskState(rawValue: raw), state.isTerminal {
+                    clock.finish(at: event.time)
+                    if state == .cancelled { throw CancellationError() }
+                    succeeded = state == .succeeded
                     failure = event.payload?["message"]?.stringValue
                 }
             }
@@ -464,6 +557,28 @@ final class DistributionBuildController: TableController {
         guard let line else { return }
         logLines.append(line)
         logPage?.update(logLines)
+        // 完整日志原样保留，步骤窗口按诊断位置去重。
+        if event.kind == "diagnostic", let diagnostic = try? event.payload?.decode(ProjectDiagnostic.self) {
+            if diagnostic.code.hasPrefix("distribution.") { findings.append(diagnostic) }
+            let tone: BuildWorkflowLog.Tone = switch diagnostic.severity {
+            case .error: .error
+            case .warning: .warning
+            case .note: .normal
+            }
+            var location = diagnostic.file ?? ""
+            if let number = diagnostic.line { location += ":\(number)" }
+            if let column = diagnostic.column { location += ":\(column)" }
+            let prefix = location.isEmpty ? "" : location + ": "
+            stepLogs[stage, default: BuildWorkflowLog()].diagnostic(
+                prefix + diagnostic.severity.rawValue + ": " + line,
+                message: diagnostic.message, tone: tone, location: location
+            )
+        } else {
+            let failed = event.kind == TaskEvent.stateKind && event.payload?["state"]?.stringValue == TaskState.failed.rawValue
+            stepLogs[stage, default: BuildWorkflowLog()].append(line, tone: failed ? .error : nil)
+        }
+        revisions[stage, default: 0] += 1
+        scheduleRefresh()
     }
 
     @objc private dynamic func openLog() {

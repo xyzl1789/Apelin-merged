@@ -4297,8 +4297,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   exported from the distribution page. Having no description to check
   before, the release build reads the package it wrote
   (`DistributionCheck.packageFindings`) and reports `distribution.*`
-  warnings: a `local.apelin.` identifier, a version already packaged for
-  the target, a package other than the other target's latest release.
+  warnings: a `local.apelin.` identifier or a package other than the other target's latest release.
   apelin_project_check_distribution counts any check error as not ready and, for a
   workspace, notes that the build checks the package. Tested by
   `ExternalBuildTests` (the declaration, the script's environment, one
@@ -5189,8 +5188,7 @@ tag, the commit and each package, followed on the progress card and then
 offering Open Release; without a GitHub sign-in it opens Settings at its
 Git page instead; Share Package works per row
 (`DistributionPublishing`, the build page's too). Nothing is built or
-packaged again; `distribution.version.packaged` is advice to publish or share
-that build, and Build asks nothing for it alone when that package is listed.
+packaged again when sharing. 同一版本可重复构建，不再触发分发警告。
 Building again stays: the user chooses one target and taps Build. The first
 page lists the distribution check's warnings for that target, offers Ask
 Agent to Prepare (a prompt sent to the project's conversation), and asks before building with

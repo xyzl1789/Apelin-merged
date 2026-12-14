@@ -552,7 +552,8 @@ if grep -nE '@[A-Z_]+@' "$debian/control" "$debian/postinst" "$debian/prerm" "$d
     exit 65
 fi
 
-dpkg-deb --root-owner-group -Zzstd -b "$staging" "$temporary_deb"
+# 保持控制信息和数据归档均使用 XZ，兼容只读取 gzip、xz 的客户端。
+dpkg-deb --root-owner-group -Zxz -b "$staging" "$temporary_deb"
 [[ "$(dpkg-deb -f "$temporary_deb" Package)" == "$package_id" ]]
 [[ "$(dpkg-deb -f "$temporary_deb" Version)" == "$version" ]]
 [[ "$(dpkg-deb -f "$temporary_deb" Architecture)" == "$architecture" ]]

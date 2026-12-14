@@ -485,6 +485,11 @@ harness:
 		-o "$$harness_dir/roothide-root" && \
 	"$$harness_dir/roothide-root" && echo "ok: RoothideRoot" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
+		"$(ROOT_DIR)/Apelin/Interface/Projects/Distribution/BuildWorkflowLog.swift" \
+		"$(ROOT_DIR)/Tests/BuildWorkflow/main.swift" \
+		-o "$$harness_dir/build-workflow" && \
+	"$$harness_dir/build-workflow" && \
+	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Apelin/Interface/Chats/Messages/MessageImageLayout.swift" \
 		"$(ROOT_DIR)/Tests/MessageImageLayout/main.swift" \
 		-o "$$harness_dir/message-image-layout" && \
