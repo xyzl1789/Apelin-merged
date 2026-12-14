@@ -26,6 +26,7 @@ final class ProjectDistributionController: TableController {
     }
 
     private enum Row: Hashable {
+        case platform, androidPerformance, androidSigning, configureSigning, environment, apk(BuildConfiguration)
         case project, icon, obfuscation(BuildConfiguration), package(BuildBootstrap), publish, release, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), issue(Int), prepare, unavailable
     }
 
@@ -46,6 +47,14 @@ final class ProjectDistributionController: TableController {
     private var iconRepository: DistributionRepository?
     private weak var iconPage: DistributionIconController?
     private let projectName: String
+    private var androidKeystoreID: String?
+    private var androidKeystores: [AndroidKeystoreSummary] = []
+    private var androidPerformanceProfile: AndroidBuildPerformanceProfile = .balanced
+    private var isUpdatingPerformanceProfile = false
+    private var isUpdatingSigning = false
+    private var androidAPKs: [BuildConfiguration: DistributionAPK] = [:]
+    private var busy: Bool { isPreparingPackage || isUpdatingSigning || isUpdatingPerformanceProfile }
+    private var checkedProjectID: String?
     /// Asks the project's conversation to prepare the package; nil where
     /// the page was not opened from one.
     private let onPrepare: ((String) -> Void)?
@@ -76,7 +85,7 @@ final class ProjectDistributionController: TableController {
     @objc private dynamic var selectedPackages: Set<String> = []
     private var packageReader: Task<Void, Never>?
     /// While a package is read back to be shared or published.
-    @objc private dynamic var isPreparingPackage = false
+    @objc private dynamic var isPreparingPackage = false { didSet { updateRows() } }
     @objc private dynamic var hasAppeared = false
     private var dataSource: TableDataSource<Section, Row, RowContent>!
 
@@ -107,18 +116,21 @@ final class ProjectDistributionController: TableController {
             self?.configure(cell, value: content)
             return cell
         }
-        dataSource.headerTitle = { section in
+        dataSource.allowsEditing = true
+        dataSource.headerTitle = { [weak self] section in
             switch section {
             case .project: nil
-            case .packages: String(localized: "Packages")
-            case .target: String(localized: "Target")
+            case .packages: self?.method == .android ? String(localized: "Built APKs") : String(localized: "Packages")
+            case .target: self?.method == .android ? String(localized: "Build Configuration") : String(localized: "Target")
             case .readiness: String(localized: "Before Distributing")
             }
         }
         dataSource.footerTitle = { [weak self] section in
             switch section {
             case .packages:
-                String(localized: "Publish the selected packages together to your package repository or as a GitHub release, or share one. Each is the file its build made, unchanged.")
+                self?.method == .android
+                    ? String(localized: "Share an .apk or install it on a connected Android device over Wireless ADB without rebuilding.")
+                    : String(localized: "Select packages to publish together, or share one from its row. Swipe left to remove a local package.")
             case .target:
                 self?.isIPA == true || self?.method == .android
                     ? String(localized: "Choose Debug or Release, then tap “Build”.")
@@ -165,8 +177,13 @@ final class ProjectDistributionController: TableController {
         }
     }
 
+    override func tableView(_: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle {
+        guard !busy, case .package? = dataSource.itemIdentifier(for: indexPath) else { return .none }
+        return .delete
+    }
+
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard !isPreparingPackage,
+        guard !busy,
               case let .package(target)? = dataSource.itemIdentifier(for: indexPath),
               let package = packages[target]
         else { return nil }
@@ -182,7 +199,16 @@ final class ProjectDistributionController: TableController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: !UIAccessibility.isReduceMotionEnabled)
+        guard !busy else { return }
         switch dataSource.itemIdentifier(for: indexPath) {
+        case let .apk(configuration):
+            if let apk = androidAPKs[configuration] { presentAPKActions(apk, at: indexPath) }
+        case .androidSigning, .configureSigning:
+            if !checking { presentAndroidSigningPicker(at: indexPath) }
+        case .androidPerformance:
+            if !checking { presentAndroidPerformancePicker(at: indexPath) }
+        case .environment:
+            navigationController?.pushViewController(AndroidEnvironmentController(), animated: true)
         case let .package(target):
             guard !isPreparingPackage, let package = packages[target] else { return }
             if selectedPackages.remove(package.artifactID) == nil {
@@ -224,7 +250,7 @@ final class ProjectDistributionController: TableController {
 
     private func configure(_ cell: UITableViewCell, value: RowContent) {
         var content: UIListContentConfiguration = switch value.row {
-        case .project: .valueCell()
+        case .project, .platform: .valueCell()
         case .ready, .issue: .explanatoryCell()
         default: .stackedValueCell()
         }
@@ -238,8 +264,21 @@ final class ProjectDistributionController: TableController {
         cell.accessibilityTraits = .staticText
         cell.accessibilityCustomActions = nil
         switch value.row {
-        case .project:
+        case .project, .platform:
             break
+        case let .apk(configuration):
+            content.image = UIImage(systemName: "shippingbox.fill")
+            content.imageProperties.tintColor = .systemGreen
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
+            cell.accessoryView = shareAPKButton(for: configuration)
+            cell.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(name: String(localized: "Share .apk")) { [weak self, weak cell] _ in
+                    guard let self, let cell else { return false }
+                    shareAPK(configuration, from: cell)
+                    return true
+                },
+            ]
         case .icon:
             if let bytes = value.iconBytes { content.image = UIImage(data: bytes, scale: 8) }
             cell.accessoryType = .disclosureIndicator
@@ -273,6 +312,24 @@ final class ProjectDistributionController: TableController {
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
             cell.accessibilityTraits = .button
+        case .androidPerformance:
+            content.image = UIImage(systemName: "speedometer")
+            content.imageProperties.tintColor = value.enabled ? .tintColor : .tertiaryLabel
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = value.enabled ? .default : .none
+            cell.accessibilityTraits = value.enabled ? .button : [.button, .notEnabled]
+        case .androidSigning:
+            content.image = UIImage(systemName: value.selected ? "key.fill" : "key")
+            content.imageProperties.tintColor = value.selected ? .systemGreen : .systemOrange
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
+        case .configureSigning, .environment:
+            content.textProperties.color = .tintColor
+            content.image = UIImage(systemName: value.row == .environment ? "gearshape" : "key")
+            content.imageProperties.tintColor = .tintColor
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
         case .checking:
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
@@ -301,6 +358,18 @@ final class ProjectDistributionController: TableController {
         cell.accessibilityLabel = value.spokenText
             ?? [value.text, value.secondaryText].compactMap(\.self).joined(separator: ", ")
         cell.accessibilityValue = value.spokenValue
+    }
+
+    private func shareAPKButton(for configuration: BuildConfiguration) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: "square.and.arrow.up"), for: .normal)
+        button.accessibilityLabel = String(localized: "Share .apk")
+        button.sizeToFit()
+        button.addAction(UIAction { [weak self, weak button] _ in
+            guard let self, let button else { return }
+            shareAPK(configuration, from: button)
+        }, for: .touchUpInside)
+        return button
     }
 
     /// The Share button at a package row's trailing edge.
@@ -339,6 +408,9 @@ final class ProjectDistributionController: TableController {
             readiness = blockers.indices.map { index in
                 RowContent(row: .blocker(index), text: blockers[index].message)
             }
+            if method == .android, blockers.contains(where: { $0.code.hasPrefix("android.signing.") }) {
+                readiness.append(RowContent(row: .configureSigning, text: String(localized: "Select or Create Release Keystore…")))
+            }
             readiness += issues.indices.map { index in
                 RowContent(
                     row: .issue(index),
@@ -351,6 +423,20 @@ final class ProjectDistributionController: TableController {
             }
         }
         var projectRows = [RowContent(row: .project, text: String(localized: "Project"), secondaryText: displayName ?? projectName)]
+        if method == .android {
+            projectRows.append(RowContent(row: .platform, text: String(localized: "Platform"), secondaryText: "Android (.apk)"))
+            projectRows.append(RowContent(row: .androidPerformance, text: String(localized: "Build Performance"),
+                                          secondaryText: Self.performanceTitle(for: androidPerformanceProfile), enabled: !busy && !checking))
+            if selectedConfiguration == .release {
+                let signingOK = hasCheckResult && !checking && checkFailure == nil && !blockers.contains {
+                    $0.code.hasPrefix("android.signing.") || $0.code == "android.runtime.missing"
+                }
+                let value = androidKeystoreID ?? (signingOK ? String(localized: "Project Gradle Config") : String(localized: "Not Configured"))
+                projectRows.append(RowContent(row: .androidSigning, text: String(localized: "Signing Keystore"),
+                                              secondaryText: value, selected: signingOK))
+            }
+            projectRows.append(RowContent(row: .environment, text: String(localized: "Android Environment Settings…")))
+        }
         if method == .description {
             let configuration: BuildConfiguration = isIPA ? selectedConfiguration : .release
             let enabled = obfuscationEnabled[configuration.rawValue] == true
@@ -363,7 +449,15 @@ final class ProjectDistributionController: TableController {
             projectRows.append(RowContent(row: .icon, text: String(localized: "Image"), secondaryText: icon.localPath, iconBytes: icon.png))
         }
         var sections: [(Section, [RowContent])] = [(.project, projectRows)]
-        let listed = BuildBootstrap.allCases.compactMap { packages[$0] }
+        if method == .android {
+            let rows = [BuildConfiguration.release, .debug].compactMap { androidAPKs[$0] }.map { apk in
+                let title = apk.configuration == .release ? String(localized: "Release APK") : String(localized: "Debug APK")
+                let size = ByteCountFormatter.string(fromByteCount: apk.byteCount, countStyle: .file)
+                return RowContent(row: .apk(apk.configuration), text: title, secondaryText: "\(apk.version) · \(size) · \(apk.state.title)")
+            }
+            if !rows.isEmpty { sections.append((.packages, rows)) }
+        }
+        let listed = method == .android || isIPA ? [] : BuildBootstrap.allCases.compactMap { packages[$0] }
         if !listed.isEmpty {
             let rows = listed.map { package in
                 let state = package.state.title
@@ -398,7 +492,7 @@ final class ProjectDistributionController: TableController {
             sections.append((.readiness, readiness))
         }
         dataSource.update(sections, reconfigure: true)
-        navigationItem.rightBarButtonItem?.isEnabled = canBuild && blockers.isEmpty && !checking
+        navigationItem.rightBarButtonItem?.isEnabled = canBuild && !busy && blockers.isEmpty && !checking
             && checkFailure == nil && (isIPA || method == .android || !selectedTargets.isEmpty)
     }
 
@@ -434,9 +528,19 @@ final class ProjectDistributionController: TableController {
             do {
                 let project = try await DistributionProject.resolve(named: projectName)
                 guard !Task.isCancelled else { return }
+                checkedProjectID = project.id
                 method = project.method
                 isIPA = project.isIPA
                 obfuscationEnabled = project.obfuscationMembers.mapValues { $0.values.contains(true) }
+                if project.method == .android {
+                    androidKeystoreID = project.androidKeystoreID
+                    let keystores = try? await ApelinService.app.androidKeystoreList()
+                    guard !Task.isCancelled else { return }
+                    let status = try? await ApelinService.app.androidStatus()
+                    guard !Task.isCancelled else { return }
+                    androidKeystores = keystores?.keystores.filter { $0.managed && AndroidSigningSecret.isValidID($0.id) } ?? []
+                    androidPerformanceProfile = status?.buildPerformanceProfile ?? .balanced
+                }
                 guard project.method.canBuild else {
                     blockers = []
                     issues = []
@@ -476,6 +580,15 @@ final class ProjectDistributionController: TableController {
             if let project = try? await DistributionProject.resolve(named: projectName), project.method.canBuild {
                 isIPA = project.isIPA
                 obfuscationEnabled = project.obfuscationMembers.mapValues { $0.values.contains(true) }
+                guard !Task.isCancelled else { return }
+                if project.method == .android {
+                    let apks = await DistributionPackages.newestAPKs(projectID: project.id)
+                    guard !Task.isCancelled else { return }
+                    androidAPKs = apks
+                    show([:])
+                    return
+                }
+                androidAPKs = [:]
                 // the link needs no network; a failure leaves every package unpublished
                 let linked = try? await ApelinService.app.distributionRepositoryList(repositories: false).linked
                 guard !Task.isCancelled else { return }
@@ -572,17 +685,17 @@ final class ProjectDistributionController: TableController {
     // MARK: - Actions
 
     @objc private dynamic func build() {
-        guard !checking, checkFailure == nil, let method, method.canBuild, blockers.isEmpty else { return }
-        let requestedTargets = if isIPA || method == .android {
-            [BuildBootstrap.roothide.rawValue]
-        } else {
-            selectedTargets.map(\.rawValue)
-        }
-        let queue = BuildWorkflowTargets(requestedTargets)
-        guard let firstTarget = queue.next.flatMap(BuildBootstrap.init(rawValue:)) else { return }
+        guard !checking, !busy, checkFailure == nil, let method, method.canBuild,
+              let projectID = checkedProjectID, blockers.isEmpty else { return }
+        let archive = isIPA || method == .android
+        let targets: [BuildBootstrap] = archive ? [.roothide] : BuildBootstrap.allCases.filter(selectedTargets.contains)
+        guard !targets.isEmpty else { return }
+        let page = DistributionBuildController(
+            projectName: projectName, projectID: projectID, targets: targets, method: method,
+            configuration: archive ? selectedConfiguration : .release, isIPA: isIPA && method != .android,
+        )
         let open: () -> Void = { [weak self] in
-            guard let self else { return }
-            self.openBuild(queue: queue, target: firstTarget, method: method)
+            self?.navigationController?.pushViewController(page, animated: true)
         }
         guard !issues.isEmpty else {
             open()
@@ -596,32 +709,12 @@ final class ProjectDistributionController: TableController {
         )
     }
 
-    private func openBuild(queue: BuildWorkflowTargets, target: BuildBootstrap, method: ProjectBuildMethod) {
-        let onBuildSucceeded: (BuildBootstrap) -> Bool = { [weak self, queue] succeeded in
-            guard let self else { return false }
-            guard let next = queue.markSucceeded(succeeded.rawValue),
-                  let nextTarget = BuildBootstrap(rawValue: next)
-            else { return true }
-            self.openBuild(queue: queue, target: nextTarget, method: method)
-            return false
-        }
-        navigationController?.pushViewController(
-            DistributionBuildController(
-                projectName: projectName,
-                target: target,
-                method: method,
-                configuration: selectedConfiguration,
-                isIPA: isIPA,
-                onBuildSucceeded: onBuildSucceeded,
-            ),
-            animated: true,
-        )
-    }
-
     @objc private dynamic func prepare() {
         guard !checking, let onPrepare else { return }
         let destinations = BuildBootstrap.allCases.filter(selectedTargets.contains).map(\.rawValue).joined(separator: ", ")
-        let prompt = if method == .script {
+        let prompt = if method == .android {
+            String(localized: "Prepare this Android project for distribution: check apelin_project_check_distribution, fix any Gradle or signing issues reported by project check, then tell me what you changed. Do not build yet.")
+        } else if method == .script {
             String(localized: "Prepare this workspace for distribution: run apelin_project_check_distribution and fix everything it lists, and make sure its build script writes a release package for each target when APELIN_CONFIGURATION is release, with the package’s real name, identifier, author and a new version. Then tell me what you changed. Do not build yet.")
         } else if !destinations.isEmpty, !isIPA {
             String(localized: "Prepare this project for distribution to \(destinations): run apelin_project_check_distribution, fix everything it lists (the package’s name, description, author and version, its identifiers, and the app’s icon if it has one), then tell me what you changed. Do not build yet.")
@@ -629,6 +722,198 @@ final class ProjectDistributionController: TableController {
             String(localized: "Prepare this project for distribution: run apelin_project_check_distribution, fix everything it lists (the package’s name, description, author and version, its identifiers, and the app’s icon if it has one), then tell me what you changed. Do not build yet.")
         }
         dismiss(animated: true) { onPrepare(prompt) }
+    }
+
+    private func shareAPK(_ configuration: BuildConfiguration, from anchor: UIView) {
+        guard let apk = androidAPKs[configuration], !isPreparingPackage, presentedViewController == nil else { return }
+        isPreparingPackage = true
+        Task { [weak self] in
+            guard let self else { return }
+            await DistributionPublishing.share(apk.item, from: self, anchor: anchor) { [weak self] in
+                self?.updateRows()
+            }
+            isPreparingPackage = false
+        }
+    }
+
+    private func presentAPKActions(_ apk: DistributionAPK, at indexPath: IndexPath) {
+        let title = apk.configuration == .release
+            ? String(localized: "Release APK")
+            : String(localized: "Debug APK")
+        let sizeText = ByteCountFormatter.string(fromByteCount: apk.byteCount, countStyle: .file)
+        let sheet = UIAlertController(
+            title: title,
+            message: "\(apk.file.lastPathComponent)\n\(apk.packageID) · \(apk.version) · \(sizeText)",
+            preferredStyle: .actionSheet,
+        )
+        sheet.addAction(UIAlertAction(title: String(localized: "Share .apk"), style: .default) { [weak self] _ in
+            guard let self, androidAPKs[apk.configuration]?.artifactID == apk.artifactID, let cell = tableView.cellForRow(at: indexPath) else { return }
+            shareAPK(apk.configuration, from: cell)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Install via Wireless ADB"), style: .default) { [weak self] _ in
+            guard let self, !busy, androidAPKs[apk.configuration]?.artifactID == apk.artifactID else { return }
+            AndroidDistribution.install(artifactID: apk.artifactID, digest: apk.digest, from: self) { [weak self] active in
+                self?.isPreparingPackage = active
+            }
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private static func performanceTitle(for profile: AndroidBuildPerformanceProfile) -> String {
+        switch profile {
+        case .conservative: String(localized: "Conservative")
+        case .balanced: String(localized: "Balanced")
+        case .fast: String(localized: "Fast")
+        }
+    }
+
+    private func presentAndroidPerformancePicker(at indexPath: IndexPath) {
+        let current = androidPerformanceProfile
+        let sheet = UIAlertController(
+            title: String(localized: "Build Performance"),
+            message: String(localized: "Balances Gradle/R8 speed against iOS stability. Release builds with R8 automatically reserve an extra CPU core and limit parallel workers."),
+            preferredStyle: .actionSheet,
+        )
+        let choices: [(AndroidBuildPerformanceProfile, String)] = [
+            (.balanced, String(localized: "Balanced (Recommended)")),
+            (.conservative, String(localized: "Conservative (Lowest Heat & RAM)")),
+            (.fast, String(localized: "Fast (Higher CPU & RAM)")),
+        ]
+        for (profile, label) in choices {
+            let title = profile == current ? "\(label) ✓" : label
+            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.saveAndroidPerformanceProfile(profile)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func saveAndroidPerformanceProfile(_ profile: AndroidBuildPerformanceProfile) {
+        guard profile != androidPerformanceProfile, !isUpdatingPerformanceProfile else { return }
+        isUpdatingPerformanceProfile = true
+        updateRows()
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await ApelinService.app.androidSetDefaults(buildPerformanceProfile: profile)
+                androidPerformanceProfile = updated.buildPerformanceProfile ?? profile
+                isUpdatingPerformanceProfile = false
+                updateRows()
+            } catch {
+                isUpdatingPerformanceProfile = false
+                updateRows()
+                presentNotice(title: "Unable to Update Setting", message: error.readableMessage)
+            }
+        }
+    }
+
+    // MARK: - Android Release Signing
+
+    private func presentAndroidSigningPicker(at indexPath: IndexPath) {
+        let sheet = UIAlertController(
+            title: String(localized: "Release Signing Keystore"),
+            message: androidKeystores.isEmpty
+                ? String(localized: "No Release Keystore exists yet. Create one now to sign Release APKs.")
+                : String(localized: "Choose a managed keystore for Release APK builds, or create a new one."),
+            preferredStyle: .actionSheet,
+        )
+        for ks in androidKeystores {
+            let selectedMark = ks.id == androidKeystoreID ? " ✓" : ""
+            sheet.addAction(UIAlertAction(title: "\(ks.id) (\(ks.alias))\(selectedMark)", style: .default) { [weak self] _ in
+                self?.bindAndroidKeystoreID(ks.id)
+            })
+        }
+        if androidKeystoreID != nil {
+            sheet.addAction(UIAlertAction(title: String(localized: "Use Project Gradle Signing"), style: .default) { [weak self] _ in
+                self?.bindAndroidKeystoreID(nil)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Create Release Keystore…"), style: .default) { [weak self] _ in
+            self?.promptCreateAndroidKeystore()
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Android Environment Settings…"), style: .default) { [weak self] _ in
+            self?.navigationController?.pushViewController(AndroidEnvironmentController(), animated: true)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func promptCreateAndroidKeystore() {
+        let alert = UIAlertController(
+            title: String(localized: "Create Release Keystore"),
+            message: String(localized: "Generates a local RSA-2048 keystore stored privately under Android/keystores/ and selects it for this project."),
+            preferredStyle: .alert,
+        )
+        alert.addTextField { $0.placeholder = "release" }
+        alert.addTextField {
+            $0.placeholder = String(localized: "Password (at least 6 characters)")
+            $0.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Create"), style: .default) { [weak self, weak alert] _ in
+            guard let self, let alert, !busy else { return }
+            let rawID = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let id = rawID.isEmpty ? "release" : rawID
+            let pass = alert.textFields?[1].text ?? ""
+            guard pass.count >= 6 else {
+                self.presentNotice(
+                    title: "Invalid Password",
+                    message: "Keystore password must be at least 6 characters.",
+                )
+                return
+            }
+            isUpdatingSigning = true
+            updateRows()
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let created = try await ApelinService.app.androidKeystoreCreate(
+                        id: id,
+                        storePassword: pass,
+                        keyPassword: pass,
+                    )
+                    self.isUpdatingSigning = false
+                    self.bindAndroidKeystoreID(created.id)
+                } catch {
+                    self.isUpdatingSigning = false
+                    self.updateRows()
+                    self.presentNotice(title: "Keystore Error", message: error.readableMessage)
+                }
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func bindAndroidKeystoreID(_ id: String?) {
+        guard !busy, method == .android, let projectID = checkedProjectID else { return }
+        isUpdatingSigning = true
+        updateRows()
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                isUpdatingSigning = false
+                refreshCheck()
+            }
+            do {
+                try await DistributionProject.setAndroidKeystoreID(id, forProjectNamed: projectName, projectID: projectID, previous: androidKeystoreID)
+            } catch {
+                presentNotice(title: "Unable to Update Project", message: error.readableMessage)
+            }
+        }
     }
 }
 
@@ -671,6 +956,7 @@ enum DistributionProject {
         var isIPA: Bool
         var obfuscationMembers: [String: [String: Bool]]
         var reflectionLevels: [String: String]
+        var androidKeystoreID: String?
     }
 
     static func resolve(named name: String) async throws -> Manifest {
@@ -715,7 +1001,35 @@ enum DistributionProject {
                 isIPA: value["package"]?["format"]?.stringValue == BuildArtifact.ipaFormat,
                 obfuscationMembers: obfuscationMembers,
                 reflectionLevels: reflectionLevels,
+                androidKeystoreID: value["android"]?["keystoreID"]?.stringValue,
             )
+        }.value
+    }
+
+    /// 仅写项目选择。密码经环境服务进入钥匙串，分发页不读写密码文件。
+    static func setAndroidKeystoreID(_ id: String?, forProjectNamed name: String, projectID: String, previous: String?) async throws {
+        try await Task.detached { () throws in
+            guard let root = DataFolder.app.project(named: name), let canonical = CanonicalPath.resolve(root.path),
+                  let projects = CanonicalPath.resolve(DataFolder.app.projects.path), canonical == projects + "/" + name,
+                  let path = CanonicalPath.resolve(root.appendingPathComponent("apelin-project.json").path),
+                  path == canonical + "/apelin-project.json", id.map(AndroidSigningSecret.isValidID) ?? true
+            else { throw ApelinError(.notFound, String(localized: "This project is no longer available.")) }
+            let url = URL(fileURLWithPath: path)
+            let original = try Data(contentsOf: url)
+            let manifest = try JSONCoding.decode(JSONValue.self, from: original)
+            guard manifest["projectID"]?.stringValue == projectID, ProjectSummary.isAndroidProject(root: root, manifest: manifest),
+                  manifest["android"]?["keystoreID"]?.stringValue == previous,
+                  var document = try JSONSerialization.jsonObject(with: original) as? [String: Any],
+                  document["android"] == nil || document["android"] is [String: Any]
+            else { throw ApelinError(.conflict, String(localized: "Invalid project manifest.")) }
+            var android = document["android"] as? [String: Any] ?? [:]
+            if let id { android["keystoreID"] = id } else { android.removeValue(forKey: "keystoreID") }
+            if android.isEmpty { document.removeValue(forKey: "android") } else { document["android"] = android }
+            let data = try JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            guard try Data(contentsOf: url) == original, CanonicalPath.resolve(path) == path else {
+                throw ApelinError(.conflict, String(localized: "Invalid project manifest."))
+            }
+            try data.write(to: url, options: .atomic)
         }.value
     }
 }

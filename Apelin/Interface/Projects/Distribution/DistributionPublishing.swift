@@ -18,6 +18,13 @@ enum DistributionPublishing {
         /// The line a confirmation names it by.
         var title: String
 
+        init(apk: DistributionAPK) {
+            path = apk.file.path
+            digest = apk.digest
+            version = apk.version
+            title = apk.file.lastPathComponent
+        }
+
         init(path: String?, digest: String, packageID: String, version: String, bootstrap: BuildBootstrap) {
             self.path = path
             self.digest = digest

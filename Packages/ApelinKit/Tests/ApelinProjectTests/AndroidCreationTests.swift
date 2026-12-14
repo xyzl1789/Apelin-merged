@@ -117,6 +117,23 @@ final class AndroidCreationTests: XCTestCase {
         XCTAssertThrowsError(try AndroidProject.resolveChecked(projectID: "wrong-id", name: "Strict", root: root))
     }
 
+    func testGradleWorkspaceKeepsSelectedKeystore() throws {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("AndroidSigning-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let store = ProjectStore(dataFolder: DataFolder(root: scratch))
+        let response = try store.createAndroid(name: "Signing", template: .kotlinViews, applicationId: "com.example.signing")
+        let root = URL(fileURLWithPath: response.path)
+        let path = root.appendingPathComponent(ProjectStore.projectFileName)
+        let data = #"{"kind":"workspace","projectID":"\#(response.projectID)","android":{"keystoreID":"release_test"}}"#
+        try Data(data.utf8).write(to: path)
+        let resolved = try XCTUnwrap(AndroidProject.resolveChecked(projectID: response.projectID, name: "Signing", root: root))
+        XCTAssertTrue(resolved.autoDetected)
+        XCTAssertEqual(resolved.config.keystoreID, "release_test")
+        XCTAssertThrowsError(try AndroidProject.resolveChecked(projectID: "other", name: "Signing", root: root))
+        try Data(data.replacingOccurrences(of: "release_test", with: "../invalid").utf8).write(to: path)
+        XCTAssertThrowsError(try AndroidProject.resolveChecked(projectID: response.projectID, name: "Signing", root: root))
+    }
+
     func testGradleSamplesDoNotOverrideNativeManifestOrExternalScript() throws {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("AndroidBoundaries-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }

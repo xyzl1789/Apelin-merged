@@ -50,6 +50,25 @@ struct DistributionPackage: Sendable {
     }
 }
 
+struct DistributionAPK: Sendable {
+    var artifactID: String
+    var configuration: BuildConfiguration
+    var packageID: String
+    var version: String
+    var file: URL
+    var byteCount: Int64
+    var digest: String
+    var createdAt: Date
+
+    var state: DistributionPackage.State {
+        SharedPackages.contains(digest) ? .shared : .built
+    }
+
+    @MainActor var item: DistributionPublishing.Item {
+        DistributionPublishing.Item(apk: self)
+    }
+}
+
 /// The release packages the distribution page offers, read from the
 /// artifact records apelin-build writes as mobile
 /// (`Builds/artifacts/<artifactID>.json`: `ArtifactRecord` in ApelinBuild,
@@ -66,6 +85,7 @@ enum DistributionPackages {
         var packageID: String
         var packageVersion: String
         var architecture: String
+        var byteCount: Int64?
         var createdAt: Date
         /// `deb`, `ipa` or `apk`; nil in a record from before a non-deb format.
         var format: String?
@@ -142,6 +162,56 @@ enum DistributionPackages {
             throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again."))
         }
         return try verify(path: record.path, digest: record.digest)
+    }
+
+    static func verifiedAPK(id: String, digest: String) throws -> URL {
+        guard let record = records().first(where: { $0.artifactID == id && $0.digest == digest }) else {
+            throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again."))
+        }
+        return try verifiedAPK(record)
+    }
+
+    private static func verifiedAPK(_ record: Record) throws -> URL {
+        guard record.isAPK, UUID(uuidString: record.projectID) != nil, UUID(uuidString: record.artifactID) != nil,
+              let root = CanonicalPath.resolve(buildsFolder.path),
+              let path = CanonicalPath.resolve(record.path), path.hasSuffix(".apk"),
+              URL(fileURLWithPath: path).deletingLastPathComponent().path == root + "/" + record.projectID + "/" + record.artifactID + "/package"
+        else {
+            throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again."))
+        }
+        return try verify(path: path, digest: record.digest)
+    }
+
+    static func newestAPKs(projectID: String) async -> [BuildConfiguration: DistributionAPK] {
+        await Task.detached { () -> [BuildConfiguration: DistributionAPK] in
+            let apks = records().filter { record in
+                record.projectID == projectID && record.isAPK
+            }
+            var found: [BuildConfiguration: DistributionAPK] = [:]
+            for configuration in [BuildConfiguration.release, .debug] {
+                let targetName = configuration == .release ? "Release" : "Debug"
+                let candidates = apks
+                    .filter { $0.configuration.caseInsensitiveCompare(targetName) == .orderedSame }
+                    .sorted { $0.createdAt > $1.createdAt }
+                for record in candidates {
+                    guard let file = try? verifiedAPK(record) else { continue }
+                    let size: Int64 = record.byteCount
+                        ?? ((try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0)
+                    found[configuration] = DistributionAPK(
+                        artifactID: record.artifactID,
+                        configuration: configuration,
+                        packageID: record.packageID,
+                        version: record.packageVersion,
+                        file: file,
+                        byteCount: size,
+                        digest: record.digest,
+                        createdAt: record.createdAt,
+                    )
+                    break
+                }
+            }
+            return found
+        }.value
     }
 
     /// Workspace icons require one unambiguous package ID across verified debs.

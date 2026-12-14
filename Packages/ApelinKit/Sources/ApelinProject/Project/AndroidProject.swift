@@ -160,10 +160,18 @@ public enum AndroidProject {
             )
         }
         // 不让仓库里附带的 Gradle 示例覆盖既有 iOS 项目或显式外部构建脚本。
+        var workspaceKeystoreID: String?
         if let text = readText(ProjectStore.projectFileName, in: root, maximumByteCount: 1 << 20) {
             guard let manifest = try? StrictJSON.parse(Data(text.utf8)) else { return nil }
             if let kind = manifest["kind"]?.stringValue, kind != "workspace" { return nil }
             if manifest["external"]?["script"]?.stringValue != nil { return nil }
+            if let binding = manifest["android"]?["keystoreID"] {
+                guard manifest["projectID"]?.stringValue == projectID, let id = binding.stringValue,
+                      AndroidSigningSecret.isValidID(id) else {
+                    throw ApelinError(.badRequest, "安卓工作区的签名绑定无效。")
+                }
+                workspaceKeystoreID = id
+            }
         }
 
         guard isGradleAndroidProject(root: root) else { return nil }
@@ -187,7 +195,8 @@ public enum AndroidProject {
             buildToolsVersion: extractQuotedValue(keys: ["buildToolsVersion"], in: text),
             gradleVersion: extractWrapperGradleVersion(in: root),
             ndkVersion: extractQuotedValue(keys: ["ndkVersion"], in: text),
-            cmakeVersion: extractCMakeVersion(in: text)
+            cmakeVersion: extractCMakeVersion(in: text),
+            keystoreID: workspaceKeystoreID
         )
         try config.validate()
         return ResolvedAndroidProject(projectID: projectID, name: name, root: root, config: config, autoDetected: true)

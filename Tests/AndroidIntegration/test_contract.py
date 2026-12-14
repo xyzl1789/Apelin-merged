@@ -102,6 +102,37 @@ class AndroidIntegrationContract(unittest.TestCase):
         preview = read("Apelin/Interface/Projects/Android/AndroidLocalPreviewController.swift")
         self.assertNotIn("bootstrap: .roothide", preview)
 
+    def test_distribution_apk_actions_use_verified_outputs(self):
+        root = "Apelin/Interface/Projects/Distribution/"
+        project = read(root + "ProjectDistributionController.swift")
+        build = read(root + "DistributionBuildController.swift")
+        install = read(root + "AndroidDistribution.swift")
+        packages = read(root + "DistributionPackages.swift")
+        for page in (project, build):
+            self.assertIn("AndroidDistribution.install(", page)
+        self.assertIn("newestAPKs(projectID: project.id)", project)
+        self.assertIn("record.projectID == projectID && record.isAPK", packages)
+        self.assertIn("verifiedAPK(id: artifactID, digest: digest)", install)
+        self.assertIn("androidInstallAPK(serial: serial, apkPath: path)", install)
+        self.assertIn("androidKeystoreCreate(", project)
+        self.assertNotIn(".signing.json", project)
+        self.assertIn("androidSetDefaults(buildPerformanceProfile:", project)
+
+    def test_distribution_editing_and_logs_are_scoped(self):
+        root = "Apelin/Interface/Projects/Distribution/"
+        project = read(root + "ProjectDistributionController.swift")
+        build = read(root + "DistributionBuildController.swift")
+        self.assertIn("dataSource.allowsEditing = true", project)
+        self.assertIn("case .package? = dataSource.itemIdentifier", project)
+        self.assertIn("performsFirstActionWithFullSwipe = false", project)
+        self.assertIn("queue.pending", build)
+        self.assertIn("queue.markSucceeded(target.rawValue)", build)
+        self.assertIn("Share Full Log", build)
+        self.assertNotIn("logLines = []", build)
+        self.assertNotIn("liveLog", build)
+        self.assertIn("BuildResourceSampler()", build)
+        self.assertIn("BuildWorkflowLogCell", build)
+
     def test_android_sources_do_not_couple_to_live_activities(self):
         paths = [*ROOT.glob("Apelin/Interface/Projects/Android/*.swift"), *ROOT.glob("Apelin/Interface/Settings/Environment/Android*.swift")]
         for path in paths:

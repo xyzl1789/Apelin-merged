@@ -11,9 +11,10 @@ final class BuildWorkflowTargets {
         targets = Self.order.filter(requested.contains)
     }
 
-    var next: String? {
-        targets.first { !completed.contains($0) }
-    }
+    /// 一轮构建固定待处理列表。失败项留到重试，成功项不再入队。
+    var pending: [String] { targets.filter { !completed.contains($0) } }
+
+    var next: String? { pending.first }
 
     @discardableResult
     func markSucceeded(_ target: String) -> String? {

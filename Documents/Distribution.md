@@ -1,18 +1,10 @@
 # Distributing a project
 
-Open a project's menu and choose **Distribute…**. Choose **roothide** or
-**rootless**, then tap **Build**. Opening the page or choosing a target does
-not start a build. Build opens the build page, which runs one existing
-release build for that target, showing Preparing, Compiling, Packaging and
-Verifying (a workspace: Preparing, Running Build Script and Verifying); its
-`…` menu has the Build Log. Stop cancels that build; the page
-stays open with its outcome, and Retry starts a new build for the same
-target. Once it succeeds, **Distribute** is the page's primary action. Its
-menu, repeated in the `…` menu, has **Share Package**, which opens the
-system share sheet with the build's one `.deb` file, **Publish to
-Repository** and **Publish to GitHub Release** (below). Go back, choose the
-other target and tap Build to make a separate package. None of them installs
-the package.
+打开项目菜单的「分发」，选择 roothide、rootless 或两者，点「构建」。双目标在同一页依次构建，分别显示状态、步骤计数和耗时。点步骤查看日志。页面下方显示 CPU 和内存，不再重复显示一份实时日志。「停止」取消当前任务并保留尚未开始的目标。「重试」仅构建未成功的目标。通过「…」中的「分享完整日志」导出本批次所有尝试的记录。
+
+在结果页点「分发」，可按目标分享单个 Deb，也可把成功的软件包一起发布到软件源或 GitHub Release。返回软件包列表，左滑本地 Deb 后点「移除」，保留日志和其他构建产物。若同一目标还有旧版可用包，列表可能重新显示旧产物。
+
+Android 项目可选 Debug 或 Release，同时可调整 Android 环境的默认构建性能。Release 可以选择或新建托管签名密钥库，或使用项目自身的 Gradle 签名。点已构建的 APK 可直接分享，或通过无线 ADB 选择设备安装。若没有在线设备，可从提示进入 Android 环境设置。
 
 A package already built does not need building again. The first page's
 **Packages** section lists, for each target, the newest release build of the
