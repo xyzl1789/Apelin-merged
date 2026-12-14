@@ -574,9 +574,9 @@ final class ChatUsageDetailController: UIViewController {
         }
         let entries = UsageProviderPresentation.summaries(allRecords, includingCache: true)
         for entry in entries {
-            providersStack.addArrangedSubview(statRow(
-                title: entry.name,
-                value: "\(Self.tokenText(entry.input + entry.output)) · \(entry.count) 次",
+            providersStack.addArrangedSubview(UsageProviderRow.make(
+                name: entry.name, count: entry.count,
+                total: Self.tokenText(entry.input + entry.output), totalColor: .label
             ))
         }
     }

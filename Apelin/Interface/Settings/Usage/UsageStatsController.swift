@@ -346,15 +346,12 @@ final class UsageStatsController: UIViewController {
         return row
     }
 
-    /// 按供应商行：行名 + 次数，右侧总量；下面两条独立比例条——橙色是
-    /// 输入（不含缓存）、绿色是输出，每条右端带数字，长度按本家该向
-    /// token 在全表同向最大值里的占比（TrollAgent 的样式）。
+    /// 名称下方是次数与总量，再下方是输入（不含缓存）和输出比例条。
     private func providerRow(entry: (name: String, count: Int, input: Int, output: Int),
                              maxInput: Int, maxOutput: Int) -> UIView {
-        let top = statRow(
-            title: entry.name,
-            subtitle: String(localized: "\(entry.count) 次请求"),
-            value: Self.tokenText(entry.input + entry.output),
+        let top = UsageProviderRow.make(
+            name: entry.name, count: entry.count,
+            total: Self.tokenText(entry.input + entry.output), totalColor: .tintColor
         )
 
         let inputRow = barRow(
