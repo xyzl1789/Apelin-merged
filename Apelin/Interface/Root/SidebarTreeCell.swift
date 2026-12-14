@@ -9,7 +9,6 @@ final class SidebarTreeCell: UITableViewCell {
     private let statusView = ChatRowStatusView()
     private let guidesLayer = CAShapeLayer()
     private var row: SidebarTree.Row?
-    private var outline: SidebarSessionOutline?
     var showsSelection = false {
         didSet {
             if oldValue != showsSelection { setNeedsLayout() }
@@ -20,9 +19,7 @@ final class SidebarTreeCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         isOpaque = false
-        contentView.isOpaque = false
-        automaticallyUpdatesBackgroundConfiguration = false
-        backgroundConfiguration = .clear()
+        useGlassSidebarRow()
         isAccessibilityElement = true
         nameLabel.numberOfLines = 1
         nameLabel.lineBreakMode = .byTruncatingTail
@@ -82,16 +79,7 @@ final class SidebarTreeCell: UITableViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let row else { return }
-        // 直接叠在单元格上，避免选中背景被系统填色或被内容视图遮挡。
-        if showsSelection || isHighlighted || isFocused {
-            let frameView = outline ?? SidebarSessionOutline()
-            outline = frameView
-            if frameView.superview !== self { addSubview(frameView) }
-            bringSubviewToFront(frameView)
-            frameView.frame = bounds
-        } else {
-            outline?.removeFromSuperview()
-        }
+        selectedBackgroundView?.isHidden = !(showsSelection || isHighlighted || isFocused)
         if showsSelection {
             accessibilityTraits.insert(.selected)
         } else {
@@ -115,7 +103,7 @@ final class SidebarTreeCell: UITableViewCell {
         let titleWidth = min(available, nameLabel.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: height)).width)
         nameLabel.frame = frame(start, 0, titleWidth, height)
         numberLabel.frame = frame(start + titleWidth + 3, max(2, height / 2 - nameLabel.font.lineHeight / 2 - 2), badgeWidth, badgeSize.height)
-        statusView.frame = frame(width - 30, (height - 20) / 2, 20, 20)
+        statusView.frame = frame(width - 32, (height - 20) / 2, 20, 20)
         let path = UIBezierPath()
         func line(_ x: CGFloat, _ top: CGFloat, _ bottom: CGFloat) {
             let x = rtl ? width - x : x
@@ -145,7 +133,7 @@ final class SidebarTreeCell: UITableViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         showsSelection = false
-        outline?.removeFromSuperview()
+        selectedBackgroundView?.isHidden = true
         accessibilityTraits.remove(.selected)
         onToggle = nil
         row = nil

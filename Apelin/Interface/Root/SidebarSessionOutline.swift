@@ -1,6 +1,6 @@
 import UIKit
 
-/// 会话行的透明外框。反色细边沿同一条路径绘制，在明暗相间的壁纸上也能分辨。
+/// 选中侧栏行的透明外框。反色细边沿同一条路径绘制，在明暗相间的壁纸上也能分辨。
 final class SidebarSessionOutline: UIView {
     private let ring = CAShapeLayer()
     private let keyline = CAShapeLayer()
