@@ -13,7 +13,7 @@ final class BuildResourceSampler {
 
     func sample() -> BuildResourceSample? {
         let ticks = readCPUTicks()
-        let cpu = if let previousCPUTicks, let ticks {
+        let cpu: Double? = if let previousCPUTicks, let ticks {
             BuildResourceMetrics.cpuPercent(previous: previousCPUTicks, current: ticks, idleIndex: Int(CPU_STATE_IDLE))
         } else {
             nil
@@ -33,7 +33,7 @@ final class BuildResourceSampler {
 
     private func readCPUTicks() -> [UInt64]? {
         var info = host_cpu_load_info_data_t()
-        var count = mach_msg_type_number_t(HOST_CPU_LOAD_INFO_COUNT)
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.stride / MemoryLayout<integer_t>.stride)
         let result = withUnsafeMutablePointer(to: &info) { pointer in
             pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
                 host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
