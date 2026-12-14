@@ -7,7 +7,7 @@ import UIKit
 /// Assistant text uses MarkdownView, with received images in an album below it.
 /// Laid out left to right and mirrored right to left, where the bubble
 /// and its attachments sit on the left.
-final class ChatMessageRow: ListRowView {
+final class ChatMessageRow: ListRowView, ChatSearchRow {
     static let horizontalPadding: CGFloat = 20
     /// The widest a row's content gets: the composer's card at its widest
     /// (750 pt less its 10 pt gap each side), so text lines up with it. The
@@ -47,7 +47,7 @@ final class ChatMessageRow: ListRowView {
     private let label = TextLabelView()
     /// The element VoiceOver reads a message by: where the chat's "Your
     /// Messages" rotor puts the cursor.
-    var spokenElement: UIView { label }
+    var spokenElement: UIView { searchText.spokenElement ?? label }
     /// A generated-files reply gets a quiet container so the links read as one result group.
     private static let generatedFilesCardHorizontalPadding: CGFloat = 12
     private static let generatedFilesCardTopPadding: CGFloat = 12
@@ -66,17 +66,8 @@ final class ChatMessageRow: ListRowView {
     var onDocumentHeightChange: (() -> Void)?
     /// The reply has finished, but its last text is still fading in.
     private var finishesStreamWhenStill = false
-    /// 聊天内搜索的命中高亮：绘制器挂在 label 上，状态进来就重绘。
-    private let searchRenderer = ChatSearchHighlightRenderer()
-    /// 由 ChatController 在配置行时写入：本行消息该不该画命中、本行
-    /// 是不是当前聚焦的那条。show() 里读它分发给两个绘制器。
-    var searchHighlightState: ChatSearchHighlightCenter.State? {
-        didSet {
-            guard searchHighlightState != oldValue else { return }
-            searchRenderer.update(state: searchHighlightState, text: label.attributedText.string)
-            markdownView.setSearchHighlight(searchHighlightState)
-        }
-    }
+    let searchText = ChatSearchText()
+    private var searchBody: ChatSearchResults.Highlight?
     private var revealObservation: NSKeyValueObservation?
     private let attachmentsView = MessageAttachmentsView()
     /// The line under the message (`MessageFooterView`).
@@ -151,7 +142,6 @@ final class ChatMessageRow: ListRowView {
         label.isSelectable = true
         label.delegate = self
         label.isAccessibilityElement = true
-        label.lineRenderer = searchRenderer
         addSubview(label)
         generatedFilesCard.layer.cornerRadius = Self.generatedFilesCardCornerRadius
         generatedFilesCard.layer.cornerCurve = .continuous
@@ -235,7 +225,8 @@ final class ChatMessageRow: ListRowView {
         markdownView.reset()
         markdownView.isStreaming = false
         markdownView.streamIdentity = nil
-        markdownView.setSearchHighlight(nil)
+        searchBody = nil
+        searchText.show(nil, in: self)
         markdownText = nil
         requestedMarkdown = nil
         publishedDocumentHeight = nil
@@ -292,18 +283,17 @@ final class ChatMessageRow: ListRowView {
             }
         }
         shownID = message.id
-        // 搜索高亮：label 的文本刚换，用新文本重新定位并要求重绘。
-        searchRenderer.update(state: searchHighlightState, text: message.text)
-        label.setNeedsTextDisplay()
+        searchBody = message.searchBody
+        searchText.show(searchBody, in: self)
         label.accessibilityValue = waiting ? String(localized: "Waiting to Send") : nil
         bubble.isHidden = !isUser || message.text.isEmpty
         bubble.showsConversationBorder = isUser && message.sender != nil
         senderLabel.text = isUser ? message.sender : nil
         senderLabel.isHidden = senderLabel.text == nil
         senderLabel.alpha = alpha
-        label.isHidden = message.role != .user
-        markdownView.isHidden = message.role == .user
-        if message.role == .assistant {
+        label.isHidden = !isUser || searchBody != nil
+        markdownView.isHidden = isUser || searchBody != nil
+        if message.role == .assistant, searchBody == nil {
             let firstFill = markdownView.streamIdentity != AnyHashable(message.id)
             let textSizeChanged = markdownView.refreshTextSize()
             if firstFill {
@@ -336,8 +326,6 @@ final class ChatMessageRow: ListRowView {
                 finishStream()
             }
         }
-        // 搜索高亮：回复行在渲染后的文档文本上定位 query 后交给绘制器。
-        markdownView.setSearchHighlight(searchHighlightState)
         attachments = message.attachments
         attachmentsView.show(attachments, trailing: isUser, animated: isSameMessage)
         showsFooter = MessageFooterView.shows(message)
@@ -356,10 +344,14 @@ final class ChatMessageRow: ListRowView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let content = bounds.inset(by: Self.insets(for: bounds.width, generatedFilesFollowing: showsGeneratedFilesCard))
-        let hasText = isUser ? label.attributedText.length > 0 : markdownText?.isEmpty == false
+        let hasText = searchBody != nil || (isUser ? label.attributedText.length > 0 : markdownText?.isEmpty == false)
         let available = Self.textWidth(for: bounds.width, user: true)
-        // The label measures itself as `height(for:)` measures it.
-        let textSize = isUser && hasText ? label.sizeThatFits(CGSize(width: available, height: 0)) : nil
+        let textSize: CGSize?
+        if let searchBody, isUser {
+            textSize = ChatSearchText.size(searchBody.text, width: available)
+        } else {
+            textSize = isUser && hasText ? label.sizeThatFits(CGSize(width: available, height: 0)) : nil
+        }
         let documentWidth = isUser ? Self.bubbleWidth(textSize: textSize, available: available) : 350
         let attachmentWidth = isUser ? available + Self.textPadding * 2 : content.width
         attachmentsView.documentWidthLimit = documentWidth
@@ -400,6 +392,7 @@ final class ChatMessageRow: ListRowView {
                 height: textHeight,
             ))
             label.frame = bubble.frame.insetBy(dx: Self.textPadding, dy: Self.textPadding)
+            searchText.place(in: label.frame)
             if showsFooter {
                 // under the bubble, at its trailing edge
                 let footerWidth = min(footer.contentWidth, content.width)
@@ -432,8 +425,12 @@ final class ChatMessageRow: ListRowView {
                 generatedFilesCard.frame = .zero
                 markdownView.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: textHeight)
             }
-            markdownView.trackedScrollView = superview as? UIScrollView
-            publishDocumentHeight()
+            if searchBody != nil {
+                searchText.place(in: markdownView.frame)
+            } else {
+                markdownView.trackedScrollView = superview as? UIScrollView
+                publishDocumentHeight()
+            }
             attachmentsView.frame = CGRect(
                 x: content.minX,
                 y: content.minY + textHeight + cardTopPadding + cardBottomPadding + gap,
@@ -513,12 +510,19 @@ final class ChatMessageRow: ListRowView {
         let available = textWidth(for: width, user: user)
         let cardHorizontalPadding = !user && message.isGeneratedFiles ? generatedFilesCardHorizontalPadding : 0
         let markdownWidth = max(1, available - cardHorizontalPadding * 2)
-        let userTextSize = user && !message.text.isEmpty ? textSize(message.text, width: available, commandNameRange: commandNameRange) : nil
+        let userTextSize: CGSize?
+        if user, let body = message.searchBody {
+            userTextSize = ChatSearchText.size(body.text, width: available)
+        } else {
+            userTextSize = user && !message.text.isEmpty ? textSize(message.text, width: available, commandNameRange: commandNameRange) : nil
+        }
         let textHeight: CGFloat
-        if message.text.isEmpty {
-            textHeight = 0
-        } else if let userTextSize {
+        if let userTextSize {
             textHeight = ceil(userTextSize.height) + textPadding * 2
+        } else if let body = message.searchBody {
+            textHeight = ChatSearchText.size(body.text, width: markdownWidth).height
+        } else if message.text.isEmpty {
+            textHeight = 0
         } else if let document = ChatRowHeights.height(id: message.id, text: message.text, width: markdownWidth,
                                                       textSize: textSizeCategory.rawValue) {
             textHeight = ceil(document)

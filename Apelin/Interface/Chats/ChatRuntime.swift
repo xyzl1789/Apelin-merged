@@ -1288,6 +1288,30 @@ final class ChatRuntime {
                            titles: titles, messages: rows)
     }
 
+    /// 与首屏共享完整历史的读取，不使用预览的临时行号，也不为搜索读取任何附件。
+    func searchHistory(_ id: UUID, query: String, reusing previous: ChatSearchResults?) async throws -> ChatSearchResults? {
+        try await prepareEvents(id)
+        try Task.checkCancellation()
+        guard historyIsReady(id), let events = records[id]?.events else { return nil }
+        let index = historyIndex(id)
+        let live = transcript(id).messages
+        let worker = Task.detached(priority: .userInitiated) { () -> ChatSearchResults? in
+            guard !Task.isCancelled else { return nil }
+            if let previous, previous.revision == index.revision, previous.turnCount == index.turnCount,
+               previous.eventCount <= index.count {
+                return previous.replacingTail(live, index: index, query: query)
+            }
+            return ChatSearchResults.scan(query, index: index, events: events, live: live)
+        }
+        let result = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
     /// 松手才计算未显示的旧页。期间实时尾页可以追加，编辑或回退则按原消息 ID 重新定位。
     func prepareRulerJump(in id: UUID, to target: UUID) async -> Bool {
         // 连续发生回退或改名时最多重算一次，避免反复占满后台队列。

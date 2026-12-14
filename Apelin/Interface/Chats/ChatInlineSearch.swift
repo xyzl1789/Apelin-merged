@@ -1,22 +1,10 @@
 import ApelinCore
 import UIKit
 
-/// 照 Minis 的 ChatSearchBar/ChatSearchController：聊天页顶部内嵌的搜索条——
-/// 查询框、"3/12" 计数、上一个/下一个（循环）、完成。不再弹独立的表单页。
-/// 点 🔍 只是打开它的入口，行为全照 Minis：
-///   - 输入 250ms 防抖后搜索，落到最新一处结果；
-///   - 上一个/下一个循环移动（到头绕回，弹一条短提示）；
-///   - 跳转时断开「跟随最新输出」，流式输出不再把列表拽回底部。
-/// 结果存在会话内，按消息分组排序（自上而下），便于上下步进。
+/// 搜索条持有一次全会话快照，当前焦点由消息、出现序号和 UTF-16 区间共同确定。
 @MainActor
-final class ChatInlineSearch: NSObject {
-    /// 一处命中：消息里的第 `occurrence` 次出现（0 起）。逐步跳转按
-    /// 出现走，而不是按消息走——一条消息里出现三次，上下键就停三次。
-    struct Match {
-        let messageID: UUID
-        let text: String
-        let occurrence: Int
-    }
+final class ChatInlineSearch {
+    typealias Match = ChatSearchResults.Match
 
     enum Notice {
         case wrappedToFirst
@@ -32,117 +20,70 @@ final class ChatInlineSearch: NSObject {
 
     private(set) var isActive = false
     private(set) var query = ""
-    private(set) var matches: [Match] = []
+    private(set) var results: ChatSearchResults?
     private(set) var currentIndex: Int?
-    /// 一个让搜索条更新自己的钩子（刷新计数、按钮可用性）。
+    private(set) var isSearching = false
     var onUpdate: (() -> Void)?
-    /// 跳到某条消息的钩子（列表滚动，断开跟随）。
-    var onNavigate: ((UUID) -> Void)?
-    /// 关闭时收起搜索条、恢复输入框的钩子。
-    var onDeactivate: (() -> Void)?
+    var onNavigate: ((Match) -> Void)?
+    var onNotice: ((String) -> Void)?
 
-    /// 命中按会话顺序排（自上而下），Minis 是最新优先，但那套配合
-    /// 「跳到最新」语义；这里自上而下更贴合上下步进的直觉，Minis 的
-    /// 循环与计数行为不变。
-    private let messages: () -> [(id: UUID, role: String, text: String)]
-    private var noticeClear: DispatchWorkItem?
-    private(set) var notice: Notice?
-
-    init(messages: @escaping () -> [(id: UUID, role: String, text: String)]) {
-        self.messages = messages
-        super.init()
+    var current: Match? {
+        guard let currentIndex else { return nil }
+        return results?.match(at: currentIndex)
     }
 
-    var hasResults: Bool { !matches.isEmpty }
+    var hasResults: Bool { (results?.count ?? 0) > 0 }
 
     var counterText: String? {
-        guard let index = currentIndex else { return nil }
-        return "\(index + 1)/\(matches.count)"
+        guard let index = currentIndex, let results else { return nil }
+        return "\(index + 1)/\(results.count)"
     }
 
-    func activate() {
-        guard !isActive else { return }
-        isActive = true
-        onUpdate?()
-    }
+    func activate() { isActive = true }
 
     func deactivate() {
-        guard isActive else { return }
         isActive = false
-        query = ""
-        matches = []
+        begin("")
+    }
+
+    func begin(_ text: String) {
+        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        results = nil
         currentIndex = nil
-        notice = nil
-        noticeClear?.cancel()
-        onDeactivate?()
+        isSearching = !query.isEmpty
         onUpdate?()
     }
 
-    /// 输入变化：立即重搜。只看连续出现的子串——搜索要能定位到具体的
-    /// 一处并把它高亮，子序列式的模糊命中找不到可画的区间，计数再漂亮
-    /// 也没法跳到「那一个词」上。匹配规则与 ChatSearchMatcher 一致。
-    func search(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        query = trimmed
-        guard !trimmed.isEmpty else {
-            matches = []
+    func accept(_ snapshot: ChatSearchResults?) {
+        let previous = current
+        let oldIndex = currentIndex ?? 0
+        results = snapshot
+        isSearching = false
+        if let snapshot, snapshot.count > 0 {
+            currentIndex = previous.flatMap { snapshot.position(of: $0) } ?? min(oldIndex, snapshot.count - 1)
+        } else {
             currentIndex = nil
-            onUpdate?()
-            return
         }
-        // 命中按消息在会话里的位置自上而下排（与显示顺序一致），
-        // 每条消息里的多处出现再按出现次序排。
-        var found: [Match] = []
-        for entry in messages() where !entry.text.isEmpty {
-            let ranges = ChatSearchMatcher.ranges(of: trimmed, in: entry.text)
-            for (index, _) in ranges.enumerated() {
-                found.append(Match(messageID: entry.id, text: entry.text, occurrence: index))
-            }
-        }
-        matches = found
-        // 落到第一处命中，等同「最先能看到的那一处」。
-        currentIndex = matches.isEmpty ? nil : 0
         onUpdate?()
-        navigateToCurrent()
     }
 
     func next() { step(forward: true) }
     func previous() { step(forward: false) }
 
     private func step(forward: Bool) {
-        guard !matches.isEmpty else { return }
-        let count = matches.count
-        let current = currentIndex ?? (forward ? -1 : 0)
-        var moved = current + (forward ? 1 : -1)
-        var wrapped = false
-        if moved >= count { moved = 0; wrapped = true }
-        if moved < 0 { moved = count - 1; wrapped = true }
-        currentIndex = moved
-        if wrapped {
-            showNotice(forward ? .wrappedToFirst : .wrappedToLast)
+        guard let count = results?.count, count > 0 else { return }
+        let index = currentIndex ?? 0
+        let moved = index + (forward ? 1 : -1)
+        currentIndex = (moved + count) % count
+        if moved < 0 || moved == count {
+            let text = (forward ? Notice.wrappedToFirst : Notice.wrappedToLast).text
+            onNotice?(text)
+            if UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: text)
+            }
         }
         onUpdate?()
-        navigateToCurrent()
-    }
-
-    private func navigateToCurrent() {
-        guard let index = currentIndex, matches.indices.contains(index) else { return }
-        onNavigate?(matches[index].messageID)
-    }
-
-    private func showNotice(_ value: Notice) {
-        notice = value
-        noticeClear?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.notice = nil
-            self?.onUpdate?()
-        }
-        noticeClear = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
-        onUpdate?()
-        if UIAccessibility.isVoiceOverRunning {
-            UIAccessibility.post(notification: .announcement, argument: value.text)
-        }
+        if let current { onNavigate?(current) }
     }
 }
 
@@ -225,6 +166,7 @@ final class ChatInlineSearchBar: UIView {
     }
 
     @objc private func fieldChanged() {
+        guard field.markedTextRange == nil else { return }
         onQueryChange?(field.text ?? "")
     }
 
@@ -254,9 +196,11 @@ final class ChatInlineSearchBar: UIView {
         }
     }
 
-    func update(counter: String?, hasResults: Bool) {
-        counterLabel.text = counter ?? String(localized: "No results")
-        counterLabel.isHidden = counter == nil && (field.text ?? "").isEmpty
+    func update(counter: String?, hasResults: Bool, busy: Bool = false) {
+        if busy { activity.startAnimating() } else { activity.stopAnimating() }
+        counterLabel.text = busy ? nil : (counter ?? String(localized: "No results"))
+        counterLabel.isHidden = busy || (counter == nil && (field.text ?? "").isEmpty)
+        setNeedsLayout()
         previousButton.isEnabled = hasResults
         nextButton.isEnabled = hasResults
         let tint: UIColor = hasResults ? .systemBlue : .tertiaryLabel
@@ -278,7 +222,7 @@ final class ChatInlineSearchBar: UIView {
         )
         nextButton.frame = CGRect(x: doneButton.frame.minX - 38, y: 0, width: 36, height: height)
         previousButton.frame = CGRect(x: nextButton.frame.minX - 36, y: 0, width: 36, height: height)
-        let counterSize = counterLabel.intrinsicContentSize
+        let counterSize = activity.isAnimating ? CGSize(width: 24, height: 20) : counterLabel.intrinsicContentSize
         counterLabel.frame = CGRect(
             x: previousButton.frame.minX - 6 - counterSize.width,
             y: (height - counterSize.height) / 2,

@@ -5,7 +5,8 @@ import UIKit
 /// about one: one quiet line naming the conversation and what it began with,
 /// never a bubble of the reader's own. Tapping it opens the whole message
 /// (`ChatCooperationController`); the text stays out of the chat window.
-final class ChatCooperationRow: ListRowView {
+final class ChatCooperationRow: ListRowView, ChatSearchRow {
+    let searchText = ChatSearchText()
     @objc dynamic var onOpen: (() -> Void)?
     private let icon = UIImageView(image: UIImage(systemName: "bubble.left.and.bubble.right"))
     private let label = UILabel()
@@ -51,7 +52,7 @@ final class ChatCooperationRow: ListRowView {
                 .foregroundColor: UIColor.label,
             ]
         )
-        if !preview.isEmpty {
+        if message.searchBody == nil, !preview.isEmpty {
             text.append(NSAttributedString(
                 string: " — " + preview,
                 attributes: [
@@ -64,13 +65,15 @@ final class ChatCooperationRow: ListRowView {
         label.adjustsFontForContentSizeCategory = true
         opensText = !message.text.isEmpty
         accessibilityLabel = sender
-        accessibilityValue = preview.isEmpty ? nil : preview
+        searchText.show(message.searchBody, in: self)
+        accessibilityValue = message.searchBody?.text ?? (preview.isEmpty ? nil : preview)
         accessibilityHint = opensText ? String(localized: "Opens the message") : nil
         accessibilityTraits = opensText ? .button : .staticText
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        searchText.show(nil, in: self)
         onOpen = nil
         opensText = false
         label.attributedText = nil
@@ -84,7 +87,9 @@ final class ChatCooperationRow: ListRowView {
         let insets = ChatMessageRow.insets(for: bounds.width)
         let side = ChatMessageRow.horizontalPadding
         let glyph: CGFloat = 20
-        let content = bounds.inset(by: insets)
+        let height = Self.titleHeight(width: bounds.width)
+        searchText.placeBelowTitle(in: bounds, height: height)
+        let content = CGRect(x: 0, y: 0, width: bounds.width, height: height).inset(by: insets)
         icon.frame = CGRect(
             x: content.minX,
             y: content.midY - glyph / 2,
@@ -116,7 +121,11 @@ final class ChatCooperationRow: ListRowView {
         onOpen?()
     }
 
-    static func height(for _: ChatMessage, width: CGFloat) -> CGFloat {
+    static func height(for message: ChatMessage, width: CGFloat) -> CGFloat {
+        titleHeight(width: width) + ChatSearchText.extraHeight(message, width: width)
+    }
+
+    private static func titleHeight(width: CGFloat) -> CGFloat {
         let insets = ChatMessageRow.insets(for: width)
         let line = UIFont.preferredFont(forTextStyle: .subheadline).lineHeight
         return insets.top + ceil(line) + insets.bottom

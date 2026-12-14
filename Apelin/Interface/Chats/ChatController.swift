@@ -693,8 +693,6 @@ final class ChatController: UIViewController {
                     let chatID = self?.chat?.id
                     row.attachmentHeightLimit = self?.attachmentHeightLimit ?? 0
                     row.displayScale = self?.displayScale ?? 0
-                    // 先给状态再 show，show 一次性按新状态定位与重绘。
-                    row.searchHighlightState = self?.searchHighlightCenter.state(for: message.id)
                     row.show(message, isStreaming: self?.chat?.isWorking == true,
                              commandNameRange: message.role == .user ? self?.composer.commands.leading(in: message.text)?.nameRange : nil)
                     row.onAttachmentLayoutChanged = { [weak self] in
@@ -967,6 +965,8 @@ final class ChatController: UIViewController {
     }
 
     deinit {
+        searchTask?.cancel()
+        searchJumpTask?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -1093,6 +1093,7 @@ final class ChatController: UIViewController {
         loadViewIfNeeded()
         let previous = self.chat
         if previous?.id != chat.id {
+            closeSearch()
             cancelRulerJump()
             modelLoader?.cancel()
             modelSheet?.dismiss(animated: false)
@@ -1323,6 +1324,7 @@ final class ChatController: UIViewController {
                 return
             }
             let transcript = runtime.displayTranscript(chat.id)
+            if searchBarTopShown { refreshSearchIfNeeded(in: chat.id) }
             let deferRows = readerIsMoving && (needsFileRefresh || !historyPreviewRows.isEmpty)
             if !deferRows, !messageRuler.isScrubbing {
                 refreshReadingRows(in: chat.id, live: transcript.messages)
@@ -1756,8 +1758,15 @@ final class ChatController: UIViewController {
         if let page = tracePage, let message = items.first(where: { $0.id == page.messageID }) {
             page.show(message)
         }
-        let visible = ChatProcessPresentation.rows(items) {
+        var visible = ChatProcessPresentation.rows(items) {
             ChatTraceExpansion.isExpanded(turn: $0)
+        }
+        if searchBarTopShown, historyPreviewRows.isEmpty, let results = inlineSearch.results {
+            let current = inlineSearch.current
+            let streaming = chat?.isWorking == true && chat.map { runtime.historyIndex($0.id).revision == results.revision } == true
+            for index in visible.indices {
+                visible[index].searchBody = results.highlight(for: visible[index], current: current, streaming: streaming)
+            }
         }
         // 运行中每批输出都可能改变行高，不能同时让整个视口反复做位移动画。
         let moves = animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled
@@ -2136,104 +2145,156 @@ final class ChatController: UIViewController {
         inlineSearchBar.field.becomeFirstResponder()
     }
 
-    /// 搜索状态：命中按会话顺序排，上下步进循环，跳转断开跟随。
+    private var searchTask: Task<Void, Never>?
+    private var searchJumpTask: Task<Void, Never>?
+    private var searchGesture = UUID()
+
     private lazy var inlineSearch: ChatInlineSearch = {
-        let search = ChatInlineSearch { [weak self] in
-            guard let self else { return [] }
-            // 必须索引列表真正画出来的那批行：折叠掉的 thinking 行、没有正文的
-            // 助手行、审批行都不在列表里，命中它们时跳不过去、也没有高亮可画。
-            let visible = ChatProcessPresentation.rows(messages) {
-                ChatTraceExpansion.isExpanded(turn: $0)
+        let search = ChatInlineSearch()
+        search.onUpdate = { [weak self, weak search] in
+            guard let self, let search else { return }
+            inlineSearchBar.update(counter: search.counterText, hasResults: search.hasResults, busy: search.isSearching)
+            guard shownRows.contains(where: { $0.searchBody != nil }) || search.hasResults else { return }
+            let place = currentReadingPlace()
+            showTranscript(messages, animated: false)
+            if let place, !readerIsMoving {
+                readingPlace = place
+                restoreReadingPlace()
             }
-            return visible.compactMap { message -> (id: UUID, role: String, text: String)? in
-                guard !message.text.isEmpty, !message.role.isActivity else { return nil }
-                return (message.id, Self.roleLabel(message.role), message.text)
-            }
         }
-        search.onUpdate = { [weak self] in
-            guard let self else { return }
-            inlineSearchBar.update(counter: search.counterText, hasResults: search.hasResults)
-            if let notice = search.notice {
-                inlineSearchBar.showNotice(notice.text)
-            }
-            // 命中高亮照 Minis：查询变化与移动当前命中都推给渲染侧，
-            // 只重配状态确实变了的行，不改行高。
-            applySearchHighlights()
-        }
-        // 跳转语义照 Minis：进入阅读态，断开「跟随最新输出」——
-        // followedTurn、holdsLatestMessage 都收掉，流式输出不再把列表
-        // 拽回底部把刚跳到的位置吃掉。用户拖到底部附近才重新跟随。
-        search.onNavigate = { [weak self] id in
-            guard let self, chat != nil, messages.contains(where: { $0.id == id }) else { return }
-            followedTurn = nil
-            holdsLatestMessage = false
-            readingPlace = nil
-            needsInitialScroll = false
-            messageList.cancelCurrentScrolling()
-            messageList.scrollToRow(with: id, at: .top, animated: !UIAccessibility.isReduceMotionEnabled)
-            updateLatestMessageButton()
-        }
-        search.onDeactivate = { [weak self] in
-            guard let self else { return }
-            // 关闭后列表停在原处；「滚到最新」按钮按位置恢复。
-            updateLatestMessageButton()
-        }
+        search.onNotice = { [weak self] in self?.inlineSearchBar.showNotice($0) }
+        search.onNavigate = { [weak self] in self?.navigateSearch(to: $0) }
         return search
     }()
 
-    /// 搜索命中的渲染中心与上一次每条消息的高亮状态，用来只重配
-    /// 状态变化了的行（黄↔橙、有↔无），滚动与行高都不受影响。
-    private let searchHighlightCenter = ChatSearchHighlightCenter()
-    private var lastSearchHighlightStates: [UUID: ChatSearchHighlightCenter.State] = [:]
+    private func cancelSearchJump() {
+        searchGesture = UUID()
+        searchJumpTask?.cancel()
+        searchJumpTask = nil
+    }
 
-    /// 把搜索侧的当前状态推给渲染中心，并重配状态变化了的行。
-    private func applySearchHighlights() {
-        let query = inlineSearch.isActive ? inlineSearch.query : ""
-        var next: [UUID: ChatSearchHighlightCenter.State] = [:]
-        let current = inlineSearch.currentIndex.flatMap {
-            inlineSearch.matches.indices.contains($0) ? inlineSearch.matches[$0] : nil
-        }
-        if !query.isEmpty {
-            // 每条命中（消息 + 出现序号）都要有一份状态：同一条消息里
-            // 的三次出现，当前是第几次必须传下去，绘制器才只染那一处。
-            for match in inlineSearch.matches {
-                next[match.messageID] = ChatSearchHighlightCenter.State(
-                    query: query,
-                    currentOccurrence: match.messageID == current?.messageID ? match.occurrence : nil,
-                )
+    private func closeSearch() {
+        guard searchBarTopShown else { return }
+        cancelSearchJump()
+        searchTask?.cancel()
+        searchTask = nil
+        inlineSearchBar.field.resignFirstResponder()
+        inlineSearchBar.field.text = ""
+        inlineSearch.deactivate()
+        setSearchBarShown(false)
+        updateLatestMessageButton()
+    }
+
+    private func changeSearch(_ text: String) {
+        guard searchBarTopShown else { return }
+        cancelSearchJump()
+        searchTask?.cancel()
+        searchTask = nil
+        inlineSearch.begin(text)
+        scheduleSearch(navigate: true)
+    }
+
+    private func refreshSearchIfNeeded(in id: UUID) {
+        guard searchTask == nil, let previous = inlineSearch.results, runtime.historyIsReady(id) else { return }
+        let index = runtime.historyIndex(id)
+        guard previous.eventCount != index.count || previous.revision != index.revision else { return }
+        scheduleSearch(navigate: false)
+    }
+
+    /// 等待中发生手动滚动时只更新计数和颜色，不抢位置。
+    private func scheduleSearch(navigate: Bool, retry: Bool = true) {
+        guard let id = chat?.id, let runtime, inlineSearch.isActive, !inlineSearch.query.isEmpty else { return }
+        searchTask?.cancel()
+        let query = inlineSearch.query
+        let gesture = searchGesture
+        let previous = inlineSearch.results
+        searchTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: navigate ? 220_000_000 : 450_000_000)
+                let snapshot = try await runtime.searchHistory(id, query: query, reusing: previous)
+                guard !Task.isCancelled, let self, chat?.id == id, inlineSearch.query == query else { return }
+                searchTask = nil
+                let index = runtime.historyIndex(id)
+                let canJump = navigate && searchGesture == gesture && !readerIsMoving
+                if let snapshot, snapshot.revision != index.revision || snapshot.turnCount != index.turnCount {
+                    scheduleSearch(navigate: canJump, retry: retry)
+                    return
+                }
+                if !historyPreviewRows.isEmpty, !readerIsMoving { finishPreviewIfReady() }
+                inlineSearch.accept(snapshot)
+                if canJump, let match = inlineSearch.current { navigateSearch(to: match, retry: retry) }
+                refreshSearchIfNeeded(in: id)
+            } catch {
+                guard !Task.isCancelled, let self, chat?.id == id else { return }
+                searchTask = nil
+                inlineSearch.accept(nil)
+                presentNotice(title: "Unable to Load Conversation", message: error.readableMessage)
             }
         }
-        searchHighlightCenter.apply(
-            query: query,
-            highlightedIDs: Set(next.keys),
-            current: current?.messageID,
-            occurrence: current?.occurrence
-        )
-        // 状态没变的行不碰：State 是 Equatable，黄与橙、有与无都可比。
-        let changed = next.filter { lastSearchHighlightStates[$0.key] != $0.value }.keys
-        let cleared = lastSearchHighlightStates.keys.filter { next[$0] == nil }
-        for id in changed {
-            messageList.reconfigureRow(with: id)
+    }
+
+    /// 复用滑轨的历史预读和版本校验，跨页后仍按消息 ID 和字符范围定位。
+    private func navigateSearch(to match: ChatSearchResults.Match, retry: Bool = true) {
+        cancelSearchJump()
+        cancelRulerJump()
+        guard let id = chat?.id, let runtime, !messageRuler.isScrubbing else { return }
+        stopLatestMessageMotion()
+        followedTurn = nil
+        holdsLatestMessage = false
+        readingPlace = nil
+        needsInitialScroll = false
+        messageList.cancelCurrentScrolling()
+        finishPreviewIfReady()
+        let needsPage = !shownRows.contains { $0.id == match.messageID }
+        searchJumpTask = Task { [weak self] in
+            if needsPage, let anchor = match.anchor {
+                let ready = await runtime.prepareRulerJump(in: id, to: anchor)
+                guard !Task.isCancelled, let self, chat?.id == id, inlineSearch.current == match else { return }
+                if ready, let window = runtime.historyIndex(id).window(around: anchor) {
+                    loadHistoryWindow(window, jumping: true)
+                }
+            }
+            guard !Task.isCancelled, let self, chat?.id == id, inlineSearch.current == match else { return }
+            guard shownRows.contains(where: { $0.id == match.messageID && $0.searchBody?.current == match.range }) else {
+                if retry { scheduleSearch(navigate: true, retry: false) }
+                return
+            }
+            // 先挂载目标行，再按字形位置校正估高与键盘变化。后来的手势可随时中断。
+            for pass in 0 ..< 6 {
+                if pass > 0 { try? await Task.sleep(nanoseconds: 32_000_000) }
+                guard !Task.isCancelled, chat?.id == id, inlineSearch.current == match,
+                      !readerIsMoving, view.window != nil else { return }
+                if centerSearchMatch(match), pass >= 2 { break }
+            }
+            updateLatestMessageButton()
+            searchJumpTask = nil
         }
-        for id in cleared {
-            messageList.reconfigureRow(with: id)
-        }
-        lastSearchHighlightStates = next
+    }
+
+    private func centerSearchMatch(_ match: ChatSearchResults.Match) -> Bool {
+        view.layoutIfNeeded()
+        messageList.layoutIfNeeded()
+        let id = match.messageID
+        guard shownRows.contains(where: { $0.id == id }) else { return false }
+        let row = messageList.rowView(for: id) as? ChatSearchRow
+        let rect = row?.searchText.rect(for: match.range, in: messageList)
+        let top = max(messageList.adjustedContentInset.top, topBlur.frame.maxY) + 8
+        let bottom = messageList.bounds.height - messageList.adjustedContentInset.bottom - 8
+        let center = top + max(0, bottom - top) / 2
+        let wanted = rect.map { $0.midY - center } ?? (messageList.rectForRow(with: id).minY - top)
+        let y = min(max(wanted, messageList.minimumContentOffset.y), messageList.maximumContentOffset.y)
+        if abs(y - messageList.contentOffset.y) < 0.5 { return rect != nil }
+        messageList.setContentOffset(CGPoint(x: messageList.contentOffset.x, y: y), animated: false)
+        messageList.layoutIfNeeded()
+        return false
     }
 
     private lazy var inlineSearchBar: ChatInlineSearchBar = {
         let bar = ChatInlineSearchBar()
-        bar.onQueryChange = { [weak self] text in
-            self?.inlineSearch.search(text)
-        }
+        bar.onQueryChange = { [weak self] text in self?.changeSearch(text) }
         bar.onNext = { [weak self] in self?.inlineSearch.next() }
         bar.onPrevious = { [weak self] in self?.inlineSearch.previous() }
-        bar.onDone = { [weak self] in
-            guard let self else { return }
-            inlineSearchBar.field.resignFirstResponder()
-            inlineSearch.deactivate()
-            setSearchBarShown(false)
-        }
+        bar.onDone = { [weak self] in self?.closeSearch() }
         bar.isHidden = true
         bar.alpha = 0
         return bar
@@ -3475,6 +3536,7 @@ extension ChatController {
     }
 
     private func cancelRulerJump() {
+        if searchBarTopShown { cancelSearchJump() }
         rulerJumpTask?.cancel()
         rulerJumpTask = nil
     }

@@ -48,6 +48,7 @@ sources=(
     "$root/Apelin/Interface/Chats/Messages/ToolCallSections.swift"
     "$root/Apelin/Interface/Git/GitUntrackedGroup.swift"
     "$root/Apelin/Interface/Chats/ChatTranscriptCache.swift"
+    "$root/Apelin/Interface/Chats/ChatSearchResults.swift"
     "$root/Apelin/Interface/Chats/ModelSwitchFit.swift"
     "$root/Apelin/Interface/Chats/ChatStore.swift"
     "$root/Shared/Protocol/PetHUDMirrorDocument.swift"

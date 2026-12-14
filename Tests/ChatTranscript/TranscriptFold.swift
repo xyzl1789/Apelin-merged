@@ -127,6 +127,76 @@ private func checkHistoryWindows() {
     precondition(shown.originalReply == text && row.text == text && row.attachments.isEmpty)
 }
 
+/// 在同一个查询里跨越整页、半页和实时尾页，逐个从目标窗口重新找回原文。
+private func checkChatSearch() {
+    let query = "1103945342"
+    let ids = (0 ..< 67).map { _ in UUID() }
+    let report = UUID()
+    var events: [TaskEvent] = []
+    for (turn, id) in ids.enumerated() {
+        let prompt = turn == 0 ? "📎\(query) 和 \(query)" : "问题\(turn)"
+        events.append(event(1, "prompt", ["id": .string(id.uuidString), "text": .string(prompt)]))
+        var reply = "回答\(turn)"
+        switch turn {
+        case 1: reply = "[隐藏的地址](https://example.org/\(query))"
+        case 2: reply = query // 页外删除
+        case 19: reply = "**\(query)** [\(query)](https://example.org/\(query))"
+        case 20: reply = "```text\n[原文](\(query))\n```"
+        case 41: reply = "| 账号 |\n| --- |\n| \(query) |"
+        case 66: reply = String(repeating: "长行\n", count: 200) + query
+        default: break
+        }
+        events.append(event(2, "message", ["text": .string(reply)]))
+        if turn == 27 {
+            events.append(event(3, "compactionFinished", ["outcome": .string("compacted"), "summary": .string("摘要 \(query)")]))
+        }
+        if turn == 46 {
+            events.append(event(4, "prompt", ["id": .string(report.uuidString), "from": .string("worker"),
+                                              "reports": .array([]), "text": .string("协作正文\n\(query)")]))
+        }
+    }
+    events.append(event(5, "replyDeleted", ["id": .string(ids[2].uuidString)]))
+    events.append(event(6, "messageEdited", ["id": .string(ids[35].uuidString), "text": .string(query)]))
+    var index = ChatHistory.Index()
+    index.extend(events)
+    func page(_ window: Range<Int>) -> [ChatMessage] {
+        index.page(window, in: events, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    }
+    var live = page(index.latest())
+    let results = ChatSearchResults.scan(query, index: index, events: events, live: live)!
+    let anchors = [ids[0], ids[0], ids[19], ids[19], ids[20], ids[27], ids[35], ids[41], report, ids[66]]
+    precondition(results.count == 10 && results.match(at: -1) == nil && results.match(at: 10) == nil)
+    for (position, anchor) in anchors.enumerated() {
+        let match = results.match(at: position)!
+        precondition(match.anchor == anchor && results.position(of: match) == position)
+        let rows = ChatProcessPresentation.rows(page(index.window(around: anchor)!)) { _ in false }
+        let row = rows.first { $0.id == match.messageID }!
+        let body = results.highlight(for: row, current: match)!
+        precondition(body.current == match.range && body.ranges[match.occurrence] == match.range)
+        precondition((body.text as NSString).substring(with: match.range) == query)
+        precondition(results.highlight(for: row, current: nil)?.current == nil)
+        if position == 0 { precondition(match.range.location == 2) }
+        if position == 1 || position == 3 { precondition(match.occurrence == 1) }
+        if position == 5 { precondition(row.role == .compaction) }
+        if position == 8 { precondition(row.isCooperating) }
+    }
+    let last = results.match(at: 9)!
+    let offset = live.firstIndex { $0.id == last.messageID }!
+    live[offset].text += " \(query)"
+    precondition(results.highlight(for: live[offset], current: last) == nil)
+    let pending = results.highlight(for: live[offset], current: last, streaming: true)
+    precondition(pending?.current == last.range && pending?.ranges.count == 1)
+    let grown = results.replacingTail(live, index: index, query: query)
+    precondition(grown.count == 11 && grown.position(of: last) == 9 && grown.match(at: 10)?.occurrence == 1)
+    live[offset].text = "已移除"
+    let shrunk = grown.replacingTail(live, index: index, query: query)
+    precondition(shrunk.count == 9 && shrunk.position(of: last) == nil && shrunk.match(at: 8) == results.match(at: 8))
+    precondition(ChatSearchMatcher.ranges(of: "cafe", in: "☕ Café").count == 1)
+    precondition(ChatSearchMatcher.body(of: ChatMessage(role: .tool, text: query)) == nil)
+    precondition(ChatSearchResults.scan("", index: index, events: events, live: live) == nil)
+    print("通过：跨页搜索的十处高亮、重复步进、尾页更新与历史修改")
+}
+
 /// 审批、思考和调用混排的长过程只计实际工具，回复后重新计数。
 private func checkLongProcessCounts() {
     var steps: [ChatMessage] = []
@@ -151,6 +221,7 @@ private func checkLongProcessCounts() {
 /// the quiet deadline.
 func checkTranscriptFold() {
     checkHistoryWindows()
+    checkChatSearch()
     checkLongProcessCounts()
     checkPayloadReaders()
     checkRunActivity()
