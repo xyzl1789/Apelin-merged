@@ -14,8 +14,8 @@ final class BuildResourceCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        cpuTitle.text = String(localized: "CPU")
-        memoryTitle.text = String(localized: "RAM")
+        cpuTitle.text = String(localized: String.LocalizationValue("CPU"))
+        memoryTitle.text = String(localized: String.LocalizationValue("RAM"))
         for label in [cpuTitle, cpuValue, memoryTitle, memoryValue] {
             label.font = .preferredFont(forTextStyle: .footnote)
             label.adjustsFontForContentSizeCategory = true
@@ -72,6 +72,6 @@ final class BuildResourceCell: UITableViewCell {
         }
         memoryValue.text = sample.memoryDescription
         memoryProgress.setProgress(Float(sample.memoryFraction), animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
-        accessibilityValue = "\(String(localized: "CPU")) \(cpuValue.text ?? "—"), \(String(localized: "RAM")) \(sample.memoryDescription)"
+        accessibilityValue = "\(String(localized: String.LocalizationValue("CPU"))) \(cpuValue.text ?? "—"), \(String(localized: String.LocalizationValue("RAM"))) \(sample.memoryDescription)"
     }
 }
