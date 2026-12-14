@@ -1,0 +1,24 @@
+/// Owns one distribution attempt. A target is advanced only after its build
+/// succeeded, so a failed page's Retry never reruns an earlier artifact.
+final class BuildWorkflowTargets {
+    static let order = ["roothide", "rootless"]
+
+    private let targets: [String]
+    private var completed: Set<String> = []
+
+    init<S: Sequence>(_ selected: S) where S.Element == String {
+        let requested = Set(selected)
+        targets = Self.order.filter(requested.contains)
+    }
+
+    var next: String? {
+        targets.first { !completed.contains($0) }
+    }
+
+    @discardableResult
+    func markSucceeded(_ target: String) -> String? {
+        guard targets.contains(target) else { return nil }
+        completed.insert(target)
+        return next
+    }
+}

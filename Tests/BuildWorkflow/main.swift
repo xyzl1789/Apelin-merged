@@ -30,6 +30,47 @@ for (duration, seconds) in [(0.9, 0), (12.8, 12), (59.9, 59)] {
 }
 precondition(BuildWorkflowDuration.format(60) == Duration.seconds(60).formatted(.units(allowed: [.minutes, .seconds], width: .narrow)))
 precondition(BuildWorkflowDuration.format(61.9) == BuildWorkflowDuration.format(61))
+let targetQueue = BuildWorkflowTargets(["rootless", "roothide"])
+precondition(targetQueue.next == "roothide")
+precondition(targetQueue.markSucceeded("roothide") == "rootless")
+precondition(targetQueue.markSucceeded("rootless") == nil)
+let retryQueue = BuildWorkflowTargets(["rootless", "roothide"])
+precondition(retryQueue.next == "roothide")
+precondition(retryQueue.markSucceeded("roothide") == "rootless")
+precondition(retryQueue.next == "rootless", "a failed target remains pending without rebuilding the successful target")
+precondition(retryQueue.markSucceeded("rootless") == nil)
+precondition(BuildWorkflowTargets(["rootless"]).next == "rootless")
+precondition(BuildWorkflowTargets(["unknown"]).next == nil)
+precondition(BuildResourceMetrics.cpuPercent(previous: [100, 200, 300, 400], current: [110, 220, 330, 440], idleIndex: 2) == 70)
+precondition(BuildResourceMetrics.cpuPercent(previous: [1, 1], current: [1, 1], idleIndex: 1) == nil)
+precondition(BuildResourceMetrics.cpuPercent(previous: [0], current: [10], idleIndex: 2) == nil)
+precondition(BuildResourceMetrics.memoryUsed(totalBytes: 1_000_000, freePages: 100, purgeablePages: 50, pageSize: 4_000) == 400_000)
+precondition(BuildResourceMetrics.memoryUsed(totalBytes: 16_000, freePages: 4, purgeablePages: 0, pageSize: 4_000) == 0)
+precondition(BuildResourceMetrics.memoryUsed(totalBytes: 1_000, freePages: 0, purgeablePages: 0, pageSize: 0) == nil)
+precondition(BuildResourceMetrics.residentMemoryUsed(
+    totalBytes: 1_000_000,
+    internalPages: 100,
+    purgeablePages: 20,
+    wiredPages: 30,
+    compressedPages: 10,
+    pageSize: 4_000,
+) == 480_000)
+precondition(BuildResourceMetrics.residentMemoryUsed(
+    totalBytes: 16_000,
+    internalPages: UInt64.max,
+    purgeablePages: 0,
+    wiredPages: UInt64.max,
+    compressedPages: UInt64.max,
+    pageSize: 4_000,
+) == 16_000, "resident pages saturate at physical memory")
+precondition(BuildResourceMetrics.residentMemoryUsed(
+    totalBytes: 1_000,
+    internalPages: 1,
+    purgeablePages: 0,
+    wiredPages: 0,
+    compressedPages: 0,
+    pageSize: 0,
+) == nil)
 
 var log = BuildWorkflowLog()
 log.append("first\r\nsecond")

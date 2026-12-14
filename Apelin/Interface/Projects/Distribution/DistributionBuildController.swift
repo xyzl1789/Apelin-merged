@@ -50,11 +50,11 @@ final class DistributionBuildController: TableController {
     }
 
     private enum Section: Hashable {
-        case progress, outcome
+        case progress, live, outcome
     }
 
     private enum Row: Hashable {
-        case stage(Stage), log(Stage), total, outcome, finding(Int), install
+        case stage(Stage), log(Stage), total, liveLog, resources, outcome, finding(Int), install
     }
 
     private struct RowContent: Equatable {
@@ -77,6 +77,7 @@ final class DistributionBuildController: TableController {
     /// Whether the build makes one app as an `.ipa`, which this page can
     /// put on the device; a package is the installer's business.
     private let isIPA: Bool
+    private let onBuildSucceeded: ((BuildBootstrap) -> Bool)?
     @objc private dynamic var installStatus: String?
     private var installWork: Task<Void, Never>?
     private var stage = Stage.preparing
@@ -94,6 +95,10 @@ final class DistributionBuildController: TableController {
     private var ticker: Task<Void, Never>?
     private var logRefresh: Task<Void, Never>?
     private var logLines: [String] = []
+    private var liveBuildLog = BuildWorkflowLog()
+    private let resourceSampler = BuildResourceSampler()
+    private var resourceSample: BuildResourceSample?
+    private var resourceSampleRevision = 0
     @objc private dynamic weak var logPage: TaskLogController?
     private var dataSource: TableDataSource<Section, Row, RowContent>!
     /// While the package is read back for Share Package or Publish to
@@ -175,12 +180,14 @@ final class DistributionBuildController: TableController {
         method: ProjectBuildMethod,
         configuration: BuildConfiguration = .release,
         isIPA: Bool = false,
+        onBuildSucceeded: ((BuildBootstrap) -> Bool)? = nil,
     ) {
         self.projectName = projectName
         self.target = target
         self.method = method
         self.configuration = configuration
         self.isIPA = isIPA
+        self.onBuildSucceeded = onBuildSucceeded
         super.init(style: .insetGrouped)
     }
 
@@ -198,6 +205,7 @@ final class DistributionBuildController: TableController {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Build")
         tableView.register(BuildWorkflowStepCell.self, forCellReuseIdentifier: BuildWorkflowStepCell.reuseID)
         tableView.register(BuildWorkflowLogCell.self, forCellReuseIdentifier: BuildWorkflowLogCell.reuseID)
+        tableView.register(BuildResourceCell.self, forCellReuseIdentifier: BuildResourceCell.reuseID)
         dataSource = TableDataSource(
             tableView: tableView,
             identifier: { $0.row },
@@ -213,12 +221,26 @@ final class DistributionBuildController: TableController {
                 cell.show(stepLogs[item]?.lines ?? [], attempt: attempt)
                 return cell
             }
+            if case .liveLog = content.row, let self {
+                let cell = tableView.dequeueReusableCell(withIdentifier: BuildWorkflowLogCell.reuseID, for: indexPath) as! BuildWorkflowLogCell
+                cell.show(liveBuildLog.lines, attempt: attempt)
+                return cell
+            }
+            if case .resources = content.row, let self {
+                let cell = tableView.dequeueReusableCell(withIdentifier: BuildResourceCell.reuseID, for: indexPath) as! BuildResourceCell
+                cell.show(resourceSample)
+                return cell
+            }
             let cell = tableView.dequeueReusableCell(withIdentifier: "Build", for: indexPath)
             self?.configure(cell, value: content)
             return cell
         }
         dataSource.headerTitle = { section in
-            section == .progress ? String(localized: "Steps") : nil
+            switch section {
+            case .progress: String(localized: "Steps")
+            case .live: String(localized: "Build Log")
+            case .outcome: nil
+            }
         }
         start()
     }
@@ -239,7 +261,7 @@ final class DistributionBuildController: TableController {
         cell.accessibilityTraits = .staticText
         cell.accessibilityValue = nil
         switch value.row {
-        case .stage, .log, .total:
+        case .stage, .log, .total, .liveLog, .resources:
             break
         case .outcome:
             content.textProperties.numberOfLines = 0
@@ -288,6 +310,11 @@ final class DistributionBuildController: TableController {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                 guard let self, work != nil else { return }
+                let sample = resourceSampler.sample()
+                if sample != resourceSample {
+                    resourceSample = sample
+                    resourceSampleRevision += 1
+                }
                 updateRows()
             }
         }
@@ -343,6 +370,12 @@ final class DistributionBuildController: TableController {
         progress.append(RowContent(row: .total, text: String(localized: "Total Time"),
                                    secondaryText: BuildWorkflowDuration.format(clock.elapsed(now: now))))
         var sections: [(Section, [RowContent])] = [(.progress, progress)]
+        if work != nil || !logLines.isEmpty {
+            sections.append((.live, [
+                RowContent(row: .liveLog, revision: liveBuildLog.lines.last?.number ?? 0, runID: attempt),
+                RowContent(row: .resources, revision: resourceSampleRevision, runID: attempt),
+            ]))
+        }
         if let outcome {
             let title = switch finishedState {
             case .succeeded: String(localized: "Completed")
@@ -398,6 +431,9 @@ final class DistributionBuildController: TableController {
         findings = []
         installStatus = nil
         stopRefreshing()
+        resourceSample = nil
+        resourceSampleRevision += 1
+        resourceSampler.reset()
         stage = .preparing
         attempt = UUID()
         clock = BuildWorkflowClock(first: stage, fallback: Date())
@@ -417,7 +453,6 @@ final class DistributionBuildController: TableController {
                 outcome = artifact?.isIPA == true
                     ? String(localized: "The .ipa is ready to share and sign for a device.")
                     : String(localized: "The package is ready to export.")
-                StarPrompt.buildsCompleted(1, from: self)
             } catch is CancellationError {
                 finishedState = .cancelled
                 outcome = String(localized: "Distribution stopped. You can try again.")
@@ -431,6 +466,9 @@ final class DistributionBuildController: TableController {
             work = nil
             updateNavigation()
             updateRows()
+            if finishedState == .succeeded, onBuildSucceeded?(target) ?? true {
+                StarPrompt.buildsCompleted(1, from: self)
+            }
             if finishedState == .succeeded, isIPA, artifact != nil, presentedViewController == nil {
                 askToInstall()
             }
@@ -557,6 +595,26 @@ final class DistributionBuildController: TableController {
         guard let line else { return }
         logLines.append(line)
         logPage?.update(logLines)
+        if event.kind == "diagnostic", let diagnostic = try? event.payload?.decode(ProjectDiagnostic.self) {
+            let tone: BuildWorkflowLog.Tone = switch diagnostic.severity {
+            case .error: .error
+            case .warning: .warning
+            case .note: .normal
+            }
+            var location = diagnostic.file ?? ""
+            if let number = diagnostic.line { location += ":\(number)" }
+            if let column = diagnostic.column { location += ":\(column)" }
+            let prefix = location.isEmpty ? "" : location + ": "
+            liveBuildLog.diagnostic(
+                prefix + diagnostic.severity.rawValue + ": " + line,
+                message: diagnostic.message,
+                tone: tone,
+                location: location,
+            )
+        } else {
+            let failed = event.kind == TaskEvent.stateKind && event.payload?["state"]?.stringValue == TaskState.failed.rawValue
+            liveBuildLog.append(line, tone: failed ? .error : nil)
+        }
         // 完整日志原样保留，步骤窗口按诊断位置去重。
         if event.kind == "diagnostic", let diagnostic = try? event.payload?.decode(ProjectDiagnostic.self) {
             if diagnostic.code.hasPrefix("distribution.") { findings.append(diagnostic) }

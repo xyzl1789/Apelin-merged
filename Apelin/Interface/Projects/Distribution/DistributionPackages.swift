@@ -1,12 +1,13 @@
 import ApelinCore
 import ApelinProtocol
 import CryptoKit
+import Darwin
 import Foundation
 
 /// A release package a build left in `Builds/`, offered only while the file
 /// there still has the bytes the build recorded, so what is shared or
 /// published is the package that build made, never built or packaged again.
-struct DistributionPackage {
+struct DistributionPackage: Sendable {
     /// How far it has gone. Published (the linked repository's clone holds
     /// these bytes under the name publishing gives them) says more than
     /// Shared (a share sheet completed with them), which says more than
@@ -24,6 +25,7 @@ struct DistributionPackage {
     }
 
     var artifactID: String
+    var projectID: String
     var bootstrap: BuildBootstrap
     var packageID: String
     var version: String
@@ -114,6 +116,7 @@ enum DistributionPackages {
                     guard let file = try? verify(path: record.path, digest: record.digest) else { continue }
                     found[target] = DistributionPackage(
                         artifactID: record.artifactID,
+                        projectID: record.projectID,
                         bootstrap: target,
                         packageID: record.packageID,
                         version: record.packageVersion,
@@ -170,6 +173,85 @@ enum DistributionPackages {
         return URL(fileURLWithPath: canonical)
     }
 
+    /// Deletes only the `.deb` and artifact record belonging to this verified
+    /// release. Build logs, products and other artifacts remain untouched.
+    static func remove(_ package: DistributionPackage) async throws {
+        try await Task.detached {
+            guard UUID(uuidString: package.artifactID) != nil,
+                  UUID(uuidString: package.projectID) != nil,
+                  package.file.pathExtension == "deb",
+                  let dataRoot = CanonicalPath.resolve(DataFolder.app.root.path),
+                  let builds = CanonicalPath.resolve(buildsFolder.path),
+                  builds == dataRoot + "/Builds"
+            else {
+                throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again."))
+            }
+
+            let dataDirectory = try openDirectory(dataRoot)
+            defer { close(dataDirectory) }
+            let root = try openDirectory("Builds", relativeTo: dataDirectory)
+            defer { close(root) }
+            let records = try openDirectory("artifacts", relativeTo: root)
+            defer { close(records) }
+
+            let recordName = package.artifactID + ".json"
+            let descriptor = openat(records, recordName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var metadata = stat()
+            guard fstat(descriptor, &metadata) == 0,
+                  metadata.st_mode & S_IFMT == S_IFREG,
+                  metadata.st_size > 0,
+                  metadata.st_size <= 1 << 20,
+                  let data = try handle.read(upToCount: (1 << 20) + 1),
+                  Int64(data.count) == metadata.st_size
+            else {
+                throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
+            }
+            let record = try JSONCoding.decode(Record.self, from: data)
+            let work = builds + "/" + package.projectID + "/" + package.artifactID
+            let directory = package.file.deletingLastPathComponent().path
+            let recordPath = BootstrapRootPath.rebased(record.path, onto: builds)
+            guard record.artifactID == package.artifactID,
+                  record.projectID == package.projectID,
+                  record.digest == package.digest,
+                  record.packageID == package.packageID,
+                  record.packageVersion == package.version,
+                  record.bootstrap == package.bootstrap.rawValue,
+                  record.configuration == "Release",
+                  !record.isIPA,
+                  !record.isAPK,
+                  directory == work || directory == work + "/package",
+                  CanonicalPath.resolve(recordPath) == package.file.path
+            else {
+                throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
+            }
+
+            let project = try openDirectory(package.projectID, relativeTo: root)
+            defer { close(project) }
+            let build = try openDirectory(package.artifactID, relativeTo: project)
+            defer { close(build) }
+            let container = try directory == work ? build : openDirectory("package", relativeTo: build)
+            defer { if container != build { close(container) } }
+            let filename = package.file.lastPathComponent
+            guard filename != ".", filename != "..",
+                  sha256(ofFileAt: filename, relativeTo: container) == package.digest
+            else {
+                throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
+            }
+            guard unlinkat(container, filename, 0) == 0, unlinkat(records, recordName, 0) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }.value
+    }
+
+    private static func openDirectory(_ path: String, relativeTo directory: Int32 = AT_FDCWD) throws -> Int32 {
+        let descriptor = openat(directory, path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return descriptor
+    }
+
     /// `<Package>_<Version>_<Architecture>.deb`, the name
     /// `distributionPublish` gives a package in the repository's `debs/`,
     /// the epoch's colon spelled `%3a` as dpkg-name does; nil for fields it
@@ -218,6 +300,27 @@ enum DistributionPackages {
         var metadata = stat()
         guard lstat(path, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else { return nil }
         return sha256(ofFileAt: path)
+    }
+
+    private static func sha256(ofFileAt path: String, relativeTo directory: Int32) -> String? {
+        let descriptor = openat(directory, path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else { return nil }
+        var hash = SHA256()
+        while true {
+            let chunk: Data?
+            do {
+                chunk = try handle.read(upToCount: 1 << 20)
+            } catch {
+                return nil
+            }
+            guard let chunk, !chunk.isEmpty else { break }
+            hash.update(data: chunk)
+        }
+        return "sha256:" + hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// `sha256:` and the file's hex digest, read a mebibyte at a time; nil
