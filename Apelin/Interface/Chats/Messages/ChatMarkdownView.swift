@@ -45,6 +45,10 @@ final class ChatMarkdownView: MarkdownStreamView {
 
     func document(id: UUID, text: String) -> MarkdownContent {
         if let cached = Self.documents[id], cached.text == text, cached.theme == theme {
+            if Self.documentOrder.last != id {
+                Self.documentOrder.removeAll { $0 == id }
+                Self.documentOrder.append(id)
+            }
             return cached.content
         }
         let content = MarkdownContent(markdown: text, theme: theme)

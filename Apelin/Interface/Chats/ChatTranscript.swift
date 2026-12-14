@@ -151,36 +151,29 @@ struct ChatTranscript {
     /// What ends `reconnecting`: the request answered, or the run moved on.
     private static let endsReconnecting = endsAttempt.union(["messageStarted", "thinking", "toolCallPreparing", "text"])
 
-    /// 把助手消息正文里的 `![alt](文件)` 图片引用转成消息附件：`resolve`
-    /// 读不到的（文件还没写出）保留原文，下次重建再试；读到的整条引用
-    /// 从正文移除，图片进相册。只改显示的行，不动记录的事件。
-    func withInlineFileAttachments(_ resolve: (String) -> ComposerAttachment?) -> ChatTranscript {
-        var transcript = self
-        for index in transcript.rows.indices where transcript.rows[index].role == .assistant {
-            let text = transcript.rows[index].text
-            guard !text.isEmpty else { continue }
-            let references = ChatInlineFiles.imageReferences(in: text)
-            guard !references.isEmpty else { continue }
-            var attachments: [ComposerAttachment] = []
-            var taken: [NSRange] = []
-            // 预览是所有文件的，不止图片：`![x](a.png)` 走相册，
-            // `[note](report.md)` 之类的文件引用也解析成附件——纯文本
-            // 落文档卡片，其余（docx、zip、视频……）走 Quick Look 缩略图。
-            // 外链、锚点在解析阶段已排除；目录不存在时留原引用不动。
-            for (range, path) in references where !ChatInlineFiles.isTextPath(path) {
-                guard let file = resolve(path) else { continue }
-                attachments.append(file)
-                taken.append(range)
-            }
-            guard !attachments.isEmpty else { continue }
-            transcript.rows[index].text = ChatInlineFiles.removingImageReferences(text, ranges: taken)
-            if transcript.rows[index].attachments.isEmpty {
-                transcript.rows[index].attachments = attachments
-            } else {
-                transcript.rows[index].attachments += attachments
-            }
+    /// 先折叠行。UI 在后台读取文件后，单独补齐可见窗口，不必重放整页事件。
+    private static func fileRow(id: UUID, role: ChatMessage.Role, text: String, files: [AgentAttachment],
+                                attachment: (AgentAttachment) -> ComposerAttachment?) -> ChatMessage {
+        var row = ChatMessage(id: id, role: role, text: text, attachments: files.compactMap(attachment))
+        if row.attachments.count < files.count { row.historyFiles = files }
+        return row
+    }
+
+    /// 仅转换已读到的文件。缺失的文件保留链接，编辑和删除核对原文。
+    static func applyingInlineFiles(to row: ChatMessage, references: [(range: NSRange, path: String)],
+                                    resolve: (String) -> ComposerAttachment?) -> ChatMessage {
+        var result = row
+        var taken: [NSRange] = []
+        for (range, path) in references where !ChatInlineFiles.isTextPath(path) {
+            guard let file = resolve(path) else { continue }
+            result.attachments.append(file)
+            taken.append(range)
         }
-        return transcript
+        if !taken.isEmpty {
+            result.originalReply = row.text
+            result.text = ChatInlineFiles.removingImageReferences(row.text, ranges: taken)
+        }
+        return result
     }
 
     /// `conversationTitle` names another conversation of the project by its
@@ -237,7 +230,9 @@ struct ChatTranscript {
             }
             let payload = event.payload
             let text = payload?["text"]?.stringValue ?? ""
-            let id = Self.rowID(forEventAt: firstEvent + index)
+            // 大多数流式片段只追加到已有行，真正新建行才计算事件标识。
+            let eventOffset = firstEvent + index
+            var id: UUID { Self.rowID(forEventAt: eventOffset) }
             lastEventTime = event.time
             if Self.endsAttempt.contains(event.kind) {
                 attempt = nil
@@ -255,12 +250,7 @@ struct ChatTranscript {
                 let files = Self.attachments(in: payload?["attachments"])
                 queued.removeAll { $0.id == messageID }
                 if firstRows[messageID] == nil {
-                    var message = ChatMessage(
-                        id: messageID,
-                        role: .user,
-                        text: text,
-                        attachments: files.compactMap(attachment),
-                    )
+                    var message = Self.fileRow(id: messageID, role: .user, text: text, files: files, attachment: attachment)
                     message.sender = Self.sourceLine(payload?["source"]?.stringValue)
                         ?? payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
                     message.isCooperating = payload?["from"]?.stringValue != nil
@@ -286,12 +276,7 @@ struct ChatTranscript {
                       firstRows[messageID] == nil, !queued.contains(where: { $0.id == messageID })
                 else { break }
                 let files = Self.attachments(in: payload?["attachments"])
-                var message = ChatMessage(
-                    id: messageID,
-                    role: .user,
-                    text: text,
-                    attachments: files.compactMap(attachment),
-                )
+                var message = Self.fileRow(id: messageID, role: .user, text: text, files: files, attachment: attachment)
                 message.isQueued = true
                 message.sender = Self.sourceLine(payload?["source"]?.stringValue)
                     ?? payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
@@ -393,12 +378,7 @@ struct ChatTranscript {
                 }
                 let files = Self.attachments(in: payload?["attachments"])
                 if !files.isEmpty {
-                    add(ChatMessage(
-                        id: id,
-                        role: .assistant,
-                        text: "",
-                        attachments: files.compactMap(attachment),
-                    ))
+                    add(Self.fileRow(id: id, role: .assistant, text: "", files: files, attachment: attachment))
                     unanswered = id
                 }
                 if payload?["tool"]?.stringValue == AgentToolName.projectBuild.rawValue,
@@ -684,9 +664,9 @@ struct ChatTranscript {
         pendingMessages = values.compactMap { value in
             guard let id = value["id"]?.stringValue.flatMap(UUID.init(uuidString:)) else { return nil }
             if value["editing"]?.boolValue == true { pendingHeld.insert(id) }
-            var message = ChatMessage(
+            var message = Self.fileRow(
                 id: id, role: .user, text: value["text"]?.stringValue ?? "",
-                attachments: Self.attachments(in: value["attachments"]).compactMap(attachment)
+                files: Self.attachments(in: value["attachments"]), attachment: attachment
             )
             message.isQueued = true
             if let sender = value["sender"]?["sessionID"]?.stringValue {
@@ -1006,9 +986,9 @@ struct ChatTranscript {
                 }
                 if let summary {
                     combined[summary].trace.append(message)
-                    if case let .thinking(seconds, _) = combined[summary].role {
-                        let calls = combined[summary].trace.count(where: { $0.role == .tool })
-                        combined[summary].role = .thinking(seconds: seconds, tools: calls)
+                    // 每个摘要从零开始。审批只加入明细，计数只随新工具递增。
+                    if message.role == .tool, case let .thinking(seconds, tools) = combined[summary].role {
+                        combined[summary].role = .thinking(seconds: seconds, tools: tools + 1)
                     }
                 }
                 if message.role.needsApproval {

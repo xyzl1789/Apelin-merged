@@ -22,6 +22,8 @@ final class ChatRuntime {
     }
 
     var onEventsChanged: ((EventChange) -> Void)?
+    /// 附件就绪只更新显示，不触发事件发布或侧栏刷新。
+    var onDisplayFilesChanged: ((UUID) -> Void)?
     /// The saved conversations could not be read.
     @objc dynamic var onError: ((Error) -> Void)?
     /// A conversation could not be written; it goes on in memory and is
@@ -83,8 +85,35 @@ final class ChatRuntime {
     private var attachmentBytes = 0
     /// How many attachment bytes stay read at once.
     private static let attachmentCacheBytes = 48 * 1024 * 1024
-    /// 正文引用转出的附件，键是会话与路径；文件被改写后下次重开才更新。
-    private var inlineCache: [String: ComposerAttachment] = [:]
+    /// 实时与历史各保留一个显示窗口，避免大文件挤出缓存后无限重读。
+    private struct FileRequest: Hashable, Sendable {
+        let item: AgentAttachment
+        let inline: Bool
+    }
+
+    @MainActor
+    private final class DisplayFiles {
+        var chat: UUID?
+        var files: [FileRequest: ComposerAttachment] = [:]
+        var failedAt: [FileRequest: Int] = [:]
+        var links: [UUID: (text: String, references: [(range: NSRange, path: String)])] = [:]
+        var task: Task<Void, Never>?
+        var requested: Set<FileRequest> = []
+        var token = UUID()
+
+        func reset() {
+            task?.cancel()
+            task = nil
+            token = UUID()
+            chat = nil
+            files.removeAll()
+            failedAt.removeAll()
+            links.removeAll()
+            requested.removeAll()
+        }
+    }
+    private let liveFiles = DisplayFiles()
+    private let earlierFiles = DisplayFiles()
     private var transcripts = ChatTranscriptCache()
     /// 桌宠独立只读投影；不触碰 UI transcript 缓存、通知或实时活动。
     var petHUDMirrorProjection = PetHUDMirrorProjection()
@@ -721,7 +750,7 @@ final class ChatRuntime {
                 if let key = cached.storedFile { cachedKeys.insert(key) }
             }
             attachmentOrder.removeAll { $0 == path }
-            inlineCache.removeAll()
+            resetDisplayFiles()
             transcripts = ChatTranscriptCache()
             records[id]?.sharedFiles?.removeAll { $0.id == key }
             changed(id)
@@ -925,8 +954,9 @@ final class ChatRuntime {
         savedAt[id] = nil
         records.removeValue(forKey: id)
         transcripts.remove(id)
-        historyTurns[id] = nil
-        promptCache[id] = nil
+        historyIndices[id] = nil
+        if liveFiles.chat == id { liveFiles.reset() }
+        if earlierFiles.chat == id || readingPage?.chat == id { releaseHistoryPage() }
         autoRecovered.remove(id)
     }
 
@@ -977,20 +1007,42 @@ final class ChatRuntime {
         let token = UUID()
         let taskPriority = priority.taskPriority
         let decodeParallelism = priority == .interactive ? 2 : 1
+        // 只捕获头部，避免后台读取期间持有所有会话的事件和草稿。
+        let head = records[id].map { ChatRecord(summary: $0.summary, run: $0.run) }
+        let senders = records.values.map { ($0.sessionID, $0.summary) }
         let task = Task { [weak self] () throws -> [TaskEvent] in
             defer {
                 if self?.eventLoads[id]?.token == token { self?.eventLoads[id] = nil }
             }
             let reader = Task.detached(priority: taskPriority) {
-                try ChatEventsFile.read(id, in: folder, parallelism: decodeParallelism)
+                let events = try ChatEventsFile.read(id, in: folder, parallelism: decodeParallelism)
+                var index = ChatHistory.Index()
+                index.extend(events)
+                try Task.checkCancellation()
+                var prepared = ChatTranscriptCache()
+                if var record = head, !events.isEmpty {
+                    record.events = events
+                    // 协作消息才需要投影标题。主线程接管时仍会检查改名与运行状态。
+                    var titles: [String: String]?
+                    _ = prepared.transcript(
+                        of: record, from: index.offsets(for: index.latest()).lowerBound,
+                        history: index, now: Date(), isFollowed: { _ in false },
+                        conversationTitle: { session in
+                            if titles == nil { titles = ChatRuntime.senderTitles(senders) }
+                            return titles?[session]
+                        }, attachment: { _ in nil }
+                    )
+                }
+                try Task.checkCancellation()
+                return (events, index, prepared)
             }
-            let events = try await withTaskCancellationHandler {
+            let (events, index, prepared) = try await withTaskCancellationHandler {
                 try await reader.value
             } onCancel: {
                 reader.cancel()
             }
             try Task.checkCancellation()
-            await self?.installEvents(events, for: id, token: token)
+            await self?.installEvents(events, index: index, prepared: prepared, for: id, token: token)
             return events
         }
         let load = EventLoad(token: token, priority: priority, task: task)
@@ -1000,10 +1052,13 @@ final class ChatRuntime {
 
     /// 把读到的事件装进 `id`：内存里的记录、条数，以及磁盘上真实的条数。
     /// 只接受仍持有当前加载令牌的结果，旧的已取消预读不能覆盖新读取。
-    private func installEvents(_ events: [TaskEvent], for id: UUID, token: UUID) async {
+    private func installEvents(_ events: [TaskEvent], index: ChatHistory.Index, prepared: ChatTranscriptCache,
+                               for id: UUID, token: UUID) async {
         guard eventLoads[id]?.token == token else { return }
         let installing = unloadedEvents.contains(id) && records[id] != nil
         if installing {
+            transcripts.stage(prepared, for: id)
+            historyIndices[id] = index
             records[id]?.events = events
             eventCounts[id] = events.count
             unloadedEvents.remove(id)
@@ -1031,6 +1086,9 @@ final class ChatRuntime {
             return records[id]?.events ?? []
         }
         records[id]?.events = events
+        var index = ChatHistory.Index()
+        index.extend(events)
+        historyIndices[id] = index
         eventCounts[id] = events.count
         unloadedEvents.remove(id)
         // 同上：真读到了多少条，就告诉存储多少条，别让头里的旧数决定下一次
@@ -1049,116 +1107,237 @@ final class ChatRuntime {
         var record = records[id]!
         let waiting = manualCompactions[id]?.task == nil ? nil : record.sending
         if waiting != nil { record.sending = nil }
+        let history = historyIndex(id)
         var result = transcripts.transcript(
             of: record,
-            from: historyStart(of: id),
+            from: history.offsets(for: history.latest()).lowerBound,
+            history: history,
             now: Date(),
             isFollowed: { readers[$0] != nil },
             conversationTitle: { title(ofSession: $0) },
-        ) { [self] item in attachment(item, in: id) }
+        ) { _ in nil }
         if let waiting { result.appendSending(waiting, queuedOnly: true) }
-        return result.withInlineFileAttachments { [self] path in
-            inlineAttachment(path: path, in: id)
+        return result
+    }
+
+    func resetDisplayFiles() {
+        liveFiles.reset()
+        releaseHistoryPage()
+    }
+
+    func releaseHistoryPage() {
+        earlierFiles.reset()
+        readingPage = nil
+    }
+
+    /// 只有实际展示列表时才加载附件。状态检查、静默计时、审批均用原始转录。
+    func displayTranscript(_ id: UUID) -> ChatTranscript {
+        var result = transcript(id)
+        guard historyIsReady(id), records[id] != nil else { return result }
+        if result.pendingMessages.isEmpty {
+            result.messages = displayRows(result.messages, in: id, page: liveFiles)
+            return result
         }
+        let rows = result.messages + result.pendingMessages
+        let display = displayRows(rows, in: id, page: liveFiles)
+        result.pendingMessages = Array(display.dropFirst(result.messages.count))
+        result.messages = Array(display.prefix(result.messages.count))
+        return result
     }
 
-    /// The message's inline file attachments, read from the reply's own text:
-    /// `![alt](picture.png)` becomes the album's image, `[note](report.md)`
-    /// a document card, both previewable like any other attachment. One whose
-    /// file is not there yet (the reply streams before it writes the file)
-    /// is left for the next build, as Minis does.
-    private func inlineAttachment(path: String, in id: UUID) -> ComposerAttachment? {
-        let name = (path as NSString).lastPathComponent
-        let key = "inline:\(id.uuidString):\(path)"
-        if let cached = inlineCache[key] { return cached }
-        guard let resolved = attachmentPath(AgentAttachment(path: path, name: name, mimeType: ""), in: id) else { return nil }
-        guard let size = try? URL(fileURLWithPath: resolved).resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size <= 50 * 1024 * 1024, let data = try? Data(contentsOf: URL(fileURLWithPath: resolved))
-        else { return nil }
-        let isImage = ChatInlineFiles.isImagePath(path)
-        let isText = ChatInlineFiles.isTextPath(path)
-        let file = ComposerAttachment(
-            name: name,
-            data: data,
-            // 只有纯文本文件把开头几行当预览；其余（含无扩展名与目录名）
-            // 交给 Quick Look 出缩略图。
-            text: isText ? String(decoding: data.prefix(8192), as: UTF8.self) : nil,
-            isImage: isImage,
-        )
-        inlineCache[key] = file
-        return file
-    }
-
-    /// How many turns of each conversation are folded when it is opened:
-    /// its last ones, and another page each time the reader asks.
-    private var historyTurns: [UUID: Int] = [:]
-
-    /// The event a conversation's fold starts at.
-    private func historyStart(of id: UUID) -> Int {
-        guard records[id] != nil, historyIsReady(id) else { return 0 }
-        return ChatHistory.start(of: records[id]?.events ?? [], keeping: historyTurns[id] ?? ChatHistory.turns)
-    }
-
-    /// Whether `id` holds events before the ones it is showing.
-    func hasEarlierHistory(_ id: UUID) -> Bool {
-        historyStart(of: id) > 0
-    }
-
-    /// Folds another page of `id`'s earlier turns in, and answers whether
-    /// there was one to fold: the page shows when its transcript is asked for
-    /// again.
-    @discardableResult
-    func loadEarlierHistory(_ id: UUID) -> Bool {
-        guard hasEarlierHistory(id) else { return false }
-        historyTurns[id] = (historyTurns[id] ?? ChatHistory.turns) + ChatHistory.step
-        return true
-    }
-
-    /// Each of the conversation's prompts, in order, as the rail lists them:
-    /// read from the record, so the rail covers turns the page has not folded
-    /// in. Only the events that arrived since are read again — a stream asks
-    /// for this on every one of them.
-    func promptRows(of id: UUID) -> [ChatMessageRuler.Entry] {
-        guard historyIsReady(id) else { return [] }
-        guard let record = records[id] else { return [] }
-        let cached = promptCache[id].flatMap { $0.events <= record.events.count ? $0 : nil }
-        let from = cached?.events ?? 0
-        var entries = cached?.entries ?? []
-        if from < record.events.count {
-            for index in from ..< record.events.count where record.events[index].kind == "prompt" {
-                let event = record.events[index]
-                entries.append(ChatMessageRuler.Entry(
-                    id: ChatTranscript.userMessageID(of: event) ?? ChatTranscript.rowID(forEventAt: index),
-                    text: event.payload?["text"]?.stringValue ?? "",
-                    sentAt: event.time,
-                ))
+    private func displayRows(_ rows: [ChatMessage], in id: UUID, page: DisplayFiles) -> [ChatMessage] {
+        if page.chat != id {
+            page.reset()
+            page.chat = id
+        }
+        let count = records[id]?.events.count ?? 0
+        var requested: Set<FileRequest> = []
+        var links: Set<UUID> = []
+        var result = rows
+        for (index, row) in rows.enumerated() {
+            if !row.historyFiles.isEmpty {
+                let files = row.historyFiles.compactMap { item -> ComposerAttachment? in
+                    let request = FileRequest(item: item, inline: false)
+                    requested.insert(request)
+                    return page.files[request]
+                }
+                result[index].attachments = files
+                if files.count == row.historyFiles.count { result[index].historyFiles = [] }
+            }
+            guard row.isReply, !row.text.isEmpty else { continue }
+            links.insert(row.id)
+            if page.links[row.id]?.text != row.text {
+                let references = row.text.contains("](") ? ChatInlineFiles.imageReferences(in: row.text) : []
+                page.links[row.id] = (row.text, references)
+            }
+            guard let references = page.links[row.id]?.references, !references.isEmpty else { continue }
+            result[index] = ChatTranscript.applyingInlineFiles(to: row, references: references) { path in
+                let item = AgentAttachment(path: path, name: (path as NSString).lastPathComponent, mimeType: "")
+                let request = FileRequest(item: item, inline: true)
+                requested.insert(request)
+                return page.files[request]
             }
         }
-        promptCache[id] = (record.events.count, entries)
-        return entries
-    }
-
-    /// Folds `conversationID` back to the turn the row `rowID` belongs to, in
-    /// one fold rather than a page at a time — the rail can pick a message far
-    /// outside what the page was showing — and answers whether it had to.
-    @discardableResult
-    func showHistory(_ conversationID: UUID, from rowID: UUID) -> Bool {
-        loadEvents(conversationID)
-        guard let record = records[conversationID] else { return false }
-        var prompts: [UUID] = []
-        for (index, event) in record.events.enumerated() where event.kind == "prompt" {
-            prompts.append(ChatTranscript.userMessageID(of: event) ?? ChatTranscript.rowID(forEventAt: index))
+        page.links = page.links.filter { links.contains($0.key) }
+        if requested != page.requested {
+            page.requested = requested
+            page.files = page.files.filter { requested.contains($0.key) }
+            page.failedAt = page.failedAt.filter { requested.contains($0.key) }
         }
-        guard let position = prompts.firstIndex(of: rowID) else { return false }
-        let needed = prompts.count - position
-        guard needed > (historyTurns[conversationID] ?? ChatHistory.turns) else { return false }
-        historyTurns[conversationID] = needed
-        return true
+        guard page.task == nil else { return result }
+        let missing = requested.filter { page.files[$0] == nil && page.failedAt[$0] != count }
+        if !missing.isEmpty { loadDisplayFiles(missing, in: id, count: count, page: page) }
+        return result
     }
 
-    /// The prompts a rail was last built from, by conversation, and how many
-    /// events they were read from.
-    private var promptCache: [UUID: (events: Int, entries: [ChatMessageRuler.Entry])] = [:]
+    /// 每个窗口只排一个任务。切换会话后旧任务既不写缓存，也不刷新列表。
+    private func loadDisplayFiles(_ requests: Set<FileRequest>, in id: UUID, count: Int, page: DisplayFiles) {
+        let root = attachmentRoot(id)
+        let token = page.token
+        let cached = attachmentCache
+        let budget = 50 * 1024 * 1024 - page.files.reduce(0) { total, entry in
+            total + (entry.key.inline ? entry.value.byteCount : 0)
+        }
+        let reader = Task.detached(priority: .userInitiated) { () -> [FileRequest: (String, ComposerAttachment)] in
+            var loaded: [FileRequest: (String, ComposerAttachment)] = [:]
+            var remaining = budget
+            for request in requests {
+                guard !Task.isCancelled else { break }
+                let item = request.item
+                guard let path = ChatRuntime.verifiedPath(item, root: root) else { continue }
+                let url = URL(fileURLWithPath: path)
+                if request.inline {
+                    let limit = min(50 * 1024 * 1024, remaining)
+                    guard limit > 0, let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                          values.isRegularFile == true, let size = values.fileSize, size <= limit,
+                          let handle = try? FileHandle(forReadingFrom: url) else { continue }
+                    defer { try? handle.close() }
+                    guard let data = try? handle.read(upToCount: limit + 1), data.count == size else { continue }
+                    remaining -= data.count
+                    loaded[request] = (path, ComposerAttachment(name: item.name, data: data,
+                        isImage: ChatInlineFiles.isImagePath(item.path)))
+                } else if let file = cached[path] ?? (try? ComposerAttachmentImport.readAttachment(
+                    at: url, name: item.name, origin: .history, mimeType: item.mimeType
+                )) {
+                    loaded[request] = (path, file)
+                }
+            }
+            return loaded
+        }
+        page.task = Task { [weak self, weak page] in
+            let loaded = await withTaskCancellationHandler {
+                await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
+            guard !Task.isCancelled, let self, let page, page.token == token,
+                  page.chat == id, records[id] != nil else { return }
+            page.task = nil
+            for request in requests where page.requested.contains(request) {
+                guard let (path, file) = loaded[request] else {
+                    page.failedAt[request] = count
+                    continue
+                }
+                page.files[request] = request.inline ? file : keepAttachment(attachmentCache[path] ?? file, at: path)
+            }
+            if !loaded.isEmpty || page.requested.contains(where: { page.files[$0] == nil && page.failedAt[$0] != records[id]?.events.count }) {
+                onDisplayFilesChanged?(id)
+            }
+        }
+    }
+
+    private var historyIndices: [UUID: ChatHistory.Index] = [:]
+
+    /// 新建会话、补回的终止事件也走同一入口。只有增量部分需要重新扫描。
+    func historyIndex(_ id: UUID) -> ChatHistory.Index {
+        guard historyIsReady(id), let events = records[id]?.events else { return .init() }
+        if historyIndices[id]?.count != events.count {
+            historyIndices[id, default: .init()].extend(events)
+        }
+        return historyIndices[id] ?? .init()
+    }
+
+    /// 后台首屏和滑轨远跳共用同一种协作标题快照，只在遇到协作消息时生成。
+    nonisolated private static func senderTitles(_ senders: [(String?, ChatSummary)]) -> [String: String] {
+        let summaries = ChatLineage.projected(senders.map { $0.1 })
+        var names: [String: String] = [:]
+        for (sender, summary) in zip(senders, summaries) {
+            if let key = sender.0, names[key] == nil { names[key] = summary.displayTitle }
+        }
+        return names
+    }
+
+    private struct ReadingPage: Sendable {
+        let chat: UUID
+        let range: Range<Int>
+        let revision: Int
+        let titles: [String: String?]
+        let messages: [ChatMessage]
+    }
+    private var readingPage: ReadingPage?
+
+    nonisolated private static func foldPage(_ id: UUID, window: Range<Int>, index: ChatHistory.Index,
+                                            events: [TaskEvent], title: (String) -> String?) -> ReadingPage {
+        var titles: [String: String?] = [:]
+        let rows = index.page(window, in: events, conversationTitle: { session in
+            let value = title(session)
+            titles.updateValue(value, forKey: session)
+            return value
+        }, attachment: { _ in nil })
+        return ReadingPage(chat: id, range: index.offsets(for: window), revision: index.revision,
+                           titles: titles, messages: rows)
+    }
+
+    /// 松手才计算未显示的旧页。期间实时尾页可以追加，编辑或回退则按原消息 ID 重新定位。
+    func prepareRulerJump(in id: UUID, to target: UUID) async -> Bool {
+        // 连续发生回退或改名时最多重算一次，避免反复占满后台队列。
+        for _ in 0 ..< 2 {
+            guard !Task.isCancelled else { return false }
+            let index = historyIndex(id)
+            guard let window = index.window(around: target), let events = records[id]?.events else { return false }
+            if window == index.latest() { return true }
+            let senders = records.values.map { ($0.sessionID, $0.summary) }
+            let worker = Task.detached(priority: .userInitiated) { () -> ReadingPage? in
+                guard !Task.isCancelled else { return nil }
+                var names: [String: String]?
+                return ChatRuntime.foldPage(id, window: window, index: index, events: events) { session in
+                    if names == nil { names = ChatRuntime.senderTitles(senders) }
+                    return names?[session]
+                }
+            }
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled, let page = result else { return false }
+            let current = historyIndex(id)
+            guard current.window(around: target) == window,
+                  current.revision == page.revision, current.offsets(for: window) == page.range,
+                  page.titles.allSatisfy({ title(ofSession: $0.key) == $0.value }) else { continue }
+            earlierFiles.reset()
+            readingPage = page
+            return true
+        }
+        return false
+    }
+
+    /// 只保存一个独立的历史页。实时事件继续追加到原转录，旧页仅在范围、
+    /// 编辑、回退或发送者标题变化时重折叠。
+    func historyRows(_ id: UUID, window: Range<Int>) -> [ChatMessage] {
+        let index = historyIndex(id)
+        guard let record = records[id], !window.isEmpty, window.lowerBound >= 0,
+              window.upperBound <= index.turnCount else { return [] }
+        let range = index.offsets(for: window)
+        if let page = readingPage, page.chat == id, page.range == range, page.revision == index.revision,
+           page.titles.allSatisfy({ title(ofSession: $0.key) == $0.value }) {
+            return displayRows(page.messages, in: id, page: earlierFiles)
+        }
+        if readingPage?.chat != id || readingPage?.range != range { earlierFiles.reset() }
+        let page = Self.foldPage(id, window: window, index: index, events: record.events) { title(ofSession: $0) }
+        readingPage = page
+        return displayRows(page.messages, in: id, page: earlierFiles)
+    }
 
     /// The title of the conversation `sessionID` is, which names a message
     /// its agent sent, and its journal in Settings ▸ Logs.
@@ -1209,13 +1388,18 @@ final class ChatRuntime {
     /// Where a message's attachment is: by its canonical path, inside the
     /// conversation's project or temporary folder.
     private func attachmentPath(_ item: AgentAttachment, in id: UUID) -> String? {
-        let root: URL = if let name = records[id]?.summary.projectName,
-                           let project = DataFolder.app.project(named: name)
-        {
-            project
-        } else {
-            DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString)
+        Self.verifiedPath(item, root: attachmentRoot(id))
+    }
+
+    private func attachmentRoot(_ id: UUID) -> URL {
+        if let name = records[id]?.summary.projectName, let project = DataFolder.app.project(named: name) {
+            return project
         }
+        return DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString)
+    }
+
+    nonisolated private static func verifiedPath(_ item: AgentAttachment, root: URL) -> String? {
+        guard !CanonicalPath.containsNUL(item.path) else { return nil }
         let url = root.appendingPathComponent(item.path)
         guard let rootPath = CanonicalPath.resolve(root.path),
               let path = CanonicalPath.resolve(url.path), CanonicalPath.isCanonical(path, inside: rootPath)
@@ -1412,10 +1596,10 @@ final class ChatRuntime {
     }
 
     /// 提示前审批尚无模型回合；只向面板交付当前有效请求对应的原卡片。
-    func pendingApproval(in id: UUID, among messages: [ChatMessage]) -> ChatMessage? {
+    func pendingApproval(in id: UUID) -> ChatMessage? {
         guard let approvalID = records[id]?.pendingApprovalID(isFollowed: readers[id] != nil) else { return nil }
         let current = transcript(id)
-        return messages.first { $0.role.needsApproval && current.approvalIDs[$0.id] == approvalID }
+        return current.messages.first { $0.role.needsApproval && current.approvalIDs[$0.id] == approvalID }
     }
 
     /// 此会话是否真的已有运行中的 host turn（与尚未确认的发送区分）。
@@ -1861,12 +2045,14 @@ final class ChatRuntime {
     func historyPreview(_ id: UUID) async -> [ChatMessage] {
         guard records[id] != nil, !historyIsReady(id) else { return [] }
         let folder = DataFolder.app.root.appendingPathComponent("Chats")
-        let events = await Task.detached(priority: .userInitiated) {
-            (try? ChatEventsFile.readPreview(id, in: folder)) ?? []
+        let preview = await Task.detached(priority: .userInitiated) { () -> [ChatMessage] in
+            guard let events = try? ChatEventsFile.readPreview(id, in: folder), !events.isEmpty else { return [] }
+            return ChatTranscript(events: events, runEnded: true) { _ in nil }.messages.filter {
+                $0.role == .user || $0.isReply
+            }
         }.value
-        guard !Task.isCancelled, records[id] != nil, !historyIsReady(id), !events.isEmpty else { return [] }
-        let preview = ChatTranscript(events: events, runEnded: true) { _ in nil }
-        return preview.messages.filter { $0.role == .user || $0.isReply }
+        guard !Task.isCancelled, records[id] != nil, !historyIsReady(id) else { return [] }
+        return preview
     }
 
     /// Follow a saved session when the reader opens its page, without sending

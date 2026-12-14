@@ -59,7 +59,21 @@ final class ChatController: UIViewController {
     /// The conversation shown, nil until the first is picked.
     private(set) var chat: ChatSummary?
 
-    var runtime: ChatRuntime!
+    /// 文件读取与流式输出都可能触发列表更新，手势期间使用同一判断。
+    private var readerIsMoving: Bool {
+        messageList.isDragging || messageList.isDecelerating || messageRuler.isScrubbing
+    }
+
+    var runtime: ChatRuntime! {
+        didSet {
+            runtime?.onDisplayFilesChanged = { [weak self] id in
+                guard let self, chat?.id == id else { return }
+                needsFileRefresh = true
+                guard !readerIsMoving else { return }
+                refreshRuntime()
+            }
+        }
+    }
     /// Delete Conversation… in the `…` menu: the sidebar asks and deletes,
     /// as its own Delete does.
     var onDelete: ((UUID) -> Void)?
@@ -158,7 +172,9 @@ final class ChatController: UIViewController {
     /// one diagnostic line for every streamed event refresh.
     private var loggedComposerWorkingState: String?
     private var historyLoadTask: Task<Void, Never>?
+    private var rulerJumpTask: Task<Void, Never>?
     private var historyPreviewRows: [ChatMessage] = []
+    private var needsFileRefresh = false
     private var historyLoadGeneration = UUID()
     private var pendingOpeningChat: UUID?
     private var openingPresentationReady = false
@@ -199,12 +215,12 @@ final class ChatController: UIViewController {
     /// at the same point in that row rather than at the same offset.
     private var readingPlace: (row: ChatMessage.ID, fraction: CGFloat)?
     private var lastLayoutWidth: CGFloat = 0
-    /// A page of earlier turns is being folded in: the scroll that follows is
-    /// ours, and must not ask for another page.
-    private var isLoadingEarlierHistory = false
-    /// A page was loaded at the top, and the reader has not left it yet: the
-    /// next page is asked for when they come back up, not at once.
+    /// nil 表示列表正在显示实时尾页。历史页位置是按交付轮次计的半开区间。
+    private var historyWindow: Range<Int>?
+    private var displayedTail: Range<Int>?
+    private var isPagingHistory = false
     private var holdsHistoryTop = false
+    private var holdsHistoryBottom = false
     /// The rail's entries whose messages the list is showing, in order: what
     /// the top of the page can be read against.
     private var loadedRulerIndices: [Int] = []
@@ -482,16 +498,24 @@ final class ChatController: UIViewController {
         // Under the composer, which the preview card never covers.
         view.insertSubview(messageRuler, belowSubview: composer)
         messageRuler.onScrubBegan = { [weak self] in self?.beginRulerScrub() }
+        messageRuler.onScrubCancelled = { [weak self] in
+            guard let self else { return }
+            setComposerFaded(false)
+            setRulerVeil(false)
+            messageRuler.setCurrent(rulerIndexAtTop())
+            refreshRuntime()
+        }
         messageRuler.onSelect = { [weak self] index, settled in
             guard let self else { return }
             // Lifting the finger ends the scrub whether or not the entry it
             // was on is still in the list: the composer and the page come
             // back either way.
-            if settled {
-                setComposerFaded(false)
-                setRulerVeil(false)
-            }
-            showRulerEntry(index, loadsHistory: settled)
+            guard settled else { return }
+            setComposerFaded(false)
+            setRulerVeil(false)
+            settleRuler(at: index)
+            // 同步手势期间积压的附件与实时状态，后台远跳完成后再变更窗口。
+            refreshRuntime()
         }
         // The rail and its card stay above the veil, which is why the rail is
         // brought forward of the composer here: the two never overlap.
@@ -752,6 +776,7 @@ final class ChatController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        cancelRulerJump()
         if ConversationNotices.shared.visibleChat === self {
             ConversationNotices.shared.visibleChat = nil
         }
@@ -807,6 +832,12 @@ final class ChatController: UIViewController {
         }
     }
 
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        ChatRowHeights.forget()
+        ChatMarkdownView.forgetDocuments()
+    }
+
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         guard isViewLoaded,
@@ -827,7 +858,7 @@ final class ChatController: UIViewController {
         let width = messageListFrame.width
         guard width != lastLayoutWidth else { return }
         if lastLayoutWidth > 0, !needsInitialScroll {
-            if distanceFromLatestMessage <= 2 {
+            if historyWindow == nil, distanceFromLatestMessage <= 2 {
                 holdsLatestMessage = true
             } else if !holdsLatestMessage, readingPlace == nil {
                 readingPlace = currentReadingPlace()
@@ -841,6 +872,7 @@ final class ChatController: UIViewController {
     private func currentReadingPlace() -> (row: ChatMessage.ID, fraction: CGFloat)? {
         let line = messageList.contentOffset.y + messageList.adjustedContentInset.top
         for index in messageList.indicesForVisibleRows.sorted() {
+            guard messageList.content.indices.contains(index) else { continue }
             let frame = messageList.rectForRow(at: index)
             guard frame.height > 0, frame.maxY > line else { continue }
             let fraction = min(max((line - frame.minY) / frame.height, 0), 1)
@@ -849,12 +881,51 @@ final class ChatController: UIViewController {
         return nil
     }
 
-    /// Puts the reader back on the line `readingPlace` kept, now that the
-    /// rows have their new width.
+    /// 按所属轮次、原文匹配。预览切片的临时事件行号不能与全量历史混用。
+    private func previewPlace(in full: [ChatMessage]) -> (row: UUID, fraction: CGFloat)? {
+        guard !holdsLatestMessage, let place = currentReadingPlace(),
+              let old = historyPreviewRows.first(where: { $0.id == place.row }) else { return nil }
+        let exact = full.last { row in
+            guard row.role == old.role, row.turnMessageID == old.turnMessageID,
+                  (row.originalReply ?? row.text) == old.text else { return false }
+            return old.turnMessageID != nil || row.sentAt == old.sentAt
+        }
+        if let exact { return (exact.id, place.fraction) }
+        guard let turn = old.turnMessageID else { return nil }
+        let match = full.last { $0.turnMessageID == turn && $0.role == old.role }
+        return match.map { ($0.id, place.fraction) }
+    }
+
+    private func finishPreviewIfReady() {
+        guard let chat, runtime.historyIsReady(chat.id), needsFileRefresh || !historyPreviewRows.isEmpty else { return }
+        refreshRuntime()
+    }
+
+    // 仅改变读者看到的窗口。换页不启动跟随动画，也不让布局回调连续触发翻页。
+    private func installReadingRows(_ rows: [ChatMessage], at place: (row: UUID, fraction: CGFloat)?) {
+        let wasLoading = isPagingHistory
+        isPagingHistory = true
+        defer { isPagingHistory = wasLoading }
+        stopLatestMessageMotion()
+        holdsLatestMessage = false
+        needsInitialScroll = false
+        followedTurn = nil
+        readingPlace = nil
+        messages = rows
+        turnMessage = TurnFollowing.turnMessage(in: rows)
+        showTranscript(rows, animated: false)
+        if let place, shownRows.contains(where: { $0.id == place.row }) {
+            readingPlace = place
+            restoreReadingPlace()
+        }
+        updateWelcome()
+        updateLatestMessageButton()
+    }
+
     private func restoreReadingPlace() {
         guard let place = readingPlace else { return }
         readingPlace = nil
-        guard !isReadingPanel, !messageList.isTracking, !messageList.isDragging, !messageList.isDecelerating else { return }
+        guard !isReadingPanel, isPagingHistory || !messageList.hasActiveReaderScroll else { return }
         messageList.layoutIfNeeded()
         let frame = messageList.rectForRow(with: place.row)
         guard frame.height > 0 else { return }
@@ -1022,6 +1093,7 @@ final class ChatController: UIViewController {
         loadViewIfNeeded()
         let previous = self.chat
         if previous?.id != chat.id {
+            cancelRulerJump()
             modelLoader?.cancel()
             modelSheet?.dismiss(animated: false)
             modelSheet = nil
@@ -1099,12 +1171,20 @@ final class ChatController: UIViewController {
         holdsLatestMessage = true
         readingPlace = nil
         holdsHistoryTop = false
-        isLoadingEarlierHistory = false
+        holdsHistoryBottom = false
+        historyWindow = nil
+        displayedTail = nil
+        needsFileRefresh = false
+        isPagingHistory = false
+        loadedRulerIndices = []
+        runtime.resetDisplayFiles()
+        messageRuler.resetForConversation()
+        setRulerVeil(false)
+        setComposerFaded(false)
         // What a thought the other conversation was writing had drawn is
         // nothing to this one.
         ChatStreamPacing.forget()
-        ChatRowHeights.forget()
-        ChatMarkdownView.forgetDocuments()
+        // 测量结果仍需匹配正文、宽度与字号，文档还要匹配主题。
         defer { isSwitchingChat = false }
         replaceMessageList()
 
@@ -1113,7 +1193,7 @@ final class ChatController: UIViewController {
         }
         let draft = runtime.records[chat.id]?.draft ?? ComposerDraft()
         composer.restore(draft: draft)
-        messages = runtime.transcript(chat.id).messages
+        messages = runtime.displayTranscript(chat.id).messages
         // A turn still running is followed again.
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
@@ -1197,7 +1277,7 @@ final class ChatController: UIViewController {
                 let runtime = self.runtime!
                 let sheet = EditMessageSheet(
                     title: String(localized: "Edit Message"), text: message.text,
-                    allowsEmpty: !message.attachments.isEmpty,
+                    allowsEmpty: !message.attachments.isEmpty || !message.historyFiles.isEmpty,
                     onCancel: { [weak self] in
                         Task { @MainActor in
                             do {
@@ -1230,11 +1310,9 @@ final class ChatController: UIViewController {
                 title = summary.displayTitle
             }
             titleView.setTitle(summary.titlePresentation, animated: view.window != nil)
-            if runtime.historyIsReady(chat.id) {
-                historyPreviewRows = []
-            } else if !historyPreviewRows.isEmpty {
-                // 预览行的事件编号不是完整历史的位置，不能用来回溯或派生。
-                messageList.isUserInteractionEnabled = false
+            // 预览和附件都可能改变行高。流式刷新不能在手势期间提前接管它们。
+            let awaitingHistory = !historyPreviewRows.isEmpty && !runtime.historyIsReady(chat.id)
+            if awaitingHistory {
                 updateMessages(historyPreviewRows)
                 composer.setBusy(isBusy)
                 logComposerWorkingState(
@@ -1244,9 +1322,11 @@ final class ChatController: UIViewController {
                 )
                 return
             }
-            messageList.isUserInteractionEnabled = true
-            let transcript = runtime.transcript(chat.id)
-            updateMessages(transcript.messages)
+            let transcript = runtime.displayTranscript(chat.id)
+            let deferRows = readerIsMoving && (needsFileRefresh || !historyPreviewRows.isEmpty)
+            if !deferRows, !messageRuler.isScrubbing {
+                refreshReadingRows(in: chat.id, live: transcript.messages)
+            }
             composer.setBusy(isBusy)
             composer.queuePanel.show(transcript.pendingMessages, paused: transcript.pendingPaused,
                                      held: transcript.pendingHeld, canSteer: runtime.runsTurn(chat.id))
@@ -1317,7 +1397,7 @@ final class ChatController: UIViewController {
             )
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
             // 任务状态可以改变而消息行不变，批准面板每次刷新都重新核对。
-            showApproval(runtime.pendingApproval(in: chat.id, among: messages))
+            showApproval(runtime.pendingApproval(in: chat.id))
             if summary.isWorking != chat.isWorking {
                 // 一轮刚结束：这次用掉的额度已经发生，等 5 分钟的自动间隔太慢。
                 if !summary.isWorking {
@@ -1502,8 +1582,84 @@ final class ChatController: UIViewController {
         holdLatestMessage()
     }
 
+    /// 用户停在旧页时，实时尾页只供输入栏与审批使用。读到尾页的重叠区时，
+    /// 直接拼接实时投影，避免每批输出都重建前一页。
+    private func readingRows(_ window: Range<Int>, in id: UUID, live: [ChatMessage]) -> [ChatMessage] {
+        let tail = runtime.historyIndex(id).latest()
+        guard window.upperBound == tail.upperBound else { return runtime.historyRows(id, window: window) }
+        guard window.lowerBound < tail.lowerBound else { return live }
+        return runtime.historyRows(id, window: window.lowerBound ..< tail.lowerBound) + live
+    }
+
+    private func refreshReadingRows(in id: UUID, live: [ChatMessage]) {
+        let fileRefresh = needsFileRefresh
+        needsFileRefresh = false
+        let index = runtime.historyIndex(id)
+        let tail = index.latest()
+        let previous = displayedTail
+        displayedTail = tail
+        if !historyPreviewRows.isEmpty {
+            let place = previewPlace(in: live)
+            historyPreviewRows = []
+            if let place {
+                installReadingRows(live, at: place)
+            } else {
+                updateMessages(live)
+                updateMessageRuler(shownRows)
+            }
+            return
+        }
+        // 新提问挤走了正在读的尾页首轮。固定原区间，让读者自行向下翻。
+        if historyWindow == nil, !holdsLatestMessage, let previous, !previous.isEmpty,
+           previous.lowerBound < tail.lowerBound, previous.upperBound <= index.turnCount,
+           let place = currentReadingPlace(), !live.contains(where: { $0.id == place.row }) {
+            historyWindow = previous
+        }
+        guard let window = historyWindow else {
+            // 补齐图片会改变上面几行的高度。读者已经划离底部时，保留当前行内的相对位置。
+            if fileRefresh, !holdsLatestMessage, distanceFromLatestMessage > 2, !isReadingPanel,
+               !messageList.hasActiveReaderScroll, Self.differs(messages, live),
+               let place = currentReadingPlace(), live.contains(where: { $0.id == place.row }) {
+                installReadingRows(live, at: place)
+            } else {
+                updateMessages(live)
+            }
+            return
+        }
+        guard window.upperBound <= index.turnCount, !window.isEmpty else {
+            // 回退已删除原页，不能继续用旧轮次下标查询。
+            leaveHistoryWindow()
+            return
+        }
+        let rows = readingRows(window, in: id, live: live)
+        if Self.differs(messages, rows) {
+            installReadingRows(rows, at: currentReadingPlace())
+        } else {
+            // 页外的发送、编辑、回退也会改变滑轨。
+            updateMessageRuler(shownRows)
+        }
+    }
+
+    private func leaveHistoryWindow() {
+        cancelRulerJump()
+        guard let chat, historyWindow != nil else { return }
+        historyWindow = nil
+        runtime.releaseHistoryPage()
+        displayedTail = runtime.historyIndex(chat.id).latest()
+        holdsHistoryTop = false
+        holdsHistoryBottom = false
+        messageList.cancelCurrentScrolling()
+        let rows = runtime.displayTranscript(chat.id).messages
+        installReadingRows(rows, at: nil)
+        holdsLatestMessage = true
+        followedTurn = chat.isWorking ? turnMessage : nil
+        messageList.scrollToBottom(animated: false)
+        updateLatestMessageButton()
+    }
+
     /// Shows the newest content, once: the turn is not followed again.
     private func revealLatestMessage() {
+        leaveHistoryWindow()
         messageList.scrollToBottom(animated: !UIAccessibility.isReduceMotionEnabled)
         updateLatestMessageButton()
     }
@@ -1515,6 +1671,7 @@ final class ChatController: UIViewController {
 
     @objc dynamic private func collapseAndRevealLatestMessage() {
         guard chat != nil else { return }
+        leaveHistoryWindow()
         var ids = Set<UUID>()
         func collect(_ rows: [ChatMessage]) {
             for row in rows {
@@ -1611,7 +1768,7 @@ final class ChatController: UIViewController {
         }
         updateMessageRuler(visible)
         // 当前有效审批独立显示；已停止、结束和回放中的旧请求仍被排除。
-        showApproval(chat.flatMap { runtime.pendingApproval(in: $0.id, among: items) })
+        showApproval(chat.flatMap { runtime.pendingApproval(in: $0.id) })
     }
 
     /// 内容变化在一次批次内逐行更新，增删或移动仍交给列表 diff。
@@ -1773,7 +1930,7 @@ final class ChatController: UIViewController {
         }
         if messageList.contentInset.bottom != bottom + 16 {
             // a reader at the latest message, or following a turn, stays there
-            let keepsLatest = !isReadingPanel && visiblePausedThought == nil
+            let keepsLatest = historyWindow == nil && !isReadingPanel && visiblePausedThought == nil
                 && (holdsLatestMessage || distanceFromLatestMessage <= 2)
             messageList.contentInset.bottom = bottom + 16
             if keepsLatest, !messageList.hasActiveReaderScroll {
@@ -2424,6 +2581,7 @@ extension ChatController: ComposerView.Delegate {
         }
         ConversationNotices.shared.requestAuthorizationIfNeeded()
         // shown at once; the runtime puts the draft back if the send fails
+        leaveHistoryWindow()
         let sending = runtime.submit(draft, to: chat.id)
         // One a running turn takes later starts no turn yet: shown once.
         if let row = messages.last, row.id == draft.id, row.isQueued {
@@ -2656,7 +2814,11 @@ extension ChatController: ComposerView.Delegate {
 
 extension ChatController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_: UIScrollView) {
+        cancelRulerJump()
         stopLatestMessageMotion()
+        needsInitialScroll = false
+        holdsHistoryTop = false
+        holdsHistoryBottom = false
         holdsLatestMessage = false
         readingPlace = nil
         // The reader owns the list until they return to the latest message.
@@ -2673,6 +2835,7 @@ extension ChatController: UIScrollViewDelegate {
         if !decelerate {
             setComposerFaded(false)
             messageRuler.listMoved(false)
+            finishPreviewIfReady()
             resumeFollowingAtLatest()
         }
     }
@@ -2680,6 +2843,7 @@ extension ChatController: UIScrollViewDelegate {
     func scrollViewDidEndDecelerating(_: UIScrollView) {
         setComposerFaded(false)
         messageRuler.listMoved(false)
+        finishPreviewIfReady()
         resumeFollowingAtLatest()
     }
 
@@ -2687,7 +2851,7 @@ extension ChatController: UIScrollViewDelegate {
     /// to follow, so it can take ownership before the list measures its end.
     @discardableResult
     @objc dynamic private func resumeFollowingAtLatest(requestedByButton: Bool = false) -> Bool {
-        guard chat?.isWorking == true, let turnMessage, !isReadingPanel,
+        guard historyWindow == nil, chat?.isWorking == true, let turnMessage, !isReadingPanel,
               visiblePausedThought == nil,
               requestedByButton || distanceFromLatestMessage <= 2 else { return false }
         followedTurn = turnMessage
@@ -2731,32 +2895,60 @@ extension ChatController: UIScrollViewDelegate {
         if messageRuler.alpha > 0 {
             messageRuler.setCurrent(rulerIndexAtTop())
         }
+        // 历史窗口中的拖动只改变窗口，不把列表拉回实时尾部。
+        if historyWindow != nil { holdsLatestMessage = false }
         loadEarlierHistoryIfNeeded()
     }
 
-    /// At the top of what is shown, with the conversation holding earlier
-    /// turns: another page of them is folded in. The row the reader was
-    /// reading stays at the top, so the page grows above them rather than
-    /// moving what they see.
-    private func loadEarlierHistoryIfNeeded() {
-        let top = messageList.minimumContentOffset.y
-        // Reading again, away from where a page ends: the next return to the
-        // top may load another.
-        if messageList.contentOffset.y > top + 240 {
-            holdsHistoryTop = false
+    /// 在完整历史的交付轮次索引上前后移动，窗口最多保留相邻两页。
+    private func loadHistoryWindow(_ window: Range<Int>, jumping: Bool = false) {
+        guard let chat, !window.isEmpty, !isPagingHistory else { return }
+        let index = runtime.historyIndex(chat.id)
+        guard window.upperBound <= index.turnCount else { return }
+        let tail = index.latest()
+        let place = jumping ? nil : currentReadingPlace()
+        let rows: [ChatMessage]
+        if window.upperBound == tail.upperBound {
+            rows = readingRows(window, in: chat.id, live: runtime.displayTranscript(chat.id).messages)
+        } else {
+            rows = runtime.historyRows(chat.id, window: window)
         }
-        guard !isLoadingEarlierHistory, !holdsHistoryTop, let chat else { return }
-        guard runtime.hasEarlierHistory(chat.id) else { return }
-        guard messageList.contentOffset.y <= top + 120 else { return }
-        guard let first = messageList.indicesForVisibleRows.sorted().first,
-              messageList.content.indices.contains(first) else { return }
-        let anchor = messageList.content[first].id
-        isLoadingEarlierHistory = true
-        holdsHistoryTop = true
-        defer { isLoadingEarlierHistory = false }
-        guard runtime.loadEarlierHistory(chat.id) else { return }
-        updateMessages(runtime.transcript(chat.id).messages)
-        messageList.scrollToRow(with: anchor, at: .top, animated: false)
+        guard !rows.isEmpty else { return }
+        if window == tail { runtime.releaseHistoryPage() }
+        historyWindow = window == tail ? nil : window
+        displayedTail = tail
+        if jumping {
+            holdsHistoryTop = false
+            holdsHistoryBottom = false
+        }
+        installReadingRows(rows, at: place)
+    }
+
+    /// 只响应读者的滚动，避免首屏、跳转和换页后的布局回调连翻数页。
+    private func loadEarlierHistoryIfNeeded() {
+        guard let chat, historyPreviewRows.isEmpty, !isSwitchingChat,
+              messageList.isDragging || messageList.isDecelerating,
+              !messageRuler.isScrubbing, !isPagingHistory else { return }
+        let index = runtime.historyIndex(chat.id)
+        guard index.turnCount > ChatHistory.turns else { return }
+        let current = historyWindow ?? index.latest()
+        let fromTop = messageList.contentOffset.y - messageList.minimumContentOffset.y
+        let fromBottom = messageList.maximumContentOffset.y - messageList.contentOffset.y
+        if fromTop > 240 { holdsHistoryTop = false }
+        if fromBottom > 240 { holdsHistoryBottom = false }
+        if fromTop <= 120, !holdsHistoryTop, let next = index.moved(current, earlier: true) {
+            holdsHistoryTop = true
+            holdsHistoryBottom = false
+            loadHistoryWindow(next)
+        } else if fromBottom <= 120, !holdsHistoryBottom, historyWindow != nil {
+            if let next = index.moved(current, earlier: false) {
+                holdsHistoryBottom = true
+                holdsHistoryTop = false
+                loadHistoryWindow(next)
+            } else if fromBottom <= 2 {
+                leaveHistoryWindow()
+            }
+        }
     }
 
     @objc dynamic private func scheduleLatestMessageHold() {
@@ -2772,7 +2964,7 @@ extension ChatController: UIScrollViewDelegate {
     }
 
     @objc dynamic private var canHoldLatestMessage: Bool {
-        holdsLatestMessage && !isHoldingLatestMessage && !isResizingProcess
+        historyWindow == nil && holdsLatestMessage && !isHoldingLatestMessage && !isResizingProcess
             && !messageList.hasActiveReaderScroll && !isReadingPanel && visiblePausedThought == nil
     }
 
@@ -2870,6 +3062,7 @@ extension ChatController: UIScrollViewDelegate {
     }
 
     @objc dynamic private func revealLatestFromButton() {
+        leaveHistoryWindow()
         let thought = visiblePausedThought
         if let thought {
             thought.resumeThoughtScrollFollowing()
@@ -2889,7 +3082,7 @@ extension ChatController: UIScrollViewDelegate {
             latestMessageButton.accessibilityLabel = hasPausedThought
                 ? String(localized: "Back to Latest") : String(localized: "Scroll to latest message")
         }
-        let showsLatest = hasPausedThought || (!holdsLatestMessage && distanceFromLatestMessage > 2)
+        let showsLatest = historyWindow != nil || hasPausedThought || (!holdsLatestMessage && distanceFromLatestMessage > 2)
         let alpha: CGFloat = showsLatest ? 1 : 0
         guard latestMessageButton.alpha != alpha else { return }
         if alpha > 0 {
@@ -2923,7 +3116,9 @@ extension ChatController: UIGestureRecognizerDelegate {
 extension ChatController {
     /// The message as the page shows it now, the row's copy being older.
     private func shownMessage(_ id: UUID) -> ChatMessage? {
-        messages.first { $0.id == id }
+        guard var message = messages.first(where: { $0.id == id }) else { return nil }
+        if let original = message.originalReply { message.text = original }
+        return message
     }
 
     fileprivate func copyText(of message: ChatMessage) {
@@ -2940,20 +3135,24 @@ extension ChatController {
     // MARK: Checkpoint & Rewind
 
     fileprivate func presentRewind(for id: UUID) {
-        guard let chat, let message = shownMessage(id), let messageID = message.turnMessageID else { return }
+        guard historyPreviewRows.isEmpty, let chat, runtime.historyIsReady(chat.id),
+              let message = shownMessage(id), let messageID = message.turnMessageID else { return }
         let saved = message.hasCheckpoint && chat.projectName != nil
+        let canRefill = message.historyFiles.isEmpty
+        let missing = "附件尚未读完或文件已缺失，暂时无法完整恢复这条消息。"
         let noCode = String(localized: "No code was saved before this message.")
         let sheet = MessageActionSheet(title: String(localized: "Checkpoint & Rewind"), preview: preview(of: message), actions: [
             MessageActionSheet.Action(
                 title: String(localized: "Restore Code and Conversation"),
-                subtitle: saved ? String(localized: "Puts the code and the chat back to before this message.") : noCode,
+                subtitle: !canRefill ? missing : (saved ? String(localized: "Puts the code and the chat back to before this message.") : noCode),
                 symbol: "arrow.counterclockwise",
-                enabled: saved,
+                enabled: saved && canRefill,
             ) { [weak self] in self?.confirmRestore(message, messageID: messageID, conversation: true) },
             MessageActionSheet.Action(
                 title: String(localized: "Restore Conversation Only"),
-                subtitle: String(localized: "Keeps the code as it is and takes the chat back to before this message."),
+                subtitle: canRefill ? String(localized: "Keeps the code as it is and takes the chat back to before this message.") : missing,
                 symbol: "text.bubble",
+                enabled: canRefill,
             ) { [weak self] in self?.restoreConversation(message, messageID: messageID) },
             MessageActionSheet.Action(
                 title: String(localized: "Restore Code Only"),
@@ -3052,7 +3251,8 @@ extension ChatController {
     }
 
     fileprivate func presentMessageMenu(for id: UUID) {
-        guard let chat, let message = shownMessage(id), let messageID = message.turnMessageID else { return }
+        guard historyPreviewRows.isEmpty, let chat, runtime.historyIsReady(chat.id),
+              let message = shownMessage(id), let messageID = message.turnMessageID else { return }
         let reply = message.role != .user
         let busy = chat.isWorking
         var actions: [MessageActionSheet.Action] = []
@@ -3164,22 +3364,19 @@ extension ChatController {
 /// rotor that reaches the same messages.
 extension ChatController {
     private func updateMessageRuler(_ rows: [ChatMessage]) {
-        // The rail covers the whole conversation, not only the turns folded
-        // in: its entries come from the record, and one whose message the page
-        // has not loaded is folded in when the rail picks it.
-        let fromRecord = chat.map { runtime.promptRows(of: $0.id) } ?? []
-        let entries = fromRecord.isEmpty
-            ? rows
-                .filter { $0.role == .user && !$0.isQueued }
-                .map { ChatMessageRuler.Entry(id: $0.id, text: $0.text, sentAt: $0.sentAt) }
-            : fromRecord
-        if entries != messageRuler.entries {
-            messageRuler.show(entries)
+        // 完整索引的数组直接共享。流式更新只在可见窗口内查找标尺位置。
+        let history = chat.map { runtime.historyIndex($0.id) }
+        let entries: [ChatMessageRuler.Entry]
+        if historyPreviewRows.isEmpty, let history, !history.entries.isEmpty {
+            entries = history.entries
+            loadedRulerIndices = rows.compactMap { history.positions[$0.id] }
+        } else {
+            entries = rows.filter { $0.role == .user && !$0.isQueued }.map {
+                ChatMessageRuler.Entry(id: $0.id, text: $0.text, sentAt: $0.sentAt)
+            }
+            loadedRulerIndices = Array(entries.indices)
         }
-        // Which of them the list is showing: a rail cannot be drawn from a
-        // row the page has not folded in.
-        let loaded = Set(rows.map(\.id))
-        loadedRulerIndices = entries.indices.filter { loaded.contains(entries[$0].id) }
+        messageRuler.show(entries)
         // The ruler is the list's indicator once it has two messages to move
         // between; with fewer, the system's stays.
         let systemIndicator = entries.count < 2
@@ -3242,6 +3439,9 @@ extension ChatController {
     /// would: whatever it was following, it stops following, and a fling
     /// still moving stops where it is.
     private func beginRulerScrub() {
+        cancelRulerJump()
+        stopLatestMessageMotion()
+        needsInitialScroll = false
         holdsLatestMessage = false
         readingPlace = nil
         followedTurn = nil
@@ -3274,23 +3474,45 @@ extension ChatController {
         }
     }
 
-    /// Puts entry `index` at the top of the page, under the bar's blur. While
-    /// the finger moves it jumps; once it lifts, the list settles there, with
-    /// the rows on the way measured, since a row not yet shown was placed by
-    /// an estimate.
-    private func showRulerEntry(_ index: Int, loadsHistory: Bool = true) {
-        let entries = messageRuler.entries
-        guard entries.indices.contains(index) else { return }
-        let id = entries[index].id
-        // A message the page is not showing — the rail reaches the whole
-        // conversation — is folded in first, in one fold rather than a page
-        // at a time. Only once the finger is off the rail: a drag across a
-        // long conversation would otherwise fold a page per message it passes.
-        if loadsHistory, !loadedRulerIndices.contains(index), let chat,
-           runtime.showHistory(chat.id, from: id)
-        {
-            updateMessages(runtime.transcript(chat.id).messages)
+    private func cancelRulerJump() {
+        rulerJumpTask?.cancel()
+        rulerJumpTask = nil
+    }
+
+    /// 当前页和预览直接定位。远跳等待后台折叠，以消息 ID 为准，后来的手势优先。
+    private func settleRuler(at index: Int) {
+        cancelRulerJump()
+        guard messageRuler.entries.indices.contains(index), let chatID = chat?.id, let runtime else { return }
+        let target = messageRuler.entries[index].id
+        if !historyPreviewRows.isEmpty || loadedRulerIndices.contains(index) {
+            showRulerEntry(target)
+            return
         }
+        rulerJumpTask = Task { [weak self] in
+            let ready = await runtime.prepareRulerJump(in: chatID, to: target)
+            guard !Task.isCancelled, let self, chat?.id == chatID else { return }
+            rulerJumpTask = nil
+            if ready {
+                showRulerEntry(target)
+            } else {
+                messageRuler.setCurrent(rulerIndexAtTop())
+            }
+        }
+    }
+
+    /// VoiceOver 需要同步返回焦点元素，直接走同一定位入口。
+    private func showRulerEntry(_ id: UUID) {
+        guard let chat else { return }
+        stopLatestMessageMotion()
+        holdsLatestMessage = false
+        needsInitialScroll = false
+        followedTurn = nil
+        if historyPreviewRows.isEmpty, !shownRows.contains(where: { $0.id == id }) {
+            let history = runtime.historyIndex(chat.id)
+            guard let window = history.window(around: id) else { return }
+            loadHistoryWindow(window, jumping: true)
+        }
+        guard shownRows.contains(where: { $0.id == id }) else { return }
         let topLine = max(messageList.adjustedContentInset.top, topBlur.frame.maxY) + 8
         func target() -> CGPoint {
             let row = messageList.rectForRow(with: id)
@@ -3314,7 +3536,7 @@ extension ChatController {
             let forward = predicate.searchDirection == .next
             let start: Int
             if let element = predicate.currentItem.targetElement as? UIView,
-               let at = entries.firstIndex(where: { (self.messageList.rowView(for: $0.id) as? ChatMessageRow)?.spokenElement === element })
+               let at = loadedRulerIndices.first(where: { (self.messageList.rowView(for: entries[$0].id) as? ChatMessageRow)?.spokenElement === element })
             {
                 start = forward ? at + 1 : at - 1
             } else {
@@ -3322,7 +3544,8 @@ extension ChatController {
                 start = forward ? top : top - 1
             }
             guard entries.indices.contains(start) else { return nil }
-            showRulerEntry(start)
+            cancelRulerJump()
+            showRulerEntry(entries[start].id)
             messageList.layoutIfNeeded()
             guard let row = messageList.rowView(for: entries[start].id) as? ChatMessageRow else { return nil }
             return UIAccessibilityCustomRotorItemResult(targetElement: row.spokenElement, targetRange: nil)

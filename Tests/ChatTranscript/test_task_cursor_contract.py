@@ -84,6 +84,33 @@ class TaskCursorContract(unittest.TestCase):
         self.assertIn("func warmRecentEvents(limit: Int = 1)", text)
         self.assertIn("priority == .interactive ? 2 : 1", loads)
 
+    def test_ruler_jump_prepares_off_main_and_revalidates_before_install(self):
+        text = RUNTIME.read_text()
+        jump = section(text, 'func prepareRulerJump(', 'func historyRows(')
+        worker = section(jump, 'Task.detached(', 'let result = await')
+        self.assertIn('ChatRuntime.foldPage(', worker)
+        self.assertNotIn('records[', worker)
+        self.assertNotIn('displayRows(', worker)
+        self.assertIn('worker.cancel()', jump)
+        acceptance = section(jump, 'await worker.value', 'readingPage = page')
+        for guard in ('!Task.isCancelled', 'current.window(around: target) == window',
+                      'current.revision == page.revision', 'current.offsets(for: window) == page.range',
+                      'page.titles.allSatisfy'):
+            self.assertIn(guard, acceptance)
+
+    def test_reader_gestures_supersede_older_jumps(self):
+        text = (RUNTIME.parent / 'ChatController.swift').read_text()
+        for method in ('scrollViewWillBeginDragging', 'beginRulerScrub', 'leaveHistoryWindow',
+                       'viewWillDisappear', 'use', 'yourMessagesRotor'):
+            block = section(text, f'func {method}(', '\n    }')
+            self.assertIn('cancelRulerJump()', block, method)
+        settle = section(text, 'func settleRuler(', 'func showRulerEntry(')
+        self.assertLess(settle.index('let target = messageRuler.entries[index].id'), settle.index('await runtime.prepareRulerJump'))
+        after = settle.split('await runtime.prepareRulerJump', 1)[1]
+        self.assertLess(after.index('!Task.isCancelled'), after.index('showRulerEntry(target)'))
+        self.assertLess(after.index('chat?.id == chatID'), after.index('showRulerEntry(target)'))
+        self.assertNotIn('entries[index]', after)
+
     def test_lineage_cache_is_derived_private_and_invalidated(self):
         events = (ROOT / "Apelin/Interface/Chats/ChatEventsFile.swift").read_text()
         for text in (

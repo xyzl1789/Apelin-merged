@@ -15,11 +15,7 @@ import UIKit
 /// messages through the chat's "Your Messages" rotor, so the rail itself is
 /// drawn only.
 final class ChatMessageRuler: UIView {
-    struct Entry: Equatable {
-        let id: ChatMessage.ID
-        let text: String
-        let sentAt: Date?
-    }
+    typealias Entry = ChatHistory.Prompt
 
     /// The width the ruler takes at the list's edge: what the finger lands on.
     static let width: CGFloat = 28
@@ -28,6 +24,7 @@ final class ChatMessageRuler: UIView {
     var onSelect: ((_ index: Int, _ settled: Bool) -> Void)?
     /// A drag on the ruler began: the list stops where it is.
     var onScrubBegan: (() -> Void)?
+    var onScrubCancelled: (() -> Void)?
 
     private(set) var entries: [Entry] = []
     private(set) var isScrubbing = false
@@ -87,6 +84,16 @@ final class ChatMessageRuler: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("Use init(frame:)")
+    }
+
+    /// 切换会话时丢弃旧手势，防止抬指跳到新会话的同一序号。
+    func resetForConversation() {
+        isScrubbing = false
+        hideWork?.cancel()
+        preview.layer.removeAllAnimations()
+        preview.alpha = 0
+        setShown(false, animated: false)
+        show([])
     }
 
     /// The reader's messages in the list, oldest first.
@@ -203,6 +210,8 @@ final class ChatMessageRuler: UIView {
         placePreview()
     }
 
+    private var tickLayout: (count: Int, bounds: CGRect, middle: CGFloat)?
+
     private func drawTicks() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -211,13 +220,22 @@ final class ChatMessageRuler: UIView {
         // The marks sit in the rail, centred, so a tick reads the same in
         // either writing direction.
         let middle = railFrame.midX
-        let path = UIBezierPath()
-        for index in entries.indices where index != currentIndex {
-            let y = position(of: index)
-            path.move(to: CGPoint(x: middle - 3, y: y))
-            path.addLine(to: CGPoint(x: middle + 3, y: y))
+        if tickLayout?.count != entries.count || tickLayout?.bounds != bounds || tickLayout?.middle != middle {
+            tickLayout = (entries.count, bounds, middle)
+            let path = UIBezierPath()
+            // 只抽样绘制重叠的刻度，保留两端。手势和转子仍使用完整索引。
+            let last = entries.count - 1
+            let intervals = min(last, max(1, Int(bounds.height.rounded(.up))))
+            if intervals >= 0 {
+                for tick in 0 ... intervals {
+                    let index = tick * last / max(1, intervals)
+                    let y = position(of: index)
+                    path.move(to: CGPoint(x: middle - 3, y: y))
+                    path.addLine(to: CGPoint(x: middle + 3, y: y))
+                }
+            }
+            ticks.path = path.cgPath
         }
-        ticks.path = path.cgPath
         let mark = UIBezierPath()
         if entries.indices.contains(currentIndex) {
             let y = position(of: currentIndex)
@@ -266,7 +284,11 @@ final class ChatMessageRuler: UIView {
             // while the finger was down, the scrub is over.
             guard isScrubbing else { return }
             isScrubbing = false
-            onSelect?(currentIndex, true)
+            if press.state == .ended {
+                onSelect?(currentIndex, true)
+            } else {
+                onScrubCancelled?()
+            }
             setPreviewShown(false)
             scheduleHide()
         default:
@@ -369,7 +391,7 @@ private final class RulerPreview: UIView {
             head += " · " + time
         }
         headLabel.text = head
-        let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = String(entry.text.prefix(320)).trimmingCharacters(in: .whitespacesAndNewlines)
         textLabel.text = text.isEmpty ? String(localized: "Attachment") : text
         textLabel.textAlignment = laysOutRightToLeft ? .right : .left
         headLabel.textAlignment = textLabel.textAlignment

@@ -2,11 +2,156 @@ import ApelinCore
 import ApelinProtocol
 import Foundation
 
+/// 验证整段历史的增量索引、远跳和双向移动。每次从不同位置重放时，seq 可以重复。
+private func checkHistoryWindows() {
+    let ids = (0 ..< 241).map { _ in UUID() }
+    let report = UUID(), pending = UUID()
+    var events: [TaskEvent] = []
+    var index = ChatHistory.Index()
+    var queueOffset = 0
+    var replyOffset = 0
+    for (turn, id) in ids.enumerated() {
+        if turn == 35 {
+            queueOffset = events.count
+            events.append(event(1, "pendingQueue", ["messages": .array([
+                .object(["id": .string(pending.uuidString), "text": .string("稍后发送")])
+            ])]))
+        }
+        events.append(event(1, "prompt", ["id": .string(id.uuidString), "text": .string("问题\(turn)"),
+                                          "at": .number(5 + Double(turn))]))
+        if turn == 37 { replyOffset = events.count }
+        events.append(event(2, "message", ["text": .string("回答\(turn)")]))
+        if turn == 40 {
+            events.append(event(3, "prompt", ["id": .string(report.uuidString), "text": .string("报告"),
+                                               "from": .string("worker"), "reports": .array([])]))
+        }
+        if turn.isMultiple(of: 17) { index.extend(events) }
+    }
+    index.extend(events)
+    precondition(index.entries.count == ids.count + 1 && index.turnCount == ids.count)
+    precondition(index.entries[37].sentAt == Date(timeIntervalSince1970: 42))
+    precondition(index.window(around: report) == index.window(around: ids[40]))
+    precondition(index.window(around: ids.last!) == index.latest())
+    precondition(index.window(around: pending) == nil)
+    let target = index.window(around: ids[37])!
+    precondition(target.contains(37) && target.count == ChatHistory.turns)
+    precondition(index.offsets(for: target).count <= ChatHistory.turns * 2 + 2, "远跳没有重放后面的两百轮")
+    let latest = index.offsets(for: index.latest())
+    precondition(index.pendingOffset(before: latest.lowerBound) == queueOffset)
+    precondition(index.pendingOffset(before: 0) == nil && index.pendingOffset(before: queueOffset) == nil)
+    precondition(index.pendingOffset(before: queueOffset + 1) == queueOffset)
+    var record = ChatRecord(summary: ChatSummary(title: "长会话", lastInteraction: Date()))
+    record.events = events
+    var cache = ChatTranscriptCache()
+    let tail = cache.transcript(of: record, from: latest.lowerBound, history: index, now: Date(),
+                                isFollowed: { _ in false }, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    precondition(tail.pendingMessages.map(\.id) == [pending])
+    var window = index.latest()
+    while let previous = index.moved(window, earlier: true) {
+        precondition(previous.lowerBound < window.lowerBound && previous.overlaps(window))
+        precondition(previous.count <= ChatHistory.turns + ChatHistory.step)
+        window = previous
+    }
+    precondition(window.lowerBound == 0)
+    while let next = index.moved(window, earlier: false) {
+        precondition(next.upperBound > window.upperBound && next.overlaps(window))
+        precondition(next.count <= ChatHistory.turns + ChatHistory.step)
+        window = next
+    }
+    precondition(window.upperBound == ids.count)
+    for id in ids.suffix(150) {
+        events.append(event(3, "checkpoint", ["id": .string(id.uuidString)]))
+    }
+    events.append(event(4, "messageEdited", ["id": .string(ids[37].uuidString), "text": .string("提问修改")]))
+    events.append(event(5, "replyEdited", ["id": .string(ids[37].uuidString), "text": .string("回答修改")]))
+    events.append(event(6, "checkpoint", ["id": .string(ids[37].uuidString)]))
+    events.append(event(7, "replyDeleted", ["id": .string(ids[39].uuidString)]))
+    index.extend(events)
+    let relevant = index.laterChanges(in: index.offsets(for: target), events: events)
+    precondition(relevant == Array((events.count - 4) ..< events.count),
+                 "只应按文件顺序补入本页的四次修改，跳过其他消息的 150 条检查点")
+    precondition(index.laterChanges(in: index.offsets(for: index.latest()), events: events).isEmpty)
+    let page = index.page(target, in: events, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    let full = ChatTranscript(events: events, runEnded: true) { _ in nil }.messages
+    precondition(index.entries[37].text == "提问修改" && page.first { $0.id == ids[37] }?.hasCheckpoint == true)
+    let reply = ChatTranscript.rowID(forEventAt: replyOffset)
+    precondition(page.first { $0.id == reply }?.text == "回答修改")
+    precondition(page.first { $0.id == reply } == full.first { $0.id == reply })
+    let lastTurn = ids[target.upperBound - 1]
+    let boundary = page.last { $0.turnMessageID == lastTurn && $0.isReply }
+    precondition(boundary != nil && boundary == full.last { $0.turnMessageID == lastTurn && $0.isReply },
+                 "页末回复的时间和操作应与完整回放一致")
+    precondition(!page.contains { $0.isQueued || $0.text == "回答39" })
+    events.append(event(8, "historyRewound", ["id": .string(ids[38].uuidString)]))
+    index.extend(events)
+    precondition(index.turnCount == 38 && index.entries.count == 38)
+    precondition(index.window(around: report) == nil && index.window(around: ids[38]) == nil)
+    precondition(index.moved(window, earlier: true) == nil)
+    let rewound = index.page(index.latest(), in: events, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    precondition(rewound.last { $0.role == .user }?.id == ids[37])
+    record.events = events
+    let first = index.offsets(for: index.latest()).lowerBound
+    let now = Date(timeIntervalSince1970: 100)
+    var preloaded = ChatTranscriptCache()
+    let warm = preloaded.transcript(of: record, from: first, history: index, now: now,
+                                    isFollowed: { _ in false }, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    var foreground = ChatTranscriptCache()
+    foreground.stage(preloaded, for: record.summary.id)
+    let taken = foreground.transcript(of: record, from: first, history: index, now: now,
+                                      isFollowed: { _ in false }, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    precondition(!warm.messages.isEmpty && warm.messages.withUnsafeBufferPointer { original in
+        taken.messages.withUnsafeBufferPointer { $0.baseAddress == original.baseAddress }
+    }, "接管已预热的尾页时不应在主线程重放被撤回的轮次")
+    precondition(taken.endEvent == events.count && taken.pendingMessages.map(\.id) == [pending])
+    record.events.append(event(9, "pendingQueue", ["messages": .array([])]))
+    record.events.append(event(10, "messageEdited", ["id": .string(ids[37].uuidString), "text": .string("再次修改")]))
+    index.extend(record.events)
+    let caughtUp = foreground.transcript(of: record, from: first, history: index, now: now,
+                                         isFollowed: { _ in false }, conversationTitle: { _ in nil }, attachment: { _ in nil })
+    let rebuilt = ChatTranscript(events: Array(record.events[first...]), firstEvent: first, now: now) { _ in nil }
+    expectSame(caughtUp, rebuilt, "回退后的尾页接管与增量追加")
+    precondition(caughtUp.pendingMessages.isEmpty && caughtUp.endEvent == record.events.count)
+    index.extend([])
+    precondition(index.entries.isEmpty && index.offsets(for: index.latest()).isEmpty)
+    let fallback = ChatTranscript.rowID(forEventAt: 1)
+    index.extend([event(1, "title"), event(1, "prompt", ["text": .string("无编号")])])
+    precondition(index.entries.first?.id == fallback && index.window(around: fallback) == (0 ..< 1))
+
+    let text = "正文\n![图](ok.png)\n![图](missing.png)"
+    let row = ChatMessage(role: .assistant, text: text)
+    let file = ComposerAttachment(name: "ok.png", data: Data([1]), isImage: true)
+    let shown = ChatTranscript.applyingInlineFiles(to: row, references: ChatInlineFiles.imageReferences(in: text)) {
+        $0 == file.name ? file : nil
+    }
+    precondition(shown.attachments == [file] && shown.text == "正文\n![图](missing.png)")
+    precondition(shown.originalReply == text && row.text == text && row.attachments.isEmpty)
+}
+
+/// 审批、思考和调用混排的长过程只计实际工具，回复后重新计数。
+private func checkLongProcessCounts() {
+    var steps: [ChatMessage] = []
+    for call in 0 ..< 512 {
+        steps.append(ChatMessage(role: .tool, text: "操作\(call)"))
+        if call.isMultiple(of: 8) {
+            steps.append(ChatMessage(role: .approval(.approve), text: "批准"))
+            steps.append(ChatMessage(role: .thinking(seconds: 1, tools: 0), text: "继续"))
+        }
+    }
+    let separator = ChatMessage(role: .assistant, text: "小结")
+    let last = ChatMessage(role: .tool, text: "最后一次")
+    let rows = ChatTranscript.presentationRows(steps + [separator, last])
+    precondition(rows.count == 3 && rows[1] == separator)
+    precondition(rows[0].role == .thinking(seconds: 64, tools: 512) && rows[0].trace == steps)
+    precondition(rows[2].role == .thinking(seconds: 0, tools: 1) && rows[2].trace == [last])
+}
+
 /// A transcript read in batches, and shown again at other times, is the one
 /// built from every event at once: `ChatTranscript.append` and the cache
 /// that uses it, over random logs split at random, at times either side of
 /// the quiet deadline.
 func checkTranscriptFold() {
+    checkHistoryWindows()
+    checkLongProcessCounts()
     checkPayloadReaders()
     checkRunActivity()
     var seen = FoldCoverage()
@@ -50,10 +195,11 @@ private func checkRunActivity() {
         let state = expected[index]
         precondition(followed.isWorking == state.working && followed.isCompacting == state.compacting)
         precondition(cold.isWorking == state.working && cold.isCompacting == state.compacting)
-        precondition(cold.isActive(runEnded: true) == state.compacting)
+        precondition(cold.isActive(runEnded: false) == (state.working || state.compacting))
+        precondition(!cold.isActive(runEnded: true), "宿主确认任务终止后，残留的压缩事件不能让会话继续忙碌")
         precondition(other.isActive(runEnded: false), "本会话的审批、压缩和结束不改变另一条会话")
     }
-    other.endTurn()
+    other.endTask()
     precondition(!other.isActive(runEnded: false))
     print("ok: run activity follows appended events without building message rows")
 }

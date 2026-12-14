@@ -56,6 +56,10 @@ struct ChatMessage: Identifiable, Hashable {
     var tool: String?
     var trace: [ChatMessage] = []
     var attachments: [ComposerAttachment]
+    /// 首次展示只保存描述，文件读完才交给相册或卡片。
+    var historyFiles: [AgentAttachment] = []
+    /// 显示时移除了已转成附件的引用，历史操作仍须用原始回复校验。
+    var originalReply: String?
     /// 本轮交付文件的尾行；附件仅供链接打开，不再重复绘制文件卡片。
     var isGeneratedFiles = false
     /// 构建产物的目标（如 rootless 或 roothide），用于同一回合只保留该目标最后生成的链接。

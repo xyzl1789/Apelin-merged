@@ -130,7 +130,20 @@ func checkDocumentHeights() {
     }
     precondition(ChatRowHeights.height(id: second, text: "空文档", width: 320, textSize: "large") == 0,
                  "无效宽度不能替换原来有效的零高度")
+    let recent = (0 ..< 193).map { _ in UUID() }
     ChatRowHeights.forget()
+    for id in recent.prefix(192) {
+        ChatRowHeights.store(72, id: id, text: "跨会话复用", width: 320, textSize: "large")
+    }
+    func cached(_ index: Int) -> CGFloat? {
+        ChatRowHeights.height(id: recent[index], text: "跨会话复用", width: 320, textSize: "large")
+    }
+    precondition(cached(0) == 72)
+    ChatRowHeights.store(72, id: recent[192], text: "跨会话复用", width: 320, textSize: "large")
+    precondition(cached(0) == 72 && cached(1) == nil && cached(191) == 72 && cached(192) == 72,
+                 "行高缓存满时只替换最久未用的记录")
+    ChatRowHeights.forget()
+    precondition(cached(0) == nil && cached(192) == nil)
     precondition(ChatRowHeights.height(id: first, text: "甲乙", width: 320, textSize: "large") == nil)
     print("通过：文档测高按消息、文本、宽度和动态字体隔离")
 }
