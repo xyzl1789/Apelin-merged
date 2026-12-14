@@ -52,7 +52,7 @@ for source, destination in pinned.FILES.items():
     patches[destination] = changes
 
 record = {"referenceCommit": REFERENCE,
-          "scope": "第 8—10 项、重连、控制目录、Apelin 插件宿主隔离与桌宠后台动作。基础来源 93341227，保留本地身份与授权校验，非整套插件对齐或行为验收证明。", "files": patches}
+          "scope": "第 8—10 项、重连、控制目录、Apelin 插件宿主隔离、Agent/Executor 专用身份校验与桌宠后台动作。基础来源 93341227，保留专用通道身份与授权校验，非整套插件对齐或行为验收证明。", "files": patches}
 (ROOT / "Scripts/plugin-112-selected-patches.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
 entries = []
 for source, destination in pinned.FILES.items():

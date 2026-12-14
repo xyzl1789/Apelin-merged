@@ -167,13 +167,16 @@ final class PluginHostServer: @unchecked Sendable {
     }
 
     private func handleConnection(fd: Int32) {
-        // 所有请求都来自同一安装的主应用，包含探活、列表和配置同步。
-        let applicationPeer = PluginAgentHostPeer.application(on: fd)
-        guard applicationPeer != nil,
-              let reqData = Self.readFrame(fd: fd),
-              applicationPeer?.stillOwnsPeer(on: fd) == true,
-              let req = try? JSONDecoder().decode(PluginRPCRequest.self, from: reqData),
-              applicationPeer?.stillOwnsPeer(on: fd) == true else {
+        guard let reqData = Self.readFrame(fd: fd),
+              let req = try? JSONDecoder().decode(PluginRPCRequest.self, from: reqData)
+        else {
+            close(fd)
+            return
+        }
+        let requiresPeerAuthentication = PluginAgentHostRPC.contains(req.method)
+            || req.method == PluginNativeRPC.registerAppExecutor
+        let applicationPeer = requiresPeerAuthentication ? PluginAgentHostPeer.application(on: fd) : nil
+        guard !requiresPeerAuthentication || applicationPeer?.stillOwnsPeer(on: fd) == true else {
             close(fd)
             return
         }
@@ -195,12 +198,9 @@ final class PluginHostServer: @unchecked Sendable {
         }
         guard sem.wait(timeout: .now() + 65.0) == .success else { return }
 
-        // 让客户端在仍连接时复核内核对端，避免本端提前关闭使有效回复失去凭据。
-        guard applicationPeer?.stillOwnsPeer(on: fd) == true,
-              let outData = try? JSONEncoder().encode(response),
+        if let applicationPeer, !applicationPeer.stillOwnsPeer(on: fd) { return }
+        guard let outData = try? JSONEncoder().encode(response),
               Self.writeFrame(fd: fd, payload: outData) else { return }
-        var end = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        _ = poll(&end, 1, 1000)
     }
 
     private static func dispatch(request: PluginRPCRequest, engine: PluginRuntimeEngine, stateQueue: DispatchQueue) async -> PluginRPCResponse {

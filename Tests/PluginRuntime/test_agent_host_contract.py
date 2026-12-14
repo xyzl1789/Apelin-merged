@@ -139,10 +139,14 @@ class AgentHostContract(unittest.TestCase):
                        "peer.isMobile", "peer.isTrustedApplicationExecutable(own.executable)", "peer.stillOwnsPeer(on: fd)"):
             self.assertIn(marker, peer)
         server = self.server.split("private func handleConnection(")[1].split("private static func dispatch(")[0]
-        self.assertLess(server.index("PluginAgentHostPeer.application(on: fd)"), server.index("Self.readFrame(fd: fd)"))
-        self.assertGreaterEqual(server.count("applicationPeer?.stillOwnsPeer(on: fd)"), 2)
+        self.assertLess(server.index("Self.readFrame(fd: fd)"), server.index("let applicationPeer ="))
+        self.assertIn("let requiresPeerAuthentication = PluginAgentHostRPC.contains(req.method)", server)
+        self.assertIn("applicationPeer?.stillOwnsPeer(on: fd) == true", server)
+        self.assertIn("if let applicationPeer, !applicationPeer.stillOwnsPeer(on: fd)", server)
+        self.assertIn("if PluginAgentHostRPC.contains(method)", self.client)
         self.assertIn("PluginAgentHostPeer.host(on: fd)", self.client)
-        self.assertGreaterEqual(self.client.count("hostPeer?.stillOwnsPeer(on: fd)"), 2)
+        self.assertIn("peer.stillOwnsPeer(on: fd)", self.client)
+        self.assertIn("hostPeer.stillOwnsPeer(on: fd)", self.client)
         self.assertIn("SO_NOSIGPIPE", self.client)
 
     def test_application_bridge_keeps_new_sources_separate(self):
@@ -218,8 +222,8 @@ class AgentHostContract(unittest.TestCase):
         reverse = read("Apelin/Plugins/Runtime/PluginAppExecutorClient.swift")
         handler = self.server.split('private func handleConnection(', 1)[1].split('private static func dispatch(', 1)[0]
         register = handler.index('if req.method == PluginNativeRPC.registerAppExecutor')
-        self.assertLess(handler.index('guard applicationPeer != nil'), handler.index('Self.readFrame'))
-        self.assertLess(handler.index('decode(PluginRPCRequest.self'), handler.rindex('applicationPeer?.stillOwnsPeer(on: fd) == true', 0, register))
+        self.assertLess(handler.index('decode(PluginRPCRequest.self'), handler.index('let applicationPeer ='))
+        self.assertLess(handler.index('applicationPeer?.stillOwnsPeer(on: fd)'), register)
         self.assertIn('guard let peer = applicationPeer', handler[register:])
         self.assertIn('nativeBridge.attach(fd: fd, peer: peer', handler[register:])
         self.assertIn("guard let hostPeer = PluginAgentHostPeer.host(on: connected)", reverse)

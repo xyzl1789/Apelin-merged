@@ -131,7 +131,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
         Task { [weak self] in
             guard let self else { return }
             let mode = await PluginHostClient.shared.currentMode()
-            let list = await PluginHostClient.shared.listSummaries(mode: mode)
+            let list = await PluginHostClient.shared.listSummaries()
             if self.refreshGeneration == generation {
                 self.hostMode = mode
                 self.summaries = list

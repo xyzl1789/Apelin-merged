@@ -28,44 +28,51 @@ class PluginRecovery(unittest.TestCase):
         for check in ['source?.isReady', 'entry.enabled', 'state.nativeMasterOn', 'entry.hasCurrentNativeGrant']:
             self.assertLess(event.index(check), event.index('handler.call('))
 
-    def test_no_replay_after_write(self):
+    def test_standard_actions_follow_upstream_fallbacks(self):
         client = source('HostClient')
         self.assertEqual(client.count('throw TransportFailure.notConnected'), 1)
         self.assertLess(client.index('throw TransportFailure.notConnected'), client.index('PluginHostServer.writeFrame'))
-        for function in ['invokeUIMessage', 'invokeUISlot', 'runPetAction', 'reloadAll', 'reload']:
+        for function in ['invokeUIMessage', 'invokeUISlot', 'runPetAction']:
             body = client.split('func ' + function + '(', 1)[1].split('\n    }', 1)[0]
-            self.assertIn('catch TransportFailure.notConnected', body)
-            self.assertNotIn('await pingSocket()', body)
-            self.assertNotIn('try? await callSocket', body.split('catch TransportFailure.notConnected')[0])
+            self.assertIn('catch {', body)
+            self.assertIn('PluginRuntimeEngine.shared', body)
+        ui_message = client.split('func invokeUIMessage(', 1)[1].split('func runPetAction(', 1)[0]
+        self.assertIn('if await probeHost() != .standaloneDaemon', ui_message)
+        listing = client.split('func listSummaries(', 1)[1].split('func reloadAll(', 1)[0]
+        self.assertEqual(listing.count('try? await callSocket(method: "listPlugins", params: nil)'), 2)
+        self.assertIn('PluginRuntimeEngine.shared.startIfNeeded()', listing)
+        config = client.split('func updateConfig(', 1)[1].split('func invokeUIMessage(', 1)[0]
+        self.assertIn('method: "updateConfig"', config)
+        self.assertIn('PluginRuntimeEngine.shared.updateConfig(config, pluginID: pluginID)', config)
+        for function in ['reloadAll', 'reload']:
+            body = client.split('func ' + function + '(', 1)[1].split('\n    }', 1)[0]
+            self.assertIn('try? await callSocket', body)
+            self.assertIn('PluginRuntimeEngine.shared', body)
 
-    def test_every_host_connection_requires_both_roles(self):
+    def test_standard_plugin_rpc_matches_upstream_uid_boundary(self):
         client = source('HostClient').split('private func callSocketRaw(', 1)[1]
-        server = source('HostServer').split('private func handleConnection(', 1)[1].split('private static func dispatch(', 1)[0]
-        self.assertNotIn('PluginAgentHostRPC.contains(', client + server)
-        self.assertLess(client.index('PluginAgentHostPeer.host(on: fd)'), client.index('PluginHostServer.writeFrame'))
-        self.assertLess(client.index('PluginHostServer.readFrame'), client.rindex('hostPeer?.stillOwnsPeer'))
-        self.assertLess(client.rindex('hostPeer?.stillOwnsPeer'), client.index('decode(PluginRPCResponse.self'))
-        self.assertLess(server.index('guard applicationPeer != nil'), server.index('Self.readFrame'))
-        self.assertLess(server.index('applicationPeer?.stillOwnsPeer'), server.index('decode(PluginRPCRequest.self'))
-        self.assertLess(server.index('Self.writeFrame'), server.index('poll(&end'))
+        server_source = source('HostServer')
+        server = server_source.split('private func handleConnection(', 1)[1].split('private static func dispatch(', 1)[0]
+        agent_auth = client.index('if PluginAgentHostRPC.contains(method)')
+        self.assertLess(agent_auth, client.index('PluginAgentHostPeer.host(on: fd)'))
+        self.assertIn('if let hostPeer, !hostPeer.stillOwnsPeer(on: fd)', client)
+        self.assertIn('let requiresPeerAuthentication = PluginAgentHostRPC.contains(req.method)', server)
+        self.assertLess(server.index('Self.readFrame(fd: fd)'), server.index('let applicationPeer ='))
+        self.assertIn('guard !requiresPeerAuthentication || applicationPeer?.stillOwnsPeer(on: fd) == true', server)
+        self.assertIn('getpeereid(clientFD, &peerUID, &peerGID)', server_source)
+        self.assertNotIn('poll(&end', server)
 
-    def test_saved_switch_is_authoritative_and_sync_is_not_replayed(self):
+    def test_enable_switch_uses_upstream_action_and_local_fallback(self):
         client = source('HostClient')
         toggle = client.split('func setEnabled(', 1)[1].split('func updateConfig(', 1)[0]
         self.assertEqual(toggle.count('PluginStore.shared.setEnabled('), 1)
         self.assertLess(toggle.index('try PluginStore.shared.setEnabled'), toggle.index('retireDisabledFallback'))
-        self.assertLess(toggle.index('retireDisabledFallback'), toggle.index('"syncState"'))
-        self.assertEqual(toggle.count('"syncState"'), 1)
-        self.assertIn('let mode = await resolveMode(forceStart: enabled)', toggle)
-        self.assertLess(toggle.index('switch mode'), toggle.index('"syncState"'))
-        self.assertNotIn('catch TransportFailure.notConnected', toggle)
-        self.assertIn('case .standaloneDaemon:', toggle.split('"syncState"')[0])
-        unconfirmed = toggle.split('case .unconfirmed:')[1].split('guard let saved')[0]
-        self.assertIn('throw ApelinError', unconfirmed)
-        self.assertNotIn('PluginRuntimeEngine', unconfirmed)
-        self.assertNotIn('callSocket', unconfirmed)
-        self.assertIn('summary.enabled == enabled, enabled || summary.state == .disabled', toggle)
-        self.assertIn('guard initial == .idle else { return initial }', client)
+        self.assertIn('if enabled {', toggle)
+        self.assertIn('method: "setEnabled"', toggle)
+        self.assertIn('if let summary: PluginSummary = try? await callSocket(', toggle)
+        self.assertIn('return try PluginRuntimeEngine.shared.reload(pluginID: pluginID)', toggle)
+        self.assertNotIn('"syncState"', toggle)
+        self.assertIn('if initial == .standaloneDaemon { return initial }', client)
         self.assertIn('return PluginStore.shared.reconciledSummaries(summaries)', client)
         controller = (RUNTIME.parents[1] / 'Interface/Settings/Plugins/PluginsController.swift').read_text()
         self.assertIn('if self.refreshGeneration == generation', controller)
@@ -113,24 +120,38 @@ class PluginRecovery(unittest.TestCase):
                 self.assertEqual(os.fstat(previous.fileno()).st_nlink, 0)
                 self.assertEqual(image.read_bytes(), b'new')
 
-    def test_slow_handoff_never_starts_a_second_instance(self):
+    def test_upstream_handshake_falls_back_when_standalone_host_is_unavailable(self):
         client = source('HostClient')
         resolve = client.split('private func resolveMode(', 1)[1].split('func listSummaries(', 1)[0]
-        self.assertLess(resolve.index('guard initial == .idle'), resolve.index('pluginHostEnsure('))
-        self.assertLess(resolve.index('if now >= deadline'), resolve.index('if status?.running == true, now >= nextCheck'))
-        self.assertLess(resolve.index('now >= nextCheck'), resolve.rindex('pluginHostEnsure('))
-        self.assertLess(resolve.index('guard !Task.isCancelled, status?.running != true'), resolve.index('startIfNeeded()'))
+        first_probe = resolve.index('let initial = await probeHost()')
+        ensure = resolve.index('pluginHostEnsure(')
+        second_probe = resolve.index('let mode = await probeHost()')
+        self.assertLess(first_probe, ensure)
+        self.assertLess(ensure, second_probe)
+        self.assertEqual(resolve.count('pluginHostEnsure('), 1)
+        self.assertIn('if mode == .standaloneDaemon { return mode }', resolve)
+        self.assertNotIn('initial != .unconfirmed', resolve)
+        self.assertLess(resolve.index('if mode == .standaloneDaemon'), resolve.index('PluginRuntimeEngine.shared.startIfNeeded()'))
+        self.assertNotIn('Task.sleep', resolve)
         self.assertNotIn('pluginHostRestart(', resolve)
         self.assertNotIn('callSocket(', resolve)
 
-    def test_only_ping_retries_during_handoff(self):
+    def test_upstream_ping_timeout_allows_host_initialization_and_fallback(self):
         client = source('HostClient')
         probe = client.split('private func probeHost()', 1)[1].split('private func pingHost()', 1)[0]
-        self.assertEqual(probe.count('await pingHost()'), 2)
-        self.assertIn('guard first == .unconfirmed', probe)
+        resolve = client.split('private func resolveMode(', 1)[1].split('func listSummaries(', 1)[0]
+        ensure_host = client.split('func ensureHostStarted(', 1)[1].split('private func resolveMode(', 1)[0]
+        self.assertEqual(probe.count('await pingHost()'), 1)
+        self.assertNotIn('Task.sleep', probe)
         self.assertNotIn('callSocket', probe)
         self.assertNotIn('PluginRuntimeEngine', probe)
-        self.assertIn('guard mode == .idle else { return mode }', client)
+        self.assertIn('var timeout = timeval(tv_sec: 15, tv_usec: 0)', client)
+        self.assertNotIn('method == "ping"', client)
+        self.assertIn('if status?.running == true', resolve)
+        self.assertNotIn('initial != .unconfirmed', resolve)
+        self.assertIn('PluginRuntimeEngine.shared.startIfNeeded()', resolve)
+        self.assertIn('if status?.running == true { return }', ensure_host)
+        self.assertNotIn('initial != .unconfirmed', ensure_host)
 
     def test_apps_can_hold_locks_and_exchange_messages_independently(self):
         import contextlib
