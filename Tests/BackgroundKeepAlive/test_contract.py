@@ -68,6 +68,22 @@ class ActivityContract(unittest.TestCase):
         self.assertIn("guard let chat, chat.isWorking else { return }", block(controller, "@objc private func toggleLiveActivityPin"))
         self.assertIn("trailing.insert(searchItem, at: pinIndex)", block(root, "@objc private dynamic func syncBarItems(on controller"))
 
+    def test_drawer_keeps_toolbar_items_during_pan_and_settle(self):
+        root = source("Apelin/Interface/Root/RootInterfaceController.swift")
+        pan = block(root, "func panDrawer(")
+        settle = block(root, "func setDrawerOpen(")
+        self.assertIn("setDrawerOpen(", pan)
+        for phase in (pan, settle):
+            self.assertNotIn("syncBarItems(", phase)
+            self.assertNotRegex(phase, r"(?:left|right)BarButtonItems?\s*=")
+        self.assertIn("menu.accessibilityLabel = sidebarButtonLabel", settle)
+        self.assertIn("animateLayout(velocity: velocity)", settle)
+        # 切换会话时抽屉可能已经打开，不能等收起时再补装搜索按钮。
+        sync = block(root, "func syncBarItems(on controller")
+        search = block(sync, "if isRoot, isDrawer || isSidebarHidden")
+        self.assertIn("presentMessageSearch()", search)
+        self.assertIn("trailing.insert(searchItem, at: pinIndex)", search)
+
     def test_details_and_tools_are_gated_together(self):
         flow = block(self.row, "if state.detailsEnabled && !details.isEmpty")
         self.assertIn("ChatActivityDetailLayout", flow)

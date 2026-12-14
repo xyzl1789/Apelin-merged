@@ -574,7 +574,10 @@ final class RootInterfaceController: UIViewController {
         // the keyboard goes with the column it typed into
         (open ? navigator.view : sidebarNavigation.view).endEditing(true)
         drawerProgress = open ? 1 : 0
-        syncBarItems()
+        // 抽屉只平移整页。此时替换按钮会让导航栏在回弹中单独重排。
+        if let menu = navigator.topViewController?.navigationItem.leftBarButtonItem as? RootBarItem {
+            menu.accessibilityLabel = sidebarButtonLabel
+        }
         animateLayout(velocity: velocity)
         // the page under an open drawer is not looked at
         syncViewedChat()
@@ -766,11 +769,11 @@ final class RootInterfaceController: UIViewController {
         }
     }
 
-    /// The bar items the root owns on the top page: the sidebar's button
-    /// first on the leading side, and a new conversation last on the
-    /// trailing side while the sidebar, which has one, is out of sight.
-    /// One item per screen: a bar button item has one view, and a push
-    /// draws the departing and the arriving bar together.
+    private var sidebarButtonLabel: String {
+        isSidebarShown ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar")
+    }
+
+    /// 每个页面独立持有按钮，避免导航转场时两个页面争用同一个视图。
     @objc private dynamic func syncBarItems() {
         guard let top = navigator.topViewController else { return }
         syncBarItems(on: top)
@@ -787,21 +790,19 @@ final class RootInterfaceController: UIViewController {
             if leading.isEmpty {
                 item.leftItemsSupplementBackButton = true
             }
-            let shown = isSidebarShown
             leading.insert(
                 RootBarItem(
                     image: UIImage(systemName: isDrawer ? "line.3.horizontal" : "sidebar.leading"),
                     primaryAction: UIAction { [weak self] _ in self?.toggleSidebar() },
                 ).then {
-                    $0.accessibilityLabel = shown
-                        ? String(localized: "Hide Sidebar")
-                        : String(localized: "Show Sidebar")
+                    $0.accessibilityLabel = self.sidebarButtonLabel
                 },
                 at: 0,
             )
         }
-        if isRoot, !isSidebarShown {
-            // Git 与新建会话已移入聊天自己的「…」菜单；顶栏保留搜索，运行中的会话另显示固定控制。
+        // 抽屉展开时也要为新切入的会话保留搜索，遮罩负责拦截触控。
+        // 宽屏分栏仍只在收起侧栏时显示搜索。
+        if isRoot, isDrawer || isSidebarHidden {
             let search = UIAction { [weak self] _ in self?.chatController.presentMessageSearch() }
             let searchItem: RootBarItem
             if #available(iOS 26.0, *) {

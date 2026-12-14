@@ -20,6 +20,7 @@ enum SettingsGlyph {
     case title, vision, imageGeneration, catalogEntry, parameter
     case runtimeStatus, pairWireless, connectDevice, createKeystore
     case signingTool, python, pluginHost, nativeCapability, reloadPlugins
+    case prepareWithAgent, buildPlatform, debugBuild, releaseBuild, roothide, rootless
     case importFile, selfTest, code, folder, live, wipe, share
 
     // MARK: - 本地独有设置
@@ -69,6 +70,12 @@ enum SettingsGlyph {
         case .pluginHost: UIImage(systemName: "server.rack", withConfiguration: configuration)
         case .nativeCapability: UIImage(systemName: "cpu", withConfiguration: configuration)
         case .reloadPlugins: UIImage(systemName: "arrow.clockwise", withConfiguration: configuration)
+        case .prepareWithAgent: UIImage(systemName: "sparkles", withConfiguration: configuration)
+        case .buildPlatform: UIImage(systemName: "square.stack.3d.up", withConfiguration: configuration)
+        case .debugBuild: UIImage(systemName: "ladybug", withConfiguration: configuration)
+        case .releaseBuild: UIImage(systemName: "shippingbox", withConfiguration: configuration)
+        case .roothide: UIImage(systemName: "eye.slash", withConfiguration: configuration)
+        case .rootless: UIImage(systemName: "folder.badge.gearshape", withConfiguration: configuration)
         case .channel: UIImage(systemName: "bubble.left.and.bubble.right", withConfiguration: configuration)
         case .git: UIImage(systemName: "arrow.triangle.branch", withConfiguration: configuration)
         case .version, .code: UIImage(systemName: "number", withConfiguration: configuration)

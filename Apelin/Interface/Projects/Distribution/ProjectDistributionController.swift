@@ -263,9 +263,19 @@ final class ProjectDistributionController: TableController {
         cell.isAccessibilityElement = true
         cell.accessibilityTraits = .staticText
         cell.accessibilityCustomActions = nil
+
+        func configureChoice(_ glyph: SettingsGlyph) {
+            content.leadingGlyph(glyph, tint: .tintColor)
+            cell.accessoryType = value.selected ? .checkmark : .none
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = value.selected ? [.button, .selected] : .button
+        }
+
         switch value.row {
-        case .project, .platform:
-            break
+        case .project:
+            content.leadingGlyph(.folder, tint: .tintColor)
+        case .platform:
+            content.leadingGlyph(.buildPlatform, tint: .tintColor)
         case let .apk(configuration):
             content.image = UIImage(systemName: "shippingbox.fill")
             content.imageProperties.tintColor = .systemGreen
@@ -302,10 +312,14 @@ final class ProjectDistributionController: TableController {
             content.textProperties.color = value.enabled ? .tintColor : .tertiaryLabel
             cell.selectionStyle = value.enabled ? .default : .none
             cell.accessibilityTraits = value.enabled ? .button : [.button, .notEnabled]
-        case .target, .configuration:
-            cell.accessoryType = value.selected ? .checkmark : .none
-            cell.selectionStyle = .default
-            cell.accessibilityTraits = value.selected ? [.button, .selected] : .button
+        case .target(.roothide):
+            configureChoice(.roothide)
+        case .target(.rootless):
+            configureChoice(.rootless)
+        case .configuration(.debug):
+            configureChoice(.debugBuild)
+        case .configuration(.release):
+            configureChoice(.releaseBuild)
         case .obfuscation:
             content.image = UIImage(systemName: value.selected ? "lock.shield.fill" : "lock.shield")
             content.imageProperties.tintColor = value.selected ? .tintColor : .tertiaryLabel
@@ -347,6 +361,7 @@ final class ProjectDistributionController: TableController {
             content.textProperties.numberOfLines = 0
             content.secondaryTextProperties.numberOfLines = 0
         case .prepare:
+            content.leadingGlyph(.prepareWithAgent, tint: .tintColor)
             content.textProperties.color = .tintColor
             cell.selectionStyle = .default
             cell.accessibilityTraits = .button
