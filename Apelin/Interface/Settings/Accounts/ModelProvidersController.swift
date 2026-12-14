@@ -74,8 +74,15 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     }
 
     private var updatingCatalog = false
+    private var refreshingAccounts = false
     private var catalogDetail = "下载最新的模型定义，仅更新本机"
     private var summaryTask: Task<Void, Never>?
+    private let refreshIndicator = UIActivityIndicatorView(style: .medium)
+    private lazy var refreshIndicatorItem = UIBarButtonItem(customView: refreshIndicator)
+    private lazy var refreshButtonItem = UIBarButtonItem(
+        image: UIImage(systemName: "arrow.clockwise"),
+        primaryAction: UIAction { [weak self] _ in self?.load(manualQuotas: true) },
+    ).then { $0.accessibilityLabel = String(localized: "刷新额度", table: "Quota") }
 
     private func readCatalogSummary() {
         summaryTask?.cancel()
@@ -143,12 +150,10 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         super.viewDidLoad()
         title = String(localized: "Model Providers")
         navigationItem.backButtonDisplayMode = .minimal
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.clockwise"),
-            primaryAction: UIAction { [weak self] _ in self?.loadQuotas(manual: true) },
-        ).then { $0.accessibilityLabel = String(localized: "刷新额度", table: "Quota") }
+        updateRefreshIndicator()
+        refreshIndicator.isAccessibilityElement = true
         refreshControl = UIRefreshControl().then {
-            $0.addAction(UIAction { [weak self] _ in self?.loadQuotas(manual: true) }, for: .valueChanged)
+            $0.addAction(UIAction { [weak self] _ in self?.load(manualQuotas: true) }, for: .valueChanged)
         }
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
@@ -169,23 +174,57 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         dataSource.footerTitle = { [weak self] section in
             guard let self, case .group = section,
                   section == sections.last(where: { $0.0 != .catalog })?.0 else { return nil }
-            // kwwk signs in and talks to every provider here: its version
-            // is what a report about one needs.
-            guard let kwwk = LinkedPackage.kwwkVersion else {
-                return String(localized: "Credentials stay in this device’s keychain.")
+            let identity: String
+            if let kwwk = LinkedPackage.kwwkVersion {
+                identity = String(localized: "Credentials stay in this device’s keychain. Currently using kwwk \(kwwk).")
+            } else {
+                identity = String(localized: "Credentials stay in this device’s keychain.")
             }
-            return String(localized: "Credentials stay in this device’s keychain. Currently using kwwk \(kwwk).")
+            guard let updatedAt = ProviderAccountSnapshotStore.shared.updatedAt else { return identity }
+            return identity + "\n服务商资料更新于 " + updatedAt.formatted(date: .abbreviated, time: .shortened)
         }
-        dataSource.update(sections)
+        if let snapshot = ProviderAccountSnapshotStore.shared.accounts {
+            accounts = snapshot
+            loaded = true
+        }
         quotas = ProviderBalanceStore.shared.quotas
+        regroup()
         NotificationCenter.default.addObserver(
             self, selector: #selector(quotasChanged), name: .providerBalancesChanged, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(accountSnapshotChanged), name: .providerAccountSnapshotChanged, object: nil
         )
     }
 
     @objc private func quotasChanged() {
         quotas = ProviderBalanceStore.shared.quotas
+        updateRefreshIndicator()
         if loaded { regroup() }
+    }
+
+    @objc private func accountSnapshotChanged() {
+        let store = ProviderAccountSnapshotStore.shared
+        if let snapshot = store.accounts {
+            accounts = snapshot
+            loaded = true
+            failure = nil
+            quotas = ProviderBalanceStore.shared.quotas
+            regroup()
+        }
+        updateRefreshIndicator()
+    }
+
+    private func updateRefreshIndicator() {
+        let refreshing = refreshingAccounts || refreshingQuotas || ProviderAccountSnapshotStore.shared.isRefreshing
+        if refreshing {
+            refreshIndicator.accessibilityLabel = String(localized: "正在刷新额度", table: "Quota")
+            refreshIndicator.startAnimating()
+            navigationItem.rightBarButtonItem = refreshIndicatorItem
+        } else {
+            refreshIndicator.stopAnimating()
+            navigationItem.rightBarButtonItem = refreshButtonItem
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -194,24 +233,45 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     }
 
     @objc(apelin_load) private dynamic func load() {
+        load(manualQuotas: false)
+    }
+
+    private func load(manualQuotas: Bool) {
         loader?.cancel()
-        dataSource.beginLoad()
+        if let snapshot = ProviderAccountSnapshotStore.shared.accounts {
+            accounts = snapshot
+            loaded = true
+            failure = nil
+            quotas = ProviderBalanceStore.shared.quotas
+            regroup()
+        } else {
+            dataSource.beginLoad()
+        }
+        refreshingAccounts = true
+        updateRefreshIndicator()
         loader = Task { [weak self] in
             do {
-                let accounts = try await ApelinService.app.agentAccountsWithKnownModels()
+                let fresh = try await ProviderAccountSnapshotStore.shared.refresh()
                 guard !Task.isCancelled, let self else { return }
-                self.accounts = accounts
-                ProviderBalanceStore.shared.reconcile(accounts: accounts)
+                self.accounts = fresh
+                ProviderBalanceStore.shared.reconcile(accounts: fresh)
                 quotas = ProviderBalanceStore.shared.quotas
                 failure = nil
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                failure = error
+                if let snapshot = ProviderAccountSnapshotStore.shared.accounts {
+                    accounts = snapshot
+                    failure = nil
+                } else {
+                    failure = error
+                }
             }
             guard let self else { return }
             loaded = true
+            refreshingAccounts = false
+            updateRefreshIndicator()
             regroup()
-            loadQuotas(manual: false)
+            loadQuotas(manual: manualQuotas)
         }
     }
 
@@ -219,6 +279,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     private func loadQuotas(manual: Bool) {
         guard !refreshingQuotas, accounts.contains(where: \.signedIn) else {
             refreshControl?.endRefreshing()
+            updateRefreshIndicator()
             return
         }
         let now = Date()
@@ -231,12 +292,12 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             return
         }
         refreshingQuotas = true
-        navigationItem.rightBarButtonItem?.isEnabled = false
+        updateRefreshIndicator()
         quotaLoader = Task { [weak self] in
             guard let self else { return }
             defer {
                 refreshingQuotas = false
-                navigationItem.rightBarButtonItem?.isEnabled = true
+                updateRefreshIndicator()
                 refreshControl?.endRefreshing()
             }
             do {
@@ -560,6 +621,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         Task { [weak self] in
             do {
                 try await ApelinService.app.agentSignOut(provider: provider, accountID: accountID)
+                ProviderAccountSnapshotStore.shared.removeSignedOutAccount(provider: provider, accountID: accountID)
                 ProviderBalanceStore.shared.invalidate(provider: provider, accountID: accountID)
                 CheckInStore.shared.configurationChanged(provider: provider, accountID: accountID)
                 EnabledModels.remove(for: provider, storeID: accountID)

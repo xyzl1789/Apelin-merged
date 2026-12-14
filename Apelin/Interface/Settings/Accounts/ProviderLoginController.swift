@@ -338,14 +338,19 @@ final class ProviderLoginController: UIViewController {
 
     @objc private dynamic func finished() {
         isPasting = false
-        onFinish?()
-        // the provider's page has done its part either way
-        browser.close()
         guard case .ended(.succeeded, _) = progress.step else {
+            onFinish?()
+            // the provider's page has done its part either way
+            browser.close()
             // it may have ended while the user was in Safari
             UIAccessibility.post(notification: .announcement, argument: String(localized: "Sign-in did not finish"))
             return
         }
+        ProviderAccountSnapshotStore.shared.invalidateInFlight()
+        Task { try? await ProviderAccountSnapshotStore.shared.refresh() }
+        onFinish?()
+        // the provider's page has done its part either way
+        browser.close()
         CheckInStore.shared.configurationChanged(provider: provider, accountID: accountID)
         onSuccessfulSignIn?()
         view.endEditing(true)

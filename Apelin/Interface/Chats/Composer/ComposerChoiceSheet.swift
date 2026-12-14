@@ -48,6 +48,7 @@ final class ComposerChoiceSheet: UIViewController {
     private var groups: [Group]
     @objc private dynamic var loading = false
     @objc private dynamic var failure: String?
+    private var allowsCachedSelection = false
     @objc dynamic var onRetry: (() -> Void)?
     private let statusLabel = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -128,12 +129,15 @@ final class ComposerChoiceSheet: UIViewController {
         }
     }
 
-    /// Provisional rows stay read-only until their account and context window
-    /// have been checked. Updating this sheet never presents another one.
-    func update(groups: [Group], loading: Bool = false, failure: String? = nil) {
+    /// A previously verified snapshot stays selectable while this sheet refreshes.
+    func update(
+        groups: [Group], loading: Bool = false, failure: String? = nil,
+        allowsCachedSelection: Bool = false,
+    ) {
         self.groups = groups
         self.loading = loading
         self.failure = failure
+        self.allowsCachedSelection = allowsCachedSelection
         guard isViewLoaded else { return }
         renderChoices()
         updateStatus()
@@ -226,7 +230,7 @@ final class ComposerChoiceSheet: UIViewController {
                     chosen: choice.isSelected,
                     badges: choice.badges,
                 )
-                row.isEnabled = !loading && failure == nil
+                row.isEnabled = allowsCachedSelection || (!loading && failure == nil)
                 if !row.isEnabled {
                     row.alpha = 0.55
                     row.accessibilityTraits.insert(.notEnabled)

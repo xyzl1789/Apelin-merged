@@ -1796,9 +1796,8 @@ final class ChatController: UIViewController {
         }
     }
 
-    /// Show saved IDs immediately; no process launch or catalog lookup holds
-    /// the sheet off screen. Provisional rows cannot switch a model before its
-    /// account and context window have been read.
+    /// Show saved IDs and previously verified models immediately; cached choices
+    /// stay available while a fresh account and context-window read is in flight.
     @objc private dynamic func presentModelSheet() {
         guard let id = chat?.id, presentedViewController == nil else { return }
         let sheet = ComposerChoiceSheet(heading: String(localized: "Model"), groups: [])
@@ -1811,13 +1810,18 @@ final class ChatController: UIViewController {
         ComposerChoiceSheet.present(sheet, from: self)
     }
 
-    private func previewModelGroups(for id: UUID) -> [ComposerChoiceSheet.Group] {
+    private func previewModelGroups(for id: UUID) -> (groups: [ComposerChoiceSheet.Group], allowsCachedSelection: Bool) {
         let models = EnabledModels.selectedModelIDs()
+        if let cached = ProviderAccountSnapshotStore.shared.accounts {
+            let accounts = EnabledModels.accounts(from: cached.filter { $0.models != nil })
+            if !accounts.isEmpty { return (modelGroups(accounts, for: id), true) }
+        }
         if let cached = modelAccounts.preview(for: models) {
-            return modelGroups(EnabledModels.accounts(from: cached.filter { $0.models != nil }), for: id)
+            let accounts = EnabledModels.accounts(from: cached.filter { $0.models != nil })
+            if !accounts.isEmpty { return (modelGroups(accounts, for: id), true) }
         }
         let selection = ComposerModelSelection.selection(for: id)
-        return EnabledModels.configuredAccounts.compactMap { entry in
+        let groups = EnabledModels.configuredAccounts.compactMap { entry -> ComposerChoiceSheet.Group? in
             guard let ids = models[entry.key], !ids.isEmpty else { return nil }
             let account = AgentAccount(provider: entry.provider, method: .apiKey, signedIn: false, storeID: entry.storeID)
             return ComposerChoiceSheet.Group(
@@ -1837,11 +1841,13 @@ final class ChatController: UIViewController {
                 },
             )
         }
+        return (groups, false)
     }
 
     @objc private dynamic func refreshModelSheet(_ sheet: ComposerChoiceSheet, for id: UUID) {
         modelLoader?.cancel()
-        sheet.update(groups: previewModelGroups(for: id), loading: true)
+        let preview = previewModelGroups(for: id)
+        sheet.update(groups: preview.groups, loading: true, allowsCachedSelection: preview.allowsCachedSelection)
         modelLoader = Task { [weak self, weak sheet] in
             guard let self, let sheet else { return }
             let start = ProcessInfo.processInfo.systemUptime
@@ -1868,7 +1874,12 @@ final class ChatController: UIViewController {
                 guard !Task.isCancelled, self.chat?.id == id,
                       presentedViewController === sheet, !sheet.isBeingDismissed
                 else { return }
-                sheet.update(groups: previewModelGroups(for: id), failure: error.readableMessage)
+                let preview = previewModelGroups(for: id)
+                sheet.update(
+                    groups: preview.groups,
+                    failure: error.readableMessage,
+                    allowsCachedSelection: preview.allowsCachedSelection,
+                )
             }
         }
     }
@@ -2204,6 +2215,14 @@ extension ChatController {
     func ensureModelSelection() {
         selectionCheck?.cancel()
         guard let id = chat?.id else { return }
+        // 冷启动时先用上次成功快照恢复默认模型，下面仍会读取最新账号来修正能力信息。
+        if ComposerModelSelection.selection(for: id) == nil,
+           let snapshot = ProviderAccountSnapshotStore.shared.accounts,
+           let account = EnabledModels.accounts(from: snapshot).first,
+           let model = account.models?.first
+        {
+            ComposerModelSelection.choose(Self.selection(of: model, in: account), for: id)
+        }
         selectionCheck = Task {
             guard let listed = try? await loadModelAccounts(),
                   !Task.isCancelled, self.chat?.id == id

@@ -43,6 +43,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         Task { await PluginHostClient.shared.ensureHostStarted(forceStart: false) }
         Task { await PluginAgentBridge.shared.start() }
         ConversationNotices.start()
+        // 上次成功列出的服务商立即可用于页面和聊天；同一份共享请求在后台刷新，
+        // 页面打开时加入它，完成后再用新结果替换磁盘快照。
+        Task {
+            guard let accounts = try? await ProviderAccountSnapshotStore.shared.refresh() else { return }
+            ProviderBalanceStore.shared.reconcile(accounts: accounts)
+        }
         // 偏好设置页改外观后，本进程所有 window 跟着变。
         AppAppearance.observe()
         // the progress card and the alerts carry the app's icon, as Fila's do

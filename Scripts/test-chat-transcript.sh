@@ -123,6 +123,7 @@ sources=(
 # 独立偏好接线回归，不代替后面的 Swift 行为检查。
 python3 -I -B "$root/Tests/ChatTranscript/test_workspace_selection_contract.py"
 python3 -I -B "$root/Tests/ChatTranscript/test_model_routing_contract.py"
+python3 -I -B "$root/Tests/ModelPicker/test_provider_account_snapshot_contract.py"
 
 # The objects: one per module (the new build system) or one per source file.
 objects=()
@@ -152,6 +153,14 @@ xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple
     "$root/Apelin/Service/SharedModelLoad.swift" \
     "$root/Tests/ModelPicker/SharedModelLoadCheck.swift" -o "$work/model-picker"
 "$work/model-picker"
+
+# The provider account snapshot is shared by settings, cold start and the composer.
+# Build it independently against synthetic accounts and a paused/failing transport.
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" \
+    "${objects[@]}" "$root/Apelin/Service/ProviderAccountSnapshotStore.swift" \
+    "$root/Tests/ModelPicker/ProviderAccountSnapshotStoreCheck.swift" -o "$work/provider-account-snapshot"
+"$work/provider-account-snapshot"
 
 # 原余额入口与新额度页共用的生产存储：使用假传输和独立临时目录。
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \

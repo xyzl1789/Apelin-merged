@@ -295,6 +295,7 @@ final class ProviderQuotaDetailController: TableController {
                 try await ApelinService.app.agentSignOut(provider: account.provider, accountID: account.storeID)
                 generation = UUID()
                 loader?.cancel()
+                ProviderAccountSnapshotStore.shared.removeSignedOutAccount(provider: account.provider, accountID: account.storeID)
                 ProviderBalanceStore.shared.invalidate(provider: account.provider, accountID: account.storeID)
                 CheckInStore.shared.configurationChanged(provider: account.provider, accountID: account.storeID)
                 EnabledModels.remove(for: account.provider, storeID: account.storeID)
