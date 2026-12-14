@@ -62,10 +62,12 @@ jobs:
           fi
 
       # The system prompt is authored as Markdown; the Swift it compiles into
-      # is generated before the build. PUSH_TOKEN is intentionally unset: no
-      # token here, so the generated file is built but not committed back.
+      # is generated before the build and committed back on a main push. The
+      # script's GITHUB_TOKEN push does not start another workflow.
       - name: Regenerate the system prompt
         shell: bash
+        env:
+          PUSH_TOKEN: ${{ github.token }}
         run: Packages/ApelinAgent/Scripts/sync-prompts.sh
 
       - name: Resolve package dependencies

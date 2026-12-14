@@ -5,8 +5,7 @@
 name: Debug build
 
 on:
-  push:
-    branches: [main]
+  # Main pushes use Build & Release so only one workflow requests the Xcode runner.
   workflow_dispatch:
     inputs:
       bootstrap:
