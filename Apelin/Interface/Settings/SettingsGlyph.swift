@@ -18,6 +18,8 @@ enum SettingsGlyph {
     // MARK: - 模型、环境与功能动作
 
     case title, vision, imageGeneration, catalogEntry, parameter
+    case runtimeStatus, pairWireless, connectDevice, createKeystore
+    case signingTool, python, pluginHost, nativeCapability, reloadPlugins
     case importFile, selfTest, code, folder, live, wipe, share
 
     // MARK: - 本地独有设置
@@ -26,6 +28,9 @@ enum SettingsGlyph {
     case excludedProviders, excludedModels
     case notifications, backgroundLock, runningIndicator, lockIndicator
     case repositoryCreate, repositoryLink, gitHubSignedIn, gitHubSignIn
+
+    /// 会话侧栏与设置首页共用同一符号，尺寸由各自的行配置决定。
+    static let pluginSymbol = "cube.transparent"
 
     /// 沿用上游最终版的小图标占位，不改变现有表格的行高或内边距。
     static let slot = CGSize(width: 22, height: 22)
@@ -54,7 +59,16 @@ enum SettingsGlyph {
         case .storage: UIImage(systemName: "internaldrive", withConfiguration: configuration)
         case .background: UIImage(systemName: "arrow.triangle.2.circlepath", withConfiguration: configuration)
         case .petHUD: UIImage(systemName: "pawprint", withConfiguration: configuration)
-        case .plugins: UIImage(systemName: "curlybraces", withConfiguration: configuration)
+        case .plugins: UIImage(systemName: Self.pluginSymbol, withConfiguration: configuration)
+        case .runtimeStatus: UIImage(systemName: "waveform.path.ecg", withConfiguration: configuration)
+        case .pairWireless: UIImage(systemName: "wifi", withConfiguration: configuration)
+        case .connectDevice: UIImage(systemName: "link", withConfiguration: configuration)
+        case .createKeystore: UIImage(systemName: "key", withConfiguration: configuration)
+        case .signingTool: UIImage(systemName: "signature", withConfiguration: configuration)
+        case .python: UIImage(systemName: "terminal", withConfiguration: configuration)
+        case .pluginHost: UIImage(systemName: "server.rack", withConfiguration: configuration)
+        case .nativeCapability: UIImage(systemName: "cpu", withConfiguration: configuration)
+        case .reloadPlugins: UIImage(systemName: "arrow.clockwise", withConfiguration: configuration)
         case .channel: UIImage(systemName: "bubble.left.and.bubble.right", withConfiguration: configuration)
         case .git: UIImage(systemName: "arrow.triangle.branch", withConfiguration: configuration)
         case .version, .code: UIImage(systemName: "number", withConfiguration: configuration)

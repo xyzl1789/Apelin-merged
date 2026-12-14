@@ -119,7 +119,7 @@ final class SidebarController: UIViewController {
     /// their scroll position and what is expanded.
     private let content = UIView()
     private lazy var pluginsRow = SidebarFooterRow(
-        symbol: "cube.transparent",
+        symbol: SettingsGlyph.pluginSymbol,
         title: String(localized: "Plugins"),
     ) { [weak self] in
         self?.openSidebarPlugins()

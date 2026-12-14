@@ -18,7 +18,8 @@ extension BuiltInSkills {
         - 软件包依赖遵循 apelin-package-dependencies，不运行 apt、dpkg 或 sudo。
         - 系统依赖、`~/.local` 的 Python 依赖、系统 dist-packages 是不同的修改；
           写项目以外的路径前，先说清确切目录、已有内容及影响，等待用户明确同意。
-        - root 只用于用户已批准的系统目录安装，不用 root 下载、修改 wheel 或调试脚本。
+        - 安装依赖时仅已批准的系统目录安装可使用 root。服务启停另按下文逐项授权。
+          不用 root 下载、修改 wheel 或运行调试脚本。
         - 屏幕操作遵循 apelin-icli 和专用屏幕工具规则；自动解锁关闭时不能按 unlock。
           截图每次单独征求同意。Frida 不允许绕过屏幕审批或读取／输入设备密码。
 
@@ -39,6 +40,27 @@ extension BuiltInSkills {
         - Python／ldid：使用当前 bootstrap 的 Procursus 来源；roothide 为
           `https://roothide.github.io/procursus`，rootless 为 `https://apt.procurs.us/`。
         安装成功、能导入、能连接、能附加与 Hook 命中要分别验证，不能互相替代。
+
+        ### 每次按需启停服务
+
+        1. 先读 `icli --help`、`icli svc --help` 和要用的子命令帮助。通过已安装服务的
+           配置核实 frida-server 对应的 Label。下文的 `<标签>` 用这个值替换，不加域前缀，
+           不从包名猜测。用 `icli svc status <标签>` 记录初始的加载、运行状态和实例。
+           仅检查版本、准备依赖或无需服务端的操作都不启动服务。
+        2. 服务已运行就复用，不重复启动。确认需要服务端且已加载、未运行时，用
+           `icli svc start <标签>` 请求启动。随后用 `icli svc status <标签>` 确认运行。
+           找不到服务、未加载或标签不明时，先让用户在原安装工具中核对服务配置。
+        3. 成功、失败、超时和取消都要收尾。释放本次脚本和连接，确认是否还有任务使用。
+           本次启动且确定不再使用时，用 `icli svc stop <标签>` 关闭。若服务原本就在运行、
+           实例已变化或有其他使用者，先说明影响，确认可以停止再操作。
+        4. 关闭后立即用 `icli svc status <标签>` 检查，稍后再查一次。KeepAlive 可能让
+           服务自动重启。若仍在运行或查不到结果，如实告知用户，不反复强停、不改常驻设置。
+           断开调试连接并不会关闭服务。结束时说明服务是否已关闭，若保留则说明原因。
+
+        所有 icli 调用都用 `shell_run` 的 `argv`。状态查询用 mobile。启动、停止分别遵循
+        apelin-icli 的授权要求，执行前说明具体命令、需要 root 的原因及影响，取得用户对
+        该操作的明确同意后才用 `root: true`。启动前可一并说明本次预计的收尾命令，确认
+        两项均获授权。只有启动授权时，收尾仍须取得停止授权。偏好不代表授权。
 
         ## 二、准备匹配的 Python 绑定
 

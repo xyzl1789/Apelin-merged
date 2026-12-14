@@ -86,6 +86,17 @@ class StageTests(unittest.TestCase):
         self.assertNotIn("luros_", TEXT)
         self.assertNotIn("shutil.rmtree(target)", SCRIPT)
 
+    def test_skill_requires_scoped_service_cleanup(self):
+        section = TEXT.split('### 每次按需启停服务', 1)[1].split('## 二、', 1)[0]
+        for phrase in ('初始', '已加载、未运行', '本次启动且确定不再使用', '失败、超时和取消',
+                       '实例已变化', '稍后再查一次', 'KeepAlive', '明确同意', '停止授权', '不改常驻设置'):
+            self.assertIn(phrase, section)
+        steps = section.split('icli svc start <标签>')
+        self.assertEqual(len(steps), 2)
+        before_stop, after_stop = steps[1].split('icli svc stop <标签>')
+        for phase in (steps[0], before_stop, after_stop):
+            self.assertIn('icli svc status <标签>', phase)
+
     def test_skill_documents_socket_backend_and_attach_evidence(self):
         for phrase in [
             "frida.get_local_device()",

@@ -118559,6 +118559,88 @@
         }
       }
     },
+    "Could not verify the plugin host. Pull to refresh. If this persists after an update, save your work, restart userspace, then reopen Apelin." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر التحقق من مضيف الإضافات. اسحب للتحديث. إذا استمرت المشكلة بعد التحديث، فاحفظ عملك وأعد تشغيل مساحة المستخدم ثم افتح Apelin مجددًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Plug-in-Host konnte nicht überprüft werden. Ziehe zum Aktualisieren nach unten. Falls das Problem nach einem Update weiterhin auftritt, sichere deine Arbeit, starte den Userspace neu und öffne Apelin erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not verify the plugin host. Pull to refresh. If this persists after an update, save your work, restart userspace, then reopen Apelin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo verificar el host de los complementos. Desliza hacia abajo para actualizar. Si el problema persiste tras una actualización, guarda tu trabajo, reinicia el espacio de usuario y vuelve a abrir Apelin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier l’hôte des modules. Tirez vers le bas pour actualiser. Si le problème persiste après une mise à jour, enregistrez votre travail, redémarrez l’espace utilisateur, puis rouvrez Apelin."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile verificare l’host dei plugin. Scorri verso il basso per aggiornare. Se il problema persiste dopo un aggiornamento, salva il lavoro, riavvia lo spazio utente e riapri Apelin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プラグインホストを確認できません。下に引いて更新してください。アップデート後も問題が続く場合は、作業を保存し、ユーザ空間を再起動してから Apelin を開き直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 호스트를 확인할 수 없습니다. 아래로 당겨 새로 고치세요. 업데이트 후에도 문제가 계속되면 작업을 저장하고 사용자 공간을 재시작한 다음 Apelin을 다시 여세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível verificar o host dos plugins. Puxe para atualizar. Se o problema persistir após uma atualização, salve seu trabalho, reinicie o espaço do usuário e reabra o Apelin."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось проверить хост плагинов. Потяните вниз для обновления. Если после обновления проблема сохранится, сохраните работу, перезапустите пользовательское пространство и снова откройте Apelin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể xác minh tiến trình lưu trữ trình cắm. Kéo xuống để làm mới. Nếu sự cố vẫn tiếp diễn sau khi cập nhật, hãy lưu công việc, khởi động lại không gian người dùng rồi mở lại Apelin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认插件宿主身份或运行状态，请下拉刷新。若升级后仍有此提示，请保存工作，重启一次用户空间，再打开 Apelin。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確認外掛主機的身分或執行狀態，請下拉重新整理。若升級後仍出現此提示，請儲存工作，重新啟動使用者空間，再開啟 Apelin。"
+          }
+        }
+      }
+    },
     "Plugin Error" : {
       "localizations" : {
         "ar" : {
@@ -167537,6 +167619,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "外掛封存不是有效的 ZIP 檔案。"
+          }
+        }
+      }
+    },
+    "The plugin is enabled but did not start." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تمكين الإضافة لكنها لم تبدأ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Plug-in ist aktiviert, wurde aber nicht gestartet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The plugin is enabled but did not start."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El complemento está activado, pero no se ha iniciado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le module est activé mais n’a pas démarré."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il plugin è abilitato ma non si è avviato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プラグインは有効ですが、起動しませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인을 활성화했지만 시작되지 않았습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O plugin está ativado, mas não foi iniciado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Плагин включён, но не запустился."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trình cắm đã được bật nhưng không khởi động được."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件已启用，但未能启动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外掛已啟用，但未能啟動。"
           }
         }
       }

@@ -56,7 +56,14 @@ class PluginRecovery(unittest.TestCase):
         self.assertLess(toggle.index('try PluginStore.shared.setEnabled'), toggle.index('retireDisabledFallback'))
         self.assertLess(toggle.index('retireDisabledFallback'), toggle.index('"syncState"'))
         self.assertEqual(toggle.count('"syncState"'), 1)
-        self.assertIn('catch TransportFailure.notConnected', toggle)
+        self.assertIn('let mode = await resolveMode(forceStart: enabled)', toggle)
+        self.assertLess(toggle.index('switch mode'), toggle.index('"syncState"'))
+        self.assertNotIn('catch TransportFailure.notConnected', toggle)
+        self.assertIn('case .standaloneDaemon:', toggle.split('"syncState"')[0])
+        unconfirmed = toggle.split('case .unconfirmed:')[1].split('guard let saved')[0]
+        self.assertIn('throw ApelinError', unconfirmed)
+        self.assertNotIn('PluginRuntimeEngine', unconfirmed)
+        self.assertNotIn('callSocket', unconfirmed)
         self.assertIn('summary.enabled == enabled, enabled || summary.state == .disabled', toggle)
         self.assertIn('guard initial == .idle else { return initial }', client)
         self.assertIn('return PluginStore.shared.reconciledSummaries(summaries)', client)
@@ -66,13 +73,31 @@ class PluginRecovery(unittest.TestCase):
         self.assertIn('self.summaries[index].enabled = saved', controller)
         self.assertIn('error.readableMessage', controller)
 
+    def test_saved_enable_is_not_activation_success(self):
+        controller = (RUNTIME.parents[1] / 'Interface/Settings/Plugins/PluginsController.swift').read_text()
+        toggle = controller.split('private func togglePlugin(', 1)[1].split('private func installCatalogItem(', 1)[0]
+        reply, failure = toggle.split('} catch {', 1)
+        self.assertLess(reply.index('self.summaries[index] = result'), reply.index('if enabled, result.state != .running'))
+        self.assertIn('result.lastError', reply)
+        self.assertIn('presentNotice(', reply)
+        self.assertNotIn('result.lastError', failure)
+        self.assertIn('self.summaries[index].enabled = saved', failure)
+        self.assertEqual(toggle.count('.setEnabled('), 1)
+
     def test_replaced_host_waits_for_last_link(self):
         import os
         import tempfile
 
         server = source('HostServer')
-        self.assertIn('fstat(imageFD, &image) == 0, image.st_nlink == 0', server)
-        self.assertLess(server.index('image.st_nlink == 0'), server.index('DispatchQueue.main.async { CFRunLoopStop(CFRunLoopGetMain()) }'))
+        watch = (RUNTIME.parents[1] / 'Application/ExecutableWatch.swift').read_text()
+        self.assertLess(server.index('ExecutableWatch.start {'), server.index('startAcceptLoop()'))
+        handoff = server.split('ExecutableWatch.start {', 1)[1].split('engine.isStandaloneHost', 1)[0]
+        self.assertIn('CFRunLoopStop(CFRunLoopGetMain())', handoff)
+        self.assertLess(server.index('CFRunLoopRun()'), server.index('engine.shutdown()'))
+        self.assertIn('eventMask: [.delete, .link]', watch)
+        self.assertIn('source.setRegistrationHandler(handler: check)', watch)
+        self.assertIn('source.setEventHandler(handler: check)', watch)
+        self.assertLess(watch.index('status.st_nlink == 0'), watch.index('replaced()'))
         # 模拟包管理器保留备份、替换文件、释放备份的顺序，只操作测试目录。
         with tempfile.TemporaryDirectory(dir='.') as folder:
             image = Path(folder) / 'image'
@@ -87,6 +112,16 @@ class PluginRecovery(unittest.TestCase):
                 backup.unlink()
                 self.assertEqual(os.fstat(previous.fileno()).st_nlink, 0)
                 self.assertEqual(image.read_bytes(), b'new')
+
+    def test_slow_handoff_never_starts_a_second_instance(self):
+        client = source('HostClient')
+        resolve = client.split('private func resolveMode(', 1)[1].split('func listSummaries(', 1)[0]
+        self.assertLess(resolve.index('guard initial == .idle'), resolve.index('pluginHostEnsure('))
+        self.assertLess(resolve.index('if now >= deadline'), resolve.index('if status?.running == true, now >= nextCheck'))
+        self.assertLess(resolve.index('now >= nextCheck'), resolve.rindex('pluginHostEnsure('))
+        self.assertLess(resolve.index('guard !Task.isCancelled, status?.running != true'), resolve.index('startIfNeeded()'))
+        self.assertNotIn('pluginHostRestart(', resolve)
+        self.assertNotIn('callSocket(', resolve)
 
     def test_only_ping_retries_during_handoff(self):
         client = source('HostClient')

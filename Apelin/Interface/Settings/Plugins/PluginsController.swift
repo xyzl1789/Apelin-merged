@@ -250,6 +250,14 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 if let index = self.summaries.firstIndex(where: { $0.manifest.id == id }) {
                     self.summaries[index] = result
                 }
+                // 已收到宿主回包。保留保存的选择和实际状态，让用户仍能停用出错的插件。
+                if enabled, result.state != .running {
+                    var message = String(localized: "The plugin is enabled but did not start.")
+                    if let detail = result.lastError, !detail.isEmpty {
+                        message += "\n\(detail)"
+                    }
+                    self.presentNotice(title: "Plugin Error", message: message)
+                }
             } catch {
                 let saved = PluginStore.shared.readState().entry(for: id)?.enabled ?? false
                 if let index = self.summaries.firstIndex(where: { $0.manifest.id == id }) {
@@ -342,6 +350,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             var config = UIListContentConfiguration.valueCell()
             if indexPath.row == 0 {
                 config.text = String(localized: "Host Status")
+                config.leadingGlyph(.pluginHost, tint: .tintColor)
                 config.secondaryText = switch hostMode {
                 case .standaloneDaemon: String(localized: "Standalone Mobile Host")
                 case .inProcessFallback: String(localized: "In-App Fallback")
@@ -352,12 +361,13 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 cell.selectionStyle = .none
             } else if indexPath.row == 1 {
                 config.text = String(localized: "Reload All Plugins")
-                config.image = UIImage(systemName: "arrow.clockwise")
+                config.leadingGlyph(.reloadPlugins, tint: .tintColor)
                 config.textProperties.color = .tintColor
                 cell.accessoryType = .none
                 cell.selectionStyle = .default
             } else {
                 config.text = String(localized: "Native Capability")
+                config.leadingGlyph(.nativeCapability, tint: .tintColor)
                 config.secondaryText = String(localized: "Allow granted plugins to inspect and modify the interface")
                 cell.accessoryType = .none
                 cell.selectionStyle = .none

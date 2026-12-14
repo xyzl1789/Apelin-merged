@@ -356,6 +356,7 @@ final class AndroidEnvironmentController: UITableViewController, UIDocumentPicke
             switch indexPath.row {
             case 0:
                 content.text = String(localized: "Status")
+                content.leadingGlyph(.runtimeStatus, tint: view.tintColor)
                 if loading {
                     content.secondaryText = String(localized: "Checking…")
                 } else if let status {
@@ -524,9 +525,11 @@ final class AndroidEnvironmentController: UITableViewController, UIDocumentPicke
                     cell.accessoryType = .disclosureIndicator
                 } else if deviceRow == devices.count {
                     content.text = String(localized: "Pair Wireless Device…")
+                    content.leadingGlyph(.pairWireless, tint: view.tintColor)
                     content.textProperties.color = view.tintColor
                 } else {
                     content.text = String(localized: "Connect Device…")
+                    content.leadingGlyph(.connectDevice, tint: view.tintColor)
                     content.textProperties.color = view.tintColor
                 }
             }
@@ -541,6 +544,7 @@ final class AndroidEnvironmentController: UITableViewController, UIDocumentPicke
                 cell.accessoryType = .disclosureIndicator
             } else if indexPath.row == keystores.count {
                 content.text = String(localized: "Create Release Keystore…")
+                content.leadingGlyph(.createKeystore, tint: view.tintColor)
                 content.textProperties.color = view.tintColor
             } else {
                 content.text = String(localized: "Download Mirror")

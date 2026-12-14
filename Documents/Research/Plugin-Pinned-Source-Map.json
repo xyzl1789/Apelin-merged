@@ -7,7 +7,7 @@
       "source": "Luros/Plugins/Runtime/PluginHostClient.swift",
       "destination": "Apelin/Plugins/Runtime/PluginHostClient.swift",
       "sourceSHA256": "745edef37705294d2ab43bec295058dd505e4eadf0a1580e17f10bbf4c3175f8",
-      "adaptedSHA256": "2c22e3ae045ef489c1afd7673954a73ec588f37643e0efa7e5ce2cb410041162",
+      "adaptedSHA256": "5134e757ec0ac009a77d9043ed66485be4e1213c3c37f7ea2878429072846495",
       "matchesAdaptedUpstream": true,
       "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
       "hasSelectedFeatureAdaptations": true
@@ -16,7 +16,7 @@
       "source": "Luros/Plugins/Runtime/PluginHostServer.swift",
       "destination": "Apelin/Plugins/Runtime/PluginHostServer.swift",
       "sourceSHA256": "6c8eda12b3db5464abe01451498921c30fd0337e7ed7a826924c73f80d4474ed",
-      "adaptedSHA256": "9fb541fc186f998fe1b9647511684b8b5a89da0c5186736d81979b14c37141b8",
+      "adaptedSHA256": "c8c13e7d6ab86c2cf8cdf823008a6efc6de56784fda157643e645b8946a0ad52",
       "matchesAdaptedUpstream": true,
       "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
       "hasSelectedFeatureAdaptations": true
@@ -149,7 +149,7 @@
       "source": "Luros/Interface/Settings/Plugins/PluginsController.swift",
       "destination": "Apelin/Interface/Settings/Plugins/PluginsController.swift",
       "sourceSHA256": "13758409955579b246213f6e5f56a0de0ebb9073f2e4a556e1afd871fa71f78b",
-      "adaptedSHA256": "d83f3cd152c16c24c741613d7aaa3e1eefcf545bf3c7df06bea9aa8c59911042",
+      "adaptedSHA256": "a77a1d5a281e7f997531f88b6037c0528527e06ba2d2ac648f26349ef8385918",
       "matchesAdaptedUpstream": true,
       "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
       "hasSelectedFeatureAdaptations": true

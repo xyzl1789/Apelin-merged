@@ -67,6 +67,14 @@ final class DevelopmentToolController: UITableViewController {
         let row = rows[indexPath.row]
         var content = cell.defaultContentConfiguration()
         content.text = row.program
+        let glyph: SettingsGlyph
+        switch row.program {
+        case "ldid": glyph = .signingTool
+        case "git": glyph = .git
+        case "python3": glyph = .python
+        default: glyph = .developmentTools
+        }
+        content.leadingGlyph(glyph, tint: view.tintColor)
         if row.present {
             content.secondaryText = [String(localized: "Installed"), row.version].compactMap { $0 }.joined(separator: " · ")
         } else {

@@ -17,6 +17,7 @@ final class PluginHostClient: @unchecked Sendable {
     // 只有 connect 确认宿主不可达时才允许本地执行。写帧后无法判断对端是否已经执行。
     private enum TransportFailure: Error { case notConnected }
 
+    private static let hostUnavailable = String(localized: "Could not verify the plugin host. Pull to refresh. If this persists after an update, save your work, restart userspace, then reopen Apelin.")
     private let socketPath: String
 
     init(uid: UInt32 = geteuid()) {
@@ -60,18 +61,19 @@ final class PluginHostClient: @unchecked Sendable {
         let needed = forceStart || PluginStore.shared.readState().hasEnabledPlugins
         let deadline = ProcessInfo.processInfo.systemUptime + 2
         var status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart)
-        var checkedAfterDisconnect = false
+        var nextCheck = ProcessInfo.processInfo.systemUptime + 0.2
         while !Task.isCancelled {
             let mode = await probeHost()
             guard mode == .idle else { return mode }
             if !needed, status?.running != true { return .idle }
-            if ProcessInfo.processInfo.systemUptime >= deadline { break }
-            do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return .unconfirmed }
-            if !checkedAfterDisconnect, status?.running == true {
-                // 旧宿主断连后可能刚刚释放锁，再请会话服务协调一次。
-                checkedAfterDisconnect = true
+            let now = ProcessInfo.processInfo.systemUptime
+            if now >= deadline { break }
+            if status?.running == true, now >= nextCheck {
+                // 旧进程可能仍在释放锁。只请会话服务协调单实例，不重启或重放请求。
                 if let next = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart) { status = next }
+                nextCheck = ProcessInfo.processInfo.systemUptime + 0.4
             }
+            do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return .unconfirmed }
         }
         guard !Task.isCancelled, status?.running != true else { return .unconfirmed }
         guard needed else { return .idle }
@@ -93,7 +95,7 @@ final class PluginHostClient: @unchecked Sendable {
         case .idle, .inProcessFallback:
             summaries = PluginRuntimeEngine.shared.listSummaries()
         case .unconfirmed:
-            return PluginStore.shared.reconciledSummaries(nil, hostIssue: "插件宿主未就绪，请下拉刷新。若刚升级后持续出现，请在重启用户空间后重新打开应用。")
+            return PluginStore.shared.reconciledSummaries(nil, hostIssue: Self.hostUnavailable)
         }
         return PluginStore.shared.reconciledSummaries(summaries)
     }
@@ -123,17 +125,21 @@ final class PluginHostClient: @unchecked Sendable {
     func setEnabled(_ enabled: Bool, pluginID: String) async throws -> PluginSummary {
         // 只写一次。独立宿主和本地回退均从同一份状态同步。
         try PluginStore.shared.setEnabled(enabled, for: pluginID)
-        if enabled {
-            await ensureHostStarted(forceStart: true)
-        } else {
+        if !enabled {
             PluginRuntimeEngine.shared.retireDisabledFallback(pluginID: pluginID)
         }
+        // 关闭也会碰到换版。先等独立宿主完成交接，不能把身份未确认当作没有宿主。
+        let mode = await resolveMode(forceStart: enabled)
+        try Task.checkCancellation()
         let summaries: [PluginSummary]
-        do {
+        switch mode {
+        case .standaloneDaemon:
             summaries = try await callSocket(method: "syncState", params: nil)
-        } catch TransportFailure.notConnected {
+        case .idle, .inProcessFallback:
             PluginRuntimeEngine.shared.syncWithDisk()
             summaries = PluginRuntimeEngine.shared.listSummaries()
+        case .unconfirmed:
+            throw ApelinError(.unavailable, Self.hostUnavailable)
         }
         guard let saved = PluginStore.shared.pluginRecord(id: pluginID) else {
             throw PluginStoreError.pluginNotFound(pluginID)
