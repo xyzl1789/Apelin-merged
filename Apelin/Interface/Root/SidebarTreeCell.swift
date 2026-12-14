@@ -9,10 +9,20 @@ final class SidebarTreeCell: UITableViewCell {
     private let statusView = ChatRowStatusView()
     private let guidesLayer = CAShapeLayer()
     private var row: SidebarTree.Row?
+    private var outline: SidebarSessionOutline?
+    var showsSelection = false {
+        didSet {
+            if oldValue != showsSelection { setNeedsLayout() }
+        }
+    }
     @objc dynamic var onToggle: (() -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        isOpaque = false
+        contentView.isOpaque = false
+        automaticallyUpdatesBackgroundConfiguration = false
+        backgroundConfiguration = .clear()
         isAccessibilityElement = true
         nameLabel.numberOfLines = 1
         nameLabel.lineBreakMode = .byTruncatingTail
@@ -64,9 +74,29 @@ final class SidebarTreeCell: UITableViewCell {
         return true
     }
 
+    override func updateConfiguration(using state: UICellConfigurationState) {
+        super.updateConfiguration(using: state)
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let row else { return }
+        // 直接叠在单元格上，避免选中背景被系统填色或被内容视图遮挡。
+        if showsSelection || isHighlighted || isFocused {
+            let frameView = outline ?? SidebarSessionOutline()
+            outline = frameView
+            if frameView.superview !== self { addSubview(frameView) }
+            bringSubviewToFront(frameView)
+            frameView.frame = bounds
+        } else {
+            outline?.removeFromSuperview()
+        }
+        if showsSelection {
+            accessibilityTraits.insert(.selected)
+        } else {
+            accessibilityTraits.remove(.selected)
+        }
         let width = contentView.bounds.width
         let height = contentView.bounds.height
         // Deep trees compress the guides, not the remaining title to zero.
@@ -114,6 +144,9 @@ final class SidebarTreeCell: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        showsSelection = false
+        outline?.removeFromSuperview()
+        accessibilityTraits.remove(.selected)
         onToggle = nil
         row = nil
         accessibilityCustomActions = nil
