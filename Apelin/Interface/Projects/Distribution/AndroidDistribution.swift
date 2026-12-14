@@ -51,7 +51,8 @@ enum AndroidDistribution {
                     try DistributionPackages.verifiedAPK(id: artifactID, digest: digest).path
                 }.value
                 let result = try await ApelinService.app.androidInstallAPK(serial: serial, apkPath: path)
-                page?.presentNotice(title: "Installed on Android", message: "\(result.serial)\n\(result.output)")
+                let message = [result.serial, result.output].joined(separator: "\n")
+                page?.presentNotice(title: "Installed on Android", message: message)
             } catch {
                 page?.presentNotice(title: "Wireless ADB Install Failed", message: error.readableMessage)
             }
