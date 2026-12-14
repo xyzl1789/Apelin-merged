@@ -66,6 +66,37 @@ class PluginRecovery(unittest.TestCase):
         self.assertIn('self.summaries[index].enabled = saved', controller)
         self.assertIn('error.readableMessage', controller)
 
+    def test_replaced_host_waits_for_last_link(self):
+        import os
+        import tempfile
+
+        server = source('HostServer')
+        self.assertIn('fstat(imageFD, &image) == 0, image.st_nlink == 0', server)
+        self.assertLess(server.index('image.st_nlink == 0'), server.index('DispatchQueue.main.async { CFRunLoopStop(CFRunLoopGetMain()) }'))
+        # 模拟包管理器保留备份、替换文件、释放备份的顺序，只操作测试目录。
+        with tempfile.TemporaryDirectory(dir='.') as folder:
+            image = Path(folder) / 'image'
+            backup = Path(folder) / 'backup'
+            update = Path(folder) / 'update'
+            image.write_bytes(b'old')
+            update.write_bytes(b'new')
+            with image.open('rb') as previous:
+                os.link(image, backup)
+                os.replace(update, image)
+                self.assertEqual(os.fstat(previous.fileno()).st_nlink, 1)
+                backup.unlink()
+                self.assertEqual(os.fstat(previous.fileno()).st_nlink, 0)
+                self.assertEqual(image.read_bytes(), b'new')
+
+    def test_only_ping_retries_during_handoff(self):
+        client = source('HostClient')
+        probe = client.split('private func probeHost()', 1)[1].split('private func pingHost()', 1)[0]
+        self.assertEqual(probe.count('await pingHost()'), 2)
+        self.assertIn('guard first == .unconfirmed', probe)
+        self.assertNotIn('callSocket', probe)
+        self.assertNotIn('PluginRuntimeEngine', probe)
+        self.assertIn('guard mode == .idle else { return mode }', client)
+
     def test_apps_can_hold_locks_and_exchange_messages_independently(self):
         import contextlib
         import fcntl

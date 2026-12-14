@@ -175,14 +175,20 @@ final class PluginStore: @unchecked Sendable {
     }
 
     /// 设置页的安装清单和开关属于本机。运行信息只采用同一版本、同一开关的确认结果。
-    func reconciledSummaries(_ summaries: [PluginSummary]?) -> [PluginSummary] {
+    func reconciledSummaries(_ summaries: [PluginSummary]?, hostIssue: String? = nil) -> [PluginSummary] {
         installedPlugins().map { record in
             if let summary = summaries?.first(where: { $0.manifest == record.manifest }),
                summary.enabled == record.enabled, record.enabled || summary.state == .disabled {
                 return summary
             }
+            // 无回包时只知道本地开关。若确实收到矛盾的回包，仍明确报告不同步。
+            if summaries == nil, !record.enabled {
+                return PluginSummary(manifest: record.manifest, enabled: false, state: .disabled,
+                                     hasUI: record.manifest.ui != nil)
+            }
             return PluginSummary(manifest: record.manifest, enabled: record.enabled, state: .error,
-                                 lastError: "尚未确认插件运行状态。", hasUI: record.manifest.ui != nil)
+                                 lastError: hostIssue ?? "插件宿主返回的清单或开关与本机不一致，请下拉刷新。",
+                                 hasUI: record.manifest.ui != nil)
         }
     }
 

@@ -13,6 +13,8 @@ final class PluginHostServer: @unchecked Sendable {
     private let uid: UInt32
     private let socketPath: String
     private let lockPath: String
+    // 记录本次启动的文件。只有独立宿主使用它，主应用和桌宠不参与交接。
+    private var imageFD: Int32 = -1
     private var lockFD: Int32 = -1
     private var listenFD: Int32 = -1
     private let acceptQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-host.accept")
@@ -39,6 +41,10 @@ final class PluginHostServer: @unchecked Sendable {
             return
         }
 
+        if let path = Bundle.main.executablePath {
+            imageFD = open(path, O_EVTONLY | O_CLOEXEC)
+        }
+        defer { if imageFD >= 0 { close(imageFD) } }
         engine.isStandaloneHost = true
         engine.nativeBridge = nativeBridge
         nativeBridge.onEvent = { [weak engine] pluginID, subID, payload, source in
@@ -141,6 +147,16 @@ final class PluginHostServer: @unchecked Sendable {
                 var one: Int32 = 1
                 _ = setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
 
+                // dpkg 完成替换后，旧镜像的最后一个硬链接才会消失。
+                // 下一次连接让本进程的主循环正常返回，释放独占锁供新版本使用。
+                var image = stat()
+                if imageFD >= 0, fstat(imageFD, &image) == 0, image.st_nlink == 0 {
+                    close(clientFD)
+                    NSLog("插件宿主：应用已更新，正在交还宿主锁。")
+                    // 首个连接可能先于主循环到达，让主线程进入循环后再停止。
+                    DispatchQueue.main.async { CFRunLoopStop(CFRunLoopGetMain()) }
+                    return
+                }
                 var peerUID: uid_t = 0
                 var peerGID: gid_t = 0
                 guard getpeereid(clientFD, &peerUID, &peerGID) == 0,

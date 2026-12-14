@@ -52,8 +52,13 @@ enum PluginGrantPersistenceCheck {
         let stale = PluginSummary(manifest: manifest, enabled: true, state: .running)
         let other = PluginSummary(manifest: PluginManifest(id: "other.sample", name: "其他插件"), enabled: true, state: .running)
         precondition(store.reconciledSummaries([stale, other]) == [stale])
+        let missingHost = store.reconciledSummaries(nil, hostIssue: "宿主未就绪")
+        precondition(missingHost.first?.state == .error && missingHost.first?.lastError == "宿主未就绪")
+        let failed = PluginSummary(manifest: manifest, enabled: true, state: .error, lastError: "激活失败")
+        precondition(store.reconciledSummaries([failed]) == [failed])
         try store.setEnabled(false, for: id)
         let disabled = PluginSummary(manifest: manifest, enabled: false, state: .disabled)
+        precondition(store.reconciledSummaries(nil, hostIssue: "宿主未就绪") == [disabled])
         precondition(store.reconciledSummaries([other, disabled]) == [disabled])
         for reply in [[stale, other], [other], []] {
             let readback = store.reconciledSummaries(reply)

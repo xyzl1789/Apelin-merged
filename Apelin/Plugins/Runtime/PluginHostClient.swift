@@ -54,13 +54,27 @@ final class PluginHostClient: @unchecked Sendable {
     }
 
     private func resolveMode(forceStart: Bool) async -> PluginHostMode {
+        // 只有探活可以重试。宿主开始持锁和实际可用之间存在短暂间隔。
         let initial = await probeHost()
         guard initial == .idle else { return initial }
-        let status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart)
-        let afterEnsure = await probeHost()
-        guard afterEnsure == .idle else { return afterEnsure }
-        guard status?.running != true else { return .unconfirmed }
-        guard forceStart || PluginStore.shared.readState().hasEnabledPlugins else { return .idle }
+        let needed = forceStart || PluginStore.shared.readState().hasEnabledPlugins
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        var status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart)
+        var checkedAfterDisconnect = false
+        while !Task.isCancelled {
+            let mode = await probeHost()
+            guard mode == .idle else { return mode }
+            if !needed, status?.running != true { return .idle }
+            if ProcessInfo.processInfo.systemUptime >= deadline { break }
+            do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return .unconfirmed }
+            if !checkedAfterDisconnect, status?.running == true {
+                // 旧宿主断连后可能刚刚释放锁，再请会话服务协调一次。
+                checkedAfterDisconnect = true
+                if let next = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart) { status = next }
+            }
+        }
+        guard !Task.isCancelled, status?.running != true else { return .unconfirmed }
+        guard needed else { return .idle }
         PluginRuntimeEngine.shared.startIfNeeded()
         return .inProcessFallback
     }
@@ -71,11 +85,15 @@ final class PluginHostClient: @unchecked Sendable {
         let summaries: [PluginSummary]?
         switch resolved {
         case .standaloneDaemon:
-            summaries = try? await callSocket(method: "listPlugins", params: nil)
+            do {
+                summaries = try await callSocket(method: "listPlugins", params: nil)
+            } catch {
+                return PluginStore.shared.reconciledSummaries(nil, hostIssue: "无法读取插件列表。\(error.readableMessage)")
+            }
         case .idle, .inProcessFallback:
             summaries = PluginRuntimeEngine.shared.listSummaries()
         case .unconfirmed:
-            summaries = nil
+            return PluginStore.shared.reconciledSummaries(nil, hostIssue: "插件宿主未就绪，请下拉刷新。若刚升级后持续出现，请在重启用户空间后重新打开应用。")
         }
         return PluginStore.shared.reconciledSummaries(summaries)
     }
@@ -212,6 +230,14 @@ final class PluginHostClient: @unchecked Sendable {
     }
 
     private func probeHost() async -> PluginHostMode {
+        let first = await pingHost()
+        guard first == .unconfirmed else { return first }
+        // 换版时旧进程会关闭连接。只重新探活，不重发业务帧。
+        do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return .unconfirmed }
+        return await pingHost()
+    }
+
+    private func pingHost() async -> PluginHostMode {
         do {
             let reply = try await callSocketRaw(method: "ping", params: nil)
             guard reply.objectValue?["ok"]?.boolValue == true else { return .unconfirmed }
@@ -241,7 +267,8 @@ final class PluginHostClient: @unchecked Sendable {
             var noSignal: Int32 = 1
             guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else { throw AgentPluginWire.invalid }
 
-            var timeout = timeval(tv_sec: 15, tv_usec: 0)
+            // 探活不能像执行插件一样长时间阻塞设置页。
+            var timeout = timeval(tv_sec: method == "ping" ? 1 : 15, tv_usec: 0)
             _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
             _ = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
