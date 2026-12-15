@@ -163,7 +163,7 @@ final class MessageAttachmentsView: UIView {
     }
 }
 
-private final class MessageDocumentCard: UIControl, UIContextMenuInteractionDelegate {
+private final class MessageDocumentCard: UIControl {
     let item: ComposerAttachment
     private let userAttachment: Bool
     private let iconView = UIImageView()
@@ -246,7 +246,7 @@ private final class MessageDocumentCard: UIControl, UIContextMenuInteractionDele
         fatalError("Use init(item:)")
     }
 
-    func contextMenuInteraction(
+    override func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
