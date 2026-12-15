@@ -40,6 +40,22 @@ extension UIViewController {
         )
     }
 
+    /// Presents text already localized from a non-default table together with
+    /// dynamic text such as an error description.
+    func presentLocalizedNotice(
+        title: String,
+        message: String,
+        dismissTitle: String.LocalizationValue = "Dismiss",
+        onDismiss: @escaping () -> Void = {},
+    ) {
+        presentNotice(
+            title: String.LocalizationValue(title),
+            message: String.LocalizationValue(message),
+            dismissTitle: dismissTitle,
+            onDismiss: onDismiss,
+        )
+    }
+
     /// `destructive` paints the alert in the delete colour, the filled
     /// confirming button and the outlined Cancel, with white on the fill
     /// whatever the accent's own is. The library has one accent for all and

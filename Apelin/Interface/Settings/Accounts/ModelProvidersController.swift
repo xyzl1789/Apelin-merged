@@ -520,12 +520,12 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
                 do {
                     try await ApelinService.app.agentSetTraeCheckInDeviceID(accountID: accountID, deviceID: deviceID)
                     CheckInStore.shared.configurationChanged(provider: .trae, accountID: accountID)
-                    self.presentNotice(
+                    self.presentLocalizedNotice(
                         title: String(localized: "Trae CN DID updated", table: "CheckInAccounts"),
                         message: String(localized: "This DID is saved only for the selected account. Its check-in result for today was invalidated.", table: "CheckInAccounts"),
                     )
                 } catch {
-                    self.presentNotice(title: title, message: error.readableMessage)
+                    self.presentLocalizedNotice(title: title, message: error.readableMessage)
                 }
             }
         })
