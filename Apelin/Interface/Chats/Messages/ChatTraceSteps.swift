@@ -640,7 +640,7 @@ final class ChatThoughtRow: UIView {
         }
         let width = thoughtScroll.bounds.width
         guard width > 0 else { return }
-        let font = thoughtLabel.font
+        let font = thoughtLabel.font ?? Style.bodyFont
         let natural: CGFloat
         if let cached = originalHeightCache,
            cached.id == step.id,
