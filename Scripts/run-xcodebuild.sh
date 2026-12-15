@@ -23,7 +23,12 @@ fi
 
 error_pattern='(^|[[:space:]])error:|^\*\* (BUILD|TEST|ARCHIVE|CLEAN|ANALYZE) FAILED \*\*|^Testing failed:|^Failing tests:'
 # Swift 诊断中的源码和指示线仍原样显示，但源码参数 error: 不是编译错误。
-error_lines="$(grep -En "$error_pattern" "$log" 2>/dev/null | grep -Ev '^[0-9]+:[[:space:]]*([0-9]+[[:space:]]*)?\|' || true)"
+# SwiftPM 的可选仓库缓存竞争时可能输出 skipping cache due to an error 警告；
+# 这本身不代表构建失败，若构建确实失败，xcode_status 仍为非零。
+benign_error_pattern='^[0-9]+:[[:space:]]*(warning:[[:space:]]*)?skipping cache due to an error:'
+error_lines="$(grep -En "$error_pattern" "$log" 2>/dev/null \
+    | grep -Ev '^[0-9]+:[[:space:]]*([0-9]+[[:space:]]*)?\|' \
+    | grep -Ev "$benign_error_pattern" || true)"
 
 if [[ "$xcode_status" -ne 0 ]]; then
     echo "error: [$label] xcodebuild failed (exit status $xcode_status)" >&2
