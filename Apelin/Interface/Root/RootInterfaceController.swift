@@ -35,6 +35,19 @@ final class RootInterfaceController: UIViewController {
     private var notifiedShareBatches: Set<UUID> = []
     private var nextShareSync = false
     private var shareSnapshotTask: Task<Void, Never>?
+    /// 运行时先接收全部事件，界面在固定窗口内只绘制最新状态。
+    private lazy var eventRefresh = CoalescedChatRefresh<UUID> { [weak self] changes in
+        guard let self else { return }
+        var timing = ChatRefreshTiming("合并运行事件刷新")
+        defer { timing.finish(count: changes.count) }
+        sidebar.refreshEvents(changes)
+        timing.mark("侧栏")
+        // 在实际绘制时重新检查当前会话，快速切换不重绘已经离开的页面。
+        if let id = chatController.chat?.id, changes[id] != nil {
+            chatController.refreshRuntime()
+        }
+        timing.mark("当前会话")
+    }
     private var pendingPluginAgentTriggers: [PluginAgentTriggerRequest] = []
     private var isProcessingPluginAgentTriggers = false
 
@@ -195,6 +208,7 @@ final class RootInterfaceController: UIViewController {
         sidebar.onOpenSettings = { [weak self] in self?.openSettings() }
         chatRuntime.onChange = { [weak self] in
             guard let self else { return }
+            eventRefresh.cancel()
             ChatWidgetPublisher.shared.chatsChanged()
             sidebar.refresh()
             restoreChatIfReady()
@@ -213,20 +227,16 @@ final class RootInterfaceController: UIViewController {
         }
         chatRuntime.onEventsChanged = { [weak self] change in
             guard let self else { return }
+            var timing = ChatRefreshTiming("运行事件共享发布")
+            defer { timing.finish() }
+            // 此发布器也负责实时活动，保留其既有触发时机和节流规则。
             ChatWidgetPublisher.shared.chatsChanged()
-            if (change.summaryChanged || change.filesMayHaveChanged),
-               let summary = chatRuntime.records[change.id]?.summary
-            {
-                sidebar.refreshEvents(
-                    in: summary.projectName,
-                    summaryChanged: change.summaryChanged,
-                    filesMayHaveChanged: change.filesMayHaveChanged,
-                )
-            }
-            // 另一条会话的正文不会重建当前页的历史和输入栏。
-            if chatController.chat?.id == change.id {
-                chatController.refreshRuntime()
-            }
+            timing.mark("共享发布器")
+            eventRefresh.enqueue(
+                change.id,
+                summaryChanged: change.summaryChanged,
+                filesMayHaveChanged: change.filesMayHaveChanged,
+            )
         }
         ChatWidgetPublisher.shared.attach(chatRuntime)
         ChatRuntime.active = chatRuntime
@@ -408,8 +418,7 @@ final class RootInterfaceController: UIViewController {
             ChatWidgetPublisher.shared.chatsChanged()
         }
         StorageWarning.checkFreeSpace(from: self)
-        // 从积分官网返回时只复查发起跳转的账号，其余前台事件照常自动签到。
-        CheckInStore.shared.enteredForeground()
+        CheckInStore.shared.automaticRunIfNeeded()
     }
 
     /// What streamed or was typed since the last write goes to disk before
@@ -638,7 +647,12 @@ final class RootInterfaceController: UIViewController {
     /// launch, a fork, an `apelin://` link — so the page and the highlight
     /// cannot end up naming different conversations.
     private func open(_ chat: ChatSummary?, picked: Bool) {
-        defer { syncViewedChat() }
+        var timing = ChatRefreshTiming("打开会话入口")
+        defer {
+            syncViewedChat()
+            timing.mark("可见状态同步")
+            timing.finish()
+        }
         guard let chat else {
             if isDrawer {
                 sidebar.startNewChat(picked: picked)
@@ -649,7 +663,9 @@ final class RootInterfaceController: UIViewController {
         }
         sidebar.highlight(chat)
         UserDefaults.standard.set(chat.id.uuidString, forKey: "chat.selectedID")
+        timing.mark("侧栏选中")
         chatController.use(chat)
+        timing.mark("聊天页面切换")
         sidebar.rememberOpened(chat)
         if navigator.viewControllers.first !== chatController {
             navigator.show(chatController)
@@ -659,6 +675,7 @@ final class RootInterfaceController: UIViewController {
         if picked, drawerProgress > 0 {
             setDrawerOpen(false)
         }
+        timing.mark("导航和抽屉")
     }
 
     /// The conversation on the page has gone from the runtime — its record

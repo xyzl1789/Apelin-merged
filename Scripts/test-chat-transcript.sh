@@ -142,6 +142,17 @@ xcrun --sdk macosx swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     "${objects[@]}" "${sources[@]}" -o "$work/chat-transcript"
 "$work/chat-transcript"
 
+# 实时刷新只合并绘制请求；待办读取使用隔离的临时数据，不访问真实会话。
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    "$root/Apelin/Interface/Root/CoalescedChatRefresh.swift" \
+    "$root/Tests/ChatRefresh/CoalescedChatRefreshCheck.swift" -o "$work/chat-refresh"
+"$work/chat-refresh"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos13.0 \
+    -I "$root/Shared/XPCShim" -I "$modules" "${objects[@]}" \
+    "$root/Apelin/Interface/Chats/ChatTodoReader.swift" \
+    "$root/Tests/ChatRefresh/ChatTodoReaderCheck.swift" -o "$work/chat-todo-reader"
+APELIN_CHAT_REFRESH_TEST_ROOT="$root/build/chat-refresh-tests" "$work/chat-todo-reader"
+
 # 统一命令解析只依赖 Foundation，不引入 UIKit 或插件宿主。
 xcrun --sdk macosx swiftc -swift-version 5 \
     "$root/Apelin/Interface/Chats/Composer/Commands/ComposerCommandParser.swift" \

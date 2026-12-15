@@ -134,31 +134,13 @@ final class ChatController: UIViewController {
     /// 自动压缩请求仍在等待；防重快照保存在会话记录，不随页面销毁丢失。
     private var autoCompacting: Set<UUID> = []
     private var autoCompactAttempt: [UUID: UUID] = [:]
-    /// 每秒最多刷新一次的流式 UI 不应每批都读取和解码所有 Todo 列表。
-    private struct TodoFileStamp: Equatable {
-        let device: NSNumber
-        let inode: NSNumber
-        let modified: Date
-        let size: NSNumber
-
-        init?(_ url: URL) {
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-                  let device = attributes[.systemNumber] as? NSNumber,
-                  let inode = attributes[.systemFileNumber] as? NSNumber,
-                  let modified = attributes[.modificationDate] as? Date,
-                  let size = attributes[.size] as? NSNumber else { return nil }
-            self.device = device
-            self.inode = inode
-            self.modified = modified
-            self.size = size
-        }
-    }
-    private struct TodoCache {
-        let sessionID: String
-        let stamp: TodoFileStamp
-        let list: TodoList
-    }
-    private var todoCache: TodoCache?
+    /// 文件检查、读取与解码都交给后台 actor；主线程仅持有当前会话的显示值。
+    private lazy var todoReader = ChatTodoReader(root: DataFolder.app.root)
+    private var todoLoadTask: Task<Void, Never>?
+    private var todoLoadGeneration = UUID()
+    private var todoSessionID: String?
+    private var todoList = TodoList()
+    @objc dynamic private var todoRefreshPending = false
     /// The request the composer shows in place of the input, and the
     /// conversation its Stop stops. Each change to either lays the whole
     /// window out on the composer's spring, so the composer is told only of
@@ -1090,7 +1072,10 @@ final class ChatController: UIViewController {
     /// Shows `chat`. The same conversation again only takes its new name;
     /// another one also swaps the messages and the draft.
     func use(_ chat: ChatSummary) {
+        var timing = ChatRefreshTiming("聊天页面切换")
+        defer { timing.finish(count: messages.count) }
         loadViewIfNeeded()
+        timing.mark("加载视图")
         let previous = self.chat
         if previous?.id != chat.id {
             closeSearch()
@@ -1101,6 +1086,9 @@ final class ChatController: UIViewController {
         }
         if previous?.id != chat.id { historyPreviewRows = [] }
         self.chat = chat
+        if previous?.id != chat.id {
+            refreshTodoPanel(for: runtime.records[chat.id]?.sessionID)
+        }
         if previous?.id != chat.id, composer.contextPanel.isExpanded {
             composer.toggleContextPanel()
         }
@@ -1151,8 +1139,10 @@ final class ChatController: UIViewController {
                 presentNotice(title: "Unable to Load Conversation", message: error.readableMessage)
             }
         }
+        timing.mark("状态与历史任务")
         updateModelSelection()
         ensureModelSelection()
+        timing.mark("模型选择")
         // The pill is the one control said to carry a setting of its own: the
         // page it now belongs to hands it this conversation's mode, so a chat
         // opened after another never shows, or sends, the other one's.
@@ -1188,21 +1178,29 @@ final class ChatController: UIViewController {
         // 测量结果仍需匹配正文、宽度与字号，文档还要匹配主题。
         defer { isSwitchingChat = false }
         replaceMessageList()
+        timing.mark("重建消息列表")
 
         if let previous {
             runtime.saveDraft(composer.draft, for: previous.id)
         }
         let draft = runtime.records[chat.id]?.draft ?? ComposerDraft()
         composer.restore(draft: draft)
+        timing.mark("恢复草稿")
         messages = runtime.displayTranscript(chat.id).messages
+        timing.mark("生成转录")
         // A turn still running is followed again.
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
+        // 首次列表是新建的，必须先把这份消息安装进去；refreshRuntime 只负责
+        // 后续增量更新和输入栏状态，不能用相等比较跳过首次绘制。
         showTranscript(messages)
         refreshExpandedProcess()
+        timing.mark("绘制初始转录")
         refreshRuntime()
+        timing.mark("绘制与状态刷新")
         messageList.scrollToBottom(animated: false)
         updateLatestMessageButton()
+        timing.mark("滚动定位")
         // the opening pass, now that the rows are in (`viewDidLayoutSubviews`)
         view.setNeedsLayout()
         sayUnsent()
@@ -1300,6 +1298,8 @@ final class ChatController: UIViewController {
     }
 
     func refreshRuntime() {
+        var timing = ChatRefreshTiming("会话实时刷新")
+        defer { timing.finish(count: messages.count) }
         ConversationNotices.shared.refreshViewedConversation()
         guard let chat else { return }
         if let summary = runtime.summary(chat.id) {
@@ -1313,6 +1313,7 @@ final class ChatController: UIViewController {
             titleView.setTitle(summary.titlePresentation, animated: view.window != nil)
             // 预览和附件都可能改变行高。流式刷新不能在手势期间提前接管它们。
             let awaitingHistory = !historyPreviewRows.isEmpty && !runtime.historyIsReady(chat.id)
+            timing.mark("历史就绪检查")
             if awaitingHistory {
                 updateMessages(historyPreviewRows)
                 composer.setBusy(isBusy)
@@ -1321,40 +1322,21 @@ final class ChatController: UIViewController {
                     chatID: chat.id,
                     sessionID: runtime.records[chat.id]?.sessionID,
                 )
+                timing.mark("预览行刷新")
                 return
             }
             let transcript = runtime.displayTranscript(chat.id)
+            timing.mark("显示转录计算")
             if searchBarTopShown { refreshSearchIfNeeded(in: chat.id) }
             let deferRows = readerIsMoving && (needsFileRefresh || !historyPreviewRows.isEmpty)
             if !deferRows, !messageRuler.isScrubbing {
                 refreshReadingRows(in: chat.id, live: transcript.messages)
             }
+            timing.mark("消息行更新")
             composer.setBusy(isBusy)
             composer.queuePanel.show(transcript.pendingMessages, paused: transcript.pendingPaused,
                                      held: transcript.pendingHeld, canSteer: runtime.runsTurn(chat.id))
-            // Agent 通过工具写入；先比较文件戳，避免每个流式批次都同步解码待办文件。
-            if let sessionID = runtime.records[chat.id]?.sessionID {
-                let todoURL = DataFolder.app.root.appendingPathComponent("Todos.json")
-                let stamp = TodoFileStamp(todoURL)
-                let list: TodoList
-                if let stamp, let cached = todoCache,
-                   cached.sessionID == sessionID, cached.stamp == stamp
-                {
-                    list = cached.list
-                } else {
-                    todoCache = nil
-                    let loaded = try? TodoStore(root: DataFolder.app.root).readList(for: sessionID)
-                    list = loaded ?? TodoList()
-                    if let loaded, let stamp, TodoFileStamp(todoURL) == stamp {
-                        todoCache = TodoCache(sessionID: sessionID, stamp: stamp, list: loaded)
-                    }
-                }
-                let shown = TodoListHiding.isHidden(list, for: sessionID) ? TodoList() : list
-                composer.todoPanel.show(shown, for: sessionID)
-            } else {
-                todoCache = nil
-                composer.todoPanel.show(TodoList(), for: nil)
-            }
+            refreshTodoPanel(for: runtime.records[chat.id]?.sessionID)
             // The conversation's project decides what an `@` can offer; a
             // temporary chat has no files of its own to name.
             composer.projectRoot = summary.projectName.flatMap { DataFolder.app.project(named: $0) }
@@ -1419,7 +1401,50 @@ final class ChatController: UIViewController {
                 chatID: chat.id,
                 sessionID: runtime.records[chat.id]?.sessionID,
             )
+            timing.mark("输入栏与审批状态")
         }
+    }
+
+    /// 后台完成只更新待办面板，不重新绘制整份转录。
+    @objc dynamic private func refreshTodoPanel(for sessionID: String?) {
+        if todoSessionID != sessionID {
+            todoLoadTask?.cancel()
+            todoLoadTask = nil
+            todoLoadGeneration = UUID()
+            todoRefreshPending = false
+            todoSessionID = sessionID
+            todoList = TodoList()
+        }
+        showCurrentTodoPanel()
+        guard let sessionID else { return }
+        guard todoLoadTask == nil else {
+            todoRefreshPending = true
+            return
+        }
+        let generation = UUID()
+        todoLoadGeneration = generation
+        let reader = todoReader
+        todoLoadTask = Task { [weak self] in
+            let loaded = try? await reader.list(for: sessionID)
+            guard !Task.isCancelled, let self, todoLoadGeneration == generation,
+                  todoSessionID == sessionID, let id = chat?.id,
+                  runtime.records[id]?.sessionID == sessionID else { return }
+            todoLoadTask = nil
+            // 读取失败时保持同一会话最后成功显示的列表，不把失败写成空状态。
+            if let loaded {
+                todoList = loaded
+                showCurrentTodoPanel()
+            }
+            if todoRefreshPending {
+                todoRefreshPending = false
+                refreshTodoPanel(for: sessionID)
+            }
+        }
+    }
+
+    @objc dynamic private func showCurrentTodoPanel() {
+        let hidden = todoSessionID.map { TodoListHiding.isHidden(todoList, for: $0) } ?? true
+        composer.todoPanel.show(hidden ? TodoList() : todoList, for: todoSessionID)
     }
 
     private func logComposerWorkingState(_ isWorking: Bool, chatID: UUID, sessionID: String?) {
@@ -3298,8 +3323,9 @@ extension ChatController {
     /// The to-do panel's ✕: asked first, since the agent's list stays and a
     /// new one brings the panel back.
     private func confirmHideTodoList() {
-        guard let chat, let sessionID = runtime.records[chat.id]?.sessionID else { return }
-        let list = TodoStore(root: DataFolder.app.root).list(for: sessionID)
+        guard let chat, let sessionID = runtime.records[chat.id]?.sessionID,
+              todoSessionID == sessionID else { return }
+        let list = todoList
         guard !list.items.isEmpty else { return }
         presentConfirmation(
             title: "Hide To-Do List?",

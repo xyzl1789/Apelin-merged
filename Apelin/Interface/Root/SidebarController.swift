@@ -315,16 +315,24 @@ final class SidebarController: UIViewController {
         if page == .files { filesPage.reload() }
     }
 
-    /// 正文流不触发侧栏重建；工作区页打开时才需要同步其他项目的运行数量。
-    @objc dynamic func refreshEvents(in projectName: String?, summaryChanged: Bool, filesMayHaveChanged: Bool) {
-        let currentWorkspace = project?.name == projectName
-        if summaryChanged {
-            if currentWorkspace { sessions.refresh() }
-            if page == .workspaces {
-                workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+    /// 一批运行事件只刷新一次可见列表；其他项目的正文不重建当前页。
+    func refreshEvents(_ changes: [UUID: CoalescedChatRefresh<UUID>.Change]) {
+        var currentSummaryChanged = false
+        var anySummaryChanged = false
+        var currentFilesChanged = false
+        for (id, change) in changes {
+            guard let summary = runtime.records[id]?.summary else { continue }
+            anySummaryChanged = anySummaryChanged || change.summaryChanged
+            if summary.projectName == project?.name {
+                currentSummaryChanged = currentSummaryChanged || change.summaryChanged
+                currentFilesChanged = currentFilesChanged || change.filesMayHaveChanged
             }
         }
-        if filesMayHaveChanged, currentWorkspace, page == .files { filesPage.reload() }
+        if currentSummaryChanged { sessions.refresh() }
+        if anySummaryChanged, page == .workspaces {
+            workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+        }
+        if currentFilesChanged, page == .files { filesPage.reload() }
     }
 
     /// An empty conversation at the top of today, picked and shown: the
