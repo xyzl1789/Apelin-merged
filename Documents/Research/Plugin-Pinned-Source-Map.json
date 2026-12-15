@@ -34,7 +34,7 @@
       "source": "Luros/Plugins/Runtime/PluginRuntimeEngine.swift",
       "destination": "Apelin/Plugins/Runtime/PluginRuntimeEngine.swift",
       "sourceSHA256": "9f7c1df2ee3fff6afafcc3bb3cc47eeec36fddc03b8a06a11357c394270c94e5",
-      "adaptedSHA256": "c6003cfad52f48049e845fa7d744807b4c701356033de866d4210e41c26fb83b",
+      "adaptedSHA256": "6e3ddf4e0cf34fdab2069c26b7e2df7048d0e53f0d6ec0e5d885ab84833fd590",
       "matchesAdaptedUpstream": true,
       "selectedReferenceCommit": "e62b0ca0fa0f0218a76eb42eef7b42d19dfba958",
       "hasSelectedFeatureAdaptations": true

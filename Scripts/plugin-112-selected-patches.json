@@ -159,7 +159,7 @@
       },
       {
         "before": "        for ctx in active {\n            ctx.notifyScreenChanged(snapshot)\n        }\n    }\n\n    func syncWithDisk() {\n",
-        "after": "        for ctx in active {\n            ctx.notifyScreenChanged(snapshot)\n        }\n    }\n\n    /// 只有磁盘上真实存在且已启用的插件才需要降级到进程内引擎。\n    var hasRunnableEnabledPlugins: Bool {\n        store.installedPlugins().contains(\\.enabled)\n    }\n\n    func syncWithDisk() {\n"
+        "after": "        for ctx in active {\n            ctx.notifyScreenChanged(snapshot)\n        }\n    }\n\n    /// 只有磁盘上真实存在且已启用的插件才需要降级到进程内引擎。\n    var hasRunnableEnabledPlugins: Bool {\n        store.installedPlugins().contains(where: \\.enabled)\n    }\n\n    func syncWithDisk() {\n"
       },
       {
         "before": "        publishPetBridgeSnapshot()\n        publishUISlotsSnapshot()\n        // 此方法由changed观察者触发，不能再次向自身发送相同通知造成无穷同步。\n    }\n\n    func reloadAll() {\n",
