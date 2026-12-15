@@ -34,6 +34,7 @@ enum RaccoonCheckIn {
         request.setValue("Bearer \(credentials.access)", forHTTPHeaderField: "Authorization")
         request.setValue(office, forHTTPHeaderField: "X-Org-Code")
         request.setValue("zh", forHTTPHeaderField: "X-Raccoon-Language")
+        request.setValue("desktop-windows", forHTTPHeaderField: "X-Client-Platform")
         let started = clock()
         do {
             let (response, data) = try await transport.send(request)
