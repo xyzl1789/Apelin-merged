@@ -169,101 +169,45 @@ struct CheckInStoreCheck {
         let loaded = await store.loadAccounts()
         precondition(!loaded)
         precondition(store.results == saved)
-        try await checkRaccoon(service: service, transport: transport)
-        print("通过：签到前台多账号、旧日志、定向请求、退出迟到回包、官网回跳与北京日期隔离")
+        try await checkHistory(service: service, transport: transport)
+        print("通过：签到前台多账号、旧日志、定向请求、退出迟到回包、60 条历史与退役平台隔离")
     }
 
     @MainActor
-    private static func checkRaccoon(service: ApelinService, transport: CheckInTransport) async throws {
-        let suite = "raccoon-checkin-test-\(UUID().uuidString)"
+    private static func checkHistory(service: ApelinService, transport: CheckInTransport) async throws {
+        let suite = "checkin-history-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let first = AgentAccount(provider: .raccoon, method: .browser, signedIn: true, poolID: "oauth:raccoon", storeID: "raccoon")
-        let second = AgentAccount(provider: .raccoon, method: .browser, signedIn: true, poolID: "oauth:raccoon#2", storeID: "raccoon#2")
-        let target = CheckInTarget(platform: .raccoon, accountID: "raccoon#2")
-        let others = [first, second, account("trae")]
-        await transport.configure(accounts: others, outcomes: ["raccoon": .claimable, "raccoon#2": .claimable])
+        let now = Date()
+        let history = (0..<65).map { index in
+            CheckInResult(platform: .traeCN, outcome: .alreadyClaimed,
+                updatedAt: now.addingTimeInterval(-Double(index + 1)), accountID: "trae")
+        }
+        var raw = try JSONSerialization.jsonObject(with: JSONEncoder().encode(history)) as! [[String: Any]]
+        raw.append(["platform": "raccoon", "outcome": "claimable", "updatedAt": 0])
+        defaults.set(try JSONSerialization.data(withJSONObject: raw), forKey: "checkin.log")
+        let retired = AgentAccount(provider: .raccoon, method: .browser, signedIn: true,
+            poolID: "oauth:raccoon", storeID: "raccoon")
+        await transport.configure(accounts: [account("trae"), retired])
         let store = CheckInStore(defaults: defaults, service: service, refreshBalances: { _ in })
+        precondition(CheckInStore.maxLog == 60)
+        precondition(store.logEntries == Array(history.prefix(60)), "最近记录只显示最新 60 条")
         _ = await store.refresh(force: true)
-        precondition(store.doneCount == 0)
-        precondition(store.beginWebsiteClaim(for: CheckInTarget(platform: .traeCN)) == nil)
-        let cancelled = store.beginWebsiteClaim(for: target)!
-        precondition(store.beginWebsiteClaim(for: target) == nil, "重复点击不能另建官网回跳")
-        store.cancelWebsiteClaim(cancelled)
-        var count = await transport.requests.count
-        store.enteredForeground()
-        try await Task.sleep(nanoseconds: 30_000_000)
-        let cancelledCount = await transport.requests.count
-        precondition(cancelledCount == count, "打开网站失败后不能复查")
-
-        // 自动签到关闭时，回跳仍查询第二账号；未领取不能被回跳动作改成完成。
-        let claimID = store.beginWebsiteClaim(for: target)!
-        store.cancelWebsiteClaim(cancelled) // 旧打开失败回调不能撤销新一次跳转。
-        store.enteredForeground()
-        store.enteredForeground()
-        try await waitForRequest(after: count, store: store, transport: transport)
-        let query = await transport.requests.last
-        precondition(query?.platforms == [.raccoon] && query?.accountIDs == ["raccoon#2"] && query?.force == true)
-        precondition(store.result(for: target)?.outcome == .claimable && store.doneCount == 0)
-        count = await transport.requests.count
-        store.enteredForeground()
-        try await Task.sleep(nanoseconds: 30_000_000)
-        let onceCount = await transport.requests.count
-        precondition(onceCount == count, "同一跳转只复查一次")
-        store.cancelWebsiteClaim(claimID)
-
-        // 服务端确认后才改变完成数量，并保留首账号待领。
-        _ = store.beginWebsiteClaim(for: target)!
-        await transport.configure(accounts: others, outcomes: ["raccoon": .claimable, "raccoon#2": .alreadyClaimed])
-        store.enteredForeground()
-        try await waitForRequest(after: count, store: store, transport: transport)
-        precondition(store.doneCount == 1 && store.result(for: target)?.outcome == .alreadyClaimed)
-        precondition(store.result(for: CheckInTarget(platform: .raccoon))?.outcome == .claimable)
-        precondition(store.beginWebsiteClaim(for: target) == nil)
-
-        // 打开官网期间退出或重登，旧跳转不能复查新账号。
-        await transport.configure(accounts: others, outcomes: ["raccoon": .claimable, "raccoon#2": .claimable])
-        _ = await store.refresh(platforms: [.raccoon], force: true, accountIDs: ["raccoon#2"])
-        _ = store.beginWebsiteClaim(for: target)!
-        store.configurationChanged(provider: .raccoon, accountID: "raccoon#2")
-        count = await transport.requests.count
-        store.enteredForeground()
-        try await Task.sleep(nanoseconds: 30_000_000)
-        let changedCount = await transport.requests.count
-        precondition(changedCount == count)
-        precondition(store.result(for: target) == nil)
-
-        // 自动开启时优先回跳，不能顺带签到其他平台或首账号。
-        _ = await store.refresh(platforms: [.raccoon], force: true, accountIDs: ["raccoon#2"])
+        precondition(store.accounts.map(\.provider) == [.trae], "小浣熊模型账号不能出现在签到账号中")
+        precondition(store.logEntries.count == 60)
+        precondition(store.logEntries.dropFirst() == history.prefix(59))
+        let saved = try JSONDecoder().decode(PreservedList<CheckInResult>.self,
+            from: defaults.data(forKey: "checkin.log")!)
+        precondition(saved.items.count == 60 && saved.unreadable.count == 1,
+            "保存最新 60 条时仍须保留旧小浣熊原始记录")
+        let restored = CheckInStore(defaults: defaults, service: service, refreshBalances: { _ in })
+        precondition(restored.logEntries == store.logEntries)
         store.automaticEnabled = true
-        _ = store.beginWebsiteClaim(for: target)!
-        count = await transport.requests.count
+        let before = await transport.requests.count
         store.automaticRunIfNeeded()
-        store.enteredForeground()
-        store.automaticRunIfNeeded()
-        try await waitForRequest(after: count, store: store, transport: transport)
-        let exclusive = await transport.requests.last
-        precondition(exclusive?.accountIDs == ["raccoon#2"] && exclusive?.platforms == [.raccoon])
-
-        // 本地日尚未变化时，北京新一天仍能自动查询；同日失败不自动循环重试。
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar.current
-        formatter.dateFormat = "yyyy-MM-dd"
-        defaults.set(formatter.string(from: Date()), forKey: "checkin.auto.day")
-        defaults.set(["trae", "raccoon", "raccoon#2"], forKey: "checkin.auto.accounts")
-        defaults.set(["raccoon": Date().timeIntervalSince1970,
-                      "raccoon#2": Date().addingTimeInterval(-86_400).timeIntervalSince1970], forKey: "checkin.auto.raccoonAttempts")
-        count = await transport.requests.count
-        store.automaticRunIfNeeded()
-        try await waitForRequest(after: count, store: store, transport: transport)
-        let rollover = await transport.requests.last
-        precondition(rollover?.accountIDs == ["raccoon#2"] && rollover?.force == false)
-        count = await transport.requests.count
-        store.automaticRunIfNeeded()
-        try await Task.sleep(nanoseconds: 30_000_000)
-        let automaticCount = await transport.requests.count
-        precondition(automaticCount == count)
+        try await waitForRequest(after: before, store: store, transport: transport)
+        let automatic = await transport.requests.last
+        precondition(automatic?.accountIDs == ["trae"], "自动签到不能请求小浣熊账号")
     }
 
     private static func account(_ id: String) -> AgentAccount {

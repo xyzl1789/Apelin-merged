@@ -12,7 +12,6 @@ final class CheckInController: TableController {
     private enum Row: Hashable {
         case overview, runAll, requestError, automatic, growth
         case account(CheckInTarget)
-        case claimOnWebsite(CheckInTarget)
         case detail(CheckInTarget, Int)
         case log(Int)
     }
@@ -44,15 +43,12 @@ final class CheckInController: TableController {
         title = String(localized: "Check In")
         dataSource.headerTitle = { section in
             switch section {
-            case let .platform(platform): return platform == .raccoon ? String(localized: "Raccoon", table: "CheckInAccounts") : platform.brand
+            case let .platform(platform): return platform.brand
             case .history: return String(localized: "Recent Check-Ins")
             default: return nil
             }
         }
         dataSource.footerTitle = { section in
-            if section == .platform(.raccoon) {
-                return String(localized: "Apelin only checks the status. Sign in to the website with the same account and claim your points under Resource Usage → Point Details → Daily Points before midnight Beijing time.", table: "CheckInAccounts")
-            }
             guard section == .automatic else { return nil }
             return String(localized: "每天首次打开时按账号自动签到；当天新增账号会在下次打开时补签。", table: "CheckInAccounts")
         }
@@ -77,14 +73,7 @@ final class CheckInController: TableController {
         if store.lastRequestFailed { today.append(.requestError) }
         var sections: [(Section, [Row])] = [(.today, today)]
         sections += CheckInPlatform.allCases.map { platform in
-            var rows: [Row] = []
-            for target in store.targets(for: platform) {
-                rows.append(.account(target))
-                if platform == .raccoon, store.result(for: target)?.outcome == .claimable {
-                    rows.append(.claimOnWebsite(target))
-                }
-            }
-            return (.platform(platform), rows)
+            (.platform(platform), store.targets(for: platform).map(Row.account))
         }
         let tasks = store.results.flatMap { result in
             (result.details ?? []).indices.map { Row.detail(result.target, $0) }
@@ -93,7 +82,7 @@ final class CheckInController: TableController {
             sections.append((.growth, growthExpanded ? [.growth] + tasks : [.growth]))
         }
         sections.append((.automatic, [.automatic]))
-        logSnapshot = Array(store.logEntries.prefix(10))
+        logSnapshot = Array(store.logEntries.prefix(CheckInStore.maxLog))
         if !logSnapshot.isEmpty {
             sections.append((.history, logSnapshot.indices.map { .log($0) }))
         }
@@ -152,16 +141,10 @@ final class CheckInController: TableController {
                 if let message = result.message, !message.isEmpty { lines.append(message) }
             }
             if !store.isRunning {
-                let canQuery = target.platform == .raccoon && account?.signedIn == true
-                    && result?.reason != .signedOut && result?.outcome != .notSignedIn
-                lines.append(canQuery ? String(localized: "Check Claim Status", table: "CheckInAccounts") : state.action)
+                lines.append(state.action)
             }
             return listCell(title: accountTitle(target), detail: lines.joined(separator: "\n"),
                             icon: state.icon, color: state.color, actionable: !store.isRunning)
-        case let .claimOnWebsite(target):
-            return listCell(title: String(localized: "Claim on Website", table: "CheckInAccounts"),
-                            detail: accountTitle(target), icon: "arrow.up.right.square", color: .tintColor,
-                            actionable: !store.isRunning)
         case .growth:
             let details = store.results.flatMap { $0.details ?? [] }
             let needsAttention = details.filter { !$0.succeeded }.count
@@ -211,7 +194,7 @@ final class CheckInController: TableController {
     private func accountTitle(_ target: CheckInTarget) -> String {
         let provider = target.platform.provider
         if let name = AccountNames.customName(for: provider, storeID: target.accountID) { return name }
-        let brand = target.platform == .raccoon ? String(localized: "Raccoon", table: "CheckInAccounts") : target.platform.brand
+        let brand = target.platform.brand
         return "\(brand) #\(AgentAccountID.number(of: target.accountID) ?? 1)"
     }
 
@@ -251,20 +234,6 @@ final class CheckInController: TableController {
         }
     }
 
-    private func openClaimWebsite(for target: CheckInTarget) {
-        let store = CheckInStore.shared
-        guard let url = URL(string: "https://xiaohuanxiong.com/work"),
-              let claimID = store.beginWebsiteClaim(for: target) else { return }
-        UIApplication.shared.open(url, options: [:]) { [weak self] opened in
-            guard !opened else { return }
-            Task { @MainActor in
-                store.cancelWebsiteClaim(claimID)
-                guard self?.viewIfLoaded?.window != nil else { return }
-                SPIndicator.present(title: String(localized: "Something went wrong. Try again."), preset: .error, haptic: .warning)
-            }
-        }
-    }
-
     private func openSignIn(for target: CheckInTarget) {
         Task { [weak self] in
             let response = try? await ApelinService.app.agentAccountList(onlyExtraModels: true)
@@ -287,7 +256,7 @@ final class CheckInController: TableController {
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         guard let row = dataSource.value(at: indexPath) else { return false }
         switch row {
-        case .runAll, .account, .claimOnWebsite: return !CheckInStore.shared.isRunning
+        case .runAll, .account: return !CheckInStore.shared.isRunning
         case .growth: return true
         default: return false
         }
@@ -306,8 +275,6 @@ final class CheckInController: TableController {
             } else {
                 run(target)
             }
-        case let .claimOnWebsite(target) where !store.isRunning:
-            openClaimWebsite(for: target)
         case .growth:
             growthExpanded.toggle()
             updateRows()
@@ -317,13 +284,12 @@ final class CheckInController: TableController {
 }
 
 private enum PlatformState {
-    case pending, running, done, claimable, websiteClaimed, noReward, signedOut, failed(CheckInReason?)
+    case pending, running, done, noReward, signedOut, failed(CheckInReason?)
 
     init(_ result: CheckInResult?) {
         guard let result else { self = .pending; return }
         switch result.outcome {
-        case .claimed, .alreadyClaimed: self = result.platform == .raccoon ? .websiteClaimed : .done
-        case .claimable: self = .claimable
+        case .claimed, .alreadyClaimed: self = .done
         case .nothingToDo: self = .noReward
         case .notSignedIn: self = .signedOut
         case .failed: self = .failed(result.reason)
@@ -335,8 +301,6 @@ private enum PlatformState {
         case .pending: return String(localized: "Waiting")
         case .running: return String(localized: "Checking In…")
         case .done: return String(localized: "Checked In")
-        case .claimable: return String(localized: "Ready to Claim", table: "CheckInAccounts")
-        case .websiteClaimed: return String(localized: "Claimed on Website", table: "CheckInAccounts")
         case .noReward: return String(localized: "No Reward Today")
         case .signedOut: return String(localized: "Not Signed In")
         case .failed(.signedOut?): return String(localized: "Sign-In Expired")
@@ -353,7 +317,6 @@ private enum PlatformState {
         case .failed(.signedOut?): return String(localized: "Sign In Again")
         case .failed: return String(localized: "Retry")
         case .done, .noReward: return String(localized: "Check In Again")
-        case .claimable, .websiteClaimed: return String(localized: "Check Claim Status", table: "CheckInAccounts")
         case .pending, .running: return String(localized: "Check In")
         }
     }
@@ -361,8 +324,7 @@ private enum PlatformState {
     var icon: String {
         switch self {
         case .pending, .running: return "clock"
-        case .done, .websiteClaimed: return "checkmark.circle.fill"
-        case .claimable: return "gift"
+        case .done: return "checkmark.circle.fill"
         case .noReward: return "minus.circle"
         case .signedOut, .failed(.signedOut?): return "person.crop.circle"
         case .failed: return "exclamationmark.circle.fill"
@@ -371,8 +333,7 @@ private enum PlatformState {
 
     var color: UIColor {
         switch self {
-        case .done, .websiteClaimed: return .systemGreen
-        case .claimable: return .systemOrange
+        case .done: return .systemGreen
         case .running: return .tintColor
         case .failed(.signedOut?), .signedOut: return .systemOrange
         case .failed: return .systemRed

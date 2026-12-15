@@ -6,7 +6,7 @@ import KWWKAI
 import os
 
 /// 每日签到的实现：从「模型服务商」已登录的 WorkBuddy / WorkBuddy AI /
-/// Trae CN / Qoder / Qoder CN 账号领取当天积分，小浣熊只查询领取状态。
+/// Trae CN / Qoder / Qoder CN 账号领取当天积分。
 /// 「自动」指的是 App 每天第一次进入前台时问一次，worker
 /// 复用当天的缓存，所以同一天再打开不会重复打服务端。
 ///
@@ -46,10 +46,8 @@ public enum CheckInService {
             identities[target.accountID] = identity
             guard !force, var result = cached?.results.items.last(where: { $0.target == target }),
                   result.outcome != .notSignedIn, result.reason != .signedOut else { continue }
-            if target.platform == .raccoon {
-                guard result.isCurrentDay(at: now), result.accountID != nil else { continue }
-            } else if cached?.day != today { continue }
-            // Trae 的旧记录可能来自 UUID 数字清洗，小浣熊只接受带账号和身份的记录。
+            guard cached?.day == today else { continue }
+            // Trae 的旧记录可能来自 UUID 数字清洗，不能沿用。
             let legacy = target.platform != .traeCN && result.accountID == nil && target.accountID == target.platform.accountID
                 && cached?.identities?[target.accountID] == nil
             guard legacy || cached?.identities?[target.accountID] == identity else { continue }
@@ -94,14 +92,12 @@ public enum CheckInService {
         do { cached = try loadCache(folder) ?? CacheFile(day: plan.day, results: PreservedList()) }
         catch { logger.error("签到缓存不可读，保留原文件"); return }
         if cached.day != plan.day {
-            // 本地换日时保留北京今天的记录及其身份。无法识别的条目仍由 PreservedList 保留。
+            // 换日清理已识别结果；退役平台与无法识别的条目仍由 PreservedList 保留。
             cached.day = plan.day
-            cached.results.items.removeAll { $0.platform != .raccoon || !$0.isCurrentDay(at: now) }
-            let retained = Set(cached.results.items.map(\.target.accountID))
-            cached.identities = cached.identities?.filter { retained.contains($0.key) }
+            cached.results.items.removeAll()
+            cached.identities = [:]
         }
         for result in response.results {
-            if result.platform == .raccoon && !result.isCurrentDay(at: now) { continue }
             cached.results.items.removeAll { $0.target == result.target }
             cached.results.items.append(result)
             cached.identities = cached.identities ?? [:]
@@ -136,7 +132,6 @@ public enum CheckInService {
             case .traeCN: return try await traeCN(credentials)
             case .qoderCN: return try await qoderCN(credentials, platform: .qoderCN)
             case .qoder: return try await qoderCN(credentials, platform: .qoder)
-            case .raccoon: return await RaccoonCheckIn.run(credentials)
             }
         } catch let problem as CheckInProblem {
             logger.error("\(platform.rawValue, privacy: .public) 签到失败：\(problem.reason.rawValue, privacy: .public) \(problem.detail, privacy: .public)")

@@ -8,15 +8,6 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
     case traeCN = "trae-cn"
     case qoderCN = "qoder-cn"
     case qoder = "qoder"
-    case raccoon
-
-    /// 小浣熊按北京时间零点换日，其他平台沿用设备的本地日历。
-    public var checkInCalendar: Calendar {
-        guard self == .raccoon else { return .current }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
-        return calendar
-    }
 
     /// 平台首账号的默认存储名；Trae CN 的平台名与凭据存储名不同。
     public var accountID: String { self == .traeCN ? "trae" : rawValue }
@@ -28,7 +19,6 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
         case .traeCN: .trae
         case .qoderCN: .qoderCN
         case .qoder: .qoder
-        case .raccoon: .raccoon
         }
     }
 
@@ -40,7 +30,6 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
         case .traeCN: "Trae CN"
         case .qoderCN: "Qoder CN"
         case .qoder: "Qoder"
-        case .raccoon: "Raccoon"
         }
     }
 }
@@ -65,8 +54,6 @@ public struct CheckInDetail: Codable, Sendable, Equatable {
 public enum CheckInOutcome: String, Codable, Sendable {
     case claimed
     case alreadyClaimed
-    /// 官网仍待用户验证和领取，不计入已完成。
-    case claimable
     case nothingToDo
     case notSignedIn
     case failed
@@ -182,11 +169,11 @@ public struct CheckInResult: Codable, Sendable, Equatable {
         outcome == .claimed || outcome == .alreadyClaimed
     }
 
-    /// 小浣熊只核对领取状态，目前没有独立的额度查询适配器。
-    public var shouldRefreshQuota: Bool { isDone && platform != .raccoon }
+    /// 已确认领取后刷新对应账号额度。
+    public var shouldRefreshQuota: Bool { isDone }
 
     public func isCurrentDay(at now: Date = Date()) -> Bool {
-        platform.checkInCalendar.isDate(updatedAt, inSameDayAs: now)
+        Calendar.current.isDate(updatedAt, inSameDayAs: now)
     }
 }
 

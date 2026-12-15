@@ -520,16 +520,12 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `make check` 和 `swift test --package-path Packages/ApelinAgent --filter QoderCheckIn`。
   本机检查清单通过，完整检查因缺少 xcodebuild 停止；swift-test 不存在，合成
   回归和真实领取尚未执行。可用旧前端的语法分析不等于类型检查或测试通过。
-- **小浣熊每日积分由用户在官网验证领取（2026-12-09 起）。** 签到只读
-  `setting_info` 中的 `daily_point_claim`，启用且状态为 `claimable` 才显示
-  「去官网领取」，`claimed` 才计为已领取。按账号与组织隔离缓存，按北京时间
-  零点换日。固定官网为 `https://xiaohuanxiong.com/work`；用户用同一账号进入
-  「资源用量 → 积分明细 → 每日积分领取」。回到前台仅强制复查该账号一次，
-  重登或退出取消该次复查。不能把状态查询成功、旧自动发放账单或打开官网
-  当作已领取，不推算积分金额。回归见 `RaccoonCheckInTests`、
+- **小浣熊不参与签到（2026-12-16）。** 已移除状态查询、官网领取入口与回跳复查，
+  保留模型服务商的登录、模型列表和聊天。不能重新加入自动签到；旧缓存和日志中的
+  `raccoon` 条目由 `PreservedList` 按原始数据保留，不展示、不发请求，也不能影响
+  其他平台记录的读取。最近签到按时间倒序最多显示并保存 60 条可识别记录，页面与
+  存储共用 `CheckInStore.maxLog`，未知条目不参与截断。回归见
   `CheckInAccountProtocolTests` 和 `Tests/QuotaDisplay/CheckInStoreCheck.swift`。
-  在 Xcode 环境运行 `make check`、`swift test --package-path Packages/ApelinAgent
-  --filter CheckIn` 和协议包测试；本机缺少 xcodebuild，完整编译及真机领取仍待验收。
 - **积分只显示服务端真实计数，不从订阅窗口的百分比换算。** WorkBuddy 两站的
   积分包由 `QuotaCreditAdapters` 查询网页计费域，账号自带的 `billingBase`、
   `baseUrl` / `domain` 优先于默认站点；只接受 HTTPS。资源接口每页 100 包，
