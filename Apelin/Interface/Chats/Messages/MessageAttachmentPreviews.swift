@@ -32,7 +32,7 @@ enum UserAttachmentSharing {
             }
         } catch {
             try? FileManager.default.removeItem(at: directory)
-            presenter.presentNotice(title: "无法分享附件", message: error.localizedDescription)
+            presenter.presentNotice(title: String(localized: "Unable to Share"), message: error.localizedDescription)
             return
         }
         let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
