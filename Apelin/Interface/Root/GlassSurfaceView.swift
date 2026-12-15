@@ -232,16 +232,129 @@ private final class MetalHost: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 }
 
-extension UITableViewCell {
-    /// 侧栏各列表共用透明行和会话使用的选中外框。
-    func useGlassSidebarRow() {
+/// 侧栏行的统一基类：行本身透明，选中时在 cell 自身之上挂外框，而不是让 UIKit
+/// 的系统选中背景或列表内容配置填入灰底。
+class SidebarGlassCell: UITableViewCell {
+    private var glow: SidebarFocusGlow?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        isOpaque = false
+        contentView.isOpaque = false
         automaticallyUpdatesBackgroundConfiguration = false
         backgroundColor = .clear
         backgroundConfiguration = .clear()
         contentView.backgroundColor = .clear
-        contentView.isOpaque = false
         selectionStyle = .default
-        guard selectedBackgroundView == nil else { return }
-        selectedBackgroundView = SidebarSessionOutline()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // contentConfiguration 可能替换 contentView，外框必须挂在 cell 本身。
+        if isSelected || isHighlighted || isFocused {
+            let ring = glow ?? SidebarFocusGlow()
+            glow = ring
+            if ring.superview !== self { addSubview(ring) }
+            bringSubviewToFront(ring)
+            ring.frame = bounds
+        } else {
+            glow?.removeFromSuperview()
+        }
+    }
+
+    override func updateConfiguration(using state: UICellConfigurationState) {
+        super.updateConfiguration(using: state)
+        setNeedsLayout()
+    }
+}
+
+/// 选中侧栏行的透明外框。反色细边沿同一条路径绘制，在明暗相间的壁纸上也能分辨。
+final class SidebarFocusGlow: UIView {
+    private let ring = CAShapeLayer()
+    private let keyline = CAShapeLayer()
+    private var observer: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        backgroundColor = .clear
+        ring.fillColor = nil
+        ring.lineWidth = 2
+        keyline.fillColor = nil
+        layer.addSublayer(keyline)
+        layer.addSublayer(ring)
+        reloadColors()
+        observer = NotificationCenter.default.addObserver(
+            forName: ChatBackground.changed,
+            object: nil,
+            queue: .main,
+        ) { [weak self] _ in
+            self?.reloadColors()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("请使用 init(frame:)") }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // 给分组的圆角裁剪和行分隔线留出空间。
+        let rect = bounds.insetBy(dx: 8, dy: 4)
+        let radius = min(14, min(rect.width, rect.height) / 2)
+        let edge = radius > 0 ? CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil) : nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        keyline.frame = bounds
+        keyline.path = edge
+        keyline.lineWidth = ring.lineWidth + 2 * Hairline.length(for: self)
+        ring.frame = bounds
+        ring.path = edge
+        CATransaction.commit()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.userInterfaceStyle != previous?.userInterfaceStyle { reloadColors() }
+        if traitCollection.displayScale != previous?.displayScale { setNeedsLayout() }
+    }
+
+    private func reloadColors() {
+        let traits = traitCollection
+        let base = UIColor.systemBackground.resolvedColor(with: traits)
+        let tint: UIColor
+        let opacity: CGFloat
+        switch ChatBackground.current {
+        case .image:
+            tint = ChatBackgroundView.pictureTint() ?? base
+            opacity = CGFloat(ChatBackground.opacity)
+        case let .paper(paper):
+            tint = ChatBackgroundView.base(paper, traits: traits)
+            opacity = 1
+        case .none:
+            tint = base
+            opacity = 1
+        }
+        func rgb(_ color: UIColor) -> (CGFloat, CGFloat, CGFloat) {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return (r, g, b)
+        }
+        // 先叠加图片的不透明度，再按相对亮度选择对比度更高的黑色或白色。
+        let (r, g, b) = rgb(tint), (br, bg, bb) = rgb(base)
+        func linear(_ channel: CGFloat, over ground: CGFloat) -> CGFloat {
+            let c = channel * opacity + ground * (1 - opacity)
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(r, over: br) + 0.7152 * linear(g, over: bg) + 0.0722 * linear(b, over: bb)
+        let darkInk = (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
+        keyline.strokeColor = (darkInk ? UIColor.white : UIColor.black).withAlphaComponent(0.85).cgColor
+        ring.strokeColor = (darkInk ? UIColor.black : UIColor.white).cgColor
     }
 }

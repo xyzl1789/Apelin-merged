@@ -393,15 +393,6 @@ final class SidebarSessionsController: UIViewController {
             ([id] + tree.ancestors(of: id)).compactMap { dataSource.indexPath(for: .chat($0)) }.first
         }
         tableView.selectRow(at: target, animated: false, scrollPosition: .none)
-        syncSelectionOutline()
-    }
-
-    // 切换时旧单元格的 isSelected 可能还未清除。以列表的单选结果为准。
-    private func syncSelectionOutline() {
-        let selected = tableView.indexPathForSelectedRow
-        for path in tableView.indexPathsForVisibleRows ?? [] {
-            (tableView.cellForRow(at: path) as? SidebarTreeCell)?.showsSelection = path == selected
-        }
     }
 
     /// Pinned, then Today, Yesterday, the weekday within the week, then the date.
@@ -437,10 +428,6 @@ extension SidebarSessionsController: UITableViewDelegate {
         max(48, UIFont.preferredFont(forTextStyle: .body).lineHeight + 24)
     }
 
-    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
-        (cell as? SidebarTreeCell)?.showsSelection = indexPath == tableView.indexPathForSelectedRow
-    }
-
     /// Categories expand in place; selecting a chat still opens it.
     func tableView(_: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
@@ -449,7 +436,6 @@ extension SidebarSessionsController: UITableViewDelegate {
             return
         }
         selectedID = id
-        syncSelectionOutline()
         onSelect?(chat(id), true)
     }
 

@@ -1,25 +1,18 @@
 import UIKit
 
 /// A row is one accessible element; its disclosure has a matching custom
-/// action, so grouping the labels never hides the ability to expand it.
-final class SidebarTreeCell: UITableViewCell {
+/// action so grouping the labels never hides the ability to expand it.
+final class SidebarTreeCell: SidebarGlassCell {
     private let nameLabel = UILabel()
     private let numberLabel = UILabel()
     private let disclosure = UIButton(type: .system)
     private let statusView = ChatRowStatusView()
     private let guidesLayer = CAShapeLayer()
     private var row: SidebarTree.Row?
-    var showsSelection = false {
-        didSet {
-            if oldValue != showsSelection { setNeedsLayout() }
-        }
-    }
     @objc dynamic var onToggle: (() -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        isOpaque = false
-        useGlassSidebarRow()
         isAccessibilityElement = true
         nameLabel.numberOfLines = 1
         nameLabel.lineBreakMode = .byTruncatingTail
@@ -71,16 +64,10 @@ final class SidebarTreeCell: UITableViewCell {
         return true
     }
 
-    override func updateConfiguration(using state: UICellConfigurationState) {
-        super.updateConfiguration(using: state)
-        setNeedsLayout()
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let row else { return }
-        selectedBackgroundView?.isHidden = !(showsSelection || isHighlighted || isFocused)
-        if showsSelection {
+        if isSelected {
             accessibilityTraits.insert(.selected)
         } else {
             accessibilityTraits.remove(.selected)
@@ -132,8 +119,6 @@ final class SidebarTreeCell: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        showsSelection = false
-        selectedBackgroundView?.isHidden = true
         accessibilityTraits.remove(.selected)
         onToggle = nil
         row = nil
