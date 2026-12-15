@@ -23,8 +23,9 @@ final class PluginHostServer: @unchecked Sendable {
     init(engine: PluginRuntimeEngine = .shared) {
         self.engine = engine
         self.uid = geteuid()
-        self.socketPath = PluginPaths.socketPath(uid: uid)
-        self.lockPath = PluginPaths.lockPath(uid: uid)
+        let home = RoothideRoot.mobileHome(for: Bundle.main.bundlePath)
+        self.socketPath = PluginPaths.socketPath(home: home, uid: uid)
+        self.lockPath = PluginPaths.lockPath(home: home, uid: uid)
     }
 
     func runForever() {
@@ -68,7 +69,8 @@ final class PluginHostServer: @unchecked Sendable {
     }
 
     private func acquireSingleInstanceLock() -> Bool {
-        guard ApelinControlDirectory.ensureDirectory(uid: uid) else { return false }
+        let home = RoothideRoot.mobileHome(for: Bundle.main.bundlePath)
+        guard ApelinControlDirectory.ensureDirectory(home: home, uid: uid) else { return false }
         let fd = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
         guard fd >= 0 else { return false }
         var info = stat()

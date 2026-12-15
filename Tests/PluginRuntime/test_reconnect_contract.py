@@ -125,16 +125,23 @@ class PluginRecovery(unittest.TestCase):
         resolve = client.split('private func resolveMode(', 1)[1].split('func listSummaries(', 1)[0]
         first_probe = resolve.index('let initial = await probeHost()')
         ensure = resolve.index('pluginHostEnsure(')
-        second_probe = resolve.index('let mode = await probeHost()')
+        wait = resolve.index('await waitForStandaloneHost()')
         self.assertLess(first_probe, ensure)
-        self.assertLess(ensure, second_probe)
+        self.assertLess(ensure, wait)
         self.assertEqual(resolve.count('pluginHostEnsure('), 1)
-        self.assertIn('if mode == .standaloneDaemon { return mode }', resolve)
+        self.assertIn('if await waitForStandaloneHost() { return .standaloneDaemon }', resolve)
         self.assertNotIn('initial != .unconfirmed', resolve)
-        self.assertLess(resolve.index('if mode == .standaloneDaemon'), resolve.index('PluginRuntimeEngine.shared.startIfNeeded()'))
+        self.assertLess(resolve.index('if await waitForStandaloneHost()'), resolve.index('PluginRuntimeEngine.shared.startIfNeeded()'))
+        current = client.split('func currentMode()', 1)[1].split('func ensureHostStarted(', 1)[0]
+        self.assertIn('pluginHostEnsure(forceStart: false)', current)
+        self.assertIn('return await resolveMode(forceStart: false)', current)
         self.assertNotIn('Task.sleep', resolve)
         self.assertNotIn('pluginHostRestart(', resolve)
         self.assertNotIn('callSocket(', resolve)
+        wait = client.split('private func waitForStandaloneHost()', 1)[1].split('private func probeHost()', 1)[0]
+        self.assertIn('for attempt in 0 ..< 8', wait)
+        self.assertIn('Task.sleep(nanoseconds: 150_000_000)', wait)
+        self.assertIn('probeHost() == .standaloneDaemon', wait)
 
     def test_upstream_ping_timeout_allows_host_initialization_and_fallback(self):
         client = source('HostClient')
@@ -150,8 +157,39 @@ class PluginRecovery(unittest.TestCase):
         self.assertIn('if status?.running == true', resolve)
         self.assertNotIn('initial != .unconfirmed', resolve)
         self.assertIn('PluginRuntimeEngine.shared.startIfNeeded()', resolve)
-        self.assertIn('if status?.running == true { return }', ensure_host)
+        self.assertIn('if status?.running == true {', ensure_host)
+        self.assertIn('await waitForStandaloneHost()', ensure_host)
         self.assertNotIn('initial != .unconfirmed', ensure_host)
+
+    def test_supervisor_cleans_stale_plugin_host_and_waits_for_runnable_fallback(self):
+        supervisor = (RUNTIME.parents[2] / 'Apelind/Session/Plugin/PluginHostSupervisor.swift').read_text()
+        for marker in ('cleanupStaleHostOnQueue()', 'APProcessIsPluginHost(pid, executable)',
+                       'allProcessIDs()', 'ProcessCredentials(pid: pid)', 'kill(pid, SIGTERM)',
+                       'currentStart', 'terminating stale plugin-host', 'hostIsCurrent()',
+                       'APProcessIsRunningPluginHost(pid, executable)', 'if isHostRunning(), hostIsCurrent() { return }'):
+            self.assertIn(marker, supervisor)
+        native = (RUNTIME.parents[2] / 'Shared/ProcessIdentity/ProcessIdentity.c').read_text()
+        for marker in ('APProcessArgumentsRead(', 'APProcessIsPluginHost(', 'KERN_PROCARGS2', '--plugin-host',
+                       'APProcessArgumentsIsPluginHost(arguments, executable)', 'realpath(arg0, actual)',
+                       'APProcessIsRunningPluginHost(', 'snapshot->executableInode'):
+            self.assertIn(marker, native)
+        engine = source('RuntimeEngine')
+        self.assertIn('var hasRunnableEnabledPlugins: Bool', engine)
+        self.assertIn('store.installedPlugins().contains', engine)
+        client = source('HostClient')
+        self.assertIn('hasRunnableEnabledPlugins', client)
+        self.assertNotIn('PluginStore.shared.readState().hasEnabledPlugins', client.split('func ensureHostStarted(', 1)[1].split('private func resolveMode(', 1)[0])
+        self.assertIn('RoothideRoot.mobileHome(for: Bundle.main.bundlePath)', client)
+        server = source('HostServer')
+        self.assertIn('RoothideRoot.mobileHome(for: Bundle.main.bundlePath)', server)
+        self.assertIn('ApelinControlDirectory.ensureDirectory(home: home, uid: uid)', server)
+        executor = (RUNTIME / 'PluginAppExecutorClient.swift').read_text()
+        self.assertIn('RoothideRoot.mobileHome(for: Bundle.main.bundlePath)', executor)
+        # 旧宿主清理必须只作用于本安装同一可执行文件的 --plugin-host 进程。
+        cleanup = supervisor.split('private func cleanupStaleHostOnQueue()', 1)[1].split('private func resolveExecutable()', 1)[0]
+        self.assertIn('credentials.matches(.mobile)', cleanup)
+        self.assertIn('APProcessIsPluginHost(pid, executable)', cleanup)
+        self.assertLess(cleanup.index('APProcessIsPluginHost(pid, executable)'), cleanup.index('kill(pid, SIGTERM)'))
 
     def test_apps_can_hold_locks_and_exchange_messages_independently(self):
         import contextlib

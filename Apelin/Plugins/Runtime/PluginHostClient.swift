@@ -18,9 +18,16 @@ final class PluginHostClient: @unchecked Sendable {
     private enum TransportFailure: Error { case notConnected }
 
     private let socketPath: String
+    private var hasRunnableEnabledPlugins: Bool {
+        PluginRuntimeEngine.shared.hasRunnableEnabledPlugins
+    }
+
 
     init(uid: UInt32 = geteuid()) {
-        self.socketPath = PluginPaths.socketPath(uid: uid)
+        self.socketPath = PluginPaths.socketPath(
+            home: RoothideRoot.mobileHome(for: Bundle.main.bundlePath),
+            uid: uid
+        )
     }
 
     /// 不启动或回退到主应用；目录和执行必须来自同一个独立宿主身份。
@@ -46,15 +53,21 @@ final class PluginHostClient: @unchecked Sendable {
     }
 
     func currentMode() async -> PluginHostMode {
-        await resolveMode(forceStart: false)
+        // 旧宿主可能仍占着锁但已不再响应；先请求监督器清理一次。
+        if await probeHost() != .standaloneDaemon {
+            _ = try? await ApelinService.app.pluginHostEnsure(forceStart: false)
+        }
+        return await resolveMode(forceStart: false)
     }
 
     func ensureHostStarted(forceStart: Bool = false) async {
         let initial = await probeHost()
         if initial == .standaloneDaemon { return }
         let status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart)
-        if status?.running == true { return }
-        if forceStart || PluginStore.shared.readState().hasEnabledPlugins {
+        if status?.running == true {
+            if await waitForStandaloneHost() { return }
+        }
+        if forceStart || hasRunnableEnabledPlugins {
             PluginRuntimeEngine.shared.startIfNeeded()
         }
     }
@@ -62,11 +75,10 @@ final class PluginHostClient: @unchecked Sendable {
     private func resolveMode(forceStart: Bool) async -> PluginHostMode {
         let initial = await probeHost()
         if initial == .standaloneDaemon { return initial }
-        let needed = forceStart || PluginStore.shared.readState().hasEnabledPlugins
+        let needed = forceStart || hasRunnableEnabledPlugins
         let status = try? await ApelinService.app.pluginHostEnsure(forceStart: forceStart)
         if status?.running == true {
-            let mode = await probeHost()
-            if mode == .standaloneDaemon { return mode }
+            if await waitForStandaloneHost() { return .standaloneDaemon }
         }
         guard needed else { return .idle }
         PluginRuntimeEngine.shared.startIfNeeded()
@@ -208,6 +220,17 @@ final class PluginHostClient: @unchecked Sendable {
             return entries
         }
         return PluginRuntimeEngine.shared.recentLogs(pluginID: pluginID, limit: limit)
+    }
+
+    /// 监督器返回 running 后宿主可能仍在绑定 socket；短暂确认后再决定是否降级。
+    private func waitForStandaloneHost() async -> Bool {
+        for attempt in 0 ..< 8 {
+            if await probeHost() == .standaloneDaemon { return true }
+            if attempt < 7 {
+                do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return false }
+            }
+        }
+        return false
     }
 
     private func probeHost() async -> PluginHostMode {

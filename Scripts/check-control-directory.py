@@ -17,14 +17,18 @@ def check():
     assert paths.count('socketDirectory(home: home, uid: uid)') == 2
     for event in ['changed', 'control', 'pet-actions', 'ui-slots', 'screen-changed']:
         assert f'"com.xyzl.apelin.plugins.{event}"' in paths, event
-    for file in ['PluginHostClient', 'PluginAppExecutorClient', 'PluginHostServer']:
+    for file in ['PluginHostClient', 'PluginHostServer']:
         source = (ROOT / f'Apelin/Plugins/Runtime/{file}.swift').read_text()
-        assert 'PluginPaths.socketPath(uid:' in source and '/.l.' not in source
+        assert 'PluginPaths.socketPath(home: home, uid: uid)' in source or 'home: RoothideRoot.mobileHome(for: Bundle.main.bundlePath)' in source
+        assert 'PluginPaths.lockPath(home: home, uid: uid)' in source or file == 'PluginHostClient'
+        assert '/.l.' not in source
+    executor = (ROOT / 'Apelin/Plugins/Runtime/PluginAppExecutorClient.swift').read_text()
+    assert 'PluginPaths.socketPath(home: RoothideRoot.mobileHome(for: Bundle.main.bundlePath), uid: geteuid())' in executor and '/.l.' not in executor
     supervisor = (ROOT / 'Apelind/Session/Plugin/PluginHostSupervisor.swift').read_text()
     for entry in ['lockPath', 'socketPath']:
         assert f'PluginPaths.{entry}(home: home, uid: uid)' in supervisor
     host = (ROOT / 'Apelin/Plugins/Runtime/PluginHostServer.swift').read_text()
-    assert 'PluginPaths.lockPath(uid: uid)' in host
+    assert 'PluginPaths.lockPath(home: home, uid: uid)' in host
     assert 'dropFirst(8)' in shared and 'substringFromIndex:8' in objc
     for required in ['O_NOFOLLOW', 'O_DIRECTORY', 'AT_SYMLINK_NOFOLLOW', 'flock(fd, LOCK_EX | LOCK_NB)',
                      'held.st_uid == uid', 'S_IFSOCK', 'unlinkat(dir, lock', 'info.st_nlink == 1']:

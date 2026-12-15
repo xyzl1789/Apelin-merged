@@ -115,6 +115,11 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         }
     }
 
+    /// 只有磁盘上真实存在且已启用的插件才需要降级到进程内引擎。
+    var hasRunnableEnabledPlugins: Bool {
+        store.installedPlugins().contains(\.enabled)
+    }
+
     func syncWithDisk() {
         let installed = store.installedPlugins()
         let enabledRecords = installed.filter(\.enabled)

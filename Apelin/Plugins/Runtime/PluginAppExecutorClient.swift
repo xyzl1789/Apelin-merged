@@ -63,7 +63,7 @@ final class PluginAppExecutorClient: @unchecked Sendable {
     private var connection: PluginExecutorConnection?
     private var runID: UUID?
 
-    init(socketPath: String = PluginPaths.socketPath(uid: geteuid())) {
+    init(socketPath: String = PluginPaths.socketPath(home: RoothideRoot.mobileHome(for: Bundle.main.bundlePath), uid: geteuid())) {
         self.socketPath = socketPath
     }
 

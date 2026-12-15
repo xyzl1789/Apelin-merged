@@ -56,6 +56,14 @@ extern "C" {
 // 解码 KERN_PROCARGS2 的 argc、内核执行路径、补齐 NUL、argv 区域；不读取或保存环境变量。
 // 失败先清空输出，避免调用者使用上次成功的快照。
 bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArguments *output);
+// 只读取指定 PID 的 argv 供监督器识别遗留子角色；不产生进程身份或授权。
+bool APProcessArgumentsRead(pid_t pid, APProcessArguments *output);
+// 仅匹配本安装可执行路径的 `--plugin-host` 两参数角色，用于清理已失联旧实例。
+bool APProcessArgumentsIsPluginHost(const APProcessArguments *arguments, const char *executable);
+// 以私有堆缓冲读取并判断，不向 Swift 暴露大型参数结构。
+bool APProcessIsPluginHost(pid_t pid, const char *executable);
+// 校验当前可执行的完整进程快照：mobile、pluginHost 角色、可信路径与 inode 一致。
+bool APProcessIsRunningPluginHost(pid_t pid, const char *executable);
 const char *APProcessArgument(const APProcessSnapshot *snapshot, uint32_t index);
 const char *APProcessExecutable(const APProcessSnapshot *snapshot);
 // 仅投影已经建立的内核证据；不是另一条身份构造或认证入口。

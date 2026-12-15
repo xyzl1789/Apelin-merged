@@ -1,3 +1,4 @@
+import CAppProcessIdentity
 import CAppXPC
 import Darwin
 import Dispatch
@@ -23,6 +24,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
     private var observingControl = false
     private var stopped = false
     private var currentPID: pid_t?
+    private var currentStart: (seconds: UInt64, microseconds: UInt32)?
     private var lastSpawnAttempt: Date = .distantPast
     private var recentRespawnDates: [Date] = []
 
@@ -56,9 +58,10 @@ final class PluginHostSupervisor: @unchecked Sendable {
 
     func status() -> PluginHostStatusResponse {
         queue.sync {
-            let running = isHostRunning()
+            let running = isHostRunning() && hostIsCurrent()
             if !running {
                 currentPID = nil
+                currentStart = nil
             }
             return PluginHostStatusResponse(
                 running: running,
@@ -71,7 +74,11 @@ final class PluginHostSupervisor: @unchecked Sendable {
     func ensure(forceStart: Bool) -> PluginHostStatusResponse {
         queue.sync {
             reconcileOnQueue(forceStart: forceStart, reason: forceStart ? "ensure-force" : "ensure")
-            let running = isHostRunning()
+            let running = isHostRunning() && hostIsCurrent()
+            if !running {
+                currentPID = nil
+                currentStart = nil
+            }
             return PluginHostStatusResponse(
                 running: running,
                 pid: running ? currentPID : nil,
@@ -85,7 +92,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
             terminateExistingOnQueue()
             lastSpawnAttempt = .distantPast
             reconcileOnQueue(forceStart: true, reason: "restart")
-            let running = isHostRunning()
+            let running = isHostRunning() && hostIsCurrent()
             return PluginHostStatusResponse(
                 running: running,
                 pid: running ? currentPID : nil,
@@ -129,15 +136,59 @@ final class PluginHostSupervisor: @unchecked Sendable {
         return errno == EWOULDBLOCK || errno == EAGAIN
     }
 
+    /// 单实例锁可能被升级前的旧宿主占着；确认锁背后是本安装当前可执行的 mobile 插件宿主。
+    private func hostIsCurrent() -> Bool {
+        if let pid = currentPID, let expected = currentStart,
+           let current = ProcessCredentials(pid: pid),
+           current.startedAtSeconds == expected.seconds,
+           current.startedAtMicroseconds == expected.microseconds,
+           let executable = resolveExecutable(),
+           APProcessIsRunningPluginHost(pid, executable) {
+            return true
+        }
+        guard let executable = resolveExecutable() else { return false }
+        for pid in allProcessIDs() where pid > 1 {
+            if APProcessIsRunningPluginHost(pid, executable) { return true }
+        }
+        return false
+    }
+
     private func terminateExistingOnQueue() {
-        if let pid = currentPID, pid > 0 {
+        if let pid = currentPID, pid > 0, let expected = currentStart,
+           let current = ProcessCredentials(pid: pid),
+           current.startedAtSeconds == expected.seconds,
+           current.startedAtMicroseconds == expected.microseconds {
             kill(pid, SIGTERM)
             usleep(250_000)
-            if isHostRunning() {
+            if let after = ProcessCredentials(pid: pid),
+               after.startedAtSeconds == expected.seconds,
+               after.startedAtMicroseconds == expected.microseconds {
                 kill(pid, SIGKILL)
                 usleep(100_000)
             }
-            currentPID = nil
+        }
+        currentPID = nil
+        currentStart = nil
+        cleanupStaleHostOnQueue()
+    }
+
+    /// 旧版本可能在升级后仍占着单实例锁，导致监督器误以为宿主正常运行。
+    /// 只清理本安装同一可执行文件、同一 mobile 用户且 `--plugin-host` 的遗留实例。
+    private func cleanupStaleHostOnQueue() {
+        guard let executable = resolveExecutable() else { return }
+        for pid in allProcessIDs() where pid != currentPID {
+            guard let credentials = ProcessCredentials(pid: pid), credentials.matches(.mobile),
+                  credentials.startedAtSeconds > 0,
+                  APProcessIsPluginHost(pid, executable) else { continue }
+            NSLog("lurosd-session: terminating stale plugin-host pid=%d", pid)
+            kill(pid, SIGTERM)
+            usleep(250_000)
+            if let current = ProcessCredentials(pid: pid),
+               current.startedAtSeconds == credentials.startedAtSeconds,
+               current.startedAtMicroseconds == credentials.startedAtMicroseconds {
+                kill(pid, SIGKILL)
+                usleep(100_000)
+            }
         }
     }
 
@@ -151,6 +202,14 @@ final class PluginHostSupervisor: @unchecked Sendable {
 
     private func reconcileOnQueue(forceStart: Bool, reason: String) {
         guard !stopped else { return }
+        if isHostRunning(), hostIsCurrent() { return }
+        // 锁存在但背后不是当前可执行的宿主（常见于升级后遗留的旧宿主）：清理本安装的旧插件宿主。
+        currentPID = nil
+        currentStart = nil
+        if isHostRunning() {
+            cleanupStaleHostOnQueue()
+        }
+        if isHostRunning(), hostIsCurrent() { return }
         if isHostRunning() { return }
         if !forceStart && !hasEnabledPlugins() { return }
 
@@ -168,6 +227,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
         do {
             let pid = try spawnHostProcess(executable: executable)
             currentPID = pid
+            currentStart = ProcessCredentials(pid: pid).map { ($0.startedAtSeconds, $0.startedAtMicroseconds) }
             NSLog("lurosd-session: spawned plugin-host pid=%d reason=%@", pid, reason)
             reapWhenExited(pid, queue: queue) { [weak self] status in
                 self?.handleChildExit(pid: pid, waitStatus: status)
@@ -188,6 +248,7 @@ final class PluginHostSupervisor: @unchecked Sendable {
         guard !stopped else { return }
         if currentPID == pid {
             currentPID = nil
+            currentStart = nil
         }
         let exitedNormally = (waitStatus & 0x7f) == 0
         let exitCode = (waitStatus >> 8) & 0xff

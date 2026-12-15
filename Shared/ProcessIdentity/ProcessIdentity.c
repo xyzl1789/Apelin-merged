@@ -79,6 +79,74 @@ bool APProcessArgumentsDecode(const void *bytes, size_t length, APProcessArgumen
     return error ? Reject(error) : true;
 }
 
+bool APProcessArgumentsRead(pid_t pid, APProcessArguments *output) {
+    if (!output || pid <= 1) return Reject(EINVAL);
+    memset(output, 0, sizeof(*output));
+    int query[] = {CTL_KERN, KERN_PROCARGS2, pid};
+    char *arguments = calloc(1, AP_PROCESS_ARGUMENT_BYTES);
+    if (!arguments) return false;
+    size_t length = AP_PROCESS_ARGUMENT_BYTES;
+    bool decoded = sysctl(query, 3, arguments, &length, NULL, 0) == 0
+        && APProcessArgumentsDecode(arguments, length, output);
+    int error = errno;
+    Wipe(arguments, AP_PROCESS_ARGUMENT_BYTES);
+    free(arguments);
+    if (!decoded) return Reject(error ? error : EPROTO);
+    return true;
+}
+
+bool APProcessIsPluginHost(pid_t pid, const char *executable) {
+    if (pid <= 1 || !executable || !executable[0]) return Reject(EINVAL);
+    APProcessArguments *arguments = calloc(1, sizeof(*arguments));
+    if (!arguments) return false;
+    bool ok = APProcessArgumentsRead(pid, arguments)
+        && APProcessArgumentsIsPluginHost(arguments, executable);
+    int error = errno;
+    Wipe(arguments, sizeof(*arguments));
+    free(arguments);
+    errno = error;
+    return ok;
+}
+
+bool APProcessIsRunningPluginHost(pid_t pid, const char *executable) {
+    if (pid <= 1 || !executable || !executable[0]) return Reject(EINVAL);
+    APProcessSnapshot *snapshot = calloc(1, sizeof(*snapshot));
+    if (!snapshot) return false;
+    bool ok = APProcessSnapshotRead(pid, snapshot)
+        && APProcessSnapshotIsMobile(snapshot)
+        && APProcessSnapshotHasTrustedExecutable(snapshot)
+        && snapshot->arguments.count == 2
+        && APProcessArgument(snapshot, 1) != NULL
+        && strcmp(APProcessArgument(snapshot, 1), "--plugin-host") == 0;
+    if (ok) {
+        char expected[AP_PROCESS_PATH_BYTES] = {0};
+        struct stat metadata;
+        ok = realpath(executable, expected) && strcmp(expected, snapshot->executable) == 0
+            && stat(expected, &metadata) == 0 && S_ISREG(metadata.st_mode)
+            && snapshot->executableDevice == (uint64_t)metadata.st_dev
+            && snapshot->executableInode == (uint64_t)metadata.st_ino;
+    }
+    int error = errno;
+    Wipe(snapshot, sizeof(*snapshot));
+    free(snapshot);
+    errno = error;
+    return ok;
+}
+
+bool APProcessArgumentsIsPluginHost(const APProcessArguments *arguments, const char *executable) {
+    if (!arguments || !executable || !executable[0] || arguments->count != 2
+        || arguments->used > AP_PROCESS_ARGUMENT_BYTES) return false;
+    uint32_t first = arguments->offsets[0], second = arguments->offsets[1];
+    if (first >= arguments->used || second >= arguments->used) return false;
+    const char *arg0 = arguments->bytes + first;
+    const char *arg1 = arguments->bytes + second;
+    if (!memchr(arg0, 0, arguments->used - first) || !memchr(arg1, 0, arguments->used - second)
+        || strcmp(arg1, "--plugin-host") != 0) return false;
+    char actual[AP_PROCESS_PATH_BYTES] = {0}, expected[AP_PROCESS_PATH_BYTES] = {0};
+    if (!realpath(arg0, actual) || !realpath(executable, expected)) return false;
+    return strcmp(actual, expected) == 0;
+}
+
 const char *APProcessArgument(const APProcessSnapshot *snapshot, uint32_t index) {
     if (!snapshot || index >= snapshot->arguments.count || index >= AP_PROCESS_MAX_ARGUMENTS) return NULL;
     uint32_t offset = snapshot->arguments.offsets[index];

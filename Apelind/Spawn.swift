@@ -30,6 +30,25 @@ private func spawnProcPIDInfo(
     _ size: Int32,
 ) -> Int32
 
+@_silgen_name("proc_listallpids")
+private func spawnProcListAllPIDs(
+    _ buffer: UnsafeMutableRawPointer?,
+    _ size: Int32,
+) -> Int32
+
+/// 枚举当前进程 PID；只用于监督器识别并清理本应用遗留的旧插件宿主。
+func allProcessIDs() -> [pid_t] {
+    let capacity = Int(spawnProcListAllPIDs(nil, 0))
+    guard capacity > 0 else { return [] }
+    var pids = [pid_t](repeating: 0, count: capacity + 64)
+    let size = Int32(pids.count * MemoryLayout<pid_t>.size)
+    let count = pids.withUnsafeMutableBytes { raw in
+        Int(spawnProcListAllPIDs(raw.baseAddress, size))
+    }
+    guard count > 0 else { return [] }
+    return pids.prefix(min(count, pids.count)).filter { $0 > 1 }
+}
+
 /// Who a spawned process runs as.
 struct SpawnIdentity {
     var uid: uid_t
@@ -48,6 +67,8 @@ struct ProcessCredentials {
     var realGID: gid_t
     var savedUID: uid_t
     var savedGID: gid_t
+    var startedAtSeconds: UInt64
+    var startedAtMicroseconds: UInt32
 
     init?(pid: pid_t) {
         let infoSize: Int32 = 136 // struct proc_bsdinfo
@@ -59,6 +80,8 @@ struct ProcessCredentials {
             buffer.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt32.self) }
         }
         uid = id(20); gid = id(24); realUID = id(28); realGID = id(32); savedUID = id(36); savedGID = id(40)
+        startedAtSeconds = buffer.withUnsafeBytes { $0.load(fromByteOffset: 120, as: UInt64.self) }
+        startedAtMicroseconds = UInt32(buffer.withUnsafeBytes { $0.load(fromByteOffset: 128, as: UInt64.self) })
     }
 
     /// Every one of the six is the identity's: nothing left to regain root with.

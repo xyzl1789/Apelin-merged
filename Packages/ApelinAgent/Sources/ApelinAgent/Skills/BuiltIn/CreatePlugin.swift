@@ -1,7 +1,7 @@
 extension BuiltInSkills {
     static let createPlugin = SkillDocument(
         name: "apelin-create-plugin",
-        description: "创建、修改、调试或热重载 Apelin 的 JS 插件。涵盖工具、钩子、聊天卡片、HTML 面板、界面插槽、原生授权、桌宠动作和后台服务。兼容 luros-create-plugin。",
+        description: "创建、修改、调试或热重载 Apelin 的 JS 插件。涵盖工具、钩子、聊天卡片、HTML 面板、界面插槽、原生授权、桌宠动作和后台服务。",
         body: """
         # 开发 JS 插件
 

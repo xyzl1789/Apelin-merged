@@ -118312,88 +118312,88 @@
         }
       }
     },
-    "Please help me create a new Luros JS plugin using the luros-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs." : {
+    "Please help me create a new Apelin JS plugin using the apelin-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ساعدني في إنشاء إضافة JS جديدة لـ Luros باستخدام مهارة luros-create-plugin. اسألني أولاً عن الميزة المطلوبة، ثم اكتب manifest.json وbackend.js وui/index.html اختيارياً، وفعّلها وأعد تحميلها وتحقق من سجلاتها."
-          }
-        },
+            "value" : "ساعدني في إنشاء إضافة JS جديدة لـ Apelin باستخدام مهارة apelin-create-plugin. اسألني أولاً عن الميزة المطلوبة، ثم اكتب manifest.json وbackend.js وui/index.html اختيارياً، وفعّلها وأعد تحميلها وتحقق من سجلاتها."
+        }
+      },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bitte erstelle ein neues Luros-JS-Plugin mit dem Skill luros-create-plugin. Frage mich zuerst nach der gewünschten Funktion, schreibe manifest.json, backend.js und optional ui/index.html, aktiviere es, lade es neu und prüfe die Logs."
-          }
-        },
+            "value" : "Bitte erstelle ein neues Apelin-JS-Plugin mit dem Skill apelin-create-plugin. Frage mich zuerst nach der gewünschten Funktion, schreibe manifest.json, backend.js und optional ui/index.html, aktiviere es, lade es neu und prüfe die Logs."
+        }
+      },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Please help me create a new Luros JS plugin using the luros-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs."
-          }
-        },
+            "value" : "Please help me create a new Apelin JS plugin using the apelin-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs."
+        }
+      },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ayúdame a crear un nuevo plugin JS de Luros usando la habilidad luros-create-plugin. Pregúntame qué función quiero añadir, luego escribe manifest.json, backend.js y opcionalmente ui/index.html, actívalo, recárgalo y verifica sus registros."
-          }
-        },
+            "value" : "Ayúdame a crear un nuevo plugin JS de Apelin usando la habilidad apelin-create-plugin. Pregúntame qué función quiero añadir, luego escribe manifest.json, backend.js y opcionalmente ui/index.html, actívalo, recárgalo y verifica sus registros."
+        }
+      },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aide-moi à créer un nouveau plugin JS Luros avec la compétence luros-create-plugin. Demande-moi la fonctionnalité souhaitée, écris manifest.json, backend.js et ui/index.html si besoin, active-le, recharge-le et vérifie ses journaux."
-          }
-        },
+            "value" : "Aide-moi à créer un nouveau plugin JS Apelin avec la compétence apelin-create-plugin. Demande-moi la fonctionnalité souhaitée, écris manifest.json, backend.js et ui/index.html si besoin, active-le, recharge-le et vérifie ses journaux."
+        }
+      },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aiutami a creare un nuovo plugin JS Luros usando la skill luros-create-plugin. Chiedimi quale funzione desidero, scrivi manifest.json, backend.js e opzionalmente ui/index.html, abilitalo, ricaricalo e verifica i log."
-          }
-        },
+            "value" : "Aiutami a creare un nuovo plugin JS Apelin usando la skill apelin-create-plugin. Chiedimi quale funzione desidero, scrivi manifest.json, backend.js e opzionalmente ui/index.html, abilitalo, ricaricalo e verifica i log."
+        }
+      },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "luros-create-plugin スキルを使って新しい Luros JS プラグインを作成してください。追加したい機能を確認した後、manifest.json・backend.js・必要なら ui/index.html を作成し、有効化・ホットリロードしてログを確認してください。"
-          }
-        },
+            "value" : "apelin-create-plugin スキルを使って新しい Apelin JS プラグインを作成してください。追加したい機能を確認した後、manifest.json・backend.js・必要なら ui/index.html を作成し、有効化・ホットリロードしてログを確認してください。"
+        }
+      },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "luros-create-plugin 스킬을 사용해 새 Luros JS 플러그인을 만들어 주세요. 원하는 기능을 먼저 물어본 뒤 manifest.json, backend.js 및 선택적 ui/index.html을 작성하고 활성화, 핫 리로드 및 로그 검증까지 진행해 주세요."
-          }
-        },
+            "value" : "apelin-create-plugin 스킬을 사용해 새 Apelin JS 플러그인을 만들어 주세요. 원하는 기능을 먼저 물어본 뒤 manifest.json, backend.js 및 선택적 ui/index.html을 작성하고 활성화, 핫 리로드 및 로그 검증까지 진행해 주세요."
+        }
+      },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajude-me a criar um novo plugin JS do Luros usando a habilidade luros-create-plugin. Pergunte qual recurso desejo adicionar, escreva manifest.json, backend.js e ui/index.html opcional, ative, recarregue e verifique os logs."
-          }
-        },
+            "value" : "Ajude-me a criar um novo plugin JS do Apelin usando a habilidade apelin-create-plugin. Pergunte qual recurso desejo adicionar, escreva manifest.json, backend.js e ui/index.html opcional, ative, recarregue e verifique os logs."
+        }
+      },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Помоги создать новый JS-плагин Luros с помощью навыка luros-create-plugin. Сначала спроси, какую функцию я хочу добавить, затем напиши manifest.json, backend.js и при необходимости ui/index.html, включи, перезагрузи и проверь логи."
-          }
-        },
+            "value" : "Помоги создать новый JS-плагин Apelin с помощью навыка apelin-create-plugin. Сначала спроси, какую функцию я хочу добавить, затем напиши manifest.json, backend.js и при необходимости ui/index.html, включи, перезагрузи и проверь логи."
+        }
+      },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy dùng kỹ năng luros-create-plugin giúp tôi tạo plugin JS Luros mới. Hỏi tôi muốn thêm tính năng gì, sau đó viết manifest.json, backend.js và ui/index.html tùy chọn, bật lên, tải lại và kiểm tra nhật ký."
-          }
-        },
+            "value" : "Hãy dùng kỹ năng apelin-create-plugin giúp tôi tạo plugin JS Apelin mới. Hỏi tôi muốn thêm tính năng gì, sau đó viết manifest.json, backend.js và ui/index.html tùy chọn, bật lên, tải lại và kiểm tra nhật ký."
+        }
+      },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请使用 luros-create-plugin 技能帮我创建一个新的 Luros JS 插件。先询问我想添加什么功能，然后编写 manifest.json、backend.js 与可选的 ui/index.html，启用、热重载并检查其运行日志。"
-          }
-        },
+            "value" : "请使用 apelin-create-plugin 技能帮我创建一个新的 Apelin JS 插件。先询问我想添加什么功能，然后编写 manifest.json、backend.js 与可选的 ui/index.html，启用、热重载并检查其运行日志。"
+        }
+      },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請使用 luros-create-plugin 技能幫我建立一個新的 Luros JS 外掛。先詢問我想新增什麼功能，接著撰寫 manifest.json、backend.js 與選用的 ui/index.html，啟用、熱重載並檢查執行日誌。"
-          }
+            "value" : "請使用 apelin-create-plugin 技能幫我建立一個新的 Apelin JS 外掛。先詢問我想新增什麼功能，接著撰寫 manifest.json、backend.js 與選用的 ui/index.html，啟用、熱重載並檢查執行日誌。"
         }
       }
-    },
+    }
+  },
     "Please star us on GitHub. It helps us go further." : {
       "extractionState" : "manual",
       "localizations" : {

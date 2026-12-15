@@ -183,7 +183,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     // MARK: - Actions
 
     private func createWithAgent() {
-        let prompt = String(localized: "Please help me create a new Luros JS plugin using the luros-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs.")
+        let prompt = String(localized: "Please help me create a new Apelin JS plugin using the apelin-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs.")
         NotificationCenter.default.post(name: .apelinOpenPluginCreatorPrompt, object: prompt)
     }
 

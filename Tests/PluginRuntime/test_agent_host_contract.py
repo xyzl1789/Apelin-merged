@@ -190,7 +190,27 @@ class AgentHostContract(unittest.TestCase):
         self.assertIn("AgentHostOfferCheck.swift", harness)
         self.assertIn("PluginAgentHostOffer.swift", harness)
 
-    def test_imported_ui_and_store_do_not_resolve_legacy_shadow_types(self):
+    def test_plugin_creator_prompt_uses_apelin_skill_and_catalog_has_all_languages(self):
+        controller = read("Apelin/Interface/Settings/Plugins/PluginsController.swift")
+        self.assertIn("Please help me create a new Apelin JS plugin using the apelin-create-plugin skill.", controller)
+        self.assertNotIn("luros-create-plugin", controller)
+        self.assertNotIn("Luros JS plugin", controller)
+        catalog = json.loads(read("Apelin/Resources/Localizable.xcstrings"))["strings"]
+        key = "Please help me create a new Apelin JS plugin using the apelin-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs."
+        self.assertIn(key, catalog)
+        for language in ("ar", "de", "en", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"):
+            unit = catalog[key]["localizations"][language]["stringUnit"]
+            self.assertEqual(unit["state"], "translated")
+            self.assertIn("apelin-create-plugin", unit["value"])
+            self.assertIn("Apelin", unit["value"])
+        self.assertEqual(catalog[key]["localizations"]["zh-Hans"]["stringUnit"]["value"],
+                         "请使用 apelin-create-plugin 技能帮我创建一个新的 Apelin JS 插件。先询问我想添加什么功能，然后编写 manifest.json、backend.js 与可选的 ui/index.html，启用、热重载并检查其运行日志。")
+        skill = read("Packages/ApelinAgent/Sources/ApelinAgent/Skills/BuiltIn/CreatePlugin.swift")
+        self.assertNotIn("luros-create-plugin", skill)
+        self.assertIn('name: "apelin-create-plugin"', skill)
+        legacy = read("Packages/ApelinAgent/Sources/ApelinAgent/Skills/BuiltInSkills.swift")
+        self.assertIn('"luros-create-plugin": "apelin-create-plugin"', legacy)
+
         store = read("Apelin/Plugins/Runtime/PluginStore.swift")
         ui = read("Apelin/Interface/Settings/Plugins/PluginsController.swift")
         for marker in ("ApelinProtocol.PluginCatalogSource", "ApelinProtocol.PluginCatalogEntry"):
