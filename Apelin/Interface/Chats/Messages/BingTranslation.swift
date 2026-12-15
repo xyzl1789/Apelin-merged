@@ -8,31 +8,49 @@ enum BingTranslation {
     /// 限制响应体大小，避免异常响应占用过多内存。
     static let maximumResponseBytes = 1 << 20
 
-    /// 逐段请求翻译；每段完成后回传当前完整文本。
+    /// 逐段请求翻译；任务取消会中断当前 URLSession 请求，并丢弃待发布快照。
+    @MainActor
     static func translate(
         _ text: String,
         to language: String,
+        operation: ThinkingTranslationOperation,
         onChunk: @escaping (String) -> Void,
         onFinish: @escaping (Bool) -> Void,
     ) {
-        Task { @MainActor in
+        let chunks = ThinkingTranslation.chunks(of: text, limit: maximumCharacters)
+        let progress = TranslationProgress(chunks: chunks, onChunk: onChunk)
+        let task = Task { @MainActor in
             let target = languageCode(language)
             guard !target.isEmpty else {
+                progress.finish()
+                operation.finish()
                 onFinish(true)
                 return
             }
-            let chunks = ThinkingTranslation.chunks(of: text, limit: maximumCharacters)
-            var slots = chunks
             for (index, chunk) in chunks.enumerated() {
                 do {
-                    slots[index] = try await one(chunk, to: target)
-                    onChunk(slots.joined(separator: "\n\n"))
+                    try Task.checkCancellation()
+                    let translated = try await one(chunk, to: target)
+                    try Task.checkCancellation()
+                    progress.setChunk(index, to: translated)
                 } catch {
+                    guard !Task.isCancelled, !operation.isCancelled else {
+                        progress.cancel()
+                        return
+                    }
+                    progress.finish()
+                    operation.finish()
                     onFinish(true)
                     return
                 }
             }
+            progress.finish()
+            operation.finish()
             onFinish(false)
+        }
+        operation.setCancellationHandler {
+            task.cancel()
+            progress.cancel()
         }
     }
 

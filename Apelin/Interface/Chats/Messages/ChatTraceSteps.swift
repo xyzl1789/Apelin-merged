@@ -226,11 +226,22 @@ final class ChatThoughtRow: UIView {
     private let thoughtScroll = BlockScrollView()
     private let thoughtLabel = UILabel()
     private let translateRow = UIStackView()
+    private let cancelTranslateButton = UIButton(type: .system)
     private let translateButton = UIButton(type: .system)
     private var showsBody = false
     /// 记录最近绘制的消息形状；译文状态另由 revision 追踪。
     private var shownShape: ChatMessageShape?
     private var shownTranslationRevision = 0
+    private var translationTextRefreshPending = false
+    private var translationRefreshWorkItem: DispatchWorkItem?
+    private var originalHeightCache: (
+        id: UUID,
+        text: String,
+        width: CGFloat,
+        fontName: String,
+        fontSize: CGFloat,
+        height: CGFloat
+    )?
     private var fitsHeightConstraint: NSLayoutConstraint!
     private var lockedHeightConstraint: NSLayoutConstraint!
     private var pendingFollow = false
@@ -347,13 +358,20 @@ final class ChatThoughtRow: UIView {
         thoughtPanel.addSubview(thoughtScroll)
         thoughtScroll.addSubview(thoughtLabel)
 
+        cancelTranslateButton.accessibilityLabel = String(localized: "Cancel Translation")
+        cancelTranslateButton.addTarget(self, action: #selector(cancelTranslationTapped), for: .touchUpInside)
+        cancelTranslateButton.setContentHuggingPriority(.required, for: .horizontal)
+        cancelTranslateButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        cancelTranslateButton.isHidden = true
         translateButton.tintColor = .secondaryLabel
         translateButton.addTarget(self, action: #selector(translateTapped), for: .touchUpInside)
         translateButton.setContentHuggingPriority(.required, for: .horizontal)
         translateButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         translateRow.axis = .horizontal
         translateRow.alignment = .center
+        translateRow.spacing = 8
         translateRow.addArrangedSubview(UIView())
+        translateRow.addArrangedSubview(cancelTranslateButton)
         translateRow.addArrangedSubview(translateButton)
         translateRow.isHidden = true
         stack.addArrangedSubview(translateRow)
@@ -525,6 +543,26 @@ final class ChatThoughtRow: UIView {
         configuration.attributedTitle = AttributedString(title)
         translateButton.configuration = configuration
         translateButton.isEnabled = !running
+        updateCancelButton(isVisible: running)
+    }
+
+    private func updateCancelButton(isVisible: Bool) {
+        cancelTranslateButton.isHidden = !isVisible
+        cancelTranslateButton.isEnabled = isVisible
+        guard isVisible else { return }
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "xmark")
+        configuration.imagePadding = 4
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = .secondaryLabel
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption1)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = .preferredFont(forTextStyle: .caption1)
+            return outgoing
+        }
+        configuration.attributedTitle = AttributedString(String(localized: "Cancel"))
+        cancelTranslateButton.configuration = configuration
     }
 
     @objc dynamic private func translateTapped() {
@@ -534,34 +572,58 @@ final class ChatThoughtRow: UIView {
             applyTranslationUpdate()
             return
         }
-        ChatThoughtTranslation.begin(id)
+        let generation = ChatThoughtTranslation.begin(id)
         applyTranslationUpdate()
-        ThinkingTranslation.translate(
+        let operation = ThinkingTranslation.translate(
             step.text,
             onChunk: { [weak self] translated in
-                ChatThoughtTranslation.setText(id, translated)
-                guard let self, self.step.id == id else { return }
+                guard ChatThoughtTranslation.setText(id, generation: generation, translated),
+                      let self, self.step.id == id else { return }
                 self.applyTranslationUpdate()
             },
             onFinish: { [weak self] failed in
-                ChatThoughtTranslation.finish(id, failed: failed)
-                guard let self, self.step.id == id else { return }
+                guard ChatThoughtTranslation.finish(id, generation: generation, failed: failed),
+                      let self, self.step.id == id else { return }
                 self.applyTranslationUpdate()
             },
         )
+        ChatThoughtTranslation.attach(operation, to: id, generation: generation)
     }
 
-    /// 流式更新只替换正文，不改变面板高度，也不打断读者当前位置。
-    private func applyTranslationUpdate() {
+    @objc dynamic private func cancelTranslationTapped() {
+        ChatThoughtTranslation.cancel(step.id)
+        applyTranslationUpdate(immediately: true)
+    }
+
+    /// 合并短时间内的正文更新；读者拖动或惯性滚动时只保留最新快照。
+    private func applyTranslationUpdate(immediately: Bool = false) {
         shownTranslationRevision = ChatThoughtTranslation.revision(for: step.id)
         updateTranslateButton()
         guard showsBody else { return }
-        let currentOffset = thoughtScroll.contentOffset.y
-        updateScrollHeightLock()
-        thoughtLabel.text = ChatThoughtTranslation.text(for: step.id, original: step.text)
-        thoughtScroll.layoutIfNeeded()
-        let highest = max(0, thoughtScroll.contentSize.height - thoughtScroll.bounds.height)
-        thoughtScroll.setContentOffset(CGPoint(x: 0, y: min(max(0, currentOffset), highest)), animated: false)
+        translationTextRefreshPending = true
+        if immediately {
+            translationRefreshWorkItem?.cancel()
+            translationRefreshWorkItem = nil
+            refreshThoughtText()
+        } else {
+            scheduleTranslationTextRefresh()
+        }
+    }
+
+    private func scheduleTranslationTextRefresh() {
+        guard translationTextRefreshPending,
+              translationRefreshWorkItem == nil,
+              BlockScrollView.activeReader !== thoughtScroll else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            translationRefreshWorkItem = nil
+            guard translationTextRefreshPending,
+                  BlockScrollView.activeReader !== thoughtScroll else { return }
+            translationTextRefreshPending = false
+            refreshThoughtText()
+        }
+        translationRefreshWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private var shouldLockScrollHeight: Bool {
@@ -578,11 +640,30 @@ final class ChatThoughtRow: UIView {
         }
         let width = thoughtScroll.bounds.width
         guard width > 0 else { return }
-        Self.originalHeightProbe.font = thoughtLabel.font
-        Self.originalHeightProbe.text = step.text
-        let natural = Self.originalHeightProbe.sizeThatFits(
-            CGSize(width: width, height: .greatestFiniteMagnitude),
-        ).height
+        let font = thoughtLabel.font
+        let natural: CGFloat
+        if let cached = originalHeightCache,
+           cached.id == step.id,
+           cached.text == step.text,
+           cached.width == width,
+           cached.fontName == font.fontName,
+           cached.fontSize == font.pointSize {
+            natural = cached.height
+        } else {
+            Self.originalHeightProbe.font = font
+            Self.originalHeightProbe.text = step.text
+            natural = Self.originalHeightProbe.sizeThatFits(
+                CGSize(width: width, height: .greatestFiniteMagnitude),
+            ).height
+            originalHeightCache = (
+                id: step.id,
+                text: step.text,
+                width: width,
+                fontName: font.fontName,
+                fontSize: font.pointSize,
+                height: natural,
+            )
+        }
         lockedHeightConstraint.constant = min(natural, Style.blockHeightLimit)
         fitsHeightConstraint.isActive = false
         lockedHeightConstraint.isActive = true
@@ -600,6 +681,9 @@ final class ChatThoughtRow: UIView {
         // Keep the bottom reachable while a finger or momentum is moving the box.
         // `step` already holds the latest snapshot; the end callback draws it.
         guard BlockScrollView.activeReader !== thoughtScroll else { return }
+        translationTextRefreshPending = false
+        translationRefreshWorkItem?.cancel()
+        translationRefreshWorkItem = nil
         updateScrollHeightLock()
         thoughtLabel.text = ChatThoughtTranslation.text(for: step.id, original: step.text)
         let saved = ChatThoughtScroll.state(for: step.id)

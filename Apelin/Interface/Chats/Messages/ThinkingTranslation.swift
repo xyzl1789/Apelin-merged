@@ -3,6 +3,7 @@ import Translation
 import UIKit
 
 /// 按思考步骤标识缓存翻译结果，避免列表重建行时丢失内容。
+@MainActor
 enum ChatThoughtTranslation {
     struct State: Equatable {
         /// 已翻译的文本；流式翻译期间逐段替换原文。
@@ -11,11 +12,14 @@ enum ChatThoughtTranslation {
         var showingOriginal: Bool
         var running: Bool
         var failed: Bool
+        /// 当前请求的代次；取消或重试后，旧回调不得再写状态。
+        var generation: UUID
         /// 每次状态改变递增，确保复用行能识别更新。
         var revision: Int
     }
 
     private static var states: [UUID: State] = [:]
+    private static var operations: [UUID: ThinkingTranslationOperation] = [:]
     private static var order: [UUID] = []
     private static let limit = 64
 
@@ -36,26 +40,61 @@ enum ChatThoughtTranslation {
         states[id]?.revision ?? 0
     }
 
-    static func begin(_ id: UUID) {
+    @discardableResult
+    static func begin(_ id: UUID) -> UUID {
+        operations.removeValue(forKey: id)?.cancel()
+        let generation = UUID()
         let next = (states[id]?.revision ?? 0) + 1
-        set(id, State(text: "", showingOriginal: false, running: true, failed: false, revision: next))
+        set(id, State(
+            text: "",
+            showingOriginal: false,
+            running: true,
+            failed: false,
+            generation: generation,
+            revision: next,
+        ))
+        return generation
     }
 
-    static func setText(_ id: UUID, _ text: String) {
-        guard var state = states[id] else { return }
+    static func attach(_ operation: ThinkingTranslationOperation, to id: UUID, generation: UUID) {
+        guard let state = states[id], state.running, state.generation == generation else {
+            operation.cancel()
+            return
+        }
+        operations[id] = operation
+    }
+
+    @discardableResult
+    static func setText(_ id: UUID, generation: UUID, _ text: String) -> Bool {
+        guard var state = states[id], state.running, state.generation == generation else { return false }
         state.text = text
-        state.running = true
         state.failed = false
         state.revision += 1
         states[id] = state
+        return true
     }
 
-    static func finish(_ id: UUID, failed: Bool) {
-        guard var state = states[id] else { return }
+    @discardableResult
+    static func finish(_ id: UUID, generation: UUID, failed: Bool) -> Bool {
+        guard var state = states[id], state.running, state.generation == generation else { return false }
+        operations.removeValue(forKey: id)?.finish()
         state.running = false
         state.failed = failed
         state.revision += 1
         states[id] = state
+        return true
+    }
+
+    static func cancel(_ id: UUID) {
+        guard var state = states[id], state.running else { return }
+        state.generation = UUID()
+        state.text = ""
+        state.showingOriginal = false
+        state.running = false
+        state.failed = false
+        state.revision += 1
+        states[id] = state
+        operations.removeValue(forKey: id)?.cancel()
     }
 
     /// 在原文和译文间切换；只有成功得到译文才允许切换。
@@ -74,8 +113,106 @@ enum ChatThoughtTranslation {
         states[id] = state
         while order.count > limit, let oldest = order.first {
             order.removeFirst()
+            operations.removeValue(forKey: oldest)?.cancel()
             states[oldest] = nil
         }
+    }
+}
+
+@MainActor
+final class ThinkingTranslationOperation {
+    private var cancellationHandler: (() -> Void)?
+    private(set) var isCancelled = false
+    private(set) var isFinished = false
+
+    func setCancellationHandler(_ handler: @escaping () -> Void) {
+        if isCancelled {
+            handler()
+        } else if !isFinished {
+            cancellationHandler = handler
+        }
+    }
+
+    func clearCancellationHandler() {
+        guard !isCancelled, !isFinished else { return }
+        cancellationHandler = nil
+    }
+
+    func cancel() {
+        guard !isCancelled, !isFinished else { return }
+        isCancelled = true
+        let handler = cancellationHandler
+        cancellationHandler = nil
+        handler?()
+    }
+
+    func finish() {
+        guard !isCancelled else { return }
+        isFinished = true
+        cancellationHandler = nil
+    }
+}
+
+/// 把快速完成的段落合并为有间隔的正文快照，避免每段都完整重排长文本。
+@MainActor
+final class TranslationProgress {
+    private let originalChunks: [String]
+    private var translatedChunks: [String?]
+    private let onChunk: (String) -> Void
+    private var flushTask: Task<Void, Never>?
+    private var cancelled = false
+
+    init(chunks: [String], onChunk: @escaping (String) -> Void) {
+        originalChunks = chunks
+        translatedChunks = Array(repeating: nil, count: chunks.count)
+        self.onChunk = onChunk
+    }
+
+    func setChunk(_ index: Int, to text: String) {
+        guard !cancelled, translatedChunks.indices.contains(index) else { return }
+        translatedChunks[index] = text
+        guard flushTask == nil else { return }
+        flushTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 300_000_000)
+            } catch {
+                return
+            }
+            guard let self, !self.cancelled else { return }
+            self.flushTask = nil
+            self.emit()
+        }
+    }
+
+    func finish() {
+        guard !cancelled else { return }
+        flushTask?.cancel()
+        flushTask = nil
+        emit()
+    }
+
+    func cancel() {
+        cancelled = true
+        flushTask?.cancel()
+        flushTask = nil
+    }
+
+    private func emit() {
+        guard translatedChunks.contains(where: { $0 != nil }) else { return }
+        let snapshot = originalChunks.indices.map { index in
+            translatedChunks[index] ?? originalChunks[index]
+        }
+        onChunk(snapshot.joined(separator: "\n\n"))
+    }
+}
+
+@MainActor
+private final class WeakTranslationHost {
+    weak var value: UIViewController?
+
+    func take() -> UIViewController? {
+        defer { value = nil }
+        return value
     }
 }
 
@@ -93,45 +230,73 @@ enum ThinkingTranslation {
         Locale.Language(identifier: targetCode)
     }
 
+    @discardableResult
     static func translate(
         _ text: String,
         onChunk: @escaping (String) -> Void,
         onFinish: @escaping (Bool) -> Void,
-    ) {
+    ) -> ThinkingTranslationOperation {
+        let operation = ThinkingTranslationOperation()
         if #available(iOS 18.0, *) {
-            translateWithSystem(text, into: targetLanguage, onChunk: onChunk) { failed in
+            let chunks = Self.chunks(of: text)
+            let progress = TranslationProgress(chunks: chunks, onChunk: onChunk)
+            translateWithSystem(text, into: targetLanguage, progress: progress, operation: operation) { failed in
+                guard !operation.isCancelled else { return }
                 if failed {
-                    BingTranslation.translate(text, to: targetCode, onChunk: onChunk, onFinish: onFinish)
+                    progress.cancel()
+                    BingTranslation.translate(
+                        text,
+                        to: targetCode,
+                        operation: operation,
+                        onChunk: onChunk,
+                        onFinish: onFinish,
+                    )
                 } else {
+                    progress.finish()
+                    operation.finish()
                     onFinish(false)
                 }
             }
         } else {
-            BingTranslation.translate(text, to: targetCode, onChunk: onChunk, onFinish: onFinish)
+            BingTranslation.translate(
+                text,
+                to: targetCode,
+                operation: operation,
+                onChunk: onChunk,
+                onFinish: onFinish,
+            )
         }
+        return operation
     }
 
     @available(iOS 18.0, *)
     private static func translateWithSystem(
         _ text: String,
         into target: Locale.Language,
-        onChunk: @escaping (String) -> Void,
+        progress: TranslationProgress,
+        operation: ThinkingTranslationOperation,
         onFinish: @escaping (Bool) -> Void,
     ) {
         guard let root = rootViewController() else {
             onFinish(true)
             return
         }
-        var host: UIHostingController<ThinkingTranslationHost>!
-        host = UIHostingController(rootView: ThinkingTranslationHost(
+        let hostReference = WeakTranslationHost()
+        let host = UIHostingController(rootView: ThinkingTranslationHost(
             text: text,
             target: target,
-            onChunk: onChunk,
+            progress: progress,
             onFinish: { failed in
-                teardown(host: host)
+                if let host = hostReference.take() { teardown(host: host) }
+                operation.clearCancellationHandler()
                 onFinish(failed)
             },
         ))
+        hostReference.value = host
+        operation.setCancellationHandler {
+            progress.cancel()
+            if let host = hostReference.take() { teardown(host: host) }
+        }
         host.view.backgroundColor = .clear
         host.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
         host.view.isUserInteractionEnabled = false
@@ -186,7 +351,7 @@ enum ThinkingTranslation {
 private struct ThinkingTranslationHost: View {
     let text: String
     let target: Locale.Language
-    let onChunk: (String) -> Void
+    let progress: TranslationProgress
     let onFinish: (Bool) -> Void
 
     @State private var configuration: TranslationSession.Configuration?
@@ -196,13 +361,14 @@ private struct ThinkingTranslationHost: View {
             .frame(width: 1, height: 1)
             .translationTask(configuration) { session in
                 do {
+                    try Task.checkCancellation()
                     try await session.prepareTranslation()
                     let chunks = ThinkingTranslation.chunks(of: text)
-                    var slots = chunks
                     for (index, chunk) in chunks.enumerated() {
+                        try Task.checkCancellation()
                         let response = try await session.translate(chunk)
-                        slots[index] = response.targetText
-                        onChunk(slots.joined(separator: "\n\n"))
+                        try Task.checkCancellation()
+                        progress.setChunk(index, to: response.targetText)
                     }
                     onFinish(false)
                 } catch {
