@@ -408,13 +408,13 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `agentSetTitle`（仅主应用更新展示标题，UUID 版本比较后持久化，不转发 worker；
   后续新通知使用新名称，已发通知、任务、模型与权限不变）,
   `agentRunCode`, `agentCredentialImport`, `agentAccountList`, `agentProviderBalances`, `agentCheckIn`, `agentSetTraeCheckInDeviceID`,
-  `agentMCPTools`, `agentSkillList`, `agentAPIConfiguration`, `agentModelList`, `agentModelTest`, `agentModelActivate`, `agentSignIn`,
+  `agentMCPTools`, `agentSkillList`, `agentAPIConfiguration`, `agentModelList`, `agentModelTest`, `agentModelTestCancel`, `agentModelActivate`, `agentSignIn`,
   `agentSignInRespond`, `agentSignInCancel`, `agentSignOut`, `agentRewind`, `agentEditMessage`,
   `agentDeleteReply`, `agentFork`; `toolHostOpen`, `toolHostClose`,
   `readUITree`, `uiAction`, `devicePasscodeState`, `devicePasscodeSave`,
   `devicePasscodeRemove`; `agentOpen`, `agentPrompt`, `agentSteer`,
   `agentAbort`, `agentCompact`, `agentApprove`, `agentAttach`, `agentList`, `agentClose`,
-  `agentRunCode`, `agentCredentialImport`, `agentAccountList`, `agentSkillList`, `agentAPIConfiguration`, `agentModelList`, `agentModelActivate`, `agentSignIn`,
+  `agentRunCode`, `agentCredentialImport`, `agentAccountList`, `agentSkillList`, `agentAPIConfiguration`, `agentModelList`, `agentModelTest`, `agentModelTestCancel`, `agentModelActivate`, `agentSignIn`,
   `agentSignInRespond`, `agentSignInCancel`, `agentSignOut`; `toolHostOpen`, `toolHostClose`,
   `toolHostCall`;
   `gitStatus`, `gitDiff`, `gitStage`, `gitUnstage`, `gitCommit`, `gitInit`,
@@ -3048,7 +3048,11 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   has a trailing Test button (also a VoiceOver custom action); it opens
   `ModelConnectivityController` without choosing the model or dismissing the
   picker. `agentModelTest` is app-only and goes to the credential worker, not
-  a conversation: one user `Hi`, no system prompt, history or tools. Providers
+  a conversation: one user `Hi`, no system prompt, history or tools.
+  `agentModelTestCancel` stops one running model test task without affecting
+  open conversations. The Enable Models page can test every model in its
+  list sequentially, showing per-row pass/fail status and allowing Stop;
+  results do not change the enabled selection. Providers
   whose transport cannot avoid adding instructions fail explicitly before a
   model request rather than silently changing that contract. The result page
   shows success/failure, stage durations, first-event and first-text latency,

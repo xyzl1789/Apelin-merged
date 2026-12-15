@@ -21,13 +21,19 @@ public enum AgentWorker {
 
     /// Sign-ins and the accounts list, against the keychain the sessions read.
     static let accounts = AccountDesk(store: KeychainCredentialSource(accessGroup: keychainAccessGroup))
+    /// Model connectivity probes run as detached tasks, independent of chats.
+    static let modelTests = ModelTestRuns()
 
     public static func main() -> Never {
         let state = WorkerState()
         WorkerMain.run(role: .agent, onCancel: { taskID, _ in
             Task {
-                // A sign-in's cancel ends that sign-in; any other is the session's.
+                // A sign-in's cancel ends that sign-in; a model test's cancel
+                // ends only that probe; any other is the session's.
                 if await accounts.cancel(taskID) {
+                    return
+                }
+                if await modelTests.cancel(taskID) {
                     return
                 }
                 await state.abort()
@@ -291,15 +297,18 @@ public enum AgentWorker {
                 // The probe can take a minute: the handle goes back at once and
                 // each stage is emitted as it starts and ends, then the report
                 // travels as the `result` of the final `state`.
-                Task(priority: .userInitiated) {
+                await modelTests.start(id: taskID) {
                     let response = await AgentModelTester.run(
                         query,
                         credentials: KeychainCredentialSource(accessGroup: keychainAccessGroup),
                     ) { stage in
                         context.emit(taskID, AgentModelTestProgress.eventKind, stage.payload)
                     }
+                    let state: TaskState = Task.isCancelled
+                        ? .cancelled
+                        : (response.success ? .succeeded : .failed)
                     var payload: [String: ApelinCore.JSONValue] = [
-                        "state": .string(response.success ? TaskState.succeeded.rawValue : TaskState.failed.rawValue),
+                        "state": .string(state.rawValue),
                     ]
                     if let report = try? ApelinCore.JSONValue(encoding: response) {
                         payload[AgentModelTestResponse.stateMember] = report

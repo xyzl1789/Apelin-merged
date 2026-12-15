@@ -103,11 +103,23 @@ public struct AgentModelTestResponse: Codable, Sendable, Equatable {
     }
 }
 
+public struct AgentModelTestCancelRequest: TaskCancelRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.agentModelTestCancel
+    public var taskID: TaskID
+    public init(taskID: TaskID) { self.taskID = taskID }
+}
+
 public extension ApelinService {
     /// Starts one provider connectivity probe. The worker sends exactly one
     /// user message (`Hi`) without a system prompt, history, or tools; the
     /// report arrives as the `result` of the task's final `state`.
     func agentModelTest(_ request: AgentModelTestRequest) async throws -> TaskHandle {
         try await send(request)
+    }
+
+    /// Stops one running model connectivity probe.
+    func agentModelTestCancel(taskID: TaskID) async throws {
+        _ = try await send(AgentModelTestCancelRequest(taskID: taskID))
     }
 }

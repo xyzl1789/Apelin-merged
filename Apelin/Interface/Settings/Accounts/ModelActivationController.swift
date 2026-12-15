@@ -1,6 +1,7 @@
 import AlertController
 import ApelinCore
 import ApelinProtocol
+import Then
 import UIKit
 
 /// Saves one provider's enabled models only when the user confirms.
@@ -22,6 +23,10 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private var fetching = false
     private var verification: TaskHandle?
     private let search = UISearchController(searchResultsController: nil)
+    private lazy var testButton = UIBarButtonItem(
+        title: String(localized: "Test All Models"),
+        primaryAction: UIAction { [weak self] _ in self?.testAllModels() },
+    ).then { $0.style = .done }
 
     init(account: AgentAccount) {
         self.account = account
@@ -74,8 +79,31 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         search.searchBar.autocapitalizationType = .none
         navigationItem.searchController = search
         definesPresentationContext = true
+        toolbarItems = [testButton, UIBarButtonItem(systemItem: .flexibleSpace)]
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "model")
         updateRows()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        updateTestToolbar(animated: false)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        navigationController?.setToolbarHidden(true, animated: animated)
+    }
+
+    private func updateTestToolbar(animated: Bool) {
+        testButton.isEnabled = !models.isEmpty && !fetching && !saving
+        guard viewIfLoaded?.window != nil || !animated else { return }
+        navigationController?.setToolbarHidden(models.isEmpty, animated: animated)
+    }
+
+    @objc private dynamic func testAllModels() {
+        guard !fetching, !saving, !models.isEmpty else { return }
+        let page = ModelBatchTestController(account: account, models: models)
+        navigationController?.pushViewController(page, animated: true)
     }
 
     private struct ModelRow: Equatable {
@@ -104,6 +132,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             )
         }
         dataSource.update([(0, rows)], reconfigure: true)
+        updateTestToolbar(animated: true)
     }
 
     @objc private dynamic var usesAPIKey: Bool {
@@ -144,12 +173,17 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     @objc private dynamic func fetchModels() {
         guard !fetching, !saving else { return }
         fetching = true
+        updateTestToolbar(animated: true)
         dataSource.beginLoad()
         navigationItem.prompt = nil
         showFetching(true)
         loader = Task { [weak self] in
             guard let self else { return }
-            defer { fetching = false; showFetching(false) }
+            defer {
+                fetching = false
+                showFetching(false)
+                updateTestToolbar(animated: true)
+            }
             do {
                 let fetched = try await ApelinService.app.agentModelList(
                     provider: account.provider,
@@ -337,6 +371,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
               !selected.isEmpty
         else { finishSaving(); return }
         saving = true
+        updateTestToolbar(animated: true)
         navigationController?.isModalInPresentation = true
         navigationItem.leftBarButtonItem?.isEnabled = false
         navigationItem.rightBarButtonItems?.forEach { $0.isEnabled = false }
@@ -345,6 +380,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             defer {
                 saving = false
                 verification = nil
+                updateTestToolbar(animated: true)
                 navigationController?.isModalInPresentation = false
                 navigationItem.leftBarButtonItem?.isEnabled = true
                 navigationItem.rightBarButtonItems?.forEach { $0.isEnabled = true }

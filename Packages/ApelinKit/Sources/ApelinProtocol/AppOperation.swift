@@ -136,6 +136,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case agentRewritePrompt
     /// A connectivity probe: exactly one user `Hi`, no session history or tools.
     case agentModelTest
+    /// Stops a running model connectivity probe.
+    case agentModelTestCancel
     case agentAPIConfiguration
     case agentModelList
     case agentModelActivate
@@ -268,7 +270,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetTitle, .agentSetRunMode, .agentQueue, .agentApprove, .agentAttach, .agentList,
              .agentPluginCatalog, .agentPluginDispatch, .agentPluginSync, .agentPluginReply,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
-             .agentRewritePrompt, .agentModelTest, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentSetTraeCheckInDeviceID, .agentMCPTools,
+             .agentRewritePrompt, .agentModelTest, .agentModelTestCancel, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentSetTraeCheckInDeviceID, .agentMCPTools,
              .agentAPIConfiguration, .agentModelList,
              .agentModelActivate, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut,
              .agentRewind, .agentEditMessage, .agentDeleteReply, .agentFork:
@@ -401,6 +403,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentSkillList: AgentSkillListRequest.self
         case .agentRewritePrompt: AgentRewritePromptRequest.self
         case .agentModelTest: AgentModelTestRequest.self
+        case .agentModelTestCancel: AgentModelTestCancelRequest.self
         case .agentAPIConfiguration: AgentAPIConfigurationRequest.self
         case .agentModelList: AgentModelListRequest.self
         case .agentModelActivate: AgentModelActivateRequest.self

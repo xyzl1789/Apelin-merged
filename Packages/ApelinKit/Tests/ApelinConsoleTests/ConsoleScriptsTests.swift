@@ -31,6 +31,7 @@ final class ConsoleScriptsTests: XCTestCase {
         .channelSend: "A push is the task scheduler plugin's, sent through the plugin host's own service; a console script has nothing to ask of it.",
         .petHUDConfigure: "桌宠期望只能由设置客户端带本轮宿主与意图序号提交，脚本不得重放手动点击。",
         .petHUDStatus: "桌宠后台状态属于设置客户端，不提供控制台脚本入口。",
+        .agentModelTestCancel: "停止模型测试是界面里的交互动作，控制台脚本不提供批量测试的停止入口。",
         .devicePasscodeSave: "The device passcode is typed by a person in Settings, and its test locks the device; the console refuses it before sending.",
     ]
 

@@ -277,6 +277,8 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: TaskHandle(taskID: id, kind: .modelTest)) {
                 _ = try await $0.agentModelTest(AgentModelTestRequest(provider: .anthropic, model: "test"))
             }
+        case .agentModelTestCancel:
+            return Row(reply: ack) { try await $0.agentModelTestCancel(taskID: id) }
         case .agentRewritePrompt:
             return Row(reply: AgentRewritePromptResponse(text: "Rewritten.")) {
                 _ = try await $0.agentRewritePrompt(text: "Original.", provider: nil, model: nil)

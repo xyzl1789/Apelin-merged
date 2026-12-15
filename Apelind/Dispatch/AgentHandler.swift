@@ -113,6 +113,16 @@ enum AgentHandler: DomainHandler {
                 return request.fail(error)
             }
             return await host.startTask(request, kind: .modelTest, role: .agent, instance: credentialInstance)
+        case .agentModelTestCancel:
+            do {
+                let taskID = try request.decode(AgentModelTestCancelRequest.self).taskID
+                guard let record = await host.registry.record(taskID), record.kind == .modelTest else {
+                    throw ApelinError(.notFound, "This model test has ended.")
+                }
+            } catch {
+                return request.fail(error)
+            }
+            return await host.cancel(request, AgentModelTestCancelRequest.self)
         case .agentModelActivate:
             do {
                 _ = try request.decode(AgentModelActivateRequest.self)
