@@ -1,8 +1,8 @@
 import UIKit
+import UniformTypeIdentifiers
 
-/// Both message roles share the same album and document cards, aligned by the
-/// row: to the trailing edge for the reader's messages, the leading one for
-/// the agent's, each mirrored right to left.
+/// 图片沿用相册预览；用户上传文件使用独立附件卡片。
+/// 用户消息靠后沿、智能体消息靠前沿，均随书写方向镜像排列。
 final class MessageAttachmentsView: UIView {
     var onPreview: ((ComposerAttachment) -> Void)?
     var onPreviewImages: (([ComposerAttachment], UUID) -> Void)?
@@ -43,7 +43,7 @@ final class MessageAttachmentsView: UIView {
         addSubview(grid)
         grid.onPreview = { [weak self] item in
             guard let self else { return }
-            onPreviewImages?(Self.images(in: attachments), item.id)
+            onPreviewImages?(Self.images(in: attachments, userAttachment: trailing), item.id)
         }
     }
 
@@ -87,10 +87,10 @@ final class MessageAttachmentsView: UIView {
     }
 
     @objc dynamic private func updateContent() {
-        grid.show(Self.images(in: attachments))
+        grid.show(Self.images(in: attachments, userAttachment: trailing))
         cards.forEach { $0.removeFromSuperview() }
-        cards = Self.files(in: attachments).map { item in
-            let card = MessageDocumentCard(item: item)
+        cards = Self.files(in: attachments, userAttachment: trailing).map { item in
+            let card = MessageDocumentCard(item: item, userAttachment: trailing)
             card.addAction(UIAction { [weak self] _ in self?.onPreview?(item) }, for: .touchUpInside)
             addSubview(card)
             return card
@@ -100,7 +100,7 @@ final class MessageAttachmentsView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let images = Self.images(in: attachments)
+        let images = Self.images(in: attachments, userAttachment: trailing)
         grid.maximumSize = CGSize(width: bounds.width, height: previewHeightLimit)
         grid.displayScale = displayScale
         let size = MessageImageGrid.size(
@@ -117,8 +117,8 @@ final class MessageAttachmentsView: UIView {
             if y > 0 {
                 y += ChatMarkdownView.blockSpacing
             }
-            let width = MessageDocumentCard.width(for: card.item, maximum: min(bounds.width, documentWidthLimit))
-            let height = min(previewHeightLimit, MessageDocumentCard.height(for: card.item, width: width))
+            let width = MessageDocumentCard.width(for: card.item, maximum: min(bounds.width, documentWidthLimit), userAttachment: trailing)
+            let height = min(previewHeightLimit, MessageDocumentCard.height(for: card.item, width: width, userAttachment: trailing))
             card.frame = directionalFrame(
                 CGRect(x: trailing ? bounds.width - width : 0, y: y, width: width, height: height),
             )
@@ -132,34 +132,43 @@ final class MessageAttachmentsView: UIView {
         documentWidthLimit: CGFloat,
         maximumPreviewHeight: CGFloat,
         displayScale: CGFloat,
+        userAttachment: Bool = false,
     ) -> CGFloat {
         var height = MessageImageGrid.size(
-            for: images(in: attachments),
+            for: images(in: attachments, userAttachment: userAttachment),
             width: width,
             maximumHeight: maximumPreviewHeight,
             displayScale: displayScale,
         ).height
-        for item in files(in: attachments) {
+        for item in files(in: attachments, userAttachment: userAttachment) {
             if height > 0 {
                 height += ChatMarkdownView.blockSpacing
             }
-            let cardWidth = MessageDocumentCard.width(for: item, maximum: min(width, documentWidthLimit))
-            height += min(maximumPreviewHeight, MessageDocumentCard.height(for: item, width: cardWidth))
+            let cardWidth = MessageDocumentCard.width(for: item, maximum: min(width, documentWidthLimit), userAttachment: userAttachment)
+            height += min(maximumPreviewHeight, MessageDocumentCard.height(for: item, width: cardWidth, userAttachment: userAttachment))
         }
         return height
     }
 
-    private static func images(in items: [ComposerAttachment]) -> [ComposerAttachment] {
-        items.filter { MessageAttachmentPreviews.shared.image(for: $0) != nil }
+    private static func images(in items: [ComposerAttachment], userAttachment: Bool = false) -> [ComposerAttachment] {
+        items.filter {
+            (!userAttachment || $0.isImage) && MessageAttachmentPreviews.shared.image(for: $0) != nil
+        }
     }
 
-    private static func files(in items: [ComposerAttachment]) -> [ComposerAttachment] {
-        items.filter { MessageAttachmentPreviews.shared.image(for: $0) == nil }
+    private static func files(in items: [ComposerAttachment], userAttachment: Bool = false) -> [ComposerAttachment] {
+        items.filter {
+            (userAttachment && !$0.isImage) || MessageAttachmentPreviews.shared.image(for: $0) == nil
+        }
     }
 }
 
-private final class MessageDocumentCard: UIControl {
+private final class MessageDocumentCard: UIControl, UIContextMenuInteractionDelegate {
     let item: ComposerAttachment
+    private let userAttachment: Bool
+    private let iconView = UIImageView()
+    private let metadata = UILabel()
+    private let disclosure = UIImageView(image: UIImage(systemName: "chevron.forward"))
     private let name = UILabel()
     private let excerpt = UILabel()
     private static let padding: CGFloat = 12
@@ -173,12 +182,13 @@ private final class MessageDocumentCard: UIControl {
         .preferredFont(forTextStyle: .subheadline)
     }
 
-    init(item: ComposerAttachment) {
+    init(item: ComposerAttachment, userAttachment: Bool = false) {
         self.item = item
+        self.userAttachment = userAttachment
         super.init(frame: .zero)
-        // 附件使用独立蓝色底和完整描边，不能再融进聊天页面背景。
-        backgroundColor = Self.surfaceColor
-        layer.cornerRadius = 12
+        // 用户上传的文件使用青色附件底，与蓝色交付卡片区分。
+        backgroundColor = userAttachment ? UserAttachmentCardStyle.surfaceColor : Self.surfaceColor
+        layer.cornerRadius = userAttachment ? 16 : 12
         layer.cornerCurve = .continuous
         clipsToBounds = true
         layer.borderWidth = 1
@@ -194,16 +204,65 @@ private final class MessageDocumentCard: UIControl {
             label.isUserInteractionEnabled = false
             addSubview(label)
         }
+        if userAttachment {
+            name.font = UserAttachmentCardStyle.titleFont
+            name.numberOfLines = 2
+            name.adjustsFontForContentSizeCategory = true
+            excerpt.isHidden = true
+            metadata.font = .preferredFont(forTextStyle: .caption1)
+            metadata.adjustsFontForContentSizeCategory = true
+            metadata.textColor = .secondaryLabel
+            metadata.text = UserAttachmentCardStyle.metadata(for: item)
+            metadata.lineBreakMode = .byTruncatingMiddle
+            if let thumbnail = MessageAttachmentPreviews.shared.image(for: item) {
+                iconView.image = thumbnail
+                iconView.contentMode = .scaleAspectFill
+            } else {
+                iconView.image = UserAttachmentCardStyle.image(for: item)
+                iconView.contentMode = .center
+            }
+            iconView.tintColor = UserAttachmentCardStyle.color(for: item)
+            iconView.backgroundColor = UserAttachmentCardStyle.color(for: item).withAlphaComponent(0.10)
+            iconView.layer.cornerRadius = 12
+            iconView.clipsToBounds = true
+            disclosure.tintColor = .tertiaryLabel
+            disclosure.contentMode = .scaleAspectFit
+            for view in [iconView, metadata, disclosure] {
+                view.isUserInteractionEnabled = false
+                addSubview(view)
+            }
+        }
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = item.name
-        accessibilityHint = String(localized: "Opens the attachment preview.")
+        if userAttachment { accessibilityValue = UserAttachmentCardStyle.metadata(for: item) }
+        accessibilityHint = userAttachment ? "点按预览，长按显示分享菜单。" : String(localized: "Opens the attachment preview.")
+        if userAttachment { addInteraction(UIContextMenuInteraction(delegate: self)) }
         updateBorder()
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("Use init(item:)")
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard userAttachment else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            return UIMenu(children: [
+                UIAction(title: "预览", image: UIImage(systemName: "eye")) { [weak self] _ in
+                    self?.sendActions(for: .touchUpInside)
+                },
+                UIAction(title: "分享", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+                    guard let self else { return }
+                    UserAttachmentSharing.present(self.item, from: self)
+                },
+            ])
+        }
     }
 
     override var isHighlighted: Bool {
@@ -213,6 +272,18 @@ private final class MessageDocumentCard: UIControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         let content = bounds.insetBy(dx: Self.padding, dy: Self.padding)
+        if userAttachment {
+            let iconSide = min(44, max(0, content.height))
+            iconView.frame = directionalFrame(CGRect(x: content.minX, y: content.midY - iconSide / 2, width: iconSide, height: iconSide))
+            let textX = content.minX + iconSide + 12
+            let textWidth = max(0, content.maxX - textX - 20)
+            let metaHeight = min(ceil(metadata.font.lineHeight), max(0, content.height))
+            let titleHeight = max(0, min(ceil(name.font.lineHeight * 2), content.height - metaHeight - 6))
+            name.frame = directionalFrame(CGRect(x: textX, y: content.minY, width: textWidth, height: titleHeight))
+            metadata.frame = directionalFrame(CGRect(x: textX, y: content.minY + titleHeight + 6, width: textWidth, height: metaHeight))
+            disclosure.frame = directionalFrame(CGRect(x: content.maxX - 10, y: content.midY - 6, width: 8, height: 12))
+            return
+        }
         let headerHeight = ceil(name.font.lineHeight)
         name.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: headerHeight)
         excerpt.frame = CGRect(
@@ -223,7 +294,8 @@ private final class MessageDocumentCard: UIControl {
         )
     }
 
-    static func height(for item: ComposerAttachment, width: CGFloat) -> CGFloat {
+    static func height(for item: ComposerAttachment, width: CGFloat, userAttachment: Bool = false) -> CGFloat {
+        if userAttachment { return UserAttachmentCardStyle.height }
         let header = ceil(nameFont.lineHeight)
         guard let text = previewText(item), !text.isEmpty else { return padding * 2 + header }
         sizingExcerpt.font = excerptFont
@@ -235,7 +307,8 @@ private final class MessageDocumentCard: UIControl {
         return padding * 2 + header + 8 + ceil(size.height)
     }
 
-    static func width(for item: ComposerAttachment, maximum: CGFloat) -> CGFloat {
+    static func width(for item: ComposerAttachment, maximum: CGFloat, userAttachment: Bool = false) -> CGFloat {
+        if userAttachment { return max(1, min(350, maximum)) }
         let nameWidth = (item.name as NSString).size(withAttributes: [.font: nameFont]).width
         let textWidth = ((previewText(item) ?? "") as NSString).size(withAttributes: [.font: excerptFont]).width
         let naturalWidth = ceil(max(nameWidth, textWidth)) + padding * 2
@@ -270,6 +343,65 @@ private final class MessageDocumentCard: UIControl {
     }
 
     @objc dynamic private func updateBorder() {
-        layer.borderColor = UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
+        layer.borderColor = userAttachment
+            ? UserAttachmentCardStyle.borderColor.resolvedColor(with: traitCollection).cgColor
+            : UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
+    }
+}
+
+/// 上传附件共用的视觉信息；不读取文件本体，也不修改发送、缓存或持久化数据。
+@MainActor
+enum UserAttachmentCardStyle {
+    static var titleFont: UIFont {
+        UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+    }
+
+    static var height: CGFloat {
+        let title = titleFont.lineHeight * 2
+        let detail = UIFont.preferredFont(forTextStyle: .caption1).lineHeight
+        return ceil(max(44, title + 6 + detail)) + 24
+    }
+
+    static let surfaceColor = UIColor { traits in
+        UIColor.systemTeal.resolvedColor(with: traits)
+            .withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.14 : 0.07)
+    }
+
+    static let borderColor = UIColor { traits in
+        UIColor.systemTeal.resolvedColor(with: traits)
+            .withAlphaComponent(traits.accessibilityContrast == .high ? 0.8 : 0.35)
+    }
+
+    static func metadata(for item: ComposerAttachment) -> String {
+        let suffix = (item.name as NSString).pathExtension.uppercased()
+        let format = suffix.isEmpty || suffix.count > 12 ? "文件" : suffix
+        let bytes = ByteCountFormatter.string(fromByteCount: Int64(item.byteCount), countStyle: .file)
+        let duration = MessageAttachmentPreviews.shared.durationText(for: item).map { " · \($0)" } ?? ""
+        return "附件 · \(format) · \(bytes)\(duration)"
+    }
+
+    static func image(for item: ComposerAttachment) -> UIImage? {
+        UIImage(systemName: appearance(for: item).symbol,
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .medium))
+    }
+
+    static func color(for item: ComposerAttachment) -> UIColor { appearance(for: item).color }
+
+    private static func appearance(for item: ComposerAttachment) -> (symbol: String, color: UIColor) {
+        let suffix = (item.name as NSString).pathExtension.lowercased()
+        switch suffix {
+        case "deb", "ipa", "apk": return ("shippingbox.fill", .systemIndigo)
+        case "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "zst": return ("archivebox.fill", .systemOrange)
+        case "pdf": return ("doc.richtext.fill", .systemRed)
+        case "swift", "m", "mm", "h", "c", "cpp", "py", "js", "ts", "json", "sh":
+            return ("chevron.left.forwardslash.chevron.right", .systemTeal)
+        default: break
+        }
+        let type = item.mimeType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: suffix)
+        if item.isImage || type?.conforms(to: .image) == true { return ("photo.fill", .systemPink) }
+        if type?.conforms(to: .movie) == true { return ("play.rectangle.fill", .systemPurple) }
+        if type?.conforms(to: .audio) == true { return ("waveform", .systemPink) }
+        if type?.conforms(to: .text) == true { return ("doc.text.fill", .systemTeal) }
+        return ("doc.fill", .systemBlue)
     }
 }

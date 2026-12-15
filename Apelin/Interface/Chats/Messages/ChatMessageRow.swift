@@ -354,15 +354,18 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         }
         let documentWidth = isUser ? Self.bubbleWidth(textSize: textSize, available: available) : 350
         let attachmentWidth = isUser ? available + Self.textPadding * 2 : content.width
-        attachmentsView.documentWidthLimit = documentWidth
+        // 附件有自己的卡片宽度，不随一两个字的消息缩成小气泡。
+        let attachmentCardWidth = min(350, attachmentWidth)
+        attachmentsView.documentWidthLimit = attachmentCardWidth
         attachmentsView.previewHeightLimit = attachmentHeightLimit
         attachmentsView.displayScale = displayScale
         let attachmentHeight = MessageAttachmentsView.height(
             for: attachments,
             width: attachmentWidth,
-            documentWidthLimit: documentWidth,
+            documentWidthLimit: attachmentCardWidth,
             maximumPreviewHeight: attachmentHeightLimit,
             displayScale: displayScale,
+            userAttachment: isUser,
         )
         let gap = hasText && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
         let footerHeight = showsFooter ? MessageFooterView.height + Self.footerSpacing : 0
@@ -543,13 +546,14 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let insets = Self.insets(for: width, generatedFilesFollowing: !user && message.isGeneratedFiles)
         let contentWidth = max(1, width - insets.left - insets.right)
         let attachmentWidth = user ? available + textPadding * 2 : contentWidth
-        let documentWidth = user ? bubbleWidth(textSize: userTextSize, available: available) : 350
+        let attachmentCardWidth = min(350, attachmentWidth)
         let attachmentHeight = MessageAttachmentsView.height(
             for: message.attachments,
             width: attachmentWidth,
-            documentWidthLimit: documentWidth,
+            documentWidthLimit: attachmentCardWidth,
             maximumPreviewHeight: maximumAttachmentHeight,
             displayScale: displayScale,
+            userAttachment: user,
         )
         let gap = textHeight > 0 && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
         let senderHeight = user && message.sender != nil ? Self.senderHeight : 0

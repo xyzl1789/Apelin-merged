@@ -1,7 +1,51 @@
+import AVFoundation
 import ImageIO
+import UniformTypeIdentifiers
 import PDFKit
 import QuickLookThumbnailing
 import UIKit
+
+/// 分享原始附件；分享结束前保留独立临时副本。
+enum UserAttachmentSharing {
+    @MainActor
+    static func present(_ attachment: ComposerAttachment, from sourceView: UIView) {
+        let root = sourceView.window?.rootViewController
+        var presenter = root
+        while let current = presenter?.presentedViewController {
+            presenter = current
+        }
+        if let navigation = presenter as? UINavigationController { presenter = navigation.visibleViewController ?? navigation }
+        if let tab = presenter as? UITabBarController { presenter = tab.selectedViewController ?? tab }
+        guard let presenter, presenter.viewIfLoaded?.window != nil else { return }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Apelin-Attachment-Share-\(UUID().uuidString)", isDirectory: true)
+        let name = (attachment.name as NSString).lastPathComponent
+        let safeName = name.isEmpty || name == "." || name == ".." || name.contains("\0") ? "附件" : name
+        let file = directory.appendingPathComponent(safeName)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if let original = attachment.fileURL {
+                try FileManager.default.copyItem(at: original, to: file)
+            } else {
+                try attachment.data.write(to: file, options: .atomic)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            presenter.presentNotice(title: "无法分享附件", message: error.localizedDescription)
+            return
+        }
+        let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        activity.completionWithItemsHandler = { _, _, _, _ in
+            try? FileManager.default.removeItem(at: directory)
+        }
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = sourceView
+            popover.sourceRect = sourceView.bounds
+        }
+        presenter.present(activity, animated: true)
+    }
+}
 
 /// Presentation thumbnails never replace the original attachment or its MIME type.
 @MainActor
@@ -20,9 +64,44 @@ final class MessageAttachmentPreviews {
 
     private let cache = NSCache<NSUUID, Result>()
     private var pending: [UUID: [() -> Void]] = [:]
+    private let durations = NSCache<NSUUID, NSNumber>()
+    private var pendingDurations: [UUID: [() -> Void]] = [:]
+
+    /// 时长独立缓存，缩略图完成或失败都不会覆盖它。
+    func durationText(for attachment: ComposerAttachment) -> String? {
+        guard let number = durations.object(forKey: attachment.id as NSUUID), number.doubleValue >= 0 else { return nil }
+        let seconds = Int(number.doubleValue.rounded())
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private func prepareDuration(_ attachment: ComposerAttachment, completion: @escaping () -> Void) {
+        let type = attachment.mimeType.flatMap { UTType(mimeType: $0) }
+            ?? UTType(filenameExtension: (attachment.name as NSString).pathExtension)
+        guard type?.conforms(to: .movie) == true,
+              durations.object(forKey: attachment.id as NSUUID) == nil,
+              let url = attachment.fileURL
+        else { return }
+        if pendingDurations[attachment.id] != nil {
+            pendingDurations[attachment.id]?.append(completion)
+            return
+        }
+        pendingDurations[attachment.id] = [completion]
+        Task { @MainActor [self] in
+            let duration = try? await AVURLAsset(url: url).load(.duration)
+            let seconds = duration.map { CMTimeGetSeconds($0) } ?? -1
+            let value = seconds.isFinite && seconds >= 0 && seconds < 1_000_000_000 ? seconds : -1
+            durations.setObject(NSNumber(value: value), forKey: attachment.id as NSUUID)
+            let callbacks = pendingDurations.removeValue(forKey: attachment.id) ?? []
+            callbacks.forEach { $0() }
+        }
+    }
 
     private init() {
         cache.countLimit = 128
+        durations.countLimit = 128
         cache.totalCostLimit = 32 * 1024 * 1024
     }
 
@@ -75,6 +154,7 @@ final class MessageAttachmentPreviews {
     }
 
     func prepare(_ attachment: ComposerAttachment, completion: @escaping () -> Void) {
+        prepareDuration(attachment, completion: completion)
         guard image(for: attachment) == nil,
               cache.object(forKey: attachment.id as NSUUID) == nil,
               attachment.text == nil,

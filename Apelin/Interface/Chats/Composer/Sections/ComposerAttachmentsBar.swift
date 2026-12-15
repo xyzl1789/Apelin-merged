@@ -30,15 +30,26 @@ final class ComposerAttachmentsBar: ComposerSectionView, UICollectionViewDataSou
         addSubview(collectionView)
     }
 
+    private var itemHeight: CGFloat { max(80, UserAttachmentCardStyle.height) }
+
     func show(_ attachments: [ComposerAttachment]) {
         items = attachments
         collectionView.reloadData()
-        heightPublisher.send(items.isEmpty ? 0 : 80 + inset.top + inset.bottom)
+        collectionView.collectionViewLayout.invalidateLayout()
+        heightPublisher.send(items.isEmpty ? 0 : itemHeight + inset.top + inset.bottom)
+        setNeedsLayout()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            show(items)
+        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        collectionView.frame = CGRect(x: 0, y: inset.top, width: bounds.width, height: 80)
+        collectionView.frame = CGRect(x: 0, y: inset.top, width: bounds.width, height: itemHeight)
     }
 
     @objc dynamic func collectionView(_: UICollectionView, numberOfItemsInSection _: Int) -> Int {
@@ -64,16 +75,42 @@ final class ComposerAttachmentsBar: ComposerSectionView, UICollectionViewDataSou
     }
 
     @objc dynamic func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfigurationForItemAt indexPath: IndexPath,
+        point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        let item = items[indexPath.item]
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak collectionView] _ in
+            guard let self, let collectionView else { return nil }
+            return UIMenu(children: [
+                UIAction(title: "预览", image: UIImage(systemName: "eye")) { [weak self] _ in
+                    self?.onPreview?(item)
+                },
+                UIAction(title: "分享", image: UIImage(systemName: "square.and.arrow.up")) { [weak collectionView] _ in
+                    guard let collectionView else { return }
+                    UserAttachmentSharing.present(item, from: collectionView)
+                },
+                UIAction(title: "移除附件", image: UIImage(systemName: "xmark"), attributes: .destructive) { [weak self] _ in
+                    self?.onRemove?(item.id)
+                },
+            ])
+        }
+    }
+
+    @objc dynamic func collectionView(
         _: UICollectionView,
         layout _: UICollectionViewLayout,
         sizeForItemAt indexPath: IndexPath,
     ) -> CGSize {
-        CGSize(width: items[indexPath.item].isImage ? 80 : 240, height: 80)
+        CGSize(width: items[indexPath.item].isImage ? itemHeight : min(280, max(160, bounds.width - 24)), height: itemHeight)
     }
 }
 
 private final class AttachmentCell: UICollectionViewCell {
     private let imageView = UIImageView()
+    private let iconView = UIImageView()
+    private var currentID: UUID?
+    private var showsPhoto = false
     private let nameLabel = UILabel()
     private let textLabel = UILabel()
     private let deleteButton = UIButton(type: .system)
@@ -81,20 +118,29 @@ private final class AttachmentCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        contentView.backgroundColor = .gray.withAlphaComponent(0.1)
-        contentView.layer.cornerRadius = 10
+        contentView.backgroundColor = UserAttachmentCardStyle.surfaceColor
+        contentView.layer.cornerRadius = 16
         contentView.layer.cornerCurve = .continuous
+        contentView.layer.borderWidth = 1
         contentView.clipsToBounds = true
         imageView.contentMode = .scaleAspectFill
-        nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-        textLabel.font = .systemFont(ofSize: 12)
+        imageView.clipsToBounds = true
+        iconView.contentMode = .center
+        iconView.layer.cornerRadius = 12
+        iconView.clipsToBounds = true
+        nameLabel.font = UserAttachmentCardStyle.titleFont
+        nameLabel.adjustsFontForContentSizeCategory = true
+        nameLabel.numberOfLines = 2
+        textLabel.font = .preferredFont(forTextStyle: .caption1)
+        textLabel.adjustsFontForContentSizeCategory = true
         textLabel.textColor = .secondaryLabel
-        nameLabel.lineBreakMode = .byTruncatingTail
-        textLabel.numberOfLines = 0
-        textLabel.lineBreakMode = .byTruncatingTail
-        for view in [imageView, nameLabel, textLabel, deleteButton] {
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        textLabel.numberOfLines = 1
+        textLabel.lineBreakMode = .byTruncatingMiddle
+        for view in [imageView, iconView, nameLabel, textLabel, deleteButton] {
             contentView.addSubview(view)
         }
+        updateBorder()
         // A glass disc, as the system draws one on iOS 26: the mark sits on a
         // photograph the app did not choose, so it needs a ground of its own
         // that the photograph can be read through. Before 26 the same shape is
@@ -130,13 +176,18 @@ private final class AttachmentCell: UICollectionViewCell {
     }
 
     func show(_ item: ComposerAttachment) {
-        imageView.image = item.isImage ? MessageAttachmentPreviews.shared.image(for: item) : nil
-        nameLabel.text = item.isImage ? nil : item.name
-        textLabel.text = item.isImage
-            ? nil
-            : item.text.map { String($0.replacingOccurrences(of: "\n", with: " ").prefix(500)) }
-            ?? ByteCountFormatter.string(fromByteCount: Int64(item.byteCount), countStyle: .file)
+        currentID = item.id
+        showsPhoto = item.isImage
+        imageView.isHidden = !showsPhoto
+        iconView.isHidden = showsPhoto
+        imageView.image = showsPhoto ? MessageAttachmentPreviews.shared.image(for: item) : nil
+        iconView.image = UserAttachmentCardStyle.image(for: item)
+        iconView.tintColor = UserAttachmentCardStyle.color(for: item)
+        iconView.backgroundColor = UserAttachmentCardStyle.color(for: item).withAlphaComponent(0.10)
+        nameLabel.text = showsPhoto ? nil : item.name
+        textLabel.text = showsPhoto ? nil : UserAttachmentCardStyle.metadata(for: item)
         accessibilityLabel = item.name
+        accessibilityValue = UserAttachmentCardStyle.metadata(for: item)
         accessibilityHint = String(localized: "Opens the attachment preview.")
         accessibilityCustomActions = [UIAccessibilityCustomAction(
             name: String(localized: "Remove Attachment"),
@@ -145,21 +196,71 @@ private final class AttachmentCell: UICollectionViewCell {
             return true
         }]
         setNeedsLayout()
+        updateThumbnail(for: item)
+        MessageAttachmentPreviews.shared.prepare(item) { [weak self] in
+            guard let self, self.currentID == item.id else { return }
+            self.updateThumbnail(for: item)
+        }
+    }
+
+    private func updateThumbnail(for item: ComposerAttachment) {
+        accessibilityValue = UserAttachmentCardStyle.metadata(for: item)
+        guard !showsPhoto else { return }
+        textLabel.text = UserAttachmentCardStyle.metadata(for: item)
+        if let thumbnail = MessageAttachmentPreviews.shared.image(for: item) {
+            iconView.image = thumbnail
+            iconView.contentMode = .scaleAspectFill
+        } else {
+            iconView.image = UserAttachmentCardStyle.image(for: item)
+            iconView.contentMode = .center
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle
+            || previousTraitCollection?.accessibilityContrast != traitCollection.accessibilityContrast
+        {
+            updateBorder()
+        }
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         imageView.image = nil
+        iconView.image = nil
+        currentID = nil
         remove = nil
+        accessibilityValue = nil
         accessibilityCustomActions = nil
+    }
+
+    private func updateBorder() {
+        contentView.layer.borderColor = UserAttachmentCardStyle.borderColor.resolvedColor(with: traitCollection).cgColor
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         imageView.frame = contentView.bounds
+        let inset: CGFloat = 12
+        if showsPhoto {
+            iconView.frame = .zero
+            nameLabel.frame = .zero
+            textLabel.frame = .zero
+        } else {
+            let side: CGFloat = 44
+            iconView.frame = contentView.directionalFrame(CGRect(x: inset, y: (bounds.height - side) / 2, width: side, height: side))
+            let textX = inset + side + 12
+            let trailingRoom: CGFloat = 42
+            let textWidth = max(0, bounds.width - textX - trailingRoom)
+            let titleHeight = min(ceil(nameLabel.font.lineHeight * 2), bounds.height - 36)
+            let metaHeight = ceil(textLabel.font.lineHeight)
+            let blockHeight = titleHeight + 6 + metaHeight
+            let top = max(6, (bounds.height - blockHeight) / 2)
+            nameLabel.frame = contentView.directionalFrame(CGRect(x: textX, y: top, width: textWidth, height: titleHeight))
+            textLabel.frame = contentView.directionalFrame(CGRect(x: textX, y: top + titleHeight + 6, width: textWidth, height: metaHeight))
+        }
         // the remove button at the trailing corner, the name before it
-        deleteButton.frame = contentView.directionalFrame(CGRect(x: bounds.width - 30, y: 4, width: 26, height: 26))
-        nameLabel.frame = contentView.directionalFrame(CGRect(x: 4, y: 6, width: bounds.width - 38, height: 20))
-        textLabel.frame = CGRect(x: 4, y: 28, width: bounds.width - 8, height: bounds.height - 32)
+        deleteButton.frame = contentView.directionalFrame(CGRect(x: bounds.width - 32, y: 5, width: 26, height: 26))
     }
 }
