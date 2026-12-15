@@ -324,6 +324,13 @@ public enum AgentWorker {
             await WorkerMain.serve(AgentAPIConfigurationRequest.self, request) { query in
                 try await accounts.apiConfiguration(for: query.provider, accountID: query.accountID)
             }
+        case .agentSetTraeCheckInDeviceID:
+            await WorkerMain.serve(AgentSetTraeCheckInDeviceIDRequest.self, request) { update in
+                let home = URL(fileURLWithPath: context.assignment.home, isDirectory: true)
+                try await accounts.setTraeCNCheckInDeviceID(update.deviceID, accountID: update.accountID,
+                                                          dataRoot: ApelinDataRoot(home: home))
+                return Acknowledged()
+            }
         case .agentModelList:
             await WorkerMain.serve(AgentModelListRequest.self, request) { query in
                 try await accounts.models(for: query.provider, accountID: query.accountID, limitsFor: query.limitsFor ?? [])

@@ -128,6 +128,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case agentProviderQuota
     /// 每日签到：从已登录的 WorkBuddy / Trae CN / Qoder CN 账号领取当天积分。
     case agentCheckIn
+    /// 仅主应用为指定 Trae CN 账号绑定官方签到 DID。
+    case agentSetTraeCheckInDeviceID
     case agentSkillList
     /// Rewrites a composer draft: one turn of the chosen model, with no
     /// session and no tools, asked to improve the text and answer with it.
@@ -266,7 +268,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetTitle, .agentSetRunMode, .agentQueue, .agentApprove, .agentAttach, .agentList,
              .agentPluginCatalog, .agentPluginDispatch, .agentPluginSync, .agentPluginReply,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
-             .agentRewritePrompt, .agentModelTest, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentMCPTools,
+             .agentRewritePrompt, .agentModelTest, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentSetTraeCheckInDeviceID, .agentMCPTools,
              .agentAPIConfiguration, .agentModelList,
              .agentModelActivate, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut,
              .agentRewind, .agentEditMessage, .agentDeleteReply, .agentFork:
@@ -394,6 +396,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentProviderBalances: AgentProviderBalancesRequest.self
         case .agentProviderQuota: AgentProviderQuotaRequest.self
         case .agentCheckIn: AgentCheckInRequest.self
+        case .agentSetTraeCheckInDeviceID: AgentSetTraeCheckInDeviceIDRequest.self
         case .agentMCPTools: AgentMCPToolsRequest.self
         case .agentSkillList: AgentSkillListRequest.self
         case .agentRewritePrompt: AgentRewritePromptRequest.self

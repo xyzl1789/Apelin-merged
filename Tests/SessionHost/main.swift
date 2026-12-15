@@ -536,6 +536,7 @@ do {
 do {
     check(CallerPolicy.allows(.app, .protectedEditCommit), "the app may edit")
     check(CallerPolicy.allows(.app, .agentMCPTools), "the app may inspect a configured MCP server")
+    check(CallerPolicy.allows(.app, .agentSetTraeCheckInDeviceID), "the app may bind a Trae CN account DID")
     check(!CallerPolicy.allows(.worker(.agent, instance: "s"), .agentMCPTools), "an agent cannot read MCP secrets or probe servers")
     check(CallerPolicy.allows(.worker(.agent, instance: "s"), .archiveExtract), "智能体可请求项目内附件解压")
     check(!CallerPolicy.allows(.worker(.environment, instance: nil), .archiveExtract), "环境 worker 不能再次请求解压")
@@ -553,7 +554,7 @@ do {
     for operation: AppOperation in [
         .protectedEditOpen, .protectedEditCommit, .ptyOpen, .ptyAttach, .agentApprove, .agentSteer, .agentCompact,
         .toolchainRemove, .sdkRemove, .environmentCancel,
-        .agentAccountList, .agentAPIConfiguration, .agentModelList, .agentModelActivate, .agentSignIn,
+        .agentAccountList, .agentAPIConfiguration, .agentSetTraeCheckInDeviceID, .agentModelList, .agentModelActivate, .agentSignIn,
         .agentSignInRespond, .agentSignInCancel, .agentSignOut, .agentProviderQuota, .agentMCPTools,
         .agentCredentialImport, .transferExport, .transferInspect, .transferImport,
         .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove,

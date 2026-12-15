@@ -438,6 +438,14 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         ) { [weak self] _ in
             self?.editAccountName(account)
         })
+        if account.provider == .trae, account.signedIn {
+            actions.append(UIAction(
+                title: String(localized: "Trae CN Check-In DID", table: "CheckInAccounts"),
+                image: UIImage(systemName: "number"),
+            ) { [weak self] _ in
+                self?.editTraeCheckInDeviceID(account)
+            })
+        }
         actions.append(contentsOf: [
             UIAction(
                 title: String(localized: "Edit"),
@@ -484,6 +492,42 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             guard let field = alert?.textFields?.first else { return }
             AccountNames.save(field.text ?? "", for: account.provider, storeID: account.storeID)
             self?.regroup()
+        })
+        present(alert, animated: true)
+    }
+
+    private func editTraeCheckInDeviceID(_ account: AgentAccount) {
+        guard account.provider == .trae, account.signedIn, let accountID = account.storeID else { return }
+        let title = String(localized: "Trae CN Check-In DID", table: "CheckInAccounts")
+        let alert = UIAlertController(
+            title: title,
+            message: String(localized: "Enter the official DID registered to this Trae CN account. You may paste the numeric DID or the iCubeAuthInfo://icube-dc:<DID> value from storage.json. Leave blank to clear.", table: "CheckInAccounts"),
+            preferredStyle: .alert,
+        )
+        alert.addTextField { field in
+            field.placeholder = String(localized: "Official numeric DID", table: "CheckInAccounts")
+            field.accessibilityLabel = title
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Save"), style: .default) { [weak self, weak alert] _ in
+            guard let self, let field = alert?.textFields?.first else { return }
+            let value = field.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let deviceID = value?.isEmpty == false ? value : nil
+            Task {
+                do {
+                    try await ApelinService.app.agentSetTraeCheckInDeviceID(accountID: accountID, deviceID: deviceID)
+                    CheckInStore.shared.configurationChanged(provider: .trae, accountID: accountID)
+                    self.presentNotice(
+                        title: String(localized: "Trae CN DID updated", table: "CheckInAccounts"),
+                        message: String(localized: "This DID is saved only for the selected account. Its check-in result for today was invalidated.", table: "CheckInAccounts"),
+                    )
+                } catch {
+                    self.presentNotice(title: title, message: error.readableMessage)
+                }
+            }
         })
         present(alert, animated: true)
     }

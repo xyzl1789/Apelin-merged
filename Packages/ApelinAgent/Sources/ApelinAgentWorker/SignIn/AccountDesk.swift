@@ -315,6 +315,59 @@ public actor AccountDesk {
         return AgentAPIConfigurationResponse(values: values)
     }
 
+    /// 只允许为指定 Trae CN OAuth 账号设置官方 DID；不会读取或返回完整凭据。
+    public func setTraeCNCheckInDeviceID(_ input: String?, accountID requested: String,
+                                       dataRoot: ApelinDataRoot? = nil) async throws {
+        let accountID = try Self.validatedAccountID(requested, for: .trae)
+        let trimmed = input?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deviceID: String?
+        if let trimmed, !trimmed.isEmpty {
+            guard let parsed = TraeCNCheckInDeviceID.parse(trimmed) else {
+                throw ApelinError(.badRequest, "DID 格式无效。请输入此 Trae CN 账号官方客户端注册的纯数字 DID，或留空以清除。")
+            }
+            deviceID = parsed
+        } else {
+            deviceID = nil
+        }
+        guard !signingOut.contains(accountID) else {
+            throw ApelinError(.conflict, "该 Trae CN 账号正在退出，请稍后重试。")
+        }
+        let generation = accountGenerations[accountID, default: 0]
+        // 在第一次 await 前作废该账号正在进行的签到结果。
+        checkInAccountChanges[accountID, default: 0] &+= 1
+        let generations = [accountID: generation]
+        let changes = [accountID: checkInAccountChanges[accountID, default: 0]]
+        guard let snapshot = try await store.credentials(for: accountID) else {
+            throw ApelinError(.notFound, "没有找到该 Trae CN 账号，请先登录。")
+        }
+        guard isCurrent(accountID, generation: generation) else { throw CancellationError() }
+
+        let previous = credentialWrites[accountID]?.task
+        let writeID = UUID()
+        let write = Task { [store] in
+            if let previous { _ = await previous.result }
+            guard let current = try await store.credentials(for: accountID),
+                  SignInIdentity.matches(snapshot, current, provider: .trae),
+                  isCurrentCheckIn(accountID, generations: generations, changes: changes) else {
+                throw CancellationError()
+            }
+            var updated = current
+            if let deviceID {
+                updated.extras[TraeCNCheckInDeviceID.credentialKey] = .string(deviceID)
+            } else {
+                updated.extras.removeValue(forKey: TraeCNCheckInDeviceID.credentialKey)
+            }
+            if updated != current { try await store.store(updated, for: accountID) }
+        }
+        credentialWrites[accountID] = (writeID, write)
+        defer {
+            if credentialWrites[accountID]?.id == writeID { credentialWrites[accountID] = nil }
+        }
+        try await write.value
+        guard isCurrentCheckIn(accountID, generations: generations, changes: changes) else { throw CancellationError() }
+        if let dataRoot { CheckInService.forget(accountIDs: [accountID], dataRoot: dataRoot) }
+    }
+
     /// Every signed-in account whose endpoint publishes a balance, read once
     /// and cached in the data folder. Only short, redacted facts cross back to
     /// the app: the amount as decimal text, a unit and a failure class. A
@@ -1044,7 +1097,12 @@ public actor AccountDesk {
         let id = UUID()
         let write = Task { [store] in
             if let previous { _ = await previous.result }
-            try await store.store(credentials, for: accountID)
+            var saved = credentials
+            if AccountIDs.belongs(accountID, to: .trae) {
+                let current = try await store.credentials(for: accountID)
+                saved = TraeCNCheckInDeviceID.preservingBinding(in: credentials, current: current)
+            }
+            try await store.store(saved, for: accountID)
         }
         credentialWrites[accountID] = (id, write)
         defer {

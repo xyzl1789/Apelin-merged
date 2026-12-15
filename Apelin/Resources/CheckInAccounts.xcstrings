@@ -36,6 +36,96 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "这些账号今日暂无可签到奖励"}},
         "zh-Hant": {"stringUnit": {"state": "translated", "value": "這些帳號今日暫無可簽到獎勵"}}
       }
+    },
+    "Trae CN Check-In DID": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Trae CN Check-In DID"}},
+        "ar": {"stringUnit": {"state": "translated", "value": "معرّف DID لتسجيل الحضور في Trae CN"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Trae-CN-Check-in-DID"}},
+        "es": {"stringUnit": {"state": "translated", "value": "DID de check-in de Trae CN"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "DID de pointage Trae CN"}},
+        "it": {"stringUnit": {"state": "translated", "value": "DID di check-in Trae CN"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Trae CN のチェックイン DID"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Trae CN 체크인 DID"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "DID de check-in do Trae CN"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "DID для отметки Trae CN"}},
+        "vi": {"stringUnit": {"state": "translated", "value": "DID điểm danh Trae CN"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "Trae CN 签到 DID"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "Trae CN 簽到 DID"}}
+      }
+    },
+    "Enter the official DID registered to this Trae CN account. You may paste the numeric DID or the iCubeAuthInfo://icube-dc:<DID> value from storage.json. Leave blank to clear.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Enter the official DID registered to this Trae CN account. You may paste the numeric DID or the iCubeAuthInfo://icube-dc:<DID> value from storage.json. Leave blank to clear."}},
+        "ar": {"stringUnit": {"state": "translated", "value": "أدخل معرّف DID الرسمي المسجل لهذا الحساب في Trae CN. يمكنك لصق DID الرقمي أو قيمة iCubeAuthInfo://icube-dc:<DID> من storage.json. اتركه فارغًا لإزالة الربط."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Gib die offizielle DID ein, die für dieses Trae-CN-Konto registriert ist. Du kannst die numerische DID oder den Wert iCubeAuthInfo://icube-dc:<DID> aus storage.json einfügen. Leer lassen, um die Zuordnung zu entfernen."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Introduce el DID oficial registrado para esta cuenta de Trae CN. Puedes pegar el DID numérico o el valor iCubeAuthInfo://icube-dc:<DID> de storage.json. Déjalo vacío para quitar la asociación."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Saisissez le DID officiel enregistré pour ce compte Trae CN. Vous pouvez coller le DID numérique ou la valeur iCubeAuthInfo://icube-dc:<DID> de storage.json. Laissez le champ vide pour supprimer l’association."}},
+        "it": {"stringUnit": {"state": "translated", "value": "Inserisci il DID ufficiale registrato per questo account Trae CN. Puoi incollare il DID numerico o il valore iCubeAuthInfo://icube-dc:<DID> da storage.json. Lascia vuoto per rimuovere l’associazione."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "この Trae CN アカウントに登録された公式 DID を入力してください。数字の DID、または storage.json の iCubeAuthInfo://icube-dc:<DID> の値を貼り付けられます。紐付けを解除するには空欄にします。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 Trae CN 계정에 등록된 공식 DID를 입력하세요. 숫자 DID 또는 storage.json의 iCubeAuthInfo://icube-dc:<DID> 값을 붙여넣을 수 있습니다. 연결을 해제하려면 비워 두세요."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Digite o DID oficial registrado nesta conta do Trae CN. Você pode colar o DID numérico ou o valor iCubeAuthInfo://icube-dc:<DID> de storage.json. Deixe em branco para remover o vínculo."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Введите официальный DID, зарегистрированный для этой учётной записи Trae CN. Можно вставить числовой DID или значение iCubeAuthInfo://icube-dc:<DID> из storage.json. Оставьте поле пустым, чтобы удалить привязку."}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Nhập DID chính thức đã đăng ký cho tài khoản Trae CN này. Bạn có thể dán DID dạng số hoặc giá trị iCubeAuthInfo://icube-dc:<DID> trong storage.json. Để trống để xóa liên kết."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "输入此 Trae CN 账号在官方客户端注册的 DID。可以粘贴纯数字 DID，或粘贴 storage.json 中 iCubeAuthInfo://icube-dc:<DID> 的值。留空可清除绑定。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "輸入此 Trae CN 帳號在官方用戶端註冊的 DID。可貼上純數字 DID，或貼上 storage.json 中 iCubeAuthInfo://icube-dc:<DID> 的值。留空可清除綁定。"}}
+      }
+    },
+    "Official numeric DID": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Official numeric DID"}},
+        "ar": {"stringUnit": {"state": "translated", "value": "معرّف DID الرقمي الرسمي"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Offizielle numerische DID"}},
+        "es": {"stringUnit": {"state": "translated", "value": "DID numérico oficial"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "DID numérique officiel"}},
+        "it": {"stringUnit": {"state": "translated", "value": "DID numerico ufficiale"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "公式の数字 DID"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "공식 숫자 DID"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "DID numérico oficial"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Официальный числовой DID"}},
+        "vi": {"stringUnit": {"state": "translated", "value": "DID dạng số chính thức"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "官方纯数字 DID"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "官方純數字 DID"}}
+      }
+    },
+    "Trae CN DID updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Trae CN DID updated"}},
+        "ar": {"stringUnit": {"state": "translated", "value": "تم تحديث DID الخاص بـ Trae CN"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Trae-CN-DID aktualisiert"}},
+        "es": {"stringUnit": {"state": "translated", "value": "DID de Trae CN actualizado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "DID Trae CN mis à jour"}},
+        "it": {"stringUnit": {"state": "translated", "value": "DID Trae CN aggiornato"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Trae CN の DID を更新しました"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Trae CN DID가 업데이트됨"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "DID do Trae CN atualizado"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "DID Trae CN обновлён"}},
+        "vi": {"stringUnit": {"state": "translated", "value": "Đã cập nhật DID Trae CN"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "Trae CN DID 已更新"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "Trae CN DID 已更新"}}
+      }
+    },
+    "This DID is saved only for the selected account. Its check-in result for today was invalidated.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "This DID is saved only for the selected account. Its check-in result for today was invalidated."}},
+        "ar": {"stringUnit": {"state": "translated", "value": "يُحفظ هذا الـDID للحساب المحدد فقط. تم إبطال نتيجة تسجيل الحضور لهذا اليوم."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Diese DID wird nur für das ausgewählte Konto gespeichert. Das heutige Check-in-Ergebnis wurde verworfen."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Este DID se guarda solo para la cuenta seleccionada. Se invalidó el resultado del check-in de hoy."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ce DID est enregistré uniquement pour le compte sélectionné. Le résultat du pointage du jour a été invalidé."}},
+        "it": {"stringUnit": {"state": "translated", "value": "Questo DID viene salvato solo per l’account selezionato. Il risultato del check-in di oggi è stato invalidato."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "この DID は選択したアカウントにのみ保存されます。本日のチェックイン結果は無効になりました。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 DID는 선택한 계정에만 저장됩니다. 오늘의 체크인 결과는 무효화되었습니다."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Este DID é salvo somente para a conta selecionada. O resultado do check-in de hoje foi invalidado."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Этот DID сохраняется только для выбранной учётной записи. Результат отметки за сегодня сброшен."}},
+        "vi": {"stringUnit": {"state": "translated", "value": "DID này chỉ được lưu cho tài khoản đã chọn. Kết quả điểm danh hôm nay đã bị vô hiệu hóa."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "此 DID 仅保存到当前账号，本账号今天的签到结果缓存已失效。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "此 DID 僅儲存至目前帳號，本帳號今天的簽到結果快取已失效。"}}
+      }
     }
   },
   "version": "1.0"

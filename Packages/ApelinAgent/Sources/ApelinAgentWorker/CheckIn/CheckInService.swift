@@ -45,8 +45,8 @@ public enum CheckInService {
             guard !force, cached?.day == today,
                   var result = cached?.results.items.last(where: { $0.target == target }),
                   result.outcome != .notSignedIn, result.reason != .signedOut else { continue }
-            // 旧缓存只允许无 accountID 的原始记录绑定首账号一次。
-            let legacy = result.accountID == nil && target.accountID == target.platform.accountID
+            // Trae 的旧记录可能来自 UUID 数字清洗，不沿用；其它平台首账号仍兼容原始记录。
+            let legacy = target.platform != .traeCN && result.accountID == nil && target.accountID == target.platform.accountID
                 && cached?.identities?[target.accountID] == nil
             guard legacy || cached?.identities?[target.accountID] == identity else { continue }
             result.accountID = target.accountID
@@ -248,9 +248,10 @@ public enum CheckInService {
             "User-Agent": "Trae/2.0.0",
             "Content-Type": "application/json",
         ]
-        if let device = digits(extra(credentials, "checkinDeviceId")) ?? digits(extra(credentials, "deviceId")) {
-            headers["x-device-id"] = device
+        guard let device = TraeCNCheckInDeviceID.stored(in: credentials) else {
+            throw CheckInProblem(.rejected, "此账号尚未绑定有效的 Trae CN 官方设备 DID。请打开账号菜单绑定该账号的真实 DID；未绑定时不会发起签到请求。")
         }
+        headers["x-device-id"] = device
         headers["x-device-type"] = extra(credentials, "deviceType") ?? "ios"
         headers["x-os-version"] = extra(credentials, "osVersion") ?? ProcessInfo.processInfo.operatingSystemVersionString
         headers["x-app-version"] = extra(credentials, "appVersion") ?? "2.0.0"
@@ -280,7 +281,7 @@ public enum CheckInService {
                                  message: "Trae 今天已签到（业务码 \(code)）")
         }
         if code == 9074 {
-            throw CheckInProblem(.rejected, "Trae 风控拒绝：9074，设备号或设备请求头未通过；请使用与账号绑定的真实设备号，并稍后再试")
+            throw CheckInProblem(.rejected, "Trae 风控拒绝：9074。请核对本账号的官方 DID 和设备请求头；如果绑定的真实 DID 仍被拒，需要 Trae 服务端确认当前风控规则。不要截短或改造 DID。")
         }
         if code != 0 { throw CheckInProblem(.server, "Trae 状态查询 code \(code)") }
         if flag(statusJSON["checked_in"]) {
@@ -316,7 +317,7 @@ public enum CheckInService {
                                      credit: gained > 0 ? String(gained) : nil,
                                      available: usage?.available, used: usage?.used)
             }
-            if claimCode == 9074 { throw CheckInProblem(.rejected, "Trae 风控拒绝：9074，设备号或设备请求头未通过；请使用与账号绑定的真实设备号，并稍后再试") }
+            if claimCode == 9074 { throw CheckInProblem(.rejected, "Trae 风控拒绝：9074。请核对本账号的官方 DID 和设备请求头；如果绑定的真实 DID 仍被拒，需要 Trae 服务端确认当前风控规则。不要截短或改造 DID。") }
             if claimCode == 1001 { throw CheckInProblem(.signedOut, "登录态失效") }
             if claimCode == 9004 { throw CheckInProblem(.rejected, "设备标识被拒") }
             throw CheckInProblem(.rejected, "领取 code \(claimCode)")
@@ -407,14 +408,6 @@ public enum CheckInService {
     private static func extra(_ credentials: OAuthCredentials, _ key: String) -> String? {
         if case let .string(value)? = credentials.extras[key], !value.isEmpty { return value }
         return nil
-    }
-
-    /// 只保留数字并把长度收在 8...20：Trae 的设备标识两头都必须满足。
-    private static func digits(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let digits = value.filter { $0.isASCII && $0.isNumber }
-        guard (8 ... 20).contains(digits.count) else { return nil }
-        return digits
     }
 
     private static func number(_ value: Any?) -> Int? {

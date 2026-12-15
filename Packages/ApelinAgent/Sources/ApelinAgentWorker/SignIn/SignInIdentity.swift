@@ -24,13 +24,16 @@ enum SignInIdentity {
     /// 缓存只保存身份摘要。稳定服务端身份优先；没有身份时保守绑定当前授权，
     /// 令牌变化最多重问服务端，不能把另一个账号的今日结果沿用过来。
     static func cacheIdentity(_ credentials: OAuthCredentials, provider: AgentProvider) -> String {
-        let parts: [String]
+        var parts: [String]
         if let identity = identity(credentials, provider: provider) {
             parts = [provider.rawValue, "identity", identity.user, identity.domain, identity.tenant]
         } else if !credentials.refresh.isEmpty {
             parts = [provider.rawValue, "refresh", credentials.refresh]
         } else {
             parts = [provider.rawValue, "access", credentials.access]
+        }
+        if provider == .trae {
+            parts.append(TraeCNCheckInDeviceID.stored(in: credentials) ?? "")
         }
         let data = (try? JSONEncoder().encode(parts)) ?? Data()
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

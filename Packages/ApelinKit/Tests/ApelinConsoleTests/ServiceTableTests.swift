@@ -263,6 +263,8 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: AgentProviderBalancesResponse()) { _ = try await $0.agentProviderBalances(force: true) }
         case .agentCheckIn:
             return Row(reply: AgentCheckInResponse()) { _ = try await $0.agentCheckIn(force: true) }
+        case .agentSetTraeCheckInDeviceID:
+            return Row(reply: ack) { try await $0.agentSetTraeCheckInDeviceID(accountID: "trae#2", deviceID: "123456789012345") }
         case .agentMCPTools:
             return Row(reply: AgentMCPToolsResponse(serverName: "docs", tools: [AgentMCPToolSummary(name: "search")])) {
                 _ = try await $0.agentMCPTools(serverName: "docs")

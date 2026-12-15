@@ -407,7 +407,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `agentAbort`, `agentCompact`, `agentApprove`, `agentAttach`, `agentList`, `agentClose`, `agentDelegation`,
   `agentSetTitle`（仅主应用更新展示标题，UUID 版本比较后持久化，不转发 worker；
   后续新通知使用新名称，已发通知、任务、模型与权限不变）,
-  `agentRunCode`, `agentCredentialImport`, `agentAccountList`, `agentProviderBalances`, `agentCheckIn`,
+  `agentRunCode`, `agentCredentialImport`, `agentAccountList`, `agentProviderBalances`, `agentCheckIn`, `agentSetTraeCheckInDeviceID`,
   `agentMCPTools`, `agentSkillList`, `agentAPIConfiguration`, `agentModelList`, `agentModelTest`, `agentModelActivate`, `agentSignIn`,
   `agentSignInRespond`, `agentSignInCancel`, `agentSignOut`, `agentRewind`, `agentEditMessage`,
   `agentDeleteReply`, `agentFork`; `toolHostOpen`, `toolHostClose`,
@@ -484,7 +484,13 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
 - **每日签到只属于 App** (`Operations/CheckIn.swift`,
   `ApelinAgentWorker/CheckIn/CheckInService.swift`,
   `Apelin/Service/CheckInStore.swift`, `Interface/Settings/CheckInController.swift`)。
-  `agentCheckIn` 不在 `agentOperations` 里，Agent 无权调用。国内三平台
+  `agentCheckIn` 不在 `agentOperations` 里，Agent 无权调用。
+  `agentSetTraeCheckInDeviceID` 同样仅主应用可调用，不加入 `agentOperations`：主应用为
+  指定 Trae CN 账号保存用户从官方客户端取得的纯数字 DID 到该账号的
+  `extras.checkinDeviceId`，回复只有确认，不读取或返回凭据；空输入可清除绑定。缺少
+  有效 DID 时在发起任何签到网络请求前失败，不从 UUID 或 `deviceId` 抽取数字。DID
+  是账号签到缓存身份的一部分，改动会使本账号当日旧结果失效；同一用户重新登录时
+  保留有效绑定。国内三平台
   WorkBuddy / Trae CN / Qoder CN（store id：`workbuddy`、`trae`、`qoder-cn`）与
   国际版 WorkBuddy AI / Qoder（store id：`workbuddy-ai`、`qoder`）都复用
   「模型服务商」同一份 keychain 凭据。国际版没有独立的签到接口：WorkBuddy AI
@@ -3026,6 +3032,8 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   to the credential worker. `agentAPIConfiguration` is also app-only: the explicit
   Edit Configuration form receives the stored API key and endpoint in a direct
   reply, keeps the key secure while editing, and prefills every saved field.
+  `agentSetTraeCheckInDeviceID` is app-only too; it stores one account's official
+  DID and returns only an acknowledgement.
   Account lists and task events remain secret-free; the console refuses this
   operation before sending it, so no key reaches its output or logs. DeepSeek's official
   Anthropic-compatible endpoint maps to the DeepSeek model family, not the

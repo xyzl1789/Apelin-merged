@@ -93,23 +93,32 @@ struct CheckInAccountTests {
         #expect(!text.contains("synthetic-"), "缓存不得包含令牌")
     }
 
-    @Test func `没有账号字段的旧记录只归首账号而新增账号仍单独请求`() async throws {
+    @Test func `其它平台的无账号旧记录只归首账号而新增账号仍单独请求`() async throws {
         let home = Self.home()
         defer { try? FileManager.default.removeItem(at: home) }
-        try Self.writeLegacy([CheckInResult(platform: .traeCN, outcome: .alreadyClaimed, credit: "8")], home: home)
-        let targets = [CheckInTarget(platform: .traeCN), CheckInTarget(platform: .traeCN, accountID: "trae#2")]
-        let entries = ["trae": Self.credentials("one"), "trae#2": Self.credentials("two")]
+        try Self.writeLegacy([CheckInResult(platform: .workBuddy, outcome: .alreadyClaimed, credit: "8")], home: home)
+        let targets = [CheckInTarget(platform: .workBuddy), CheckInTarget(platform: .workBuddy, accountID: "workbuddy#2")]
+        let entries = ["workbuddy": Self.credentials("one"), "workbuddy#2": Self.credentials("two")]
         let probe = Probe()
         let plan = CheckInService.prepare(targets: targets, credentials: entries, force: false, home: home)
         let response = await CheckInService.run(plan, operation: { await probe.run($0, $1) })
-        #expect(response.results.first?.accountID == "trae")
+        #expect(response.results.first?.accountID == "workbuddy")
         #expect(response.results.first?.credit == "8")
-        #expect(response.results.last?.accountID == "trae#2")
+        #expect(response.results.last?.accountID == "workbuddy#2")
         #expect(response.results.last?.outcome == .nothingToDo)
         #expect(await probe.calls == ["synthetic-two"])
         CheckInService.commit(response, plan: plan)
         let next = CheckInService.prepare(targets: targets, credentials: entries, force: false, home: home)
         #expect(next.cached.count == 2)
+    }
+
+    @Test func `Trae不沿用无法确认DID来源的旧缓存`() async throws {
+        let home = Self.home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Self.writeLegacy([CheckInResult(platform: .traeCN, outcome: .alreadyClaimed, credit: "8")], home: home)
+        let plan = CheckInService.prepare(targets: [CheckInTarget(platform: .traeCN)],
+            credentials: ["trae": Self.credentials("one")], force: false, home: home)
+        #expect(plan.cached.isEmpty)
     }
 
     @Test func `只点第二账号不调用首账号且空选择不扩大为全部`() async throws {

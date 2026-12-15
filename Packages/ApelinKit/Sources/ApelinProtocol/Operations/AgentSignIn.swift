@@ -368,6 +368,21 @@ public struct AgentAPIConfigurationResponse: Codable, Sendable {
     }
 }
 
+/// 为指定 Trae CN OAuth 账号设置或清除官方 DID。
+/// DID 写入账号凭据扩展字段，操作结果不会回传凭据内容。
+public struct AgentSetTraeCheckInDeviceIDRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.agentSetTraeCheckInDeviceID
+    public var accountID: String
+    /// 用户输入的 DID 或官方 `iCubeAuthInfo://icube-dc:<DID>` 值；nil 表示清除绑定。
+    public var deviceID: String?
+
+    public init(accountID: String, deviceID: String?) {
+        self.accountID = accountID
+        self.deviceID = deviceID
+    }
+}
+
 public struct AgentModelListRequest: OperationRequest {
     public typealias Response = AgentModelListResponse
     public static let operation = AppOperation.agentModelList
@@ -504,6 +519,10 @@ public extension ApelinService {
 
     func agentAPIConfiguration(provider: AgentProvider, accountID: String? = nil) async throws -> AgentAPIConfigurationResponse {
         try await send(AgentAPIConfigurationRequest(provider: provider, accountID: accountID))
+    }
+
+    func agentSetTraeCheckInDeviceID(accountID: String, deviceID: String?) async throws {
+        _ = try await send(AgentSetTraeCheckInDeviceIDRequest(accountID: accountID, deviceID: deviceID))
     }
 
     func agentModelList(provider: AgentProvider, accountID: String? = nil, limitsFor: [String]? = nil) async throws -> AgentModelListResponse {
