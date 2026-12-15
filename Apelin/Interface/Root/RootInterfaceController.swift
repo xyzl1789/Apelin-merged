@@ -408,8 +408,8 @@ final class RootInterfaceController: UIViewController {
             ChatWidgetPublisher.shared.chatsChanged()
         }
         StorageWarning.checkFreeSpace(from: self)
-        // 自动签到：每天第一次回到前台时安静地跑一次，worker 会复用当天缓存。
-        CheckInStore.shared.automaticRunIfNeeded()
+        // 从积分官网返回时只复查发起跳转的账号，其余前台事件照常自动签到。
+        CheckInStore.shared.enteredForeground()
     }
 
     /// What streamed or was typed since the last write goes to disk before

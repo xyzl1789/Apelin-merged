@@ -8,6 +8,15 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
     case traeCN = "trae-cn"
     case qoderCN = "qoder-cn"
     case qoder = "qoder"
+    case raccoon
+
+    /// 小浣熊按北京时间零点换日，其他平台沿用设备的本地日历。
+    public var checkInCalendar: Calendar {
+        guard self == .raccoon else { return .current }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        return calendar
+    }
 
     /// 平台首账号的默认存储名；Trae CN 的平台名与凭据存储名不同。
     public var accountID: String { self == .traeCN ? "trae" : rawValue }
@@ -19,6 +28,7 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
         case .traeCN: .trae
         case .qoderCN: .qoderCN
         case .qoder: .qoder
+        case .raccoon: .raccoon
         }
     }
 
@@ -30,6 +40,7 @@ public enum CheckInPlatform: String, Codable, Sendable, CaseIterable {
         case .traeCN: "Trae CN"
         case .qoderCN: "Qoder CN"
         case .qoder: "Qoder"
+        case .raccoon: "Raccoon"
         }
     }
 }
@@ -54,6 +65,8 @@ public struct CheckInDetail: Codable, Sendable, Equatable {
 public enum CheckInOutcome: String, Codable, Sendable {
     case claimed
     case alreadyClaimed
+    /// 官网仍待用户验证和领取，不计入已完成。
+    case claimable
     case nothingToDo
     case notSignedIn
     case failed
@@ -107,7 +120,7 @@ public struct CheckInResult: Codable, Sendable, Equatable {
     public var message: String?
     /// 成长中心里各动作的结果：没做完的写清原因，红点据此亮起。
     public var details: [CheckInDetail]?
-    /// 这次结果是谁给的、什么时候，缓存按本地日历日判断是否还新鲜。
+    /// 这次结果是谁给的、什么时候，按对应平台的日历日判断是否还新鲜。
     public var updatedAt: Date
 
     public init(platform: CheckInPlatform, outcome: CheckInOutcome, credit: String? = nil,
@@ -164,9 +177,16 @@ public struct CheckInResult: Codable, Sendable, Equatable {
         try values.encode(updatedAt, forKey: .updatedAt)
     }
 
-    /// 今天已经签过（领取成功或服务端说领过了）。
+    /// 凭据对应的账号是否已经领过当天奖励。
     public var isDone: Bool {
         outcome == .claimed || outcome == .alreadyClaimed
+    }
+
+    /// 小浣熊只核对领取状态，目前没有独立的额度查询适配器。
+    public var shouldRefreshQuota: Bool { isDone && platform != .raccoon }
+
+    public func isCurrentDay(at now: Date = Date()) -> Bool {
+        platform.checkInCalendar.isDate(updatedAt, inSameDayAs: now)
     }
 }
 

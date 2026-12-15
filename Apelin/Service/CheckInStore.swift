@@ -17,6 +17,7 @@ final class CheckInStore {
         static let automatic = "checkin.auto"
         static let automaticDay = "checkin.auto.day"
         static let automaticAccounts = "checkin.auto.accounts"
+        static let raccoonAttempts = "checkin.auto.raccoonAttempts"
         static let log = "checkin.log"
         static let invalidBefore = "checkin.invalidBefore"
     }
@@ -28,9 +29,12 @@ final class CheckInStore {
     private var preservedLog = PreservedList<CheckInResult>()
     @objc private dynamic var logWritable = true
     private var accountChanges: [CheckInTarget: UInt64] = [:]
+    // 仅本次跳转有效。打开失败时用 id 撤销，避免旧回调取消下一次跳转。
+    private var pendingClaim: (id: UUID, target: CheckInTarget, change: UInt64)?
     @objc private dynamic var accountListGeneration = UUID()
     @objc private dynamic var requestInFlight = false
     @objc private dynamic var automaticInFlight = false
+    @objc private dynamic var claimReturnInFlight = false
     private(set) var accounts: [AgentAccount] = []
     @objc private(set) dynamic var accountListLoaded = false
     private(set) var runningTargets: Set<CheckInTarget> = []
@@ -59,6 +63,7 @@ final class CheckInStore {
             if newValue && !wasEnabled {
                 defaults.removeObject(forKey: Key.automaticDay)
                 defaults.removeObject(forKey: Key.automaticAccounts)
+                defaults.removeObject(forKey: Key.raccoonAttempts)
             }
             publish()
         }
@@ -66,7 +71,8 @@ final class CheckInStore {
 
     var results: [CheckInResult] {
         guard accountListLoaded else { return [] }
-        return storedResults.filter { Calendar.current.isDateInToday($0.updatedAt) && accepts($0) }
+        let now = Date()
+        return storedResults.filter { $0.isCurrentDay(at: now) && accepts($0) }
     }
     var logEntries: [CheckInResult] { preservedLog.items.sorted { $0.updatedAt > $1.updatedAt } }
     @objc dynamic var isRunning: Bool { requestInFlight }
@@ -122,7 +128,45 @@ final class CheckInStore {
         var attempted = defaults.stringArray(forKey: Key.automaticAccounts) ?? []
         attempted.removeAll { $0 == target.accountID }
         defaults.set(attempted, forKey: Key.automaticAccounts)
+        var raccoonAttempts = defaults.dictionary(forKey: Key.raccoonAttempts) ?? [:]
+        raccoonAttempts.removeValue(forKey: target.accountID)
+        defaults.set(raccoonAttempts, forKey: Key.raccoonAttempts)
         publish()
+    }
+
+    /// 在打开固定官网之前锁定账号；只保存目标，不携带授权或浏览器会话。
+    func beginWebsiteClaim(for target: CheckInTarget) -> UUID? {
+        guard target.platform == .raccoon, !isRunning, !claimReturnInFlight, pendingClaim == nil,
+              account(for: target)?.signedIn == true, result(for: target)?.outcome == .claimable else { return nil }
+        let id = UUID()
+        pendingClaim = (id, target, accountChanges[target, default: 0])
+        return id
+    }
+
+    @objc dynamic func cancelWebsiteClaim(_ id: UUID) {
+        if pendingClaim?.id == id { pendingClaim = nil }
+    }
+
+    /// 官网回跳优先于日常自动签到；即使关闭自动签到，也只强制复查原账号一次。
+    @objc dynamic func enteredForeground() {
+        guard let pending = pendingClaim else {
+            if !claimReturnInFlight { automaticRunIfNeeded() }
+            return
+        }
+        guard !claimReturnInFlight else { return }
+        claimReturnInFlight = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if pendingClaim?.id == pending.id { pendingClaim = nil }
+                claimReturnInFlight = false
+            }
+            guard accountChanges[pending.target, default: 0] == pending.change,
+                  await loadAccounts(), !isRunning,
+                  accountChanges[pending.target, default: 0] == pending.change,
+                  account(for: pending.target)?.signedIn == true else { return }
+            await refresh(platforms: [.raccoon], force: true, accountIDs: [pending.target.accountID])
+        }
     }
 
     private func accepts(_ result: CheckInResult) -> Bool {
@@ -134,6 +178,7 @@ final class CheckInStore {
 
     private func isCurrent(_ result: CheckInResult, changes: [CheckInTarget: UInt64]) -> Bool {
         accountChanges[result.target, default: 0] == changes[result.target, default: 0] && accepts(result)
+            && (result.platform != .raccoon || result.isCurrentDay())
     }
 
     private func appendLog(_ results: [CheckInResult]) {
@@ -186,25 +231,38 @@ final class CheckInStore {
 
     /// 每天每账号只自动尝试一次；同日新添加的账号仍可补签，失败留给手动重试。
     @objc dynamic func automaticRunIfNeeded() {
-        guard automaticEnabled, !automaticInFlight else { return }
+        guard automaticEnabled, !automaticInFlight, pendingClaim == nil, !claimReturnInFlight else { return }
         automaticInFlight = true
         Task { [weak self] in
             guard let self else { return }
             defer { automaticInFlight = false }
-            guard !isRunning, await loadAccounts(), automaticEnabled, !isRunning else { return }
+            guard !isRunning, await loadAccounts(), automaticEnabled, !isRunning,
+                  pendingClaim == nil, !claimReturnInFlight else { return }
             let today = Self.dayKey()
             let attempted: Set<String>
             if defaults.string(forKey: Key.automaticDay) == today {
                 // 旧版本只记了日期：沿用首账号的已尝试记录，附加账号不继承。
                 attempted = Set(defaults.stringArray(forKey: Key.automaticAccounts) ?? CheckInPlatform.allCases.map(\.accountID))
             } else { attempted = [] }
-            let ids = CheckInPlatform.allCases.flatMap { targets(for: $0) }
-                .filter { account(for: $0)?.signedIn == true && !attempted.contains($0.accountID) }
-                .map(\.accountID)
-            guard !ids.isEmpty else { return }
+            let now = Date()
+            var raccoonAttempts = defaults.dictionary(forKey: Key.raccoonAttempts) ?? [:]
+            let targets = CheckInPlatform.allCases.flatMap { self.targets(for: $0) }.filter { target in
+                guard account(for: target)?.signedIn == true else { return false }
+                if target.platform == .raccoon {
+                    guard let stamp = raccoonAttempts[target.accountID] as? Double else { return true }
+                    return !CheckInPlatform.raccoon.checkInCalendar.isDate(Date(timeIntervalSince1970: stamp), inSameDayAs: now)
+                }
+                return !attempted.contains(target.accountID)
+            }
+            guard !targets.isEmpty else { return }
+            for target in targets where target.platform == .raccoon {
+                raccoonAttempts[target.accountID] = now.timeIntervalSince1970
+            }
+            defaults.set(raccoonAttempts, forKey: Key.raccoonAttempts)
             defaults.set(today, forKey: Key.automaticDay)
-            defaults.set(Array(attempted.union(ids)).sorted(), forKey: Key.automaticAccounts)
-            await refresh(force: false, accountIDs: ids)
+            let otherIDs = targets.filter { $0.platform != .raccoon }.map(\.accountID)
+            defaults.set(Array(attempted.union(otherIDs)).sorted(), forKey: Key.automaticAccounts)
+            await refresh(force: false, accountIDs: targets.map(\.accountID))
         }
     }
 

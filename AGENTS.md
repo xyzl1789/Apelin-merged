@@ -520,12 +520,16 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `make check` 和 `swift test --package-path Packages/ApelinAgent --filter QoderCheckIn`。
   本机检查清单通过，完整检查因缺少 xcodebuild 停止；swift-test 不存在，合成
   回归和真实领取尚未执行。可用旧前端的语法分析不等于类型检查或测试通过。
-- **Raccoon 不是已接入的每日签到（2026-12-01）。** 商汤小浣熊官网公开代码
-  `main-app-84a588f6f2f9cdf4.js` 的 PointsService 仅证明余额、账单查询，
-  `4133-5f2760cb21522019.js` 的 dailyGrantRule 说明每日自动发放、登录延长
-  有效期。SigninHub 的 3.1.5 文档虽写桌面 grant，公开标签的实现仍是 2.63，
-  未提供此调用。不能猜领取端点，不能以 `setting_info` 的 HTTP 200、无到账弹窗
-  或每日自动发放账单冒充本次签到成功；真实领取或延长协议未核实前不加入签到枚举。
+- **小浣熊每日积分由用户在官网验证领取（2026-12-09 起）。** 签到只读
+  `setting_info` 中的 `daily_point_claim`，启用且状态为 `claimable` 才显示
+  「去官网领取」，`claimed` 才计为已领取。按账号与组织隔离缓存，按北京时间
+  零点换日。固定官网为 `https://xiaohuanxiong.com/work`；用户用同一账号进入
+  「资源用量 → 积分明细 → 每日积分领取」。回到前台仅强制复查该账号一次，
+  重登或退出取消该次复查。不能把状态查询成功、旧自动发放账单或打开官网
+  当作已领取，不推算积分金额。回归见 `RaccoonCheckInTests`、
+  `CheckInAccountProtocolTests` 和 `Tests/QuotaDisplay/CheckInStoreCheck.swift`。
+  在 Xcode 环境运行 `make check`、`swift test --package-path Packages/ApelinAgent
+  --filter CheckIn` 和协议包测试；本机缺少 xcodebuild，完整编译及真机领取仍待验收。
 - **积分只显示服务端真实计数，不从订阅窗口的百分比换算。** WorkBuddy 两站的
   积分包由 `QuotaCreditAdapters` 查询网页计费域，账号自带的 `billingBase`、
   `baseUrl` / `domain` 优先于默认站点；只接受 HTTPS。资源接口每页 100 包，

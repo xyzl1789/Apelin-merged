@@ -591,7 +591,7 @@ public actor AccountDesk {
                                            generations: [String: UInt64], changes: [String: UInt64]) async -> AgentCheckInResponse {
         var response = response
         let dataRoot = ApelinDataRoot(home: plan.home)
-        for index in response.results.indices where response.results[index].isDone {
+        for index in response.results.indices where response.results[index].shouldRefreshQuota {
             let platform = response.results[index].platform
             let id = response.results[index].target.accountID
             guard let credentials = plan.credentials[id],

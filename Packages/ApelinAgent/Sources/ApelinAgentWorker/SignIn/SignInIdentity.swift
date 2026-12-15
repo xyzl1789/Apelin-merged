@@ -34,6 +34,9 @@ enum SignInIdentity {
         }
         if provider == .trae {
             parts.append(TraeCNCheckInDeviceID.stored(in: credentials) ?? "")
+        } else if provider == .raccoon {
+            // 组织标识不能单独代表用户，同一授权换组织也必须重新查询。
+            parts.append(text(credentials, RaccoonOAuth.officeIdentityExtra) ?? "")
         }
         let data = (try? JSONEncoder().encode(parts)) ?? Data()
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

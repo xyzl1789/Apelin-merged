@@ -168,7 +168,7 @@ final class ProviderBalanceStore {
 
     /// 后台已作废并刷新这些实际账号的额度；取消旧回包后，发布同一份快照给所有现有入口。
     func refreshAfterCheckIn(_ results: [CheckInResult]) async {
-        let targets = Set(results.filter(\.isDone).map(\.target))
+        let targets = Set(results.filter(\.shouldRefreshQuota).map(\.target))
         guard !targets.isEmpty else { return }
         generation = UUID()
         inFlight?.cancel()

@@ -6,7 +6,8 @@ import KWWKAI
 import os
 
 /// 每日签到的实现：从「模型服务商」已登录的 WorkBuddy / WorkBuddy AI /
-/// Trae CN / Qoder / Qoder CN 账号领取当天积分。「自动」指的是 App 每天第一次进入前台时问一次，worker
+/// Trae CN / Qoder / Qoder CN 账号领取当天积分，小浣熊只查询领取状态。
+/// 「自动」指的是 App 每天第一次进入前台时问一次，worker
 /// 复用当天的缓存，所以同一天再打开不会重复打服务端。
 ///
 /// 接口是逆向得来的私有接口，随时可能变；凭据与响应正文都不进缓存、不进
@@ -33,7 +34,8 @@ public enum CheckInService {
 
     static func prepare(targets: [CheckInTarget], credentials: [String: OAuthCredentials],
                         force: Bool, home: URL) -> Plan {
-        let today = dayKey()
+        let now = Date()
+        let today = dayKey(now)
         let folder = cacheFolder(home)
         let cached = readCache(folder)
         var identities: [String: String] = [:]
@@ -42,10 +44,12 @@ public enum CheckInService {
             guard let saved = credentials[target.accountID] else { continue }
             let identity = SignInIdentity.cacheIdentity(saved, provider: target.platform.provider)
             identities[target.accountID] = identity
-            guard !force, cached?.day == today,
-                  var result = cached?.results.items.last(where: { $0.target == target }),
+            guard !force, var result = cached?.results.items.last(where: { $0.target == target }),
                   result.outcome != .notSignedIn, result.reason != .signedOut else { continue }
-            // Trae 的旧记录可能来自 UUID 数字清洗，不沿用；其它平台首账号仍兼容原始记录。
+            if target.platform == .raccoon {
+                guard result.isCurrentDay(at: now), result.accountID != nil else { continue }
+            } else if cached?.day != today { continue }
+            // Trae 的旧记录可能来自 UUID 数字清洗，小浣熊只接受带账号和身份的记录。
             let legacy = target.platform != .traeCN && result.accountID == nil && target.accountID == target.platform.accountID
                 && cached?.identities?[target.accountID] == nil
             guard legacy || cached?.identities?[target.accountID] == identity else { continue }
@@ -83,18 +87,21 @@ public enum CheckInService {
 
     /// 必须在账号 actor 内、最后一次代次核对后同步调用，中间不再 await。
     static func commit(_ response: AgentCheckInResponse, plan: Plan) {
-        guard plan.day == dayKey() else { return }
+        let now = Date()
+        guard plan.day == dayKey(now) else { return }
         let folder = cacheFolder(plan.home)
         var cached: CacheFile
         do { cached = try loadCache(folder) ?? CacheFile(day: plan.day, results: PreservedList()) }
         catch { logger.error("签到缓存不可读，保留原文件"); return }
         if cached.day != plan.day {
-            // 未识别的条目仍留在文件里，不因跨日把它们丢掉。
+            // 本地换日时保留北京今天的记录及其身份。无法识别的条目仍由 PreservedList 保留。
             cached.day = plan.day
-            cached.results.items.removeAll()
-            cached.identities = [:]
+            cached.results.items.removeAll { $0.platform != .raccoon || !$0.isCurrentDay(at: now) }
+            let retained = Set(cached.results.items.map(\.target.accountID))
+            cached.identities = cached.identities?.filter { retained.contains($0.key) }
         }
         for result in response.results {
+            if result.platform == .raccoon && !result.isCurrentDay(at: now) { continue }
             cached.results.items.removeAll { $0.target == result.target }
             cached.results.items.append(result)
             cached.identities = cached.identities ?? [:]
@@ -129,6 +136,7 @@ public enum CheckInService {
             case .traeCN: return try await traeCN(credentials)
             case .qoderCN: return try await qoderCN(credentials, platform: .qoderCN)
             case .qoder: return try await qoderCN(credentials, platform: .qoder)
+            case .raccoon: return await RaccoonCheckIn.run(credentials)
             }
         } catch let problem as CheckInProblem {
             logger.error("\(platform.rawValue, privacy: .public) 签到失败：\(problem.reason.rawValue, privacy: .public) \(problem.detail, privacy: .public)")

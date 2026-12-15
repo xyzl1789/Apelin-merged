@@ -72,7 +72,7 @@ struct CheckInAccountTests {
         try JSONEncoder().encode(Cache(day: formatter.string(from: Date()), results: results)).write(to: file(home))
     }
 
-    @Test func `五个平台的首账号与附加账号分别执行并复用自己的当天缓存`() async throws {
+    @Test func `各平台的首账号与附加账号分别执行并复用自己的当天缓存`() async throws {
         let home = Self.home()
         defer { try? FileManager.default.removeItem(at: home) }
         var entries: [String: OAuthCredentials] = [:]
@@ -82,13 +82,14 @@ struct CheckInAccountTests {
         let probe = Probe()
         let desk = AccountDesk(store: Store(entries), checkInOperation: { await probe.run($0, $1) })
         let first = try await desk.checkIn(platforms: [], force: false, home: home)
-        #expect(first.results.count == 10)
-        #expect(Set(first.results.map(\.target)).count == 10)
+        #expect(entries.count == 2 * CheckInPlatform.allCases.count)
+        #expect(first.results.count == entries.count)
+        #expect(Set(first.results.map(\.target)).count == entries.count)
         #expect(Set(first.results.compactMap(\.accountID)) == Set(entries.keys))
-        #expect(await probe.calls.count == 10)
+        #expect(await probe.calls.count == entries.count)
         let second = try await desk.checkIn(platforms: [], force: false, home: home)
         #expect(second == first)
-        #expect(await probe.calls.count == 10, "缓存命中不能重复调用任何账号")
+        #expect(await probe.calls.count == entries.count, "缓存命中不能重复调用任何账号")
         let text = try String(contentsOf: Self.file(home), encoding: .utf8)
         #expect(!text.contains("synthetic-"), "缓存不得包含令牌")
     }
