@@ -164,6 +164,15 @@ enum DistributionPackages {
         return try verify(path: record.path, digest: record.digest)
     }
 
+    static func artifactByteCount(id: String) -> Int64? {
+        guard !id.isEmpty,
+              id.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-")).contains($0) }),
+              let record = records().first(where: { $0.artifactID == id })
+        else { return nil }
+        return record.byteCount.flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    /// An APK's path and digest, only if its project, ID and package folder agree.
     static func verifiedAPK(id: String, digest: String) throws -> URL {
         guard let record = records().first(where: { $0.artifactID == id && $0.digest == digest }) else {
             throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again."))

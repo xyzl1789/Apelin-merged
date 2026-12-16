@@ -373,22 +373,41 @@ enum UserAttachmentCardStyle {
     }
 
     static func metadata(for item: ComposerAttachment) -> String {
-        let suffix = (item.name as NSString).pathExtension.uppercased()
-        let format = suffix.isEmpty || suffix.count > 12 ? "文件" : suffix
-        let bytes = ByteCountFormatter.string(fromByteCount: Int64(item.byteCount), countStyle: .file)
+        let base = metadata(forFileName: item.name, byteCount: Int64(item.byteCount), label: "附件")
         let duration = MessageAttachmentPreviews.shared.durationText(for: item).map { " · \($0)" } ?? ""
-        return "附件 · \(format) · \(bytes)\(duration)"
+        return base + duration
+    }
+
+    static func metadata(forFileName name: String, byteCount: Int64?, label: String = "交付文件") -> String {
+        let suffix = (name as NSString).pathExtension.uppercased()
+        let format = suffix.isEmpty || suffix.count > 12 ? "文件" : suffix
+        let size = byteCount.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        return [label, format, size].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func image(for item: ComposerAttachment) -> UIImage? {
-        UIImage(systemName: appearance(for: item).symbol,
+        image(forFileName: item.name, mimeType: item.mimeType, isImage: item.isImage)
+    }
+
+    static func image(forFileName fileName: String, mimeType: String? = nil, isImage: Bool = false) -> UIImage? {
+        UIImage(systemName: appearance(fileName: fileName, mimeType: mimeType, isImage: isImage).symbol,
                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .medium))
     }
 
-    static func color(for item: ComposerAttachment) -> UIColor { appearance(for: item).color }
+    static func color(for item: ComposerAttachment) -> UIColor {
+        color(forFileName: item.name, mimeType: item.mimeType, isImage: item.isImage)
+    }
+
+    static func color(forFileName fileName: String, mimeType: String? = nil, isImage: Bool = false) -> UIColor {
+        appearance(fileName: fileName, mimeType: mimeType, isImage: isImage).color
+    }
 
     private static func appearance(for item: ComposerAttachment) -> (symbol: String, color: UIColor) {
-        let suffix = (item.name as NSString).pathExtension.lowercased()
+        appearance(fileName: item.name, mimeType: item.mimeType, isImage: item.isImage)
+    }
+
+    private static func appearance(fileName: String, mimeType: String?, isImage: Bool) -> (symbol: String, color: UIColor) {
+        let suffix = (fileName as NSString).pathExtension.lowercased()
         switch suffix {
         case "deb", "ipa", "apk": return ("shippingbox.fill", .systemIndigo)
         case "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "zst": return ("archivebox.fill", .systemOrange)
@@ -397,8 +416,8 @@ enum UserAttachmentCardStyle {
             return ("chevron.left.forwardslash.chevron.right", .systemTeal)
         default: break
         }
-        let type = item.mimeType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: suffix)
-        if item.isImage || type?.conforms(to: .image) == true { return ("photo.fill", .systemPink) }
+        let type = mimeType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: suffix)
+        if isImage || type?.conforms(to: .image) == true { return ("photo.fill", .systemPink) }
         if type?.conforms(to: .movie) == true { return ("play.rectangle.fill", .systemPurple) }
         if type?.conforms(to: .audio) == true { return ("waveform", .systemPink) }
         if type?.conforms(to: .text) == true { return ("doc.text.fill", .systemTeal) }

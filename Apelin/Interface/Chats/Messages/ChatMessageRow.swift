@@ -52,10 +52,13 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     private static let generatedFilesCardHorizontalPadding: CGFloat = 12
     private static let generatedFilesCardTopPadding: CGFloat = 12
     private static let generatedFilesCardBottomPadding: CGFloat = 1
-    private static let generatedFilesCardCornerRadius: CGFloat = 12
-    /// 文件卡片行额外留出的底部空白，单独拉开它与下一条消息的距离。
+    private static let generatedFilesCardCornerRadius: CGFloat = 16
     private static let generatedFilesFollowingSpacing: CGFloat = 12
+    private static let generatedArtifactCardSpacing: CGFloat = 8
     private let generatedFilesCard = UIView()
+    private let generatedFilesHeading = UILabel()
+    private var generatedArtifactLinks: [GeneratedArtifactLink] = []
+    private var generatedArtifactCards: [GeneratedArtifactCard] = []
     private var showsGeneratedFilesCard = false
     private let markdownView = ChatMarkdownView()
     private var markdownText: String?
@@ -148,6 +151,12 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         generatedFilesCard.layer.borderWidth = 1
         generatedFilesCard.isHidden = true
         generatedFilesCard.isAccessibilityElement = false
+        generatedFilesHeading.text = String(localized: "Files generated this turn:")
+        generatedFilesHeading.font = .preferredFont(forTextStyle: .footnote)
+        generatedFilesHeading.adjustsFontForContentSizeCategory = true
+        generatedFilesHeading.textColor = .secondaryLabel
+        generatedFilesHeading.isAccessibilityElement = false
+        generatedFilesCard.addSubview(generatedFilesHeading)
         updateGeneratedFilesCardAppearance()
         addSubview(generatedFilesCard)
         addSubview(markdownView)
@@ -204,8 +213,14 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     }
 
     private func updateGeneratedFilesCardAppearance() {
-        generatedFilesCard.backgroundColor = UIColor.secondarySystemBackground
-        generatedFilesCard.layer.borderColor = UIColor.separator.withAlphaComponent(0.35).resolvedColor(with: traitCollection).cgColor
+        if generatedArtifactCards.isEmpty {
+            generatedFilesCard.backgroundColor = UIColor.secondarySystemBackground
+            generatedFilesCard.layer.borderColor = UIColor.separator.withAlphaComponent(0.35).resolvedColor(with: traitCollection).cgColor
+        } else {
+            generatedFilesCard.backgroundColor = .clear
+            generatedFilesCard.layer.borderColor = UIColor.clear.cgColor
+        }
+        generatedArtifactCards.forEach { $0.updateAppearance() }
     }
 
     override func prepareForReuse() {
@@ -233,6 +248,10 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         estimatedDocumentHeight = nil
         showsGeneratedFilesCard = false
         generatedFilesCard.isHidden = true
+        generatedArtifactCards.forEach { $0.removeFromSuperview() }
+        generatedArtifactCards = []
+        generatedArtifactLinks = []
+        generatedFilesHeading.isHidden = true
         onDocumentHeightChange = nil
         attachments = []
         markdownView.usesFileLinkColors = false
@@ -251,6 +270,9 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let shouldStream = isStreaming && !message.isGeneratedFiles
         markdownView.usesFileLinkColors = message.isGeneratedFiles
         showsGeneratedFilesCard = message.role == .assistant && message.isGeneratedFiles
+        generatedArtifactLinks = message.searchBody == nil && showsGeneratedFilesCard ? Self.generatedArtifactLinks(in: message.text) : []
+        updateGeneratedArtifactCards()
+        updateGeneratedFilesCardAppearance()
         generatedFilesCard.isHidden = !showsGeneratedFilesCard
         if !isSameMessage || message.text.isEmpty {
             publishedDocumentHeight = nil
@@ -292,7 +314,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         senderLabel.isHidden = senderLabel.text == nil
         senderLabel.alpha = alpha
         label.isHidden = !isUser || searchBody != nil
-        markdownView.isHidden = isUser || searchBody != nil
+        let usesGeneratedArtifactCards = showsGeneratedFilesCard && !generatedArtifactLinks.isEmpty && searchBody == nil
+        markdownView.isHidden = isUser || searchBody != nil || usesGeneratedArtifactCards
         if message.role == .assistant, searchBody == nil {
             let firstFill = markdownView.streamIdentity != AnyHashable(message.id)
             let textSizeChanged = markdownView.refreshTextSize()
@@ -334,6 +357,54 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
             footer.show(message)
         }
         setNeedsLayout()
+    }
+
+    private func updateGeneratedArtifactCards() {
+        generatedFilesHeading.isHidden = generatedArtifactLinks.isEmpty
+        guard generatedArtifactCards.map(\.link) != generatedArtifactLinks else { return }
+        generatedArtifactCards.forEach { $0.removeFromSuperview() }
+        generatedArtifactCards = generatedArtifactLinks.map { link in
+            let card = GeneratedArtifactCard(link: link, byteCount: DistributionPackages.artifactByteCount(id: link.id))
+            card.addAction(UIAction { [weak self] _ in self?.onOpenArtifact?(link.id) }, for: .touchUpInside)
+            generatedFilesCard.addSubview(card)
+            return card
+        }
+        generatedFilesHeading.isHidden = generatedArtifactCards.isEmpty
+        updateGeneratedFilesCardAppearance()
+        setNeedsLayout()
+    }
+
+    private static func generatedArtifactLinks(in text: String) -> [GeneratedArtifactLink] {
+        let pattern = #"\[((?:\\.|[^\]])+)\]\(apelin-artifact://share/([A-Za-z0-9._-]+)\)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.matches(in: text, range: range).compactMap { match in
+            guard let nameRange = Range(match.range(at: 1), in: text),
+                  let idRange = Range(match.range(at: 2), in: text)
+            else { return nil }
+            return GeneratedArtifactLink(name: unescapeGeneratedFileName(String(text[nameRange])), id: String(text[idRange]))
+        }
+    }
+
+    private static func unescapeGeneratedFileName(_ value: String) -> String {
+        let characters = Array(value)
+        var result = ""
+        var index = 0
+        while index < characters.count {
+            if characters[index] == "\\", index + 1 < characters.count {
+                index += 1
+            }
+            result.append(characters[index])
+            index += 1
+        }
+        return result
+    }
+
+    private static func generatedArtifactContentHeight(count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        let heading = ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight)
+        return heading + generatedArtifactCardSpacing + CGFloat(count) * UserAttachmentCardStyle.height
+            + CGFloat(max(0, count - 1)) * generatedArtifactCardSpacing
     }
 
     private func finishStream() {
@@ -407,10 +478,13 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                 ))
             }
         } else {
-            let cardHorizontalPadding = showsGeneratedFilesCard ? Self.generatedFilesCardHorizontalPadding : 0
-            let cardTopPadding = showsGeneratedFilesCard ? Self.generatedFilesCardTopPadding : 0
+            let usesGeneratedArtifactCards = showsGeneratedFilesCard && !generatedArtifactCards.isEmpty && searchBody == nil
+            let cardHorizontalPadding = showsGeneratedFilesCard && !usesGeneratedArtifactCards ? Self.generatedFilesCardHorizontalPadding : 0
+            let cardTopPadding = showsGeneratedFilesCard && !usesGeneratedArtifactCards ? Self.generatedFilesCardTopPadding : 0
             let cardBottomPadding = showsGeneratedFilesCard ? Self.generatedFilesCardBottomPadding : 0
-            let textHeight = hasText ? max(0, content.height - attachmentHeight - gap - footerHeight) : 0
+            let textHeight = usesGeneratedArtifactCards
+                ? Self.generatedArtifactContentHeight(count: generatedArtifactCards.count)
+                : hasText ? max(0, content.height - attachmentHeight - gap - footerHeight) : 0
             if showsGeneratedFilesCard {
                 generatedFilesCard.frame = CGRect(
                     x: content.minX,
@@ -418,19 +492,43 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                     width: content.width,
                     height: textHeight + cardTopPadding + cardBottomPadding,
                 )
-                markdownView.frame = CGRect(
-                    x: generatedFilesCard.frame.minX + cardHorizontalPadding,
-                    y: generatedFilesCard.frame.minY + cardTopPadding,
-                    width: generatedFilesCard.frame.width - cardHorizontalPadding * 2,
-                    height: textHeight,
-                )
+                if usesGeneratedArtifactCards {
+                    let headingHeight = ceil(generatedFilesHeading.font.lineHeight)
+                    generatedFilesHeading.frame = generatedFilesCard.directionalFrame(CGRect(
+                        x: Self.generatedFilesCardHorizontalPadding,
+                        y: 0,
+                        width: max(1, generatedFilesCard.bounds.width - Self.generatedFilesCardHorizontalPadding * 2),
+                        height: headingHeight,
+                    ))
+                    var cardY = headingHeight + Self.generatedArtifactCardSpacing
+                    let cardWidth = min(350, max(1, generatedFilesCard.bounds.width - Self.generatedFilesCardHorizontalPadding * 2))
+                    for card in generatedArtifactCards {
+                        card.frame = generatedFilesCard.directionalFrame(CGRect(
+                            x: Self.generatedFilesCardHorizontalPadding,
+                            y: cardY,
+                            width: cardWidth,
+                            height: UserAttachmentCardStyle.height,
+                        ))
+                        cardY += UserAttachmentCardStyle.height + Self.generatedArtifactCardSpacing
+                    }
+                    markdownView.frame = .zero
+                } else {
+                    markdownView.frame = CGRect(
+                        x: generatedFilesCard.frame.minX + cardHorizontalPadding,
+                        y: generatedFilesCard.frame.minY + cardTopPadding,
+                        width: generatedFilesCard.frame.width - cardHorizontalPadding * 2,
+                        height: textHeight,
+                    )
+                    generatedFilesHeading.frame = .zero
+                    generatedArtifactCards.forEach { $0.frame = .zero }
+                }
             } else {
                 generatedFilesCard.frame = .zero
                 markdownView.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: textHeight)
             }
             if searchBody != nil {
                 searchText.place(in: markdownView.frame)
-            } else {
+            } else if !usesGeneratedArtifactCards {
                 markdownView.trackedScrollView = superview as? UIScrollView
                 publishDocumentHeight()
             }
@@ -511,7 +609,12 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         }
         sizingMarkdown.usesFileLinkColors = message.isGeneratedFiles
         let available = textWidth(for: width, user: user)
-        let cardHorizontalPadding = !user && message.isGeneratedFiles ? generatedFilesCardHorizontalPadding : 0
+        let artifactLinks = !user && message.isGeneratedFiles && message.searchBody == nil
+            ? Self.generatedArtifactLinks(in: message.text)
+            : []
+        let usesGeneratedArtifactCards = !artifactLinks.isEmpty
+        let cardContentHeight = usesGeneratedArtifactCards ? Self.generatedArtifactContentHeight(count: artifactLinks.count) : 0
+        let cardHorizontalPadding = !user && message.isGeneratedFiles && !usesGeneratedArtifactCards ? generatedFilesCardHorizontalPadding : 0
         let markdownWidth = max(1, available - cardHorizontalPadding * 2)
         let userTextSize: CGSize?
         if user, let body = message.searchBody {
@@ -520,7 +623,9 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
             userTextSize = user && !message.text.isEmpty ? textSize(message.text, width: available, commandNameRange: commandNameRange) : nil
         }
         let textHeight: CGFloat
-        if let userTextSize {
+        if usesGeneratedArtifactCards {
+            textHeight = cardContentHeight
+        } else if let userTextSize {
             textHeight = ceil(userTextSize.height) + textPadding * 2
         } else if let body = message.searchBody {
             textHeight = ChatSearchText.size(body.text, width: markdownWidth).height
@@ -559,7 +664,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let senderHeight = user && message.sender != nil ? Self.senderHeight : 0
         let footerHeight = MessageFooterView.shows(message) ? MessageFooterView.height + footerSpacing : 0
         let generatedFilesCardHeight = !user && message.isGeneratedFiles
-            ? generatedFilesCardTopPadding + generatedFilesCardBottomPadding
+            ? (usesGeneratedArtifactCards ? generatedFilesCardBottomPadding : generatedFilesCardTopPadding + generatedFilesCardBottomPadding)
             : 0
         return senderHeight + textHeight + generatedFilesCardHeight + attachmentHeight + gap + footerHeight + insets.top + insets.bottom
     }
@@ -603,6 +708,93 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
 
     private static var font: UIFont {
         .preferredFont(forTextStyle: .body)
+    }
+}
+
+private struct GeneratedArtifactLink: Equatable {
+    var name: String
+    var id: String
+}
+
+private final class GeneratedArtifactCard: UIControl {
+    let link: GeneratedArtifactLink
+    private let icon = UIImageView()
+    private let name = UILabel()
+    private let metadata = UILabel()
+    private let disclosure = UIImageView(image: UIImage(systemName: "chevron.forward"))
+
+    init(link: GeneratedArtifactLink, byteCount: Int64?) {
+        self.link = link
+        super.init(frame: .zero)
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+        clipsToBounds = true
+
+        icon.layer.cornerRadius = 12
+        icon.clipsToBounds = true
+        icon.contentMode = .center
+        name.font = UserAttachmentCardStyle.titleFont
+        name.adjustsFontForContentSizeCategory = true
+        name.numberOfLines = 2
+        name.lineBreakMode = .byTruncatingMiddle
+        name.text = link.name
+        metadata.font = .preferredFont(forTextStyle: .caption1)
+        metadata.adjustsFontForContentSizeCategory = true
+        metadata.textColor = .secondaryLabel
+        metadata.lineBreakMode = .byTruncatingMiddle
+        metadata.text = UserAttachmentCardStyle.metadata(forFileName: link.name, byteCount: byteCount)
+        disclosure.contentMode = .scaleAspectFit
+        disclosure.tintColor = .tertiaryLabel
+        for view in [icon, name, metadata, disclosure] {
+            view.isUserInteractionEnabled = false
+            addSubview(view)
+        }
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = link.name
+        accessibilityValue = metadata.text
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("Use init(link:byteCount:)")
+    }
+
+    func updateAppearance() {
+        backgroundColor = UserAttachmentCardStyle.surfaceColor
+        layer.borderColor = UserAttachmentCardStyle.borderColor.resolvedColor(with: traitCollection).cgColor
+        let color = UserAttachmentCardStyle.color(forFileName: link.name)
+        icon.image = UserAttachmentCardStyle.image(forFileName: link.name)
+        icon.tintColor = color
+        icon.backgroundColor = color.withAlphaComponent(0.10)
+    }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.6 : 1 }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true
+                || previousTraitCollection?.accessibilityContrast != traitCollection.accessibilityContrast
+        else { return }
+        updateAppearance()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let content = bounds.insetBy(dx: 12, dy: 12)
+        let iconSide = min(44, content.height)
+        icon.frame = directionalFrame(CGRect(x: content.minX, y: content.midY - iconSide / 2, width: iconSide, height: iconSide))
+        let textX = content.minX + iconSide + 12
+        let textWidth = max(0, content.maxX - textX - 20)
+        let metadataHeight = min(ceil(metadata.font.lineHeight), content.height)
+        let nameHeight = max(0, min(ceil(name.font.lineHeight * 2), content.height - metadataHeight - 6))
+        name.frame = directionalFrame(CGRect(x: textX, y: content.minY, width: textWidth, height: nameHeight))
+        metadata.frame = directionalFrame(CGRect(x: textX, y: content.minY + nameHeight + 6, width: textWidth, height: metadataHeight))
+        disclosure.frame = directionalFrame(CGRect(x: content.maxX - 10, y: content.midY - 6, width: 8, height: 12))
     }
 }
 
