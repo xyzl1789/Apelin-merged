@@ -1154,14 +1154,24 @@ final class ChatRuntime {
         var requested: Set<FileRequest> = []
         var links: Set<UUID> = []
         var result = rows
+        var deliveredByReply: [UUID: Set<String>] = [:]
+        for delivery in rows where delivery.isGeneratedFiles {
+            let loaded = Set(delivery.historyFiles.compactMap { item in
+                page.files[FileRequest(item: item, inline: false)] == nil ? nil : item.path
+            })
+            for reply in delivery.deliveryReplyIDs { deliveredByReply[reply, default: []].formUnion(loaded) }
+        }
         for (index, row) in rows.enumerated() {
             if !row.historyFiles.isEmpty {
                 let files = row.historyFiles.compactMap { item -> ComposerAttachment? in
                     let request = FileRequest(item: item, inline: false)
                     requested.insert(request)
-                    return page.files[request]
+                    guard let file = page.files[request] else { return nil }
+                    result[index].previewPaths[file.id] = item.path
+                    return file
                 }
-                result[index].attachments = files
+                let existing = Set(result[index].attachments.map(\.id))
+                result[index].attachments += files.filter { !existing.contains($0.id) }
                 if files.count == row.historyFiles.count { result[index].historyFiles = [] }
             }
             guard row.isReply, !row.text.isEmpty else { continue }
@@ -1171,11 +1181,12 @@ final class ChatRuntime {
                 page.links[row.id] = (row.text, references)
             }
             guard let references = page.links[row.id]?.references, !references.isEmpty else { continue }
-            result[index] = ChatTranscript.applyingInlineFiles(to: row, references: references) { path in
-                let item = AgentAttachment(path: path, name: (path as NSString).lastPathComponent, mimeType: "")
-                let request = FileRequest(item: item, inline: true)
-                requested.insert(request)
-                return page.files[request]
+            // 交付区出现且文件读取成功才收起对应正文链接；运行中不回落到内联附件。
+            let delivered = deliveredByReply[row.id] ?? []
+            let taken = references.filter { delivered.contains($0.path) }.map(\.range)
+            if !taken.isEmpty {
+                result[index].originalReply = row.text
+                result[index].text = ChatInlineFiles.removingImageReferences(row.text, ranges: taken)
             }
         }
         page.links = page.links.filter { links.contains($0.key) }

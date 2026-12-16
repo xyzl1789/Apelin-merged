@@ -1,5 +1,38 @@
 import UIKit
 
+private final class AttachmentImageButton: UIButton {
+    private let attachment: ComposerAttachment
+
+    init(attachment: ComposerAttachment) {
+        self.attachment = attachment
+        super.init(frame: .zero)
+        addInteraction(UIContextMenuInteraction(delegate: self))
+        accessibilityCustomActions = [UIAccessibilityCustomAction(name: "分享原文件", actionHandler: { [weak self] _ in
+            guard let self else { return false }
+            UserAttachmentSharing.present(attachment, from: self)
+            return true
+        })]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Use init(attachment:)") }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            return UIMenu(children: [
+                UIAction(title: "预览", image: UIImage(systemName: "eye")) { [weak self] _ in
+                    self?.sendActions(for: .touchUpInside)
+                },
+                UIAction(title: "分享原文件", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+                    guard let self else { return }
+                    UserAttachmentSharing.present(attachment, from: self)
+                },
+            ])
+        }
+    }
+}
+
 /// Previewable attachments share one aspect-aware album in either message role.
 final class MessageImageGrid: UIView {
     var onPreview: ((ComposerAttachment) -> Void)?
@@ -55,7 +88,7 @@ final class MessageImageGrid: UIView {
             let image = MessageAttachmentPreviews.shared.image(for: attachment)
             aspectRatios.append(image.map { $0.size.width / max($0.size.height, 1) } ?? 1)
             pixelSizes.append(MessageAttachmentPreviews.shared.pixelSize(for: attachment))
-            let tile = UIButton(type: .custom)
+            let tile = AttachmentImageButton(attachment: attachment)
             let imageView = UIImageView(image: image)
             imageView.contentMode = .scaleAspectFill
             imageView.clipsToBounds = true
@@ -64,7 +97,7 @@ final class MessageImageGrid: UIView {
             imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             tile.addSubview(imageView)
             tile.accessibilityLabel = attachment.name
-            tile.accessibilityHint = String(localized: "Opens the attachment preview.")
+            tile.accessibilityHint = "点按预览，长按分享原文件。"
             tile.addAction(UIAction { [weak self] _ in self?.onPreview?(attachment) }, for: .touchUpInside)
             content.addSubview(tile)
             tiles.append(tile)

@@ -60,6 +60,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     private var generatedArtifactLinks: [GeneratedArtifactLink] = []
     private var generatedArtifactCards: [GeneratedArtifactCard] = []
     private var showsGeneratedFilesCard = false
+    private var structuredDelivery = false
     private let markdownView = ChatMarkdownView()
     private var markdownText: String?
     private var requestedMarkdown: MarkdownContent?
@@ -155,7 +156,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         generatedFilesHeading.font = .preferredFont(forTextStyle: .footnote)
         generatedFilesHeading.adjustsFontForContentSizeCategory = true
         generatedFilesHeading.textColor = .secondaryLabel
-        generatedFilesHeading.isAccessibilityElement = false
+        generatedFilesHeading.isAccessibilityElement = true
+        generatedFilesHeading.accessibilityTraits = .header
         generatedFilesCard.addSubview(generatedFilesHeading)
         updateGeneratedFilesCardAppearance()
         addSubview(generatedFilesCard)
@@ -213,7 +215,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     }
 
     private func updateGeneratedFilesCardAppearance() {
-        if generatedArtifactCards.isEmpty {
+        if !structuredDelivery {
             generatedFilesCard.backgroundColor = UIColor.secondarySystemBackground
             generatedFilesCard.layer.borderColor = UIColor.separator.withAlphaComponent(0.35).resolvedColor(with: traitCollection).cgColor
         } else {
@@ -247,6 +249,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         publishedDocumentHeight = nil
         estimatedDocumentHeight = nil
         showsGeneratedFilesCard = false
+        structuredDelivery = false
         generatedFilesCard.isHidden = true
         generatedArtifactCards.forEach { $0.removeFromSuperview() }
         generatedArtifactCards = []
@@ -271,6 +274,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         markdownView.usesFileLinkColors = message.isGeneratedFiles
         showsGeneratedFilesCard = message.role == .assistant && message.isGeneratedFiles
         generatedArtifactLinks = message.searchBody == nil && showsGeneratedFilesCard ? Self.generatedArtifactLinks(in: message.text) : []
+        structuredDelivery = Self.usesStructuredDelivery(message, links: generatedArtifactLinks)
         updateGeneratedArtifactCards()
         updateGeneratedFilesCardAppearance()
         generatedFilesCard.isHidden = !showsGeneratedFilesCard
@@ -314,7 +318,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         senderLabel.isHidden = senderLabel.text == nil
         senderLabel.alpha = alpha
         label.isHidden = !isUser || searchBody != nil
-        let usesGeneratedArtifactCards = showsGeneratedFilesCard && !generatedArtifactLinks.isEmpty && searchBody == nil
+        let usesGeneratedArtifactCards = structuredDelivery
         markdownView.isHidden = isUser || searchBody != nil || usesGeneratedArtifactCards
         if message.role == .assistant, searchBody == nil {
             let firstFill = markdownView.streamIdentity != AnyHashable(message.id)
@@ -360,7 +364,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     }
 
     private func updateGeneratedArtifactCards() {
-        generatedFilesHeading.isHidden = generatedArtifactLinks.isEmpty
+        generatedFilesHeading.isHidden = !structuredDelivery
         guard generatedArtifactCards.map(\.link) != generatedArtifactLinks else { return }
         generatedArtifactCards.forEach { $0.removeFromSuperview() }
         generatedArtifactCards = generatedArtifactLinks.map { link in
@@ -369,7 +373,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
             generatedFilesCard.addSubview(card)
             return card
         }
-        generatedFilesHeading.isHidden = generatedArtifactCards.isEmpty
+        generatedFilesHeading.isHidden = !structuredDelivery
         updateGeneratedFilesCardAppearance()
         setNeedsLayout()
     }
@@ -400,9 +404,14 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         return result
     }
 
+    private static func usesStructuredDelivery(_ message: ChatMessage, links: [GeneratedArtifactLink]) -> Bool {
+        message.role == .assistant && message.isGeneratedFiles && message.searchBody == nil
+            && (!links.isEmpty || message.text.trimmingCharacters(in: .whitespacesAndNewlines) == String(localized: "Files generated this turn:"))
+    }
+
     private static func generatedArtifactContentHeight(count: Int) -> CGFloat {
-        guard count > 0 else { return 0 }
         let heading = ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight)
+        guard count > 0 else { return heading }
         return heading + generatedArtifactCardSpacing + CGFloat(count) * UserAttachmentCardStyle.height
             + CGFloat(max(0, count - 1)) * generatedArtifactCardSpacing
     }
@@ -478,13 +487,13 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                 ))
             }
         } else {
-            let usesGeneratedArtifactCards = showsGeneratedFilesCard && !generatedArtifactCards.isEmpty && searchBody == nil
+            let usesGeneratedArtifactCards = structuredDelivery
             let cardHorizontalPadding = showsGeneratedFilesCard && !usesGeneratedArtifactCards ? Self.generatedFilesCardHorizontalPadding : 0
             let cardTopPadding = showsGeneratedFilesCard && !usesGeneratedArtifactCards ? Self.generatedFilesCardTopPadding : 0
             let cardBottomPadding = showsGeneratedFilesCard ? Self.generatedFilesCardBottomPadding : 0
             let textHeight = usesGeneratedArtifactCards
                 ? Self.generatedArtifactContentHeight(count: generatedArtifactCards.count)
-                : hasText ? max(0, content.height - attachmentHeight - gap - footerHeight) : 0
+                : hasText ? max(0, content.height - attachmentHeight - gap - footerHeight - cardTopPadding - cardBottomPadding) : 0
             if showsGeneratedFilesCard {
                 generatedFilesCard.frame = CGRect(
                     x: content.minX,
@@ -612,7 +621,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let artifactLinks = !user && message.isGeneratedFiles && message.searchBody == nil
             ? Self.generatedArtifactLinks(in: message.text)
             : []
-        let usesGeneratedArtifactCards = !artifactLinks.isEmpty
+        let usesGeneratedArtifactCards = Self.usesStructuredDelivery(message, links: artifactLinks)
         let cardContentHeight = usesGeneratedArtifactCards ? Self.generatedArtifactContentHeight(count: artifactLinks.count) : 0
         let cardHorizontalPadding = !user && message.isGeneratedFiles && !usesGeneratedArtifactCards ? generatedFilesCardHorizontalPadding : 0
         let markdownWidth = max(1, available - cardHorizontalPadding * 2)

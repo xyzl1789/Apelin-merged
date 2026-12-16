@@ -10,79 +10,111 @@ enum ChatInlineFiles {
     /// 也收 `[文件](报告.md)`——预览是所有文件的，纯文本的 `[..](..)`
     /// 引用也会被解析成附件并从正文移除。
     static func imageReferences(in text: String) -> [(range: NSRange, path: String)] {
-        let ns = text as NSString
-        var results: [(NSRange, String)] = []
-        var insideFence = false
+        var results: [(range: NSRange, path: String)] = []
+        var fence: (marker: Character, count: Int)?
         var offset = 0
-        for rawLine in text.components(separatedBy: "\n") {
-            let lineLength = (rawLine as NSString).length
-            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                insideFence.toggle()
-                offset += lineLength + 1
-                continue
-            }
-            if !insideFence {
-                var position = offset
-                let end = offset + lineLength
-                while position < end {
-                    guard let match = firstImageReference(in: ns, range: NSRange(location: position, length: end - position))
-                    else { break }
-                    results.append((match.range, match.path))
-                    position = NSMaxRange(match.range)
+        for line in text.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let marker = trimmed.first
+            let count = marker.map { value in trimmed.prefix(while: { $0 == value }).count } ?? 0
+            if let current = fence {
+                if marker == current.marker, count >= current.count,
+                   trimmed.dropFirst(count).trimmingCharacters(in: .whitespaces).isEmpty {
+                    fence = nil
+                }
+            } else if (marker == "`" || marker == "~"), count >= 3 {
+                fence = (marker!, count)
+            } else {
+                let ns = line as NSString
+                var position = 0
+                while position < ns.length {
+                    let character = ns.character(at: position)
+                    if character == 0x5C { position += 2; continue }
+                    if character == 0x60 {
+                        let start = position
+                        while position < ns.length, ns.character(at: position) == 0x60 { position += 1 }
+                        let delimiter = ns.substring(with: NSRange(location: start, length: position - start))
+                        var scan = position
+                        while scan < ns.length {
+                            let close = ns.range(of: delimiter, range: NSRange(location: scan, length: ns.length - scan))
+                            guard close.location != NSNotFound else { break }
+                            let end = NSMaxRange(close)
+                            if (close.location == 0 || ns.character(at: close.location - 1) != 0x60),
+                               (end == ns.length || ns.character(at: end) != 0x60) {
+                                position = end
+                                break
+                            }
+                            scan = end
+                        }
+                        continue
+                    }
+                    guard character == 0x5B, let reference = reference(in: ns, at: position) else {
+                        position += 1
+                        continue
+                    }
+                    position = NSMaxRange(reference.range)
+                    if let path = localPath(reference.destination) {
+                        results.append((NSRange(location: offset + reference.range.location, length: reference.range.length), path))
+                    }
                 }
             }
-            offset += lineLength + 1
+            offset += (line as NSString).length + 1
         }
-        return results.map { ($0.0, $0.1) }
+        return results
     }
 
-    /// 找本行下一处文件引用：`![alt](path)` 或 `[label](path)`。
-    /// 两种都算——外链与锚点在后面排除；`[..](..)` 带纯文本扩展名的
-    /// 由调用方决定去留（文档卡片留原引用）。
-    private static func firstImageReference(in ns: NSString, range: NSRange) -> (range: NSRange, path: String)? {
-        // 优先找 `![`；找不到再找独立的 `[`（前面不是 `!`、不是 `[`，避免
-        // 吃进图片引用的 alt 部分和嵌套引用）。
-        var bracket = ns.range(of: "![" , options: [], range: range)
-        if bracket.location == NSNotFound {
-            var scan = range.location
-            let end = NSMaxRange(range)
-            while scan < end {
-                let candidate = ns.range(of: "[", options: [], range: NSRange(location: scan, length: end - scan))
-                guard candidate.location != NSNotFound else { return nil }
-                let before = candidate.location > 0
-                    ? ns.character(at: candidate.location - 1) : 0
-                let after = candidate.location + 1 < ns.length
-                    ? ns.character(at: candidate.location + 1) : 0
-                // `[` 前不能是 `!`(0x21) 或 `[`(0x5B)，后不能是 `[`。
-                let bang: UInt16 = 0x21
-                let open: UInt16 = 0x5B
-                if before != bang && before != open && after != open
-                {
-                    bracket = candidate
+    /// 从当前位置读取完整链接；外链也消耗其范围，继续寻找后面的本地交付。
+    private static func reference(in text: NSString, at start: Int) -> (range: NSRange, destination: String)? {
+        var cursor = start + 1
+        var depth = 1
+        while cursor < text.length {
+            let value = text.character(at: cursor)
+            if value == 0x5C { cursor += 2; continue }
+            if value == 0x5B { depth += 1 }
+            if value == 0x5D { depth -= 1 }
+            cursor += 1
+            if depth == 0 { break }
+        }
+        guard depth == 0, cursor < text.length, text.character(at: cursor) == 0x28 else { return nil }
+        cursor += 1
+        let destinationStart = cursor
+        let angled = cursor < text.length && text.character(at: cursor) == 0x3C
+        depth = 1
+        while cursor < text.length {
+            let value = text.character(at: cursor)
+            if value == 0x5C { cursor += 2; continue }
+            if angled {
+                if value == 0x3E {
+                    guard cursor + 1 < text.length, text.character(at: cursor + 1) == 0x29 else { return nil }
+                    cursor += 1
                     break
                 }
-                scan = candidate.location + 1
+            } else {
+                if value == 0x28 { depth += 1 }
+                if value == 0x29 { depth -= 1 }
+                if depth == 0 { break }
             }
-            guard bracket.location != NSNotFound else { return nil }
+            cursor += 1
         }
-        let search = NSRange(location: NSMaxRange(bracket), length: ns.length - NSMaxRange(bracket))
-        let closeAlt = ns.range(of: "](", options: [], range: search)
-        guard closeAlt.location != NSNotFound else { return nil }
-        let after = NSRange(location: NSMaxRange(closeAlt), length: ns.length - NSMaxRange(closeAlt))
-        let closePath = ns.range(of: ")", options: [], range: after)
-        guard closePath.location != NSNotFound else { return nil }
-        let path = ns.substring(with: NSRange(location: NSMaxRange(closeAlt), length: closePath.location - NSMaxRange(closeAlt)))
-        guard !path.isEmpty, !path.contains("("), !path.contains(")") else { return nil }
-        // 外链与锚点不算文件。
-        let lower = path.lowercased()
-        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("mailto:")
-            || lower.hasPrefix("apelin://") || lower.hasPrefix("apelin-artifact://") || lower.hasPrefix("#")
-        {
-            return nil
+        guard cursor < text.length else { return nil }
+        let destination = text.substring(with: NSRange(location: destinationStart, length: cursor - destinationStart))
+        let image = start > 0 && text.character(at: start - 1) == 0x21
+            && (start < 2 || text.character(at: start - 2) != 0x5C)
+        let begin = image ? start - 1 : start
+        return (NSRange(location: begin, length: cursor + 1 - begin), destination)
+    }
+
+    private static func localPath(_ destination: String) -> String? {
+        var path = destination.trimmingCharacters(in: .whitespaces)
+        if path.hasPrefix("<"), path.hasSuffix(">") { path = String(path.dropFirst().dropLast()) }
+        // 只还原 Markdown 转义，不把普通路径中的反斜杠当目录分隔符。
+        for character in ["\\", "(", ")", "[", "]", "<", ">", " "] {
+            path = path.replacingOccurrences(of: "\\" + character, with: character)
         }
-        let full = NSRange(location: bracket.location, length: NSMaxRange(closePath) - bracket.location)
-        return (full, path)
+        path = path.removingPercentEncoding ?? path
+        guard !path.isEmpty, !path.contains("\0"), !path.hasPrefix("#"), !path.hasPrefix("//"),
+              URLComponents(string: path)?.scheme == nil else { return nil }
+        return path
     }
 
     /// 引用的扩展名是不是系统可直接显示的图片（PNG/JPG/GIF/WebP/SVG 等）。

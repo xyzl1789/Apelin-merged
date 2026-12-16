@@ -166,7 +166,8 @@ struct ChatTranscript {
         var taken: [NSRange] = []
         for (range, path) in references where !ChatInlineFiles.isTextPath(path) {
             guard let file = resolve(path) else { continue }
-            result.attachments.append(file)
+            if !result.attachments.contains(where: { $0.id == file.id }) { result.attachments.append(file) }
+            result.previewPaths[file.id] = path
             taken.append(range)
         }
         if !taken.isEmpty {
@@ -378,7 +379,13 @@ struct ChatTranscript {
                 }
                 let files = Self.attachments(in: payload?["attachments"])
                 if !files.isEmpty {
-                    add(Self.fileRow(id: id, role: .assistant, text: "", files: files, attachment: attachment))
+                    var message = Self.fileRow(id: id, role: .assistant, text: "", files: files, attachment: attachment)
+                    let tool = payload?["tool"]?.stringValue ?? ""
+                    // 明确展示的文件与扩展返回的文件才是交付；读取图片等分析附件仍留在过程里。
+                    message.isGeneratedFiles = tool == AgentToolName.fileShow.rawValue
+                        || (!tool.isEmpty && AgentToolName(rawValue: tool) == nil)
+                    if message.isGeneratedFiles { message.historyFiles = files }
+                    add(message)
                     unanswered = id
                 }
                 if payload?["tool"]?.stringValue == AgentToolName.projectBuild.rawValue,
@@ -557,7 +564,7 @@ struct ChatTranscript {
     /// The rows as shown, made afresh from the fold's: what it holds and
     /// `sending` and `now` decide them, never what was shown before.
     private mutating func show(sending: [ComposerDraft], now: Date?) {
-        messages = Self.presentationRows(rowsWithTurns().filter { !$0.isRemoved })
+        messages = Self.presentationRows(Self.withInlineDeliveries(rowsWithTurns().filter { !$0.isRemoved }))
         quietDeadline = nil
         if isWorking {
             if let unanswered, messages.last?.id == unanswered {
@@ -616,10 +623,9 @@ struct ChatTranscript {
                     && rows[$0].role == .assistant
                     && rows[$0].isReply
                     && !rows[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }),
-                  let lastFileIndex = turnRows.last(where: { rows[$0].isGeneratedFiles }),
-                  finalRowIndex > lastFileIndex
-            else { return nil }
+            }) else { return nil }
+            if let lastFileIndex = turnRows.last(where: { rows[$0].isGeneratedFiles }),
+               finalRowIndex <= lastFileIndex { return nil }
             return rows[turn.start].id
         })
         messages = Self.withGeneratedFilesAtEnd(
@@ -1219,6 +1225,25 @@ struct ChatTranscript {
         }
     }
 
+    /// 正文中的本地文件链接是显式交付，类型不设白名单；只改变显示投影。
+    private static func withInlineDeliveries(_ rows: [ChatMessage]) -> [ChatMessage] {
+        rows.flatMap { row -> [ChatMessage] in
+            guard row.role == .assistant, row.isReply, !row.isGeneratedFiles,
+                  row.text.contains("](") else { return [row] }
+            let references = ChatInlineFiles.imageReferences(in: row.text)
+            guard !references.isEmpty else { return [row] }
+            var delivery = ChatMessage(id: rowID("inline-delivery:\(row.id)"), role: .assistant, text: "")
+            delivery.isGeneratedFiles = true
+            delivery.turnMessageID = row.turnMessageID
+            delivery.deliveryReplyIDs = [row.id]
+            delivery.historyFiles = references.map {
+                AgentAttachment(path: $0.path, name: ($0.path as NSString).lastPathComponent, mimeType: "")
+            }
+            // 放在同一回复之前作为交付来源；归集后才出现在本轮最终答复后。
+            return [delivery, row]
+        }
+    }
+
     /// 文件只改变显示位置；底层事件、回合归属和已有文件均不改动。
     private static func withGeneratedFilesAtEnd(
         _ rows: [ChatMessage],
@@ -1235,6 +1260,7 @@ struct ChatTranscript {
         // again after an inserted prompt. Keep its first visible occurrence.
         var seen: Set<String> = []
         var seenAttachments: Set<UUID> = []
+        var seenPaths: Set<String> = []
         func flush() {
             guard var footer = files else { return }
             let links = linkGroups.flatMap { $0.links }
@@ -1244,6 +1270,8 @@ struct ChatTranscript {
             linkGroups = []
             targetGroupIndices = [:]
             unclassifiedGroupIndex = nil
+            // 同一路径在下一轮可能已更新，不能吞掉后续回合的重新交付。
+            seenPaths = []
         }
         for row in rows {
             if turnStarts.contains(row.id) {
@@ -1256,14 +1284,21 @@ struct ChatTranscript {
             }
             // 最终答复尚未完成或不存在时不展示；源行仍留在 `rows`，等待完整转录重建后再处理。
             if let currentTurnStart, !completedSummaryTurnStarts.contains(currentTurnStart) { continue }
-            let newLinks = row.text.components(separatedBy: "  \n").filter { seen.insert($0).inserted }
-            let newAttachments = row.attachments.filter { seenAttachments.insert($0.id).inserted }
-            guard !newLinks.isEmpty || !newAttachments.isEmpty else { continue }
+            let newLinks = row.text.components(separatedBy: "  \n")
+                .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
+            let newHistory = row.historyFiles.filter { seenPaths.insert($0.path).inserted }
+            // 有完整描述时统一由分页读取器加载，避免同一路径的不同内存 UUID 重复交付。
+            let newAttachments = row.historyFiles.isEmpty
+                ? row.attachments.filter { seenAttachments.insert($0.id).inserted } : []
+            guard !newLinks.isEmpty || !newAttachments.isEmpty || !newHistory.isEmpty || !row.deliveryReplyIDs.isEmpty else { continue }
             if files == nil {
                 files = row
                 files?.attachments = newAttachments
+                files?.historyFiles = newHistory
             } else {
                 files?.attachments += newAttachments
+                files?.historyFiles += newHistory
+                files?.deliveryReplyIDs.formUnion(row.deliveryReplyIDs)
             }
             guard !newLinks.isEmpty else { continue }
             if let target = row.generatedFilesTarget {

@@ -90,7 +90,7 @@ final class MessageAttachmentsView: UIView {
         grid.show(Self.images(in: attachments, userAttachment: trailing))
         cards.forEach { $0.removeFromSuperview() }
         cards = Self.files(in: attachments, userAttachment: trailing).map { item in
-            let card = MessageDocumentCard(item: item, userAttachment: trailing)
+            let card = MessageDocumentCard(item: item, userAttachment: true, delivery: !trailing)
             card.addAction(UIAction { [weak self] _ in self?.onPreview?(item) }, for: .touchUpInside)
             addSubview(card)
             return card
@@ -117,8 +117,8 @@ final class MessageAttachmentsView: UIView {
             if y > 0 {
                 y += ChatMarkdownView.blockSpacing
             }
-            let width = MessageDocumentCard.width(for: card.item, maximum: min(bounds.width, documentWidthLimit), userAttachment: trailing)
-            let height = min(previewHeightLimit, MessageDocumentCard.height(for: card.item, width: width, userAttachment: trailing))
+            let width = MessageDocumentCard.width(for: card.item, maximum: min(bounds.width, documentWidthLimit), userAttachment: true)
+            let height = min(previewHeightLimit, MessageDocumentCard.height(for: card.item, width: width, userAttachment: true))
             card.frame = directionalFrame(
                 CGRect(x: trailing ? bounds.width - width : 0, y: y, width: width, height: height),
             )
@@ -144,21 +144,21 @@ final class MessageAttachmentsView: UIView {
             if height > 0 {
                 height += ChatMarkdownView.blockSpacing
             }
-            let cardWidth = MessageDocumentCard.width(for: item, maximum: min(width, documentWidthLimit), userAttachment: userAttachment)
-            height += min(maximumPreviewHeight, MessageDocumentCard.height(for: item, width: cardWidth, userAttachment: userAttachment))
+            let cardWidth = MessageDocumentCard.width(for: item, maximum: min(width, documentWidthLimit), userAttachment: true)
+            height += min(maximumPreviewHeight, MessageDocumentCard.height(for: item, width: cardWidth, userAttachment: true))
         }
         return height
     }
 
     private static func images(in items: [ComposerAttachment], userAttachment: Bool = false) -> [ComposerAttachment] {
         items.filter {
-            (!userAttachment || $0.isImage) && MessageAttachmentPreviews.shared.image(for: $0) != nil
+            $0.isImage && MessageAttachmentPreviews.shared.image(for: $0) != nil
         }
     }
 
     private static func files(in items: [ComposerAttachment], userAttachment: Bool = false) -> [ComposerAttachment] {
         items.filter {
-            (userAttachment && !$0.isImage) || MessageAttachmentPreviews.shared.image(for: $0) == nil
+            !$0.isImage || MessageAttachmentPreviews.shared.image(for: $0) == nil
         }
     }
 }
@@ -182,7 +182,7 @@ private final class MessageDocumentCard: UIControl {
         .preferredFont(forTextStyle: .subheadline)
     }
 
-    init(item: ComposerAttachment, userAttachment: Bool = false) {
+    init(item: ComposerAttachment, userAttachment: Bool = false, delivery: Bool = false) {
         self.item = item
         self.userAttachment = userAttachment
         super.init(frame: .zero)
@@ -212,7 +212,7 @@ private final class MessageDocumentCard: UIControl {
             metadata.font = .preferredFont(forTextStyle: .caption1)
             metadata.adjustsFontForContentSizeCategory = true
             metadata.textColor = .secondaryLabel
-            metadata.text = UserAttachmentCardStyle.metadata(for: item)
+            metadata.text = UserAttachmentCardStyle.metadata(for: item, delivery: delivery)
             metadata.lineBreakMode = .byTruncatingMiddle
             if let thumbnail = MessageAttachmentPreviews.shared.image(for: item) {
                 iconView.image = thumbnail
@@ -235,7 +235,7 @@ private final class MessageDocumentCard: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = item.name
-        if userAttachment { accessibilityValue = UserAttachmentCardStyle.metadata(for: item) }
+        if userAttachment { accessibilityValue = metadata.text }
         accessibilityHint = userAttachment ? "点按预览，长按显示分享菜单。" : String(localized: "Opens the attachment preview.")
         if userAttachment { addInteraction(UIContextMenuInteraction(delegate: self)) }
         updateBorder()
@@ -372,8 +372,8 @@ enum UserAttachmentCardStyle {
             .withAlphaComponent(traits.accessibilityContrast == .high ? 0.8 : 0.35)
     }
 
-    static func metadata(for item: ComposerAttachment) -> String {
-        let base = metadata(forFileName: item.name, byteCount: Int64(item.byteCount), label: "附件")
+    static func metadata(for item: ComposerAttachment, delivery: Bool = false) -> String {
+        let base = metadata(forFileName: item.name, byteCount: Int64(item.byteCount), label: delivery ? "交付文件" : "附件")
         let duration = MessageAttachmentPreviews.shared.durationText(for: item).map { " · \($0)" } ?? ""
         return base + duration
     }
@@ -411,6 +411,7 @@ enum UserAttachmentCardStyle {
         switch suffix {
         case "deb", "ipa", "apk": return ("shippingbox.fill", .systemIndigo)
         case "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "zst": return ("archivebox.fill", .systemOrange)
+        case "html", "htm": return ("globe", .systemBlue)
         case "pdf": return ("doc.richtext.fill", .systemRed)
         case "swift", "m", "mm", "h", "c", "cpp", "py", "js", "ts", "json", "sh":
             return ("chevron.left.forwardslash.chevron.right", .systemTeal)

@@ -80,9 +80,8 @@ final class MessageAttachmentPreviews {
     private func prepareDuration(_ attachment: ComposerAttachment, completion: @escaping () -> Void) {
         let type = attachment.mimeType.flatMap { UTType(mimeType: $0) }
             ?? UTType(filenameExtension: (attachment.name as NSString).pathExtension)
-        guard type?.conforms(to: .movie) == true,
-              durations.object(forKey: attachment.id as NSUUID) == nil,
-              let url = attachment.fileURL
+        guard type?.conforms(to: .movie) == true || type?.conforms(to: .audio) == true,
+              durations.object(forKey: attachment.id as NSUUID) == nil
         else { return }
         if pendingDurations[attachment.id] != nil {
             pendingDurations[attachment.id]?.append(completion)
@@ -90,7 +89,24 @@ final class MessageAttachmentPreviews {
         }
         pendingDurations[attachment.id] = [completion]
         Task { @MainActor [self] in
-            let duration = try? await AVURLAsset(url: url).load(.duration)
+            var temporary: URL?
+            let mediaURL: URL?
+            if let url = attachment.fileURL {
+                mediaURL = url
+            } else {
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                temporary = folder
+                let file = folder.appendingPathComponent("media." + (attachment.name as NSString).pathExtension)
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try attachment.export(to: file)
+                    mediaURL = file
+                } catch { mediaURL = nil }
+            }
+            defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+            let duration: CMTime?
+            if let mediaURL { duration = try? await AVURLAsset(url: mediaURL).load(.duration) }
+            else { duration = nil }
             let seconds = duration.map { CMTimeGetSeconds($0) } ?? -1
             let value = seconds.isFinite && seconds >= 0 && seconds < 1_000_000_000 ? seconds : -1
             durations.setObject(NSNumber(value: value), forKey: attachment.id as NSUUID)
@@ -156,21 +172,23 @@ final class MessageAttachmentPreviews {
     func prepare(_ attachment: ComposerAttachment, completion: @escaping () -> Void) {
         prepareDuration(attachment, completion: completion)
         guard image(for: attachment) == nil,
-              cache.object(forKey: attachment.id as NSUUID) == nil,
-              attachment.text == nil,
-              // SVG 在 UTType 谱系里 conforms(to: .text)（XML→text），
-              // 却是可渲染的图片：图片扩展名不走纯文本守卫，否则 SVG
-              // 的缩略图永远出不来，只能落成文档卡片。
-              !(attachment.isImage || ChatInlineFiles.isImagePath(attachment.name)),
-              // 纯文本守卫只拦真正的文本文件：markdown、代码这些交给
-              // 文档卡片，其余任何文件（docx、xlsx、zip、视频、音频……）
-              // 都交给 Quick Look 出缩略图——预览是所有文件的，不止图片。
-              ChatInlineFiles.isTextPath(attachment.name) != true
+              cache.object(forKey: attachment.id as NSUUID) == nil
         else { return }
         if pending[attachment.id] != nil {
             pending[attachment.id]?.append(completion)
             return
         }
+        if (attachment.name as NSString).pathExtension.lowercased() == "svg" || attachment.mimeType == "image/svg+xml" {
+            pending[attachment.id] = [completion]
+            AttachmentSVGThumbnails.shared.render(attachment) { [weak self] image in
+                self?.finish(image, for: attachment.id)
+            }
+            return
+        }
+        // 不能解码的图片仍尝试系统缩略图；只有真正的纯文本保留类型图标。
+        guard attachment.text == nil || attachment.isImage,
+              !ChatInlineFiles.isTextPath(attachment.name) || attachment.isImage
+        else { return }
         pending[attachment.id] = [completion]
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

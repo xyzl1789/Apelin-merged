@@ -690,7 +690,9 @@ final class ChatController: UIViewController {
                             list.invalidateLayout(forRowWith: message.id)
                         }
                     }
-                    row.onPreview = { [weak self] item in self?.onComposerPreviewAttachment(item) }
+                    row.onPreview = { [weak self] item in
+                        self?.previewAttachment(item, companions: message.attachments, paths: message.previewPaths)
+                    }
                     row.onCopy = { [weak self, weak row] in
                         self?.copyText(of: message)
                         row?.showCopied()
@@ -698,13 +700,18 @@ final class ChatController: UIViewController {
                     row.onRewind = { [weak self] in self?.presentRewind(for: message.id) }
                     row.onMore = { [weak self] in self?.presentMessageMenu(for: message.id) }
                     row.onPreviewImages = { [weak self] images, selectedID in
+                        guard let self else { return }
+                        if let selected = images.first(where: { $0.id == selectedID }), AttachmentWebPreviewController.supports(selected) {
+                            previewAttachment(selected, companions: message.attachments, paths: message.previewPaths)
+                            return
+                        }
                         do {
-                            try self?.present(
+                            try present(
                                 ComposerAttachmentPreview(attachments: images, selectedID: selectedID),
                                 animated: true,
                             )
                         } catch {
-                            self?.presentNotice(title: "Unable to Preview Attachment", message: error.readableMessage)
+                            presentNotice(title: "Unable to Preview Attachment", message: error.readableMessage)
                         }
                     }
                     row.onOpenArtifact = { [weak self] artifactID in
@@ -2847,8 +2854,21 @@ extension ChatController: ComposerView.Delegate {
     }
 
     func onComposerPreviewAttachment(_ attachment: ComposerAttachment) {
-        do { try present(ComposerAttachmentPreview(attachment: attachment), animated: true) }
-        catch { presentNotice(title: "Unable to Preview Attachment", message: error.readableMessage) }
+        previewAttachment(attachment, companions: composer.draft.attachments)
+    }
+
+    private func previewAttachment(_ attachment: ComposerAttachment, companions: [ComposerAttachment], paths: [UUID: String] = [:]) {
+        if AttachmentWebPreviewController.supports(attachment) {
+            presentPageAsFormSheet(AttachmentWebPreviewController(attachment: attachment, companions: companions, paths: paths))
+            return
+        }
+        do {
+            if AttachmentMediaPreviewController.supports(attachment) {
+                try presentPageAsFormSheet(AttachmentMediaPreviewController(attachment: attachment))
+            } else {
+                try present(ComposerAttachmentPreview(attachment: attachment), animated: true)
+            }
+        } catch { presentNotice(title: "Unable to Preview Attachment", message: error.readableMessage) }
     }
 
     /// The skills the agent offers, fetched once and handed to the command
