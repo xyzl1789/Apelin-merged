@@ -1,7 +1,6 @@
 import AlertController
 import ApelinCore
 import ApelinProtocol
-import Then
 import UIKit
 
 /// Saves one provider's enabled models only when the user confirms.
@@ -23,10 +22,8 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private var fetching = false
     private var verification: TaskHandle?
     private let search = UISearchController(searchResultsController: nil)
-    private lazy var testButton = UIBarButtonItem(
-        title: String(localized: "Test All Models"),
-        primaryAction: UIAction { [weak self] _ in self?.testAllModels() },
-    ).then { $0.style = .done }
+    private var batchSession: ModelBatchTestSession?
+    private weak var headerView: ModelGroupHeaderView?
 
     init(account: AgentAccount) {
         self.account = account
@@ -79,31 +76,64 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         search.searchBar.autocapitalizationType = .none
         navigationItem.searchController = search
         definesPresentationContext = true
-        toolbarItems = [testButton, UIBarButtonItem(systemItem: .flexibleSpace)]
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "model")
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(batchTestChanged),
+            name: ModelBatchTestSession.didChange,
+            object: nil,
+        )
         updateRows()
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        updateTestToolbar(animated: false)
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        loader?.cancel()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        navigationController?.setToolbarHidden(true, animated: animated)
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            batchSession?.stop()
+            batchSession = nil
+            NotificationCenter.default.removeObserver(self, name: ModelBatchTestSession.didChange, object: nil)
+        }
     }
 
-    private func updateTestToolbar(animated: Bool) {
-        testButton.isEnabled = !models.isEmpty && !fetching && !saving
-        guard viewIfLoaded?.window != nil || !animated else { return }
-        navigationController?.setToolbarHidden(models.isEmpty, animated: animated)
+    @objc private dynamic func batchTestChanged() {
+        updateRows()
     }
 
-    @objc private dynamic func testAllModels() {
+    private func startBatchTest() {
         guard !fetching, !saving, !models.isEmpty else { return }
-        let page = ModelBatchTestController(account: account, models: models)
+        let session: ModelBatchTestSession
+        if let existing = batchSession, existing.models == models {
+            session = existing
+        } else {
+            batchSession?.stop()
+            session = ModelBatchTestSession(account: account, models: models)
+            batchSession = session
+        }
+        let page = ModelBatchTestController(session: session)
         navigationController?.pushViewController(page, animated: true)
+        session.start()
+    }
+
+    override func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard section == 0 else { return nil }
+        let header = ModelGroupHeaderView()
+        headerView = header
+        header.configure(
+            title: AccountNames.groupTitle(for: account),
+            actionTitle: String(localized: "Test All Models"),
+            enabled: !models.isEmpty && !fetching && !saving,
+            action: { [weak self] in self?.startBatchTest() },
+        )
+        return header
+    }
+
+    override func tableView(_: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        section == 0 ? 44 : UITableView.automaticDimension
     }
 
     private struct ModelRow: Equatable {
@@ -111,6 +141,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         let selected: Bool
         /// The user set its context window or largest reply.
         let limited: Bool
+        let testState: ModelBatchTestState?
     }
 
     private lazy var dataSource = TableDataSource<Int, String, ModelRow>(
@@ -129,10 +160,11 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                 id: model,
                 selected: selected.contains(model),
                 limited: usesAPIKey && ModelLimitsStore.limits(for: account.provider, storeID: account.storeID, model: model) != nil,
+                testState: batchSession?.statuses[model],
             )
         }
         dataSource.update([(0, rows)], reconfigure: true)
-        updateTestToolbar(animated: true)
+        headerView?.setActionEnabled(!models.isEmpty && !fetching && !saving)
     }
 
     @objc private dynamic var usesAPIKey: Bool {
@@ -144,8 +176,6 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         guard loader == nil else { return }
         fetchModels()
     }
-
-    deinit { loader?.cancel() }
 
     private func addModelItem() -> UIBarButtonItem {
         let item = UIBarButtonItem(
@@ -173,7 +203,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     @objc private dynamic func fetchModels() {
         guard !fetching, !saving else { return }
         fetching = true
-        updateTestToolbar(animated: true)
+        updateRows()
         dataSource.beginLoad()
         navigationItem.prompt = nil
         showFetching(true)
@@ -182,7 +212,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             defer {
                 fetching = false
                 showFetching(false)
-                updateTestToolbar(animated: true)
+                updateRows()
             }
             do {
                 let fetched = try await ApelinService.app.agentModelList(
@@ -239,7 +269,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         var content = cell.defaultContentConfiguration()
         // The catalog's name over the provider's id: the id is what the
         // conversation sends, and it stays readable under the name.
-        content.text = account.displayName(for: model)
+        let title = account.displayName(for: model)
         content.textProperties.numberOfLines = 0
         if account.catalogTitle(for: model) != nil {
             content.secondaryText = model
@@ -249,8 +279,13 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         // text.bubble / eye / video / doc.text / mic.fill / brain），不做
         // 文字后缀——图标一行看全，占位也小。
         let badges = account.abilityBadges(for: model)
+        let result = NSMutableAttributedString()
+        if let state = row.testState {
+            result.append(Self.testDot(for: state))
+        }
+        result.append(NSAttributedString(string: title))
         if !badges.isEmpty {
-            let result = NSMutableAttributedString(string: (content.text ?? "") + "  ")
+            result.append(NSAttributedString(string: "  "))
             for badge in badges {
                 let config = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
                 guard let image = UIImage(systemName: badge.symbolName, withConfiguration: config) else { continue }
@@ -264,12 +299,13 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                 result.append(NSAttributedString(attachment: attachment))
                 result.append(NSAttributedString(string: " "))
             }
-            content.text = nil
-            content.attributedText = result
         }
+        content.text = nil
+        content.attributedText = result
         cell.contentConfiguration = content
         cell.accessoryType = row.selected ? .checkmark : .none
         cell.accessibilityTraits = row.selected ? [.button, .selected] : [.button]
+        cell.accessibilityValue = row.testState.map(Self.testStateLabel)
         guard usesAPIKey else {
             cell.contentConfiguration = content
             cell.accessoryType = row.selected ? .checkmark : .none
@@ -298,6 +334,32 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             },
         ]
         return cell
+    }
+
+    private static func testStateLabel(_ state: ModelBatchTestState) -> String {
+        switch state {
+        case .passed: return String(localized: "Passed")
+        case .failed: return String(localized: "Failed")
+        case .waiting, .testing, .cancelled: return String(localized: "Testing…")
+        }
+    }
+
+    private static func testDot(for state: ModelBatchTestState) -> NSAttributedString {
+        let color: UIColor
+        switch state {
+        case .passed: color = .systemGreen
+        case .failed: color = .systemRed
+        case .waiting, .testing, .cancelled: color = .systemYellow
+        }
+        let dot = NSAttributedString(
+            string: "● ",
+            attributes: [
+                .foregroundColor: color,
+                .font: UIFont.systemFont(ofSize: 8, weight: .semibold),
+                .baselineOffset: 1.5,
+            ],
+        )
+        return dot
     }
 
     /// The page that sets `model`'s context window and largest reply.
@@ -371,7 +433,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
               !selected.isEmpty
         else { finishSaving(); return }
         saving = true
-        updateTestToolbar(animated: true)
+        updateRows()
         navigationController?.isModalInPresentation = true
         navigationItem.leftBarButtonItem?.isEnabled = false
         navigationItem.rightBarButtonItems?.forEach { $0.isEnabled = false }
@@ -380,7 +442,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             defer {
                 saving = false
                 verification = nil
-                updateTestToolbar(animated: true)
+                updateRows()
                 navigationController?.isModalInPresentation = false
                 navigationItem.leftBarButtonItem?.isEnabled = true
                 navigationItem.rightBarButtonItems?.forEach { $0.isEnabled = true }
@@ -437,5 +499,53 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     @objc private dynamic func finishSaving() {
         EnabledModels.save(selected, custom: custom, hidden: hidden, for: account.provider, storeID: account.storeID)
         dismiss(animated: true)
+    }
+}
+
+/// 服务商分组标题：左侧账号名称，右侧无背景的“一键测试”文字按钮。
+private final class ModelGroupHeaderView: UITableViewHeaderFooterView {
+    private let titleLabel = UILabel()
+    private let actionButton = UIButton(type: .system)
+    private var action: (() -> Void)?
+
+    override init(reuseIdentifier: String?) {
+        super.init(reuseIdentifier: reuseIdentifier)
+        titleLabel.font = .preferredFont(forTextStyle: .footnote)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = .secondaryLabel
+        titleLabel.numberOfLines = 1
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        actionButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+        actionButton.titleLabel?.adjustsFontForContentSizeCategory = true
+        actionButton.setContentHuggingPriority(.required, for: .horizontal)
+        actionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        actionButton.addAction(UIAction { [weak self] _ in self?.action?() }, for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [titleLabel, actionButton])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("Use init(reuseIdentifier:)") }
+
+    func configure(title: String, actionTitle: String, enabled: Bool, action: @escaping () -> Void) {
+        titleLabel.text = title
+        actionButton.setTitle(actionTitle, for: .normal)
+        actionButton.isEnabled = enabled
+        actionButton.accessibilityLabel = actionTitle
+        self.action = action
+    }
+
+    func setActionEnabled(_ enabled: Bool) {
+        actionButton.isEnabled = enabled
     }
 }

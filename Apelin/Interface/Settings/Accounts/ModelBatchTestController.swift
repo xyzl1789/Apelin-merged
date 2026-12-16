@@ -2,132 +2,94 @@ import ApelinCore
 import ApelinProtocol
 import UIKit
 
-/// Tests every model in one provider's list without changing which models are
-/// enabled. Probes run one at a time so a large catalog does not send a burst
-/// of requests to the provider, and the page can be stopped at any point.
-final class ModelBatchTestController: TableController {
-    private let account: AgentAccount
-    private let models: [String]
-    private var statuses: [String: State] = [:]
+/// One model's result in the temporary batch test session.
+enum ModelBatchTestState: Equatable {
+    case waiting
+    case testing
+    case passed(Double)
+    case failed(String)
+    case cancelled
+}
+
+/// Runs one provider's model probes outside the view controller so the
+/// Enable Models page and the independent result page share the same state.
+@MainActor
+final class ModelBatchTestSession {
+    static let didChange = Notification.Name("wiki.qaq.apelin.modelBatchTestChanged")
+
+    let account: AgentAccount
+    let models: [String]
+    private(set) var statuses: [String: ModelBatchTestState]
+    private(set) var running = false
     private var runTask: Task<Void, Never>?
     private var activeHandles: [String: TaskHandle] = [:]
-    private var running = false
-    private var retryItem: UIBarButtonItem?
-    private var stopItem: UIBarButtonItem?
-
-    private enum State: Equatable {
-        case waiting
-        case testing
-        case passed(Double)
-        case failed(String)
-        case cancelled
-    }
-
-    private struct Row: Equatable {
-        let id: String
-        let title: String
-        let detail: String
-        let state: State?
-    }
 
     init(account: AgentAccount, models: [String]) {
         self.account = account
         var seen = Set<String>()
         self.models = models.filter { seen.insert($0).inserted }
         statuses = Dictionary(uniqueKeysWithValues: self.models.map { ($0, .waiting) })
-        super.init(style: .insetGrouped)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("Use init(account:models:)")
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = String(localized: "Test Models")
-        navigationItem.largeTitleDisplayMode = .never
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
-        retryItem = UIBarButtonItem(
-            title: String(localized: "Retry"),
-            primaryAction: UIAction { [weak self] _ in self?.start() },
-        )
-        stopItem = UIBarButtonItem(
-            title: String(localized: "Stop"),
-            primaryAction: UIAction { [weak self] _ in self?.stop() },
-        )
-        navigationItem.rightBarButtonItem = retryItem
-        updateRows()
-        start()
     }
 
     deinit {
         runTask?.cancel()
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if isMovingFromParent || isBeingDismissed {
-            stop()
-        }
-    }
-
-    private lazy var dataSource = TableDataSource<Int, String, Row>(
-        tableView: tableView,
-        identifier: { $0.id },
-    ) { [weak self] table, indexPath, row in
-        self?.cell(in: table, at: indexPath, row: row)
-    }
-
-    private func start() {
+    func start() {
         guard !running, !models.isEmpty else { return }
         runTask?.cancel()
         statuses = Dictionary(uniqueKeysWithValues: models.map { ($0, .waiting) })
         activeHandles.removeAll()
         running = true
-        navigationItem.rightBarButtonItem = stopItem
-        updateRows()
+        notify()
         let models = models
         runTask = Task { [weak self] in
             guard let self else { return }
             for model in models {
                 if Task.isCancelled { break }
                 statuses[model] = .testing
-                updateRows()
+                notify()
                 let result = await test(model)
                 if Task.isCancelled {
                     statuses[model] = .cancelled
+                    notify()
                     break
                 }
                 statuses[model] = result
-                updateRows()
+                notify()
             }
             if Task.isCancelled {
-                for model in models where statuses[model] == .waiting {
+                for model in models where statuses[model] == .waiting || statuses[model] == .testing {
                     statuses[model] = .cancelled
                 }
+                notify()
             }
             running = false
             activeHandles.removeAll()
-            navigationItem.rightBarButtonItem = retryItem
-            updateRows()
+            notify()
             runTask = nil
         }
     }
 
-    private func stop() {
+    func stop() {
         guard running else { return }
         runTask?.cancel()
         let handles = Array(activeHandles.values)
         activeHandles.removeAll()
-        Task {
-            for handle in handles {
-                try? await ApelinService.app.agentModelTestCancel(taskID: handle.taskID)
+        if !handles.isEmpty {
+            Task {
+                for handle in handles {
+                    try? await ApelinService.app.agentModelTestCancel(taskID: handle.taskID)
+                }
             }
         }
     }
 
-    private func test(_ model: String) async -> State {
+    private func notify() {
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
+    private func test(_ model: String) async -> ModelBatchTestState {
         do {
             let handle = try await ApelinService.app.agentModelTest(
                 ModelParameters.testRequest(for: account, model: model),
@@ -166,6 +128,80 @@ final class ModelBatchTestController: TableController {
             return Task.isCancelled ? .cancelled : .failed(error.readableMessage)
         }
     }
+}
+
+/// The independent batch test page: it shows every model's detailed result and
+/// lets the user stop or retry the same session mapped onto Enable Models.
+final class ModelBatchTestController: TableController {
+    private let session: ModelBatchTestSession
+    private var retryItem: UIBarButtonItem?
+    private var stopItem: UIBarButtonItem?
+
+    private struct Row: Equatable {
+        let id: String
+        let title: String
+        let detail: String
+        let state: ModelBatchTestState?
+    }
+
+    init(session: ModelBatchTestSession) {
+        self.session = session
+        super.init(style: .insetGrouped)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("Use init(session:)")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = String(localized: "Test Models")
+        navigationItem.largeTitleDisplayMode = .never
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        retryItem = UIBarButtonItem(
+            title: String(localized: "Retry"),
+            primaryAction: UIAction { [weak self] _ in self?.session.start() },
+        )
+        stopItem = UIBarButtonItem(
+            title: String(localized: "Stop"),
+            primaryAction: UIAction { [weak self] _ in self?.session.stop() },
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(sessionChanged),
+            name: ModelBatchTestSession.didChange,
+            object: session,
+        )
+        refresh()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true {
+            session.stop()
+        }
+    }
+
+    @objc private dynamic func sessionChanged() {
+        refresh()
+    }
+
+    private func refresh() {
+        navigationItem.rightBarButtonItem = session.running ? stopItem : retryItem
+        updateRows()
+    }
+
+    private lazy var dataSource = TableDataSource<Int, String, Row>(
+        tableView: tableView,
+        identifier: { $0.id },
+    ) { [weak self] table, indexPath, row in
+        self?.cell(in: table, at: indexPath, row: row)
+    }
 
     private func updateRows() {
         dataSource.headerTitle = { section in
@@ -180,34 +216,34 @@ final class ModelBatchTestController: TableController {
             detail: summaryDetail,
             state: nil,
         )
-        let rows = models.map { model in
+        let rows = session.models.map { model in
             Row(
                 id: model,
-                title: account.displayName(for: model),
-                detail: detail(for: statuses[model] ?? .waiting),
-                state: statuses[model] ?? .waiting,
+                title: session.account.displayName(for: model),
+                detail: detail(for: session.statuses[model] ?? .waiting),
+                state: session.statuses[model] ?? .waiting,
             )
         }
         dataSource.update([(0, [summary]), (1, rows)], reconfigure: true)
     }
 
     private var summaryTitle: String {
-        if models.isEmpty { return String(localized: "No models to test.") }
-        if running {
-            return String(localized: "Testing Models") + " \(completed)/\(models.count)"
+        if session.models.isEmpty { return String(localized: "No models to test.") }
+        if session.running {
+            return String(localized: "Testing Models") + " \(completed)/\(session.models.count)"
         }
-        if statuses.values.contains(where: { $0 == .cancelled }) {
-            return String(localized: "Cancelled") + " \(completed)/\(models.count)"
+        if session.statuses.values.contains(where: { $0 == .cancelled }) {
+            return String(localized: "Cancelled") + " \(completed)/\(session.models.count)"
         }
-        return String(localized: "Completed") + " \(completed)/\(models.count)"
+        return String(localized: "Completed") + " \(completed)/\(session.models.count)"
     }
 
     private var summaryDetail: String {
-        let passed = statuses.values.filter { state in
+        let passed = session.statuses.values.filter { state in
             if case .passed = state { return true }
             return false
         }.count
-        let failed = statuses.values.filter { state in
+        let failed = session.statuses.values.filter { state in
             if case .failed = state { return true }
             return false
         }.count
@@ -215,7 +251,7 @@ final class ModelBatchTestController: TableController {
     }
 
     private var completed: Int {
-        statuses.values.filter { state in
+        session.statuses.values.filter { state in
             switch state {
             case .waiting, .testing: false
             case .passed, .failed, .cancelled: true
@@ -223,7 +259,7 @@ final class ModelBatchTestController: TableController {
         }.count
     }
 
-    private func detail(for state: State) -> String {
+    private func detail(for state: ModelBatchTestState) -> String {
         switch state {
         case .waiting:
             return String(localized: "Waiting")
