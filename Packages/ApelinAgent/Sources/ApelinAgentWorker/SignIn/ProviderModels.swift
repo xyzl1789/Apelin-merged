@@ -181,6 +181,8 @@ enum ProviderModels {
             return try await ProviderLiveDiscovery.fetchAnthropicOAuthModels(credentials: credentials)
         case .xai:
             return try await ProviderLiveDiscovery.fetchXAIModels(credentials: credentials)
+        case .googleAIUltra:
+            return nil
         case .kimiCoding, .kimiCodingGlobal:
             guard let site = KimiSite.site(id: provider.storeID) else { return nil }
             return await ProviderLiveDiscovery.fetchKimiModels(site: site, credentials: credentials)

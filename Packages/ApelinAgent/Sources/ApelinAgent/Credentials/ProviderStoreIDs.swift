@@ -25,6 +25,7 @@ public extension AgentProvider {
         case .kimiCoding: KimiSite.china.id
         case .kimiCodingGlobal: KimiSite.global.id
         case .xai: "xai"
+        case .googleAIUltra: GoogleAiUltraOAuth.providerId
         case .zai: ZaiSite.global.id
         case .zaiCodingCN: ZaiSite.china.id
         case .openRouter: "openrouter"

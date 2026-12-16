@@ -14,7 +14,7 @@ public extension AgentProvider {
     static let signInOrder: [AgentProvider] = {
         let order: [AgentProvider] = [
             .openAICodex, .anthropicOAuth, .githubCopilot, .cursor,
-            .workBuddyAI, .workBuddy, .trae, .traeIntl, .raccoon, .kimiCoding, .kimiCodingGlobal, .xai, .openRouter,
+            .workBuddyAI, .workBuddy, .trae, .traeIntl, .raccoon, .kimiCoding, .kimiCodingGlobal, .xai, .googleAIUltra, .openRouter,
             .zai, .zaiCodingCN, .qoder, .qoderCN, .kiro, .devin,
             .openAI, .deepSeek, .openCodeGo, .openCodeZen, .google, .anthropic, .openAICompatible,
         ]
@@ -30,7 +30,7 @@ public extension AgentProvider {
         case .githubCopilot, .kimiCoding, .kimiCodingGlobal, .xai:
             .deviceCode
         case .anthropicOAuth, .openAICodex, .cursor, .devin, .kiro, .qoder, .qoderCN, .workBuddy,
-             .workBuddyAI, .zai, .zaiCodingCN, .openRouter, .trae, .traeIntl, .raccoon:
+             .workBuddyAI, .googleAIUltra, .zai, .zaiCodingCN, .openRouter, .trae, .traeIntl, .raccoon:
             .browser
         case .anthropic, .openAICompatible, .openAICompatibleEndpoint, .openAI, .google, .deepSeek, .openCodeGo,
              .openCodeZen:

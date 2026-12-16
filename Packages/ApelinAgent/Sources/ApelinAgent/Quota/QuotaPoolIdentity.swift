@@ -16,7 +16,7 @@ public enum QuotaPoolIdentity {
         switch provider {
         case .anthropicOAuth, .openAICodex, .githubCopilot, .cursor, .devin, .kiro,
              .qoder, .qoderCN, .workBuddy, .workBuddyAI, .trae, .traeIntl,
-             .raccoon, .kimiCoding, .kimiCodingGlobal, .xai:
+             .raccoon, .kimiCoding, .kimiCodingGlobal, .xai, .googleAIUltra:
             true
         case .anthropic, .openAI, .google, .deepSeek, .openRouter,
              .openAICompatible, .openAICompatibleEndpoint, .openCodeGo, .openCodeZen,
@@ -101,6 +101,7 @@ public enum QuotaPoolIdentity {
         case .kimiCoding: return URL(string: "https://www.kimi.com/code/console")
         case .kimiCodingGlobal: return URL(string: "https://www.kimi.ai/code/console")
         case .xai: return URL(string: "https://console.x.ai")
+        case .googleAIUltra: return nil
         case .zai: return URL(string: "https://z.ai/manage-apikey/subscription")
         case .zaiCodingCN: return URL(string: "https://bigmodel.cn/usercenter/proj-mgmt/rate-limits")
         case .openCodeGo, .openCodeZen: return URL(string: "https://opencode.ai/auth")

@@ -200,6 +200,8 @@ public enum AgentProvider: Hashable, Sendable {
     case kimiCodingGlobal
     /// xAI Grok, SuperGrok or X Premium (`xai`).
     case xai
+    /// Google AI Ultra plan, signed in with Google OAuth (`google-ai-ultra`).
+    case googleAIUltra
     /// Z.ai's GLM Coding Plan (`zai`).
     case zai
     /// BigModel's GLM Coding Plan, bigmodel.cn (`zai-coding-cn`).
@@ -256,6 +258,7 @@ extension AgentProvider: RawRepresentable, Codable {
         case .kimiCoding: "kimiCoding"
         case .kimiCodingGlobal: "kimiCodingGlobal"
         case .xai: "xai"
+        case .googleAIUltra: "googleAIUltra"
         case .zai: "zai"
         case .zaiCodingCN: "zaiCodingCN"
         case .openRouter: "openRouter"
@@ -321,6 +324,7 @@ extension AgentProvider: CaseIterable {
         .kimiCoding,
         .kimiCodingGlobal,
         .xai,
+        .googleAIUltra,
         .zai,
         .zaiCodingCN,
         .openRouter,

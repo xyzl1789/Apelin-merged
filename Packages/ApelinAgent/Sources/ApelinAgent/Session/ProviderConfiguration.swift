@@ -62,6 +62,7 @@ public enum ProviderConfiguration: Sendable, Hashable, Codable {
         case .kimiCoding: .stored(storeID: "kimi-coding", model: model)
         case .kimiCodingGlobal: .stored(storeID: "kimi-coding-ai", model: model)
         case .xai: .stored(storeID: "xai", model: model)
+        case .googleAIUltra: .stored(storeID: GoogleAiUltraOAuth.providerId, model: model)
         case .zai: .stored(storeID: "zai", model: model)
         case .zaiCodingCN: .stored(storeID: "zai-coding-cn", model: model)
         case .openRouter: .stored(storeID: "openrouter", model: model)

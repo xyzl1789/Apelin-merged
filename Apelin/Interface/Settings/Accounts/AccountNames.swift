@@ -29,6 +29,7 @@ enum AccountPreferences {
         case .kimiCoding: "kimi-coding"
         case .kimiCodingGlobal: "kimi-coding-ai"
         case .xai: "xai"
+        case .googleAIUltra: "google-ai-ultra"
         case .zai: "zai"
         case .zaiCodingCN: "zai-coding-cn"
         case .openRouter: "openrouter"

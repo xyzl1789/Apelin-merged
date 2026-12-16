@@ -2729,6 +2729,8 @@ public actor AgentSession {
             case let .text(text): parts.append(text.text)
             case let .image(image):
                 parts.append("[image \(image.mimeType)]")
+            case let .audio(audio):
+                parts.append("[audio \(audio.mimeType)]")
             }
         }
         let joined = parts.joined(separator: "\n")

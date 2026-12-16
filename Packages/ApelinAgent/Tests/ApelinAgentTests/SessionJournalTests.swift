@@ -424,6 +424,9 @@ struct SessionJournalTests {
         }
         let screenshot = AgentToolResult(content: [.image(ImageContent(data: "AAAA", mimeType: "image/png"))])
         #expect(redaction.result(screenshot, tool: "apelin_screen_capture", isError: false) == #""1 image""#)
+        let audio = AgentToolResult(content: [.audio(AudioContent(data: "AAAA", mimeType: "audio/wav"))])
+        #expect(redaction.result(audio, tool: "file_read", isError: false) == #""1 audio clip""#)
+        #expect(redaction.result(audio, tool: "shell_run", isError: false) == "[audio audio/wav]")
         // its own error says what went wrong, not what the user holds
         let missing = AgentToolResult(content: [.text(TextContent(text: "no such file: Sources/Tweak.m"))])
         #expect(redaction.result(missing, tool: "file_read", isError: true) == "no such file: Sources/Tweak.m")

@@ -168,6 +168,7 @@ enum ChannelDirectory {
         case "kimi-coding": .kimiCoding
         case "kimi-coding-ai": .kimiCodingGlobal
         case "xai": .xai
+        case "google-ai-ultra": .googleAIUltra
         case "zai": .zai
         case "zai-coding-cn": .zaiCodingCN
         case "openrouter": .openRouter

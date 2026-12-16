@@ -31,6 +31,7 @@ extension AgentProvider {
         case .kimiCoding: String(localized: "Kimi For Coding")
         case .kimiCodingGlobal: String(localized: "Kimi For Coding Global")
         case .xai: String(localized: "Grok")
+        case .googleAIUltra: String(localized: "Google AI Ultra")
         case .zai: String(localized: "Z.ai Coding Plan")
         case .zaiCodingCN: String(localized: "BigModel Coding Plan")
         case .openRouter: String(localized: "OpenRouter")
@@ -61,6 +62,7 @@ extension AgentProvider {
         case .raccoon: UIImage(named: "ProviderRaccoon")
         case .kimiCoding, .kimiCodingGlobal: UIImage(named: "ProviderKimi")
         case .xai: UIImage(named: "ProviderGrok")
+        case .googleAIUltra: UIImage(named: "ProviderGoogleAI")
         case .zai: UIImage(named: "ProviderZai")
         case .zaiCodingCN: UIImage(named: "ProviderBigModel")
         case .openRouter: UIImage(named: "ProviderOpenRouter")
@@ -110,6 +112,8 @@ extension AgentProvider {
             String(localized: "Sign in with your kimi.ai coding plan.")
         case .xai:
             String(localized: "Sign in with your SuperGrok or X Premium subscription.")
+        case .googleAIUltra:
+            String(localized: "Sign in with your Google AI Ultra plan.")
         case .zai:
             String(localized: "Sign in to Z.ai to get an API key for your GLM Coding Plan.")
         case .zaiCodingCN:

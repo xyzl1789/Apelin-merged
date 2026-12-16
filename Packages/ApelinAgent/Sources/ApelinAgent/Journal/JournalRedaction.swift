@@ -107,6 +107,7 @@ struct JournalRedaction: Sendable {
             switch block {
             case let .text(text): text.text
             case let .image(image): "[image \(image.mimeType)]"
+            case let .audio(audio): "[audio \(audio.mimeType)]"
             }
         }
         return text(parts.joined(separator: "\n"), limit: Self.resultBytes)
@@ -118,6 +119,7 @@ struct JournalRedaction: Sendable {
         var bytes = 0
         var lines = 0
         var images = 0
+        var audioClips = 0
         for block in result.content {
             switch block {
             case let .text(text):
@@ -130,14 +132,19 @@ struct JournalRedaction: Sendable {
                 } + (text.text.last.map { $0.isNewline ? 0 : 1 } ?? 0)
             case .image:
                 images += 1
+            case .audio:
+                audioClips += 1
             }
         }
         var parts: [String] = []
-        if bytes > 0 || images == 0 {
+        if bytes > 0 || (images == 0 && audioClips == 0) {
             parts.append("\(grouped(bytes)) bytes in \(grouped(lines)) \(lines == 1 ? "line" : "lines")")
         }
         if images > 0 {
             parts.append("\(images) \(images == 1 ? "image" : "images")")
+        }
+        if audioClips > 0 {
+            parts.append("\(audioClips) \(audioClips == 1 ? "audio clip" : "audio clips")")
         }
         return "\"" + parts.joined(separator: ", ") + "\""
     }
