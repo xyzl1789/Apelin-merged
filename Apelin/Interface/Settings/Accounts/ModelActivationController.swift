@@ -23,7 +23,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private var verification: TaskHandle?
     private let search = UISearchController(searchResultsController: nil)
     private var batchSession: ModelBatchTestSession?
-    private weak var headerActionButton: UIButton?
+    private weak var headerActionCenterYConstraint: NSLayoutConstraint?
 
     init(account: AgentAccount) {
         self.account = account
@@ -107,16 +107,21 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private func startBatchTest() {
         guard !fetching, !saving, !models.isEmpty else { return }
         let session: ModelBatchTestSession
-        if let existing = batchSession, existing.models == models {
+        let startsNew: Bool
+        if let existing = batchSession, existing.running || existing.models == models {
             session = existing
+            startsNew = false
         } else {
             batchSession?.stop()
             session = ModelBatchTestSession(account: account, models: models)
             batchSession = session
+            startsNew = true
         }
         let page = ModelBatchTestController(session: session)
         navigationController?.pushViewController(page, animated: true)
-        session.start()
+        if startsNew {
+            session.start()
+        }
     }
 
     override func tableView(
@@ -125,14 +130,18 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         forSection section: Int,
     ) {
         guard section == 0 else { return }
+        configureHeaderAction(in: view)
+    }
+
+    private func configureHeaderAction(in view: UIView) {
+        let existing = view.viewWithTag(Self.headerActionTag) as? UIButton
+        let headerLabel = Self.headerLabel(in: view, excluding: existing)
         let button: UIButton
-        if let existing = view.viewWithTag(0x4D4F4445) as? UIButton {
+        if let existing {
             button = existing
         } else {
             button = UIButton(type: .system)
-            button.tag = 0x4D4F4445
-            button.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
-            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.tag = Self.headerActionTag
             button.setContentHuggingPriority(.required, for: .horizontal)
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
             button.addAction(UIAction { [weak self] _ in self?.startBatchTest() }, for: .touchUpInside)
@@ -140,13 +149,32 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             view.addSubview(button)
             NSLayoutConstraint.activate([
                 button.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-                button.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             ])
         }
         button.setTitle(String(localized: "Test All Models"), for: .normal)
+        button.titleLabel?.font = headerLabel?.font ?? .preferredFont(forTextStyle: .footnote)
+        button.titleLabel?.adjustsFontForContentSizeCategory = headerLabel?.adjustsFontForContentSizeCategory ?? true
+        button.setTitleColor(headerLabel?.textColor ?? .secondaryLabel, for: .normal)
         button.accessibilityLabel = String(localized: "Test All Models")
         button.isEnabled = !models.isEmpty && !fetching && !saving
-        headerActionButton = button
+        headerActionCenterYConstraint?.isActive = false
+        let centerY = headerLabel?.centerYAnchor ?? view.centerYAnchor
+        let constraint = button.centerYAnchor.constraint(equalTo: centerY)
+        constraint.isActive = true
+        headerActionCenterYConstraint = constraint
+    }
+
+    private static let headerActionTag = 0x4D4F4445
+
+    private static func headerLabel(in view: UIView, excluding excluded: UIView?) -> UILabel? {
+        if let excluded, view === excluded { return nil }
+        if let label = view as? UILabel { return label }
+        for subview in view.subviews {
+            if let found = headerLabel(in: subview, excluding: excluded) {
+                return found
+            }
+        }
+        return nil
     }
 
     private struct ModelRow: Equatable {
@@ -177,7 +205,9 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             )
         }
         dataSource.update([(0, rows)], reconfigure: true)
-        headerActionButton?.isEnabled = !models.isEmpty && !fetching && !saving
+        if let header = tableView.headerView(forSection: 0) {
+            configureHeaderAction(in: header)
+        }
     }
 
     @objc private dynamic var usesAPIKey: Bool {
