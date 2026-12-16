@@ -23,7 +23,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private var verification: TaskHandle?
     private let search = UISearchController(searchResultsController: nil)
     private var batchSession: ModelBatchTestSession?
-    private weak var headerView: ModelGroupHeaderView?
+    private weak var headerActionButton: UIButton?
 
     init(account: AgentAccount) {
         self.account = account
@@ -119,21 +119,34 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         session.start()
     }
 
-    override func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        guard section == 0 else { return nil }
-        let header = ModelGroupHeaderView()
-        headerView = header
-        header.configure(
-            title: AccountNames.groupTitle(for: account),
-            actionTitle: String(localized: "Test All Models"),
-            enabled: !models.isEmpty && !fetching && !saving,
-            action: { [weak self] in self?.startBatchTest() },
-        )
-        return header
-    }
-
-    override func tableView(_: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        section == 0 ? 44 : UITableView.automaticDimension
+    override func tableView(
+        _: UITableView,
+        willDisplayHeaderView view: UIView,
+        forSection section: Int,
+    ) {
+        guard section == 0 else { return }
+        let button: UIButton
+        if let existing = view.viewWithTag(0x4D4F4445) as? UIButton {
+            button = existing
+        } else {
+            button = UIButton(type: .system)
+            button.tag = 0x4D4F4445
+            button.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.addAction(UIAction { [weak self] _ in self?.startBatchTest() }, for: .touchUpInside)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+                button.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            ])
+        }
+        button.setTitle(String(localized: "Test All Models"), for: .normal)
+        button.accessibilityLabel = String(localized: "Test All Models")
+        button.isEnabled = !models.isEmpty && !fetching && !saving
+        headerActionButton = button
     }
 
     private struct ModelRow: Equatable {
@@ -164,7 +177,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             )
         }
         dataSource.update([(0, rows)], reconfigure: true)
-        headerView?.setActionEnabled(!models.isEmpty && !fetching && !saving)
+        headerActionButton?.isEnabled = !models.isEmpty && !fetching && !saving
     }
 
     @objc private dynamic var usesAPIKey: Bool {
@@ -499,53 +512,5 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     @objc private dynamic func finishSaving() {
         EnabledModels.save(selected, custom: custom, hidden: hidden, for: account.provider, storeID: account.storeID)
         dismiss(animated: true)
-    }
-}
-
-/// 服务商分组标题：左侧账号名称，右侧无背景的“一键测试”文字按钮。
-private final class ModelGroupHeaderView: UITableViewHeaderFooterView {
-    private let titleLabel = UILabel()
-    private let actionButton = UIButton(type: .system)
-    private var action: (() -> Void)?
-
-    override init(reuseIdentifier: String?) {
-        super.init(reuseIdentifier: reuseIdentifier)
-        titleLabel.font = .preferredFont(forTextStyle: .footnote)
-        titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.textColor = .secondaryLabel
-        titleLabel.numberOfLines = 1
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        actionButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
-        actionButton.titleLabel?.adjustsFontForContentSizeCategory = true
-        actionButton.setContentHuggingPriority(.required, for: .horizontal)
-        actionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        actionButton.addAction(UIAction { [weak self] _ in self?.action?() }, for: .touchUpInside)
-        let row = UIStackView(arrangedSubviews: [titleLabel, actionButton])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
-            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
-            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError("Use init(reuseIdentifier:)") }
-
-    func configure(title: String, actionTitle: String, enabled: Bool, action: @escaping () -> Void) {
-        titleLabel.text = title
-        actionButton.setTitle(actionTitle, for: .normal)
-        actionButton.isEnabled = enabled
-        actionButton.accessibilityLabel = actionTitle
-        self.action = action
-    }
-
-    func setActionEnabled(_ enabled: Bool) {
-        actionButton.isEnabled = enabled
     }
 }
