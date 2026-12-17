@@ -121,6 +121,11 @@ extension BuiltInSkills {
           前台状态查询失败本身也不等于不能附加。
         - 读取 `icli app running`，按 `bundle_id` 取当前 PID，避免同名可执行文件附加错目标。
           icli 命令先读帮助；屏幕能用专用工具时优先使用专用工具。
+        - 场景保活开启时，系统独立 `icli app frontmost` 可能因 `several_focal_apps`
+          返回未验证；它与内置屏幕工具使用的固定库可能不是同一实现。不要把该命令
+          成功作为附加门禁：通过 `icli app running` 按 bundle ID 与可执行文件核实
+          当前 PID 后，按下文执行一次有界附加。屏幕操作仍经过专用工具的真实前台校验，
+          不能为让调试继续而强制指定前台或绕过屏幕授权。
         - `frida.get_local_device()` 走 `local` backend；它的进程枚举成功，不代表 attach
           成功，也不代表本机 frida-server 的 socket backend 有问题。若 local attach 明确卡在
           helper 启动，而绑定提供下例 API，可单独用 socket-only backend 验证服务端路径：

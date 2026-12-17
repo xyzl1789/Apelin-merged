@@ -10,6 +10,7 @@
 #import <unistd.h>
 #import <errno.h>
 #import <limits.h>
+#import <notify.h>
 
 extern int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
 
@@ -73,15 +74,35 @@ static BOOL focusIdentity(pid_t pid, NSString *bundleID) {
         [[folder stringByAppendingPathComponent:name] isEqual:executable];
 }
 
-// NULL 只表示未安装此可选桥。应答失败、身份不符或状态未知都不可回退成“已验证”。
+// 仅当支持此桥的 iPhone 已实际应用本应用的保活时，缺桥才属于故障。
+// 通知状态可能来自旧进程，必须复核 PID 的 bundle 身份；iPad 继续沿用原路径。
+static BOOL focusBridgeExpected(void) {
+    char model[64] = {0}; size_t length = sizeof(model);
+    if (sysctlbyname("hw.machine", model, &length, NULL, 0) != 0 ||
+        length > sizeof(model) || strncmp(model, "iPhone", 6) != 0) return NO;
+    int token = -1;
+    if (notify_register_check("com.xyzl.apelin.foreground.status", &token) != NOTIFY_STATUS_OK) return NO;
+    uint64_t state = 0;
+    uint32_t status = notify_get_state(token, &state);
+    notify_cancel(token);
+    uint64_t pid = state >> 32;
+    return status == NOTIFY_STATUS_OK && (state & 3) == 3 && pid > 0 && pid <= INT_MAX &&
+        focusIdentity((pid_t)pid, @"wiki.qaq.apelin");
+}
+
+static char *focusMissingBridge(BOOL required) {
+    return required ? focusFailure(@"focus_bridge_missing") : NULL;
+}
+
+// NULL 只表示未安装此可选桥且未应用保活。已应用保活时缺桥不可退回运行标记识别。
 char *icli_focus_bridge_json(void) {
 #if TARGET_OS_TV
     return NULL;
 #else
     pid_t shell = focusShellPID();
-    if (shell <= 0) return NULL;
+    if (shell <= 0) return focusMissingBridge(focusBridgeExpected());
     char cache[PATH_MAX];
-    if (!realpath("/var/mobile/Library/Caches", cache)) return NULL;
+    if (!realpath("/var/mobile/Library/Caches", cache)) return focusMissingBridge(focusBridgeExpected());
     struct sockaddr_un address = {0};
     address.sun_family = AF_UNIX;
     address.sun_len = sizeof(address);
@@ -89,7 +110,8 @@ char *icli_focus_bridge_json(void) {
                           "%s/com.xyzl.apelin.focus.%d.sock", cache, shell);
     if (length <= 0 || (size_t)length >= sizeof(address.sun_path)) return focusFailure(@"invalid_endpoint");
     struct stat st;
-    if (lstat(address.sun_path, &st) != 0) return errno == ENOENT ? NULL : focusFailure(@"endpoint_unavailable");
+    if (lstat(address.sun_path, &st) != 0)
+        return errno == ENOENT ? focusMissingBridge(focusBridgeExpected()) : focusFailure(@"endpoint_unavailable");
     if (!S_ISSOCK(st.st_mode) || st.st_uid != 501 || (st.st_mode & 0077) != 0)
         return focusFailure(@"untrusted_endpoint");
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -124,7 +146,13 @@ char *icli_focus_bridge_json(void) {
         id decoded = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:used] options:0 error:nil];
         if (![decoded isKindOfClass:NSDictionary.class] || ![decoded[@"version"] isEqual:@1])
             return focusFailure(@"invalid_response");
-        if (![decoded[@"verified"] isEqual:@YES]) return focusFailure(@"focus_unavailable");
+        if (![decoded[@"verified"] isEqual:@YES]) {
+            // 仅透传协议定义的固定原因，不能把任意对端文本带进上层错误。
+            NSString *reason = decoded[@"reason"];
+            NSSet *known = [NSSet setWithArray:@[@"locked", @"lock_state_unavailable", @"focus_unavailable", @"process_unavailable"]];
+            return focusFailure([reason isKindOfClass:NSString.class] && [known containsObject:reason]
+                                ? reason : @"focus_unavailable");
+        }
         NSString *bundle = decoded[@"bundle_id"]; NSNumber *number = decoded[@"pid"];
         if (![bundle isKindOfClass:NSString.class] || ![number isKindOfClass:NSNumber.class] ||
             number.longLongValue <= 0 || number.longLongValue > INT_MAX ||

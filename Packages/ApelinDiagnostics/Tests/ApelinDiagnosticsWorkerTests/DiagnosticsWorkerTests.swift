@@ -579,6 +579,20 @@ final class DiagnosticsWorkerTests: XCTestCase {
         }
     }
 
+    func testMissingFocusBridgeIsNotReportedAsAnotherForegroundApp() throws {
+        let icli = FakeIcli()
+        icli.front = ["verified": false, "source": "springboard_focus", "reason": "focus_bridge_missing"]
+        var diagnostics = Diagnostics(icli: icli)
+        diagnostics.settleTimeout = 0
+        let service = DiagnosticsService(diagnostics: diagnostics, host: ApelinService(transport: NoHost()), home: "/nonexistent", installRoot: "/")
+        XCTAssertThrowsError(try service.requireTarget("com.tencent.xin")) { error in
+            XCTAssertEqual((error as? ApelinError)?.code, .unavailable)
+            XCTAssertTrue(String(describing: error).contains("重新加载 SpringBoard"))
+        }
+        XCTAssertTrue(icli.taps.isEmpty)
+        XCTAssertTrue(icli.elementTaps.isEmpty)
+    }
+
     /// Characters sent with no gap were dropped: "Hello world" arrived as
     /// "Hello wrd". A `type` goes at icli's own pace.
     func testTextIsTypedAtIclisPace() throws {

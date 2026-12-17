@@ -346,15 +346,44 @@ public struct TypedText: Codable, Hashable, Sendable {
 
 public struct ForegroundApp: Codable, Hashable, Sendable {
     public var bundleIdentifier: String
-    /// True only when RunningBoard named exactly one focal app. Act on the
-    /// UI only when this is true.
+    /// 只有真实焦点桥或未受保活影响的原识别核实后才为 true。
     public var verified: Bool
     public var source: String
+    /// 新桥核实的进程；旧识别和旧记录没有此字段。
+    public var pid: Int32?
+    public var reason: String?
 
-    public init(bundleIdentifier: String, verified: Bool, source: String) {
+    public init(bundleIdentifier: String, verified: Bool, source: String, pid: Int32? = nil, reason: String? = nil) {
         self.bundleIdentifier = bundleIdentifier
         self.verified = verified
         self.source = source
+        self.pid = pid
+        self.reason = reason
+    }
+
+    /// 只解释固定协议原因，不把底层任意文本当作操作指引。
+    public var verificationFailureDescription: String? {
+        guard !verified, let reason else { return nil }
+        switch reason {
+        case "focus_bridge_missing":
+            return "后台保活已应用，但真实前台查询模块未连接；请确认安装的是同一版本，并重新加载 SpringBoard"
+        case "locked":
+            return "设备已锁定，无法确认屏幕上的应用"
+        case "lock_state_unavailable":
+            return "无法核实锁屏状态，已停止读取界面"
+        case "response_timeout", "connection_timeout":
+            return "真实前台查询超时，请等待系统界面稳定后重试"
+        case "connection_refused", "endpoint_unavailable":
+            return "真实前台查询模块未响应；更新后请重新加载 SpringBoard"
+        case "several_focal_apps", "several_focal_roles":
+            return "系统同时报告多个前台运行应用，无法据此确定屏幕焦点；请确认真实前台查询模块已连接"
+        case "process_unavailable", "process_identity_mismatch":
+            return "前台应用进程已变化，请重新读取界面"
+        case "untrusted_endpoint", "peer_identity_mismatch":
+            return "真实前台查询通道身份校验失败，已停止读取界面"
+        default:
+            return nil
+        }
     }
 }
 

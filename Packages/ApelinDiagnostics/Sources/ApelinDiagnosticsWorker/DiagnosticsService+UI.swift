@@ -71,6 +71,9 @@ extension DiagnosticsService {
         }
         guard let targetID else { return front }
         guard front.verified, front.bundleIdentifier == targetID else {
+            if let detail = front.verificationFailureDescription {
+                throw ApelinError(.unavailable, detail)
+            }
             let seen = front.bundleIdentifier.isEmpty ? "unknown" : front.bundleIdentifier
             throw ApelinError(.conflict, "\(targetID) is not the verified foreground app after \(Int(diagnostics.settleTimeout)) s (\(seen))")
         }

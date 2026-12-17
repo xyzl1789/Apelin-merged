@@ -467,15 +467,29 @@ public struct Diagnostics: LogEvidenceSource, LiveLogSource, ProcessListSource {
     private func requireSettledForeground(_ settled: ForegroundApp?) throws {
         let front = settled ?? settledForegroundApp()
         guard front.verified else {
+            if let detail = front.verificationFailureDescription {
+                throw DiagnosticsError.unavailable(detail)
+            }
             throw DiagnosticsError.unavailable("the foreground app did not settle within \(Int(settleTimeout)) s (an app switch, a system alert or several apps on screen); try again")
         }
     }
 
     static func decodeForeground(_ raw: [String: Any]) -> ForegroundApp {
-        ForegroundApp(
+        let number = raw["pid"] as? NSNumber
+        let pid: Int32?
+        if let number, number.doubleValue > 0, number.doubleValue <= Double(Int32.max),
+           number.doubleValue == Double(number.int32Value) {
+            pid = number.int32Value
+        } else {
+            pid = nil
+        }
+        let runningBoard = raw["runningboard"] as? [String: Any]
+        return ForegroundApp(
             bundleIdentifier: raw["bundle_id"] as? String ?? "",
             verified: raw["verified"] as? Bool ?? false,
             source: raw["source"] as? String ?? "unavailable",
+            pid: pid,
+            reason: raw["reason"] as? String ?? runningBoard?["reason"] as? String,
         )
     }
 

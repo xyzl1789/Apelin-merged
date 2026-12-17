@@ -547,4 +547,54 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(app.verified)
         XCTAssertEqual(Diagnostics.decodeForeground([:]).source, "unavailable")
     }
+
+    func testFocusBridgeIdentityAndFailureSurviveDecoding() throws {
+        let app = Diagnostics.decodeForeground([
+            "bundle_id": "com.tencent.xin", "verified": true, "source": "springboard_focus", "pid": 1234,
+        ])
+        XCTAssertEqual(app.pid, 1234)
+        XCTAssertNil(app.verificationFailureDescription)
+        for invalid in [0.0, -1.0, 12.5, Double(Int32.max) + 1] {
+            XCTAssertNil(Diagnostics.decodeForeground(["pid": invalid]).pid)
+        }
+        let missing = Diagnostics.decodeForeground([
+            "verified": false, "source": "springboard_focus", "reason": "focus_bridge_missing",
+        ])
+        XCTAssertTrue(missing.verificationFailureDescription?.contains("重新加载 SpringBoard") == true)
+        let ambiguous = Diagnostics.decodeForeground([
+            "verified": false, "runningboard": ["reason": "several_focal_apps"],
+        ])
+        XCTAssertTrue(ambiguous.verificationFailureDescription?.contains("多个前台运行应用") == true)
+        let old = try JSONDecoder().decode(ForegroundApp.self, from: Data(
+            #"{"bundleIdentifier":"com.example.app","verified":true,"source":"runningboard"}"#.utf8,
+        ))
+        XCTAssertNil(old.pid)
+        XCTAssertNil(old.reason)
+    }
+
+    func testMissingFocusBridgeStopsTheTreeWithRecoveryAdvice() throws {
+        let icli = try FakeIcli()
+        icli.frontmostAnswers = [["verified": false, "source": "springboard_focus", "reason": "focus_bridge_missing"]]
+        var diagnostics = Diagnostics(icli: icli)
+        diagnostics.settleTimeout = 0
+        XCTAssertThrowsError(try diagnostics.uiTree()) { error in
+            guard case let DiagnosticsError.unavailable(message) = error else {
+                return XCTFail("应返回模块不可用")
+            }
+            XCTAssertTrue(message.contains("重新加载 SpringBoard"))
+        }
+        XCTAssertFalse(icli.calls.contains { $0.hasPrefix("uiElements") })
+    }
+
+    func testFocusSettleIncludesTheVerifiedPID() throws {
+        let icli = try FakeIcli()
+        func front(_ pid: Int) -> [String: Any] {
+            ["bundle_id": "com.tencent.xin", "verified": true, "source": "springboard_focus", "pid": pid]
+        }
+        icli.frontmostAnswers = [front(1234), front(5678), front(5678)]
+        var diagnostics = Diagnostics(icli: icli)
+        diagnostics.settleInterval = 0
+        XCTAssertEqual(diagnostics.settledForegroundApp(expecting: "com.tencent.xin").pid, 5678)
+        XCTAssertEqual(icli.calls.filter { $0 == "frontmostApp" }.count, 3)
+    }
 }

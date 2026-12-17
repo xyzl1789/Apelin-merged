@@ -60,6 +60,19 @@ extension BuiltInSkills {
           `screen shot`, `screen ocr` and `screen describe`, see Screenshots
           below
 
+        ## 保活开启时的前台识别
+        内置屏幕工具使用诊断程序中固定的 icli 库，系统另装的 `icli` 命令属于
+        独立软件包。更新 Apelin 不会替换该命令。场景保活可能让 Apelin 和屏幕上的
+        应用同时被 RunningBoard 标为前台；独立 `icli app frontmost` 返回
+        `several_focal_apps` 不能证明内置屏幕工具也失败，更不能据此断定目标不能调试。
+        界面读取和点击优先使用专用屏幕工具。报“真实前台查询模块未连接”时，核对
+        新包与 SpringBoard 模块是否同时生效，再让用户重新加载 SpringBoard；不能
+        强制把指定 bundle 当作前台，也不能关闭安全校验。按 bundle 核实调试 PID
+        使用 `icli app running`，并确认对应可执行文件；Frida 附加不以独立前台命令
+        成功为硬性条件。`icli app launch` 也会使用独立命令自己的前台判定；它报
+        “app did not become frontmost”后，应用可能已打开。先用专用屏幕工具核实，
+        不反复重开、不因这个错误就关闭保活或认定启动失败。
+
         ## Screenshots
         `screen shot`, `screen ocr` and `screen describe` capture the
         screen as `apelin_screen_capture` does, and so does anything else
