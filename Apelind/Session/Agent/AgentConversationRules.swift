@@ -70,8 +70,8 @@ enum AgentConversationRules {
             serviceTier: open.serviceTier,
             promptInjection: opener.promptInjection,
             mcpServers: opener.mcpServers,
-            continueOnNetworkFailure: opener.continueOnNetworkFailure,
             modelLimits: open.modelLimits,
+            continueOnNetworkFailure: opener.continueOnNetworkFailure,
             prompt: prompt,
             title: title(open.title),
             delegationBrief: brief
