@@ -355,6 +355,9 @@ actor AgentSessionTable {
         /// The reader's standing instructions, as the session opened with
         /// them: an agent's session has its opener's.
         var promptInjection: String? = nil
+        /// Whether the reader enabled continuation after a network failure;
+        /// an agent's session follows its opener unless it has its own setting.
+        var continueOnNetworkFailure = false
         /// The MCP servers the session opened with; an agent's session has
         /// its opener's. A child must not name its own server.
         var mcpServers: [MCPConnection]? = nil
@@ -520,6 +523,10 @@ actor AgentSessionTable {
     /// agent opens from here inherits these. "" turns them off, as nil does.
     func setPromptInjection(_ text: String, session: String) {
         entries[session]?.promptInjection = text.isEmpty ? nil : text
+    }
+
+    func setContinueOnNetworkFailure(_ enabled: Bool, session: String) {
+        entries[session]?.continueOnNetworkFailure = enabled
     }
 
     /// Nil forgets the decision.

@@ -46,6 +46,8 @@ public struct AgentSessionConfiguration: Sendable {
     /// Whether the device has a route, which a model request the network
     /// failed waits for (`NetworkRecovery`).
     public var network: NetworkPath
+    /// Whether the reader enabled continuation of a whole run after a network failure.
+    public var continueOnNetworkFailure: Bool
     /// The session host started since this conversation last ran, as the
     /// host decides (`AgentOpenRequest.hostRestarted`): when it has history,
     /// the next message's `<system-state>` says its paths may be stale.
@@ -86,6 +88,7 @@ public struct AgentSessionConfiguration: Sendable {
         installRoot: String? = nil,
         systemState: SystemStateSource = .device,
         network: NetworkPath = .system,
+        continueOnNetworkFailure: Bool = false,
         hostRestarted: Bool = false,
         toolExtensionPolicy: ToolManifestPolicy = ToolManifestPolicy(),
         openerSessionID: String? = nil,
@@ -109,6 +112,7 @@ public struct AgentSessionConfiguration: Sendable {
         self.installRoot = installRoot
         self.systemState = systemState
         self.network = network
+        self.continueOnNetworkFailure = continueOnNetworkFailure
         self.hostRestarted = hostRestarted
         self.toolExtensionPolicy = toolExtensionPolicy
         self.openerSessionID = openerSessionID

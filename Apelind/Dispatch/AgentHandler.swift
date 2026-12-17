@@ -479,6 +479,8 @@ enum AgentHandler: DomainHandler {
         resolved.asksBeforeScreen = asksBeforeScreen
         let allowsUnlock = ScreenConsent.allowsUnlock(open.allowsUnlock)
         resolved.allowsUnlock = allowsUnlock
+        let continueOnNetworkFailure = open.continueOnNetworkFailure ?? existing?.continueOnNetworkFailure ?? false
+        resolved.continueOnNetworkFailure = continueOnNetworkFailure
         let title = open.title ?? open.prompt.map { String($0.prefix(AgentConversationRules.maximumTitleLength)) }
         // Who opened this conversation is on disk before its worker starts:
         // its first turn is read from its first event, and the report that
@@ -528,6 +530,7 @@ enum AgentHandler: DomainHandler {
                 asksBeforeScreen: asksBeforeScreen,
                 allowsUnlock: allowsUnlock,
                 promptInjection: resolved.promptInjection,
+                continueOnNetworkFailure: continueOnNetworkFailure,
                 mcpServers: resolved.mcpServers,
                 title: title ?? existing?.title,
                 createdAt: Date(),
@@ -663,6 +666,9 @@ enum AgentHandler: DomainHandler {
             // ones this session opened with.
             if let injection = prompt.promptInjection {
                 await AgentSessionTable.shared.setPromptInjection(injection, session: prompt.sessionID)
+            }
+            if let continueOnNetworkFailure = prompt.continueOnNetworkFailure {
+                await AgentSessionTable.shared.setContinueOnNetworkFailure(continueOnNetworkFailure, session: prompt.sessionID)
             }
             if let mode = prompt.approvalMode {
                 await host.approvals.setMode(mode, session: prompt.sessionID)

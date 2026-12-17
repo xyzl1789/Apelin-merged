@@ -69,6 +69,7 @@ enum AgentConversationRules {
             reasoningEffort: open.reasoningEffort,
             serviceTier: open.serviceTier,
             promptInjection: opener.promptInjection,
+            continueOnNetworkFailure: opener.continueOnNetworkFailure,
             mcpServers: opener.mcpServers,
             modelLimits: open.modelLimits,
             prompt: prompt,

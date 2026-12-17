@@ -583,6 +583,8 @@ public struct AgentOpenRequest: OperationRequest {
     /// The model's context window and largest reply as the user set them
     /// (`AgentModelLimits`); absent, or a field of it, is automatic.
     public var modelLimits: AgentModelLimits?
+    /// The reader enabled automatic continuation after a network failure for this conversation.
+    public var continueOnNetworkFailure: Bool?
     /// A first prompt, submitted as soon as the session is open.
     public var prompt: String?
     /// 会话打开时携带的首条消息，其运行模式应用于本轮。
@@ -642,6 +644,7 @@ public struct AgentOpenRequest: OperationRequest {
         promptInjection: String? = nil,
         mcpServers: [MCPConnection]? = nil,
         modelLimits: AgentModelLimits? = nil,
+        continueOnNetworkFailure: Bool? = nil,
         prompt: String? = nil,
         runMode: AgentRunMode? = nil,
         messageID: UUID? = nil,
@@ -669,6 +672,7 @@ public struct AgentOpenRequest: OperationRequest {
         self.promptInjection = promptInjection
         self.mcpServers = mcpServers
         self.modelLimits = modelLimits
+        self.continueOnNetworkFailure = continueOnNetworkFailure
         self.prompt = prompt
         self.runMode = runMode
         self.messageID = messageID
@@ -744,6 +748,8 @@ public struct AgentPromptRequest: OperationRequest {
     /// The model's limits as the user set them, read with the provider and
     /// model as effort and tier are; absent is automatic.
     public var modelLimits: AgentModelLimits?
+    /// Current per-chat policy; the host drops it from prompts sent by agents.
+    public var continueOnNetworkFailure: Bool?
     public var attachments: [AgentInputAttachment]?
     public var approvalMode: ApprovalMode?
     /// Ask Before Using the Screen (`ScreenConsent`), as the app has it now;
@@ -799,6 +805,7 @@ public struct AgentPromptRequest: OperationRequest {
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil,
         modelLimits: AgentModelLimits? = nil,
+        continueOnNetworkFailure: Bool? = nil,
         approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil,
         allowsUnlock: Bool? = nil,
@@ -823,6 +830,7 @@ public struct AgentPromptRequest: OperationRequest {
         self.serviceTier = serviceTier
         self.modelParameters = modelParameters
         self.modelLimits = modelLimits
+        self.continueOnNetworkFailure = continueOnNetworkFailure
         self.attachments = attachments
         self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen

@@ -210,8 +210,39 @@ enum NetworkRecovery {
     /// A failure kwwk tries again and a missing route explains: a
     /// connection dropped, refused or timed out.
     static func isLostConnection(_ failure: ProviderFailure) -> Bool {
-        failure.isRetryable && [.transport, .timeout].contains(failure.category)
+        if failure.isRetryable, [.transport, .timeout].contains(failure.category) { return true }
+        return namesLostConnection(failure)
     }
+
+    /// A failure that is only the system's own sentence for a connection the
+    /// network dropped — "The network connection was lost." and its translation.
+    /// A thrown NSError's localizedDescription can lose its domain and code;
+    /// match against the sentence NSURLErrorDomain gives each connectivity
+    /// code in the device's language, without hard-coding English only.
+    static func namesLostConnection(_ failure: ProviderFailure) -> Bool {
+        guard failure.httpStatus == nil, failure.providerCode == nil,
+              failure.transportDomain == nil, failure.transportCode == nil,
+              failure.shouldRetry != false
+        else { return false }
+        let text = failure.message.lowercased()
+        guard !text.isEmpty else { return false }
+        return lostConnectionSentences.contains { text.contains($0) }
+    }
+
+    private static let lostConnectionSentences: [String] = {
+        let generic = NSError(domain: NSURLErrorDomain, code: -1).localizedDescription.lowercased()
+        var seen: Set<String> = []
+        return [
+            NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
+            NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost,
+            NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff,
+            NSURLErrorTimedOut, NSURLErrorSecureConnectionFailed,
+        ].compactMap { code -> String? in
+            let sentence = NSError(domain: NSURLErrorDomain, code: code).localizedDescription.lowercased()
+            guard !sentence.isEmpty, sentence != generic, seen.insert(sentence).inserted else { return nil }
+            return sentence
+        }
+    }()
 
     /// `NSURLErrorSecureConnectionFailed`: a TLS handshake that failed, as
     /// one does while the network changes under it. A certificate that will

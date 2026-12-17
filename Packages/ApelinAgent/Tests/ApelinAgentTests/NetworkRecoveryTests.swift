@@ -138,6 +138,28 @@ struct NetworkRecoveryTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `a bare localized network sentence counts as a lost connection`() throws {
+        let sentence = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost).localizedDescription
+        let failure = ProviderFailure(message: sentence)
+        #expect(NetworkRecovery.namesLostConnection(failure))
+        #expect(NetworkRecovery.isLostConnection(failure))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a failure marked not to retry is not a lost connection`() throws {
+        let sentence = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost).localizedDescription
+        let failure = ProviderFailure(message: sentence, shouldRetry: false)
+        #expect(!NetworkRecovery.namesLostConnection(failure))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a response with a status is not mistaken for a bare network sentence`() throws {
+        let sentence = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost).localizedDescription
+        let failure = ProviderFailure(message: sentence, httpStatus: 502)
+        #expect(!NetworkRecovery.namesLostConnection(failure))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `a failed handshake is asked again, and kwwk hears only the reply`() async throws {
         let script = Script([Self.failure(NSURLErrorSecureConnectionFailed), Self.reply("Hello.")])
         let waits = Counter()

@@ -89,6 +89,9 @@ public enum AgentWorker {
                 if let injection = prompt.promptInjection {
                     await session.setPromptInjection(injection)
                 }
+                if let continueOnNetworkFailure = prompt.continueOnNetworkFailure {
+                    await session.setContinueOnNetworkFailure(continueOnNetworkFailure)
+                }
                 let choice = try prompt.provider.map { provider in
                     PendingModelChoice(
                         provider: try AgentWorker.provider(provider: provider, model: prompt.model, accountID: prompt.accountID),
@@ -554,6 +557,7 @@ actor WorkerState {
                     promptInjection: (open.promptInjection ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                     modelLimits: open.modelLimits,
                     installRoot: context.assignment.installRoot,
+                    continueOnNetworkFailure: open.continueOnNetworkFailure == true,
                     hostRestarted: open.hostRestarted == true,
                     openerSessionID: open.openerSessionID,
                     delegationBrief: open.delegationBrief,

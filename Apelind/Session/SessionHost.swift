@@ -476,6 +476,7 @@ final class SessionHost: @unchecked Sendable {
         wire.allowsUnlock = nil
         wire.runMode = nil
         wire.promptInjection = nil
+        wire.continueOnNetworkFailure = nil
         wire.provider = nil
         wire.model = nil
         wire.modelDefaults = nil

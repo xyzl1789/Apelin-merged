@@ -29075,7 +29075,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Switch Model on Failure changes the model when one fails to answer; Retry on Timeout resends after 10 s. Exclusions apply to both, and Measure Now picks the fastest of the rest."
+            "value" : "Switch Model on Failure changes the model when one fails to answer; Retry on Timeout resends after 10 s; Continue after network failure resumes a run interrupted by a network error, up to 3 times, 15 s apart. Exclusions apply to both, and Measure Now picks the fastest of the rest."
           }
         },
         "ar" : {
@@ -29141,7 +29141,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "失败时切换模型会在某个模型答不上时换一个；超时重试会在 10 秒后重发。排除名单对两者都生效，立即测量会选其余模型里最快的。"
+            "value" : "失败时切换模型会在某个模型答不上时换一个；超时重试会在 10 秒后重发；网络中断后自动续接会在断网导致本轮失败后保留上下文继续运行，最多 3 次，间隔 15 秒。排除名单对两者都生效，立即测量会选其余模型里最快的。"
           }
         },
         "zh-Hant" : {
@@ -138341,6 +138341,89 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重試等待時間"
+          }
+        }
+      }
+    },
+    "Continue on Network Failure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue after network failure"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络中断后自动续接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網路中斷後自動續接"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المتابعة بعد انقطاع الشبكة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach Netzwerkfehler fortsetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar tras un fallo de red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer après une coupure réseau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua dopo un errore di rete"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネットワーク切断後に続行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네트워크 오류 후 계속"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar após falha de rede"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжать после сбоя сети"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp tục sau lỗi mạng"
           }
         }
       }

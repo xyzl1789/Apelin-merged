@@ -23,8 +23,32 @@ enum AutoAssistantPolicy {
         var switchOnFailure = false
         /// 超时后等一会儿用同一个模型重试。
         var retryOnTimeout = false
+        /// 网络错误导致整轮失败后，保留上下文自动续接。
+        var continueOnNetworkFailure = false
         /// 超时重试前的等待秒数。只有开了重试才起作用，默认 20 秒。
         var retryDelaySeconds = AutoAssistantPolicy.RetryDelay.twenty.rawValue
+
+        private enum CodingKeys: String, CodingKey {
+            case switchOnFailure, retryOnTimeout, continueOnNetworkFailure, retryDelaySeconds
+        }
+
+        init(switchOnFailure: Bool = false, retryOnTimeout: Bool = false,
+             continueOnNetworkFailure: Bool = false,
+             retryDelaySeconds: Int = AutoAssistantPolicy.RetryDelay.twenty.rawValue) {
+            self.switchOnFailure = switchOnFailure
+            self.retryOnTimeout = retryOnTimeout
+            self.continueOnNetworkFailure = continueOnNetworkFailure
+            self.retryDelaySeconds = retryDelaySeconds
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            switchOnFailure = try values.decodeIfPresent(Bool.self, forKey: .switchOnFailure) ?? false
+            retryOnTimeout = try values.decodeIfPresent(Bool.self, forKey: .retryOnTimeout) ?? false
+            continueOnNetworkFailure = try values.decodeIfPresent(Bool.self, forKey: .continueOnNetworkFailure) ?? false
+            retryDelaySeconds = try values.decodeIfPresent(Int.self, forKey: .retryDelaySeconds)
+                ?? AutoAssistantPolicy.RetryDelay.twenty.rawValue
+        }
 
         /// Nothing automatic: what a conversation that never turned one on has.
         static let off = Settings()

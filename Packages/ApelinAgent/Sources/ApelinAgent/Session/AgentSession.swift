@@ -82,6 +82,26 @@ public actor AgentSession {
     private var turnLimitRecoveryErrorReported = false
     /// 一次自动恢复后的继续请求再触顶时停止，避免压缩重试循环。
     private var turnLimitRecoveryUsed = false
+    /// The last model failure, kept only long enough to decide whether the
+    /// failed reply may be continued automatically.
+    private var networkFailure: ProviderFailure?
+    private var networkRetryWait: Task<Void, Error>?
+    private var networkRetrySuperseded = false
+    static let defaultNetworkRetryDelay: Duration = .seconds(15)
+    static let maximumNetworkRetries = 3
+    private var networkRetryDelay = AgentSession.defaultNetworkRetryDelay
+    /// Whether the reader enabled continuation after a network failure.
+    private var continueOnNetworkFailure: Bool
+
+    func setNetworkRetryDelayForTesting(_ delay: Duration) {
+        networkRetryDelay = delay
+    }
+
+    /// Updates the per-conversation policy sent with the app's next prompt.
+    public func setContinueOnNetworkFailure(_ enabled: Bool) {
+        continueOnNetworkFailure = enabled
+    }
+
     private var pendingModelObserver: (@Sendable (PendingModelChoice) async -> Void)?
 
     public func observePendingModel(_ observer: @escaping @Sendable (PendingModelChoice) async -> Void) {
@@ -404,6 +424,7 @@ public actor AgentSession {
         self.configuration = configuration
         self.credentials = credentials
         self.modelDefaults = configuration.modelDefaults
+        self.continueOnNetworkFailure = configuration.continueOnNetworkFailure
         self.log = log
         self.streamFailureCapture = streamFailureCapture
         let savedAnchors = await log.readAnchors()
@@ -1061,6 +1082,12 @@ public actor AgentSession {
             try workspace.resolveForWrite(path).commit(copying: file.descriptor.rawValue, exclusive: true)
             attachments.append(AgentAttachment(path: path, name: String(file.name.prefix(255)), mimeType: file.mimeType))
         }
+        // A fresh reader input supersedes an automatic continuation that has
+        // not started yet. The same run owns the waiter until it settles.
+        if sender == nil, reports == nil, runFailed {
+            networkRetrySuperseded = true
+            networkRetryWait?.cancel()
+        }
         let item = PendingMessage(id: id, text: text, attachments: attachments, sender: sender,
                                   source: source, delivery: delivery, modelChoice: modelChoice,
                                   reports: reports == nil ? nil : fresh)
@@ -1451,6 +1478,7 @@ public actor AgentSession {
                     reports: item.reports, told: toldBefore, restartUntold: restartBefore))
                 agent.steer(message)
             } else {
+                prepareNetworkRecovery()
                 abortSource = nil
                 agent.compaction = Self.automaticCompaction(modelDefaults, journal: journal, usage: contextUsage)
                 aborted = false
@@ -1478,6 +1506,7 @@ public actor AgentSession {
                         await self?.recoverPendingHandoff(item.id)
                         await self?.recordRunError(error)
                     }
+                    await self?.resumeAfterNetworkFailure()
                     await self?.runEnded()
                 }
             }
@@ -1955,6 +1984,8 @@ public actor AgentSession {
             abortSource = source
             journal.abortRequested(source: source)
         }
+        networkRetrySuperseded = true
+        networkRetryWait?.cancel()
         aborted = true
         stopGeneration &+= 1
         titleTask?.cancel()
@@ -2171,6 +2202,9 @@ public actor AgentSession {
                 let failure = assistant.failure ?? capturedFailure ?? assistant.providerFailure
                 var failedAssistant = assistant
                 failedAssistant.failure = failure
+                networkFailure = failure.flatMap {
+                    NetworkRecovery.isLostConnection($0) || NetworkRecovery.isFailedHandshake($0) ? $0 : nil
+                }
                 journal.replyFailed(failedAssistant)
                 if let limitMessage = ConversationTurnLimit.matchingMessage([
                     assistant.errorMessage,
@@ -2500,12 +2534,13 @@ public actor AgentSession {
     }
 
     private func recordRunError(_ error: Error) async {
+        let failure = ProviderFailure.capture(error)
+        networkFailure = aborted || !NetworkRecovery.isLostConnection(failure) ? nil : failure
         runFailed = true
         if aborted {
             return
         }
         journal.runFailed(error.localizedDescription)
-        let failure = ProviderFailure.capture(error)
         if let limitMessage = ConversationTurnLimit.matchingMessage(failure) {
             turnLimitFailure = true
             turnLimitErrorMessage = limitMessage
@@ -2514,6 +2549,71 @@ public actor AgentSession {
             runFailure = FailureReason.of(failure, hasRoute: configuration.network.isSatisfied())
             await record(.error(message: error.localizedDescription, reason: runFailure))
         }
+    }
+
+    /// Resets the automatic continuation budget at the start of each run.
+    private func prepareNetworkRecovery() {
+        networkRetrySuperseded = false
+        networkRetryWait?.cancel()
+        networkRetryWait = nil
+        networkFailure = nil
+    }
+
+    /// Continues a failed run from the conversation history when the reader
+    /// opted in and the failure was a lost network connection or TLS handshake.
+    private func resumeAfterNetworkFailure() async {
+        defer {
+            networkRetryWait?.cancel()
+            networkRetryWait = nil
+            networkFailure = nil
+        }
+        for attempt in 1 ... Self.maximumNetworkRetries {
+            guard continueOnNetworkFailure, !aborted, !Task.isCancelled, !pendingBlocked,
+                  !networkRetrySuperseded,
+                  case let .assistant(last)? = agent.state.messages.last,
+                  last.stopReason == .error,
+                  let failure = networkFailure,
+                  NetworkRecovery.isLostConnection(failure) || NetworkRecovery.isFailedHandshake(failure)
+            else { return }
+            let generation = stopGeneration
+            let delay = networkRetryDelay
+            let wait = Task<Void, Error> { try await Task.sleep(for: delay) }
+            networkRetryWait = wait
+            let milliseconds = delay.components.seconds * 1000
+                + delay.components.attoseconds / 1_000_000_000_000_000
+            journal.retrying(attempt: attempt, delayMs: UInt64(max(0, milliseconds)), reason: failure.message)
+            await record(.reconnecting)
+            do { try await wait.value } catch { return }
+            guard !wait.isCancelled, !Task.isCancelled, !aborted,
+                  generation == stopGeneration, !pendingBlocked, !networkRetrySuperseded else { return }
+            networkRetryWait = nil
+            networkFailure = nil
+            runFailed = false
+            do {
+                try await discardFailedAttempt()
+            } catch {
+                await pausePending(error: error)
+                return
+            }
+            do {
+                try await agent.continue()
+            } catch {
+                await recordRunError(error)
+            }
+        }
+    }
+
+    /// Removes an error-ended assistant message before continuing so kwwk
+    /// can resume from the last user/tool message without replaying the input.
+    private func discardFailedAttempt() async throws {
+        guard case let .assistant(last)? = agent.state.messages.last,
+              last.stopReason == .error
+        else { return }
+        let messages = Array(agent.state.messages.dropLast())
+        try await settlePendingBeforeHistoryChange()
+        agent.state.messages = messages
+        try await startConversationSegment(messages)
+        snapshotStale = true
     }
 
     /// 自动处理明确的供应商轮数上限：压缩原会话一次，只有历史确实缩短后才续跑。
@@ -2698,10 +2798,12 @@ public actor AgentSession {
                 return
             }
             do {
+                await self?.prepareNetworkRecovery()
                 try await agent.continue()
             } catch {
                 await self?.recordRunError(error)
             }
+            await self?.resumeAfterNetworkFailure()
             await self?.runEnded(carrying: ids)
         }
     }

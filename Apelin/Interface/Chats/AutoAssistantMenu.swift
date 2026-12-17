@@ -38,6 +38,7 @@ final class AutoAssistantSheet: UITableViewController {
     private enum Row: Int, CaseIterable {
         case switchOnFailure
         case retryOnTimeout
+        case continueOnNetworkFailure
         case retryDelay
         case measure
         case autoMeasureInterval
@@ -135,6 +136,13 @@ final class AutoAssistantSheet: UITableViewController {
             )
             cell.accessoryType = settings.retryOnTimeout ? .checkmark : .none
             cell.selectionStyle = .default
+        case .continueOnNetworkFailure:
+            cell.contentConfiguration = Self.content(
+                text: String(localized: "Continue on Network Failure"),
+                image: UIImage(systemName: "wifi.slash"),
+            )
+            cell.accessoryType = settings.continueOnNetworkFailure ? .checkmark : .none
+            cell.selectionStyle = .default
         case .retryDelay:
             var config = UIListContentConfiguration.valueCell()
             config.text = String(localized: "Retry Wait Time")
@@ -215,6 +223,11 @@ final class AutoAssistantSheet: UITableViewController {
         case .retryOnTimeout:
             var next = settings
             next.retryOnTimeout.toggle()
+            AutoAssistantPolicy.set(next, for: id)
+            tableView.reloadData()
+        case .continueOnNetworkFailure:
+            var next = settings
+            next.continueOnNetworkFailure.toggle()
             AutoAssistantPolicy.set(next, for: id)
             tableView.reloadData()
         case .retryDelay:
