@@ -16,15 +16,17 @@ enum DroppedMessages {
 
     /// The messages `ids` names, as their `queued` events in `events` sent
     /// them, merged into `draft`, which keeps its id: no message went under
-    /// it. Nil when no event names one. `attachment` reads a message's file,
-    /// nil when it no longer reads.
+    /// it. Messages the latest pending-queue snapshot still holds stay in the
+    /// queue and are excluded. Nil when no event names one. `attachment`
+    /// reads a message's file, nil when it no longer reads.
     static func returning(
         _ ids: Set<UUID>,
+        stillQueued: Set<UUID> = [],
         from events: [TaskEvent],
         to draft: ComposerDraft,
         attachment: (AgentAttachment) -> ComposerAttachment?,
     ) -> Returned? {
-        var remaining = ids
+        var remaining = ids.subtracting(stillQueued)
         var parts: [ComposerDraft] = []
         var leftOut = 0
         for event in events where event.kind == "queued" && event.payload?["from"]?.stringValue == nil {

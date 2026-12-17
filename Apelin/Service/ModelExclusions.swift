@@ -7,13 +7,8 @@ extension Notification.Name {
     static let modelExclusionsChanged = Notification.Name("wiki.qaq.apelin.modelExclusionsChanged")
 }
 
-/// The reader's rules for which models the automatic assistant may use.
-///
-/// Two explicit rules are kept: whole providers and individual models
-/// (named together with their provider, since the same id exists at more than
-/// one). Free/paid is decided by the reader choosing which models to exclude;
-/// no price catalog guesses on their behalf. A model is excluded when either
-/// rule matches it. Everything is stored in `UserDefaults` under one key.
+/// 自动助手和测速使用同一套供应商/模型规则。两个集合可分别作为排除列表或允许列表；
+/// 模型是否可用必须同时通过供应商规则和单模型规则。所有规则存于 UserDefaults。
 enum ModelExclusions {
     /// A model is identified by its exact provider and model ID.
     struct ModelKey: Codable, Hashable, Sendable {
@@ -29,6 +24,34 @@ enum ModelExclusions {
     struct Stored: Codable, Sendable {
         var providers: [String] = []
         var models: [ModelKey] = []
+        /// 开启后，只有选中的供应商可供自动助手使用。
+        var providersAllowOnly = false
+        /// 开启后，只有选中的模型可供自动助手使用。
+        var modelsAllowOnly = false
+
+        init(
+            providers: [String] = [],
+            models: [ModelKey] = [],
+            providersAllowOnly: Bool = false,
+            modelsAllowOnly: Bool = false,
+        ) {
+            self.providers = providers
+            self.models = models
+            self.providersAllowOnly = providersAllowOnly
+            self.modelsAllowOnly = modelsAllowOnly
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case providers, models, providersAllowOnly, modelsAllowOnly
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            providers = try values.decodeIfPresent([String].self, forKey: .providers) ?? []
+            models = try values.decodeIfPresent([ModelKey].self, forKey: .models) ?? []
+            providersAllowOnly = try values.decodeIfPresent(Bool.self, forKey: .providersAllowOnly) ?? false
+            modelsAllowOnly = try values.decodeIfPresent(Bool.self, forKey: .modelsAllowOnly) ?? false
+        }
     }
 
     private static let storageKey = "modelExclusions.rules"
@@ -63,20 +86,41 @@ enum ModelExclusions {
 
     // MARK: - Rules
 
-    static func isProviderExcluded(_ provider: AgentProvider) -> Bool {
-        stored.providers.contains(provider.rawValue)
+    static func isProviderSelected(_ provider: AgentProvider, rules: Stored = stored) -> Bool {
+        rules.providers.contains(provider.rawValue)
     }
 
-    static func isModelExcluded(_ provider: AgentProvider, model: String) -> Bool {
-        let rules = stored
-        if rules.providers.contains(provider.rawValue) { return true }
-        return rules.models.contains { $0.provider == provider.rawValue && $0.model == model }
+    static func isModelSelected(_ provider: AgentProvider, model: String, rules: Stored = stored) -> Bool {
+        rules.models.contains(ModelKey(provider: provider, model: model))
     }
 
-    static func setProvider(_ provider: AgentProvider, excluded: Bool) {
+    static func isProviderExcluded(_ provider: AgentProvider, rules: Stored = stored) -> Bool {
+        let selected = isProviderSelected(provider, rules: rules)
+        return rules.providersAllowOnly ? !selected : selected
+    }
+
+    static func isModelExcluded(_ provider: AgentProvider, model: String, rules: Stored = stored) -> Bool {
+        if isProviderExcluded(provider, rules: rules) { return true }
+        let selected = isModelSelected(provider, model: model, rules: rules)
+        return rules.modelsAllowOnly ? !selected : selected
+    }
+
+    static func setProvidersAllowOnly(_ enabled: Bool) {
+        var rules = stored
+        rules.providersAllowOnly = enabled
+        stored = rules
+    }
+
+    static func setModelsAllowOnly(_ enabled: Bool) {
+        var rules = stored
+        rules.modelsAllowOnly = enabled
+        stored = rules
+    }
+
+    static func setProvider(_ provider: AgentProvider, selected: Bool) {
         var rules = stored
         let raw = provider.rawValue
-        if excluded {
+        if selected {
             if !rules.providers.contains(raw) { rules.providers.append(raw) }
         } else {
             rules.providers.removeAll { $0 == raw }
@@ -84,13 +128,13 @@ enum ModelExclusions {
         stored = rules
     }
 
-    static func setModel(_ provider: AgentProvider, model: String, excluded: Bool) {
+    static func setModel(_ provider: AgentProvider, model: String, selected: Bool) {
         var rules = stored
-        if excluded {
-            let key = ModelKey(provider: provider, model: model)
+        let key = ModelKey(provider: provider, model: model)
+        if selected {
             if !rules.models.contains(key) { rules.models.append(key) }
         } else {
-            rules.models.removeAll { $0.provider == provider.rawValue && $0.model == model }
+            rules.models.removeAll { $0 == key }
         }
         stored = rules
     }

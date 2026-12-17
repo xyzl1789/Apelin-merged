@@ -38,6 +38,14 @@ func checkDroppedMessages() {
     precondition(both?.draft.attachments == [notes, log], "with the files they carried")
     precondition(both?.draft.id == empty.id && both?.messages == 2 && both?.attachmentsLeftOut == 0)
 
+    let keptByHost = DroppedMessages.returning([first], stillQueued: [first], from: events, to: empty, attachment: read)
+    precondition(keptByHost == nil, "a message requeued by the host stays out of the composer")
+    let mixedReturn = DroppedMessages.returning(
+        [first, second], stillQueued: [first], from: events, to: empty, attachment: read,
+    )
+    precondition(mixedReturn?.draft.text == "And test it" && mixedReturn?.messages == 1,
+                 "only messages absent from the latest pending queue return to the composer")
+
     let typed = ComposerDraft(text: "Typed later", attachments: [ComposerAttachment(name: "shot.png", data: Data([1]), isImage: true)])
     let merged = DroppedMessages.returning([first], from: events, to: typed, attachment: read)
     precondition(merged?.draft.text == "Build it\n\nTyped later", "what was typed since stays, after it: \(merged?.draft.text ?? "nil")")

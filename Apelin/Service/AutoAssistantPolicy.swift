@@ -21,6 +21,8 @@ enum AutoAssistantPolicy {
     struct Settings: Codable, Equatable, Sendable {
         /// 失败（额度、限流、服务端错误、超时）后换一个模型重发。
         var switchOnFailure = false
+        /// 失败后切换模型前，先用当前模型立即重试的次数，范围 0...10；0 表示失败后立即切换。
+        var retriesBeforeSwitch = 0
         /// 超时后等一会儿用同一个模型重试。
         var retryOnTimeout = false
         /// 网络错误导致整轮失败后，保留上下文自动续接。
@@ -29,13 +31,15 @@ enum AutoAssistantPolicy {
         var retryDelaySeconds = AutoAssistantPolicy.RetryDelay.twenty.rawValue
 
         private enum CodingKeys: String, CodingKey {
-            case switchOnFailure, retryOnTimeout, continueOnNetworkFailure, retryDelaySeconds
+            case switchOnFailure, retriesBeforeSwitch, retryOnTimeout, continueOnNetworkFailure, retryDelaySeconds
         }
 
-        init(switchOnFailure: Bool = false, retryOnTimeout: Bool = false,
+        init(switchOnFailure: Bool = false, retriesBeforeSwitch: Int = 0,
+             retryOnTimeout: Bool = false,
              continueOnNetworkFailure: Bool = false,
              retryDelaySeconds: Int = AutoAssistantPolicy.RetryDelay.twenty.rawValue) {
             self.switchOnFailure = switchOnFailure
+            self.retriesBeforeSwitch = max(0, min(10, retriesBeforeSwitch))
             self.retryOnTimeout = retryOnTimeout
             self.continueOnNetworkFailure = continueOnNetworkFailure
             self.retryDelaySeconds = retryDelaySeconds
@@ -44,6 +48,8 @@ enum AutoAssistantPolicy {
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             switchOnFailure = try values.decodeIfPresent(Bool.self, forKey: .switchOnFailure) ?? false
+            retriesBeforeSwitch = max(0, min(10,
+                try values.decodeIfPresent(Int.self, forKey: .retriesBeforeSwitch) ?? 0))
             retryOnTimeout = try values.decodeIfPresent(Bool.self, forKey: .retryOnTimeout) ?? false
             continueOnNetworkFailure = try values.decodeIfPresent(Bool.self, forKey: .continueOnNetworkFailure) ?? false
             retryDelaySeconds = try values.decodeIfPresent(Int.self, forKey: .retryDelaySeconds)

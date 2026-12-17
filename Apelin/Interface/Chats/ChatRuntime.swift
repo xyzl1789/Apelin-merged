@@ -1452,6 +1452,7 @@ final class ChatRuntime {
         // 新的一轮消息：允许这个会话再次自动恢复。
         autoRecovered.remove(id)
         autoSwitchAttempts[id] = nil
+        autoRetriesBeforeSwitch[id] = nil
         let selection = ComposerModelSelection.selection(for: id)
         // 本轮初始模型已随这条消息发出，算「已试过」：它若失败要切走，
         // 就不能在下次选择时被当成新候选切回来（A→B→A 来回切）。
@@ -1521,11 +1522,20 @@ final class ChatRuntime {
         Task { [weak self] in
             guard let self else { return }
             if shouldSwitch {
+                // 失败后先用当前模型立即重试 N 次；0 次表示立即切换。
+                let wanted = AutoAssistantPolicy.current(for: id).retriesBeforeSwitch
+                let used = self.autoRetriesBeforeSwitch[id, default: 0]
+                if used < wanted {
+                    self.autoRetriesBeforeSwitch[id] = used + 1
+                    await self.resendFromComposer(ids, in: id, selection: selection)
+                    return
+                }
                 let tried = self.autoSwitchTried[id] ?? []
                 if let next = await self.firstAvailableModel(around: selection, skipping: tried),
                    self.autoSwitchAttempts[id, default: 0] < Self.maxAutoSwitches
                 {
                     self.autoSwitchAttempts[id, default: 0] += 1
+                    self.autoRetriesBeforeSwitch[id] = 0
                     self.autoSwitchTried[id, default: []].insert(Self.candidateKey(next))
                     ComposerModelSelection.choose(next, for: id)
                     ComposerModelSelection.rememberSelection(next)
@@ -1589,9 +1599,17 @@ final class ChatRuntime {
             else { return }
             let ids = Set(waiting.map(\.id))
             if canSwitch {
+                let wanted = AutoAssistantPolicy.current(for: id).retriesBeforeSwitch
+                let used = self.autoRetriesBeforeSwitch[id, default: 0]
+                if let current = ComposerModelSelection.selection(for: id), used < wanted {
+                    self.autoRetriesBeforeSwitch[id] = used + 1
+                    await self.resend(ids, in: id, selection: current)
+                    return
+                }
                 let tried = self.autoSwitchTried[id] ?? []
                 if let next = await self.firstAvailableModel(around: selection, skipping: tried) {
                     self.autoSwitchAttempts[id, default: 0] += 1
+                    self.autoRetriesBeforeSwitch[id] = 0
                     self.autoSwitchTried[id, default: []].insert(Self.candidateKey(next))
                     ComposerModelSelection.choose(next, for: id)
                     ComposerModelSelection.rememberSelection(next)
@@ -1786,6 +1804,7 @@ final class ChatRuntime {
         // 都以此判断这一轮还有没有恢复资格。
         autoRecovered.insert(id)
         autoSwitchAttempts[id] = Self.maxAutoSwitches
+        autoRetriesBeforeSwitch[id] = nil
         for pending in pendingSends where pending.chat == id && !pending.isWithdrawn {
             if let draft = records[id]?.sending?.first(where: { $0.id == pending.draft }) {
                 takeBack(draft, from: id)
@@ -2436,11 +2455,23 @@ final class ChatRuntime {
     /// what was typed since (`DroppedMessages`).
     @objc dynamic private func restoreDropped(_ messages: Set<UUID>, in id: UUID) {
         loadEvents(id)
-        guard let events = records[id]?.events, let draft = records[id]?.draft,
-              let returned = DroppedMessages.returning(messages, from: events, to: draft, attachment: {
-                  attachment($0, in: id)
-              })
-        else { return }
+        guard let events = records[id]?.events, let draft = records[id]?.draft else { return }
+        // queueDropped结束的是本轮内存队列；主机可能已在前面的 pendingQueue
+        // 快照中把同一消息重新放回持久队列。只恢复不再留在队列里的 ID。
+        let stillQueued: Set<UUID>
+        if let snapshot = events.last(where: { $0.kind == "pendingQueue" }),
+           case let .array(items)? = snapshot.payload?["messages"] {
+            stillQueued = Set(items.compactMap { $0["id"]?.stringValue.flatMap(UUID.init(uuidString:)) })
+        } else {
+            stillQueued = []
+        }
+        guard let returned = DroppedMessages.returning(
+            messages,
+            stillQueued: stillQueued,
+            from: events,
+            to: draft,
+            attachment: { attachment($0, in: id) },
+        ) else { return }
         records[id]?.draft = returned.draft
         onDraftRestored?(id)
         onUnsentReturned?(id, returned)
@@ -2573,6 +2604,8 @@ final class ChatRuntime {
     private static let maxAutoSwitches = 3
     /// 每轮自动切换已试的次数，随新一轮消息清零。
     private var autoSwitchAttempts: [UUID: Int] = [:]
+    /// 每轮当前模型已用掉的“切换前即时重试”次数，切到下一个模型时清零。
+    private var autoRetriesBeforeSwitch: [UUID: Int] = [:]
     /// 每轮自动切换已经试过又失败的模型，`candidateKey` 的集合。
     private var autoSwitchTried: [UUID: Set<String>] = [:]
 
@@ -2635,6 +2668,18 @@ final class ChatRuntime {
         Task { [weak self] in
             guard let self else { return }
             if shouldSwitch {
+                // 事件路径同样先即时重试当前模型，次数用尽后才切换模型。
+                let wanted = AutoAssistantPolicy.current(for: id).retriesBeforeSwitch
+                let used = self.autoRetriesBeforeSwitch[id, default: 0]
+                if let current = ComposerModelSelection.selection(for: id), used < wanted {
+                    self.autoRetriesBeforeSwitch[id] = used + 1
+                    if let midRunDraft {
+                        await self.sendAgain(midRunDraft, to: id, selection: current)
+                    } else {
+                        await self.resend(draftIDs, in: id, selection: current)
+                    }
+                    return
+                }
                 let tried = self.autoSwitchTried[id] ?? []
                 var current = ComposerModelSelection.selection(for: id)
                 while self.autoSwitchAttempts[id, default: 0] < Self.maxAutoSwitches {
@@ -2642,6 +2687,7 @@ final class ChatRuntime {
                     else { return }
                     current = next
                     self.autoSwitchAttempts[id, default: 0] += 1
+                    self.autoRetriesBeforeSwitch[id] = 0
                     self.autoSwitchTried[id, default: []].insert(Self.candidateKey(next))
                     ComposerModelSelection.choose(next, for: id)
                     ComposerModelSelection.rememberSelection(next)

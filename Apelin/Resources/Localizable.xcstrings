@@ -138428,6 +138428,255 @@
         }
       }
     },
+    "Switch Immediately" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch immediately"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即切换"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即切換"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التبديل فورًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sofort wechseln"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar inmediatamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer immédiatement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia subito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すぐに切替"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즉시 전환"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar imediatamente"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сменить сразу"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đổi ngay"
+          }
+        }
+      }
+    },
+    "Retry %lld Times" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry %lld times"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试 %lld 次"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重試 %lld 次"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة المحاولة %lld مرة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld-mal wiederholen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar %lld veces"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer %lld fois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova %lld volte"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 回再試行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld회 재시도"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repetir %lld vezes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторить %lld раз"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử lại %lld lần"
+          }
+        }
+      }
+    },
+    "Retry Before Switching Model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry before switching model"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换模型前先重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換模型前先重試"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة المحاولة قبل تبديل النموذج"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vor Modellwechsel wiederholen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar antes de cambiar de modelo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer avant de changer de modèle"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova prima di cambiare modello"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデル切替前に再試行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 전환 전 재시도"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repetir antes de trocar de modelo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторять перед сменой модели"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử lại trước khi đổi mô hình"
+          }
+        }
+      }
+    },
     "Retry on Timeout" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -214624,5 +214873,10 @@
       }
     }
   },
+  "Add Allowed Model" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ar":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"de":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"es":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"fr":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"it":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ja":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ko":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ru":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"vi":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"添加允许模型"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"新增允許的模型"}}}},
+  "Selected Models Allowlist Footnote" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ar":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"de":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"es":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"fr":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"it":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ja":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ko":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"pt-BR":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ru":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"vi":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"开启时，只有已选模型可用；其他模型均不可用。未选择模型时，不允许使用任何模型。同一模型 ID 在不同供应商下是独立规则。"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"開啟時，只有已選模型可用；其他模型均不可用。未選擇模型時，不允許使用任何模型。同一模型 ID 在不同供應商下是獨立規則。"}}}},
+  "Selected Providers Allowlist Footnote" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ar":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"de":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"es":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"fr":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"it":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ja":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ko":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"pt-BR":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ru":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"vi":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"开启时，已选供应商及其模型可用；其他供应商及其模型均不可用。未选择供应商时，不允许使用任何供应商。"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"開啟時，已選供應商及其模型可用；其他供應商及其模型均不可用。未選擇供應商時，不允許使用任何供應商。"}}}},
+  "Use Selected Models" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ar":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"de":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"es":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"fr":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"it":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ja":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ko":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ru":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"vi":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"使用已选模型"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"使用已選模型"}}}},
+  "Use Selected Providers" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ar":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"de":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"es":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"fr":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"it":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ja":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ko":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ru":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"vi":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"使用已选供应商"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"使用已選供應商"}}}},
   "version" : "1.0"
 }

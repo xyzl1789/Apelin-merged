@@ -37,9 +37,10 @@ enum AutoAssistantMenu {
 final class AutoAssistantSheet: UITableViewController {
     private enum Row: Int, CaseIterable {
         case switchOnFailure
+        case retriesBeforeSwitch
         case retryOnTimeout
-        case continueOnNetworkFailure
         case retryDelay
+        case continueOnNetworkFailure
         case measure
         case autoMeasureInterval
         case measureResults
@@ -129,19 +130,25 @@ final class AutoAssistantSheet: UITableViewController {
             )
             cell.accessoryType = settings.switchOnFailure ? .checkmark : .none
             cell.selectionStyle = .default
+        case .retriesBeforeSwitch:
+            var config = UIListContentConfiguration.valueCell()
+            config.text = String(localized: "Retry Before Switching Model")
+            config.textProperties.color = settings.switchOnFailure ? .label : .secondaryLabel
+            config.secondaryText = settings.retriesBeforeSwitch == 0
+                ? String(localized: "Switch Immediately")
+                : String(localized: "Retry \(settings.retriesBeforeSwitch) Times")
+            config.secondaryTextProperties.color = .secondaryLabel
+            config.image = UIImage(systemName: "arrow.clockwise")
+            config.imageToTextPadding = 12
+            cell.contentConfiguration = config
+            cell.accessoryType = settings.switchOnFailure ? .disclosureIndicator : .none
+            cell.selectionStyle = settings.switchOnFailure ? .default : .none
         case .retryOnTimeout:
             cell.contentConfiguration = Self.content(
                 text: String(localized: "Retry on Timeout"),
                 image: UIImage(systemName: "clock.arrow.circlepath"),
             )
             cell.accessoryType = settings.retryOnTimeout ? .checkmark : .none
-            cell.selectionStyle = .default
-        case .continueOnNetworkFailure:
-            cell.contentConfiguration = Self.content(
-                text: String(localized: "Continue on Network Failure"),
-                image: UIImage(systemName: "wifi.slash"),
-            )
-            cell.accessoryType = settings.continueOnNetworkFailure ? .checkmark : .none
             cell.selectionStyle = .default
         case .retryDelay:
             var config = UIListContentConfiguration.valueCell()
@@ -156,6 +163,13 @@ final class AutoAssistantSheet: UITableViewController {
             cell.contentConfiguration = config
             cell.accessoryType = settings.retryOnTimeout ? .disclosureIndicator : .none
             cell.selectionStyle = settings.retryOnTimeout ? .default : .none
+        case .continueOnNetworkFailure:
+            cell.contentConfiguration = Self.content(
+                text: String(localized: "Continue on Network Failure"),
+                image: UIImage(systemName: "wifi.slash"),
+            )
+            cell.accessoryType = settings.continueOnNetworkFailure ? .checkmark : .none
+            cell.selectionStyle = .default
         case .measure:
             let running = MeasurementRunner.shared.isRunning
             cell.contentConfiguration = Self.content(
@@ -220,14 +234,37 @@ final class AutoAssistantSheet: UITableViewController {
             next.switchOnFailure.toggle()
             AutoAssistantPolicy.set(next, for: id)
             tableView.reloadData()
+        case .retriesBeforeSwitch:
+            guard settings.switchOnFailure else { break }
+            let sheet = UIAlertController(
+                title: String(localized: "Retry Before Switching Model"),
+                message: nil, preferredStyle: .actionSheet,
+            )
+            for count in 0 ... 10 {
+                let current = count == settings.retriesBeforeSwitch
+                let title = count == 0
+                    ? String(localized: "Switch Immediately")
+                    : String(localized: "Retry \(count) Times")
+                let action = UIAlertAction(
+                    title: current ? "✓ " + title : title, style: .default,
+                ) { _ in
+                    var next = self.settings
+                    next.retriesBeforeSwitch = count
+                    AutoAssistantPolicy.set(next, for: self.id)
+                    tableView.reloadData()
+                }
+                sheet.addAction(action)
+            }
+            sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+            sheet.popoverPresentationController?.sourceView = tableView
+            sheet.popoverPresentationController?.sourceRect = CGRect(
+                x: tableView.bounds.midX, y: tableView.bounds.midY, width: 0, height: 0,
+            )
+            sheet.popoverPresentationController?.permittedArrowDirections = []
+            present(sheet, animated: true)
         case .retryOnTimeout:
             var next = settings
             next.retryOnTimeout.toggle()
-            AutoAssistantPolicy.set(next, for: id)
-            tableView.reloadData()
-        case .continueOnNetworkFailure:
-            var next = settings
-            next.continueOnNetworkFailure.toggle()
             AutoAssistantPolicy.set(next, for: id)
             tableView.reloadData()
         case .retryDelay:
@@ -255,6 +292,11 @@ final class AutoAssistantSheet: UITableViewController {
             )
             sheet.popoverPresentationController?.permittedArrowDirections = []
             present(sheet, animated: true)
+        case .continueOnNetworkFailure:
+            var next = settings
+            next.continueOnNetworkFailure.toggle()
+            AutoAssistantPolicy.set(next, for: id)
+            tableView.reloadData()
         case .measure:
             MeasurementRunner.shared.start(from: self)
         case .autoMeasureInterval:
