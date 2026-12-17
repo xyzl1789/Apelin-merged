@@ -3610,7 +3610,7 @@ extension ChatController {
                     return
                 }
             }
-            presentNotice(title: "交付文件暂不可定位", message: "对应记录可能已被回退或删除，请查看本轮任务的交付区。")
+            presentNotice(title: "Unable to Locate Delivered Files", message: "The corresponding record may have been rewound or deleted. Please check the delivery area for this task.")
         }
     }
 

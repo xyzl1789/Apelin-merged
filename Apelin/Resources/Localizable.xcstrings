@@ -1,6 +1,172 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Unable to Locate Delivered Files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر تحديد موقع الملفات المسلّمة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übergebene Dateien nicht auffindbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to Locate Delivered Files"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pueden localizar los archivos entregados"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de localiser les fichiers livrés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile trovare i file consegnati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "納品ファイルの場所を確認できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달된 파일을 찾을 수 없음"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível localizar os arquivos entregues"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось найти переданные файлы"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tìm thấy tệp đã bàn giao"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交付文件暂不可定位"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫時無法定位交付檔案"
+          }
+        }
+      }
+    },
+    "The corresponding record may have been rewound or deleted. Please check the delivery area for this task." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ربما تم التراجع عن السجل المعني أو حذفه. يُرجى مراجعة منطقة تسليم الملفات لهذه المهمة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der zugehörige Eintrag wurde möglicherweise zurückgesetzt oder gelöscht. Bitte prüfe den Dateiübergabebereich dieser Aufgabe."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The corresponding record may have been rewound or deleted. Please check the delivery area for this task."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es posible que el registro correspondiente se haya revertido o eliminado. Consulta el área de entrega de esta tarea."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’enregistrement correspondant a peut-être été annulé ou supprimé. Consultez la zone de livraison de cette tâche."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il record corrispondente potrebbe essere stato annullato o eliminato. Controlla l’area di consegna di questa attività."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該当する記録は巻き戻しまたは削除された可能性があります。このタスクの納品エリアを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "해당 기록이 되돌려졌거나 삭제되었을 수 있습니다. 이 작업의 파일 전달 영역을 확인하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O registro correspondente pode ter sido revertido ou excluído. Confira a área de entrega desta tarefa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Соответствующая запись могла быть отменена или удалена. Проверьте область передачи файлов этой задачи."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bản ghi tương ứng có thể đã bị hoàn tác hoặc xóa. Vui lòng kiểm tra khu vực bàn giao của tác vụ này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对应记录可能已被回退或删除，请查看本轮任务的交付区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對應紀錄可能已被回退或刪除，請查看本輪任務的交付區。"
+          }
+        }
+      }
+    },
     "Test Models" : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "اختبار النماذج"}},"de" : {"stringUnit" : {"state" : "translated","value" : "Modelle testen"}},"en" : {"stringUnit" : {"state" : "translated","value" : "Test Models"}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probar modelos"}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Tester les modèles"}},"it" : {"stringUnit" : {"state" : "translated","value" : "Testa modelli"}},"ja" : {"stringUnit" : {"state" : "translated","value" : "モデルをテスト"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "모델 테스트"}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testar modelos"}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверить модели"}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Kiểm tra mô hình"}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "测试模型"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "測試模型"}}}},
     "Test All Models" : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "اختبار جميع النماذج"}},"de" : {"stringUnit" : {"state" : "translated","value" : "Alle Modelle testen"}},"en" : {"stringUnit" : {"state" : "translated","value" : "Test All Models"}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probar todos los modelos"}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Tester tous les modèles"}},"it" : {"stringUnit" : {"state" : "translated","value" : "Testa tutti i modelli"}},"ja" : {"stringUnit" : {"state" : "translated","value" : "すべてのモデルをテスト"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "모든 모델 테스트"}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testar todos os modelos"}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверить все модели"}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Kiểm tra tất cả mô hình"}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "一键测试"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "一鍵測試"}}}},
     "Testing Models" : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "جارٍ اختبار النماذج"}},"de" : {"stringUnit" : {"state" : "translated","value" : "Modelle werden getestet"}},"en" : {"stringUnit" : {"state" : "translated","value" : "Testing Models"}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probando modelos"}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Test des modèles"}},"it" : {"stringUnit" : {"state" : "translated","value" : "Test dei modelli"}},"ja" : {"stringUnit" : {"state" : "translated","value" : "モデルをテスト中"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "모델 테스트 중"}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testando modelos"}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверка моделей"}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Đang kiểm tra mô hình"}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "正在测试模型"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "正在測試模型"}}}},
