@@ -717,6 +717,10 @@ final class ChatController: UIViewController {
                     row.onOpenArtifact = { [weak self] artifactID in
                         self?.shareBuildArtifact(artifactID)
                     }
+                    row.onOpenDelivery = { [weak self] location in
+                        guard let self, chat?.id == chatID else { return }
+                        showDeliveredFiles(location)
+                    }
                 }
         }
         // 在页面自身背景之上、别的东西之下：背景视图留在最底，列表叠在它上面。
@@ -3585,6 +3589,29 @@ extension ChatController {
         if searchBarTopShown { cancelSearchJump() }
         rulerJumpTask?.cancel()
         rulerJumpTask = nil
+    }
+
+    /// 入口只携带定位信息；历史页按原请求加载，再确认文件行仍属于同一交付区。
+    private func showDeliveredFiles(_ location: ChatMessage.DeliveryLocation) {
+        cancelRulerJump()
+        guard let chatID = chat?.id, let runtime, runtime.historyIsReady(chatID), historyPreviewRows.isEmpty else { return }
+        if shownRows.contains(where: { $0.id == location.filesID && $0.isGeneratedFiles && $0.deliveryLocation == location }) {
+            showRulerEntry(location.filesID)
+            return
+        }
+        rulerJumpTask = Task { [weak self] in
+            let ready = await runtime.prepareRulerJump(in: chatID, to: location.promptID)
+            guard !Task.isCancelled, let self, chat?.id == chatID else { return }
+            rulerJumpTask = nil
+            if ready, let window = runtime.historyIndex(chatID).window(around: location.promptID) {
+                loadHistoryWindow(window, jumping: true)
+                if shownRows.contains(where: { $0.id == location.filesID && $0.isGeneratedFiles && $0.deliveryLocation == location }) {
+                    showRulerEntry(location.filesID)
+                    return
+                }
+            }
+            presentNotice(title: "交付文件暂不可定位", message: "对应记录可能已被回退或删除，请查看本轮任务的交付区。")
+        }
     }
 
     /// 当前页和预览直接定位。远跳等待后台折叠，以消息 ID 为准，后来的手势优先。

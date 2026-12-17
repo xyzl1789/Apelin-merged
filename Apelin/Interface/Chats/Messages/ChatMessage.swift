@@ -62,6 +62,14 @@ struct ChatMessage: Identifiable, Hashable {
     var previewPaths: [UUID: String] = [:]
     /// 末尾交付区接管了哪些正文行的链接；仅存在于显示投影。
     var deliveryReplyIDs: Set<UUID> = []
+    /// 交付区与收尾提示共享的轻量定位信息，不保存文件内容或写回消息历史。
+    struct DeliveryLocation: Hashable {
+        let promptID: UUID
+        let filesID: UUID
+
+        var link: String { "apelin-delivery://files/\(promptID.uuidString)/\(filesID.uuidString)" }
+    }
+    var deliveryLocation: DeliveryLocation?
     /// 显示时移除了已转成附件的引用，历史操作仍须用原始回复校验。
     var originalReply: String?
     /// 只在列表的可见投影上赋值，原转录、复制、编辑与历史校验仍使用原文。

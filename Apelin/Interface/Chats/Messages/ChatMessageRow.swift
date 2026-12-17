@@ -126,6 +126,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     var onPreview: ((ComposerAttachment) -> Void)?
     var onPreviewImages: (([ComposerAttachment], UUID) -> Void)?
     var onOpenArtifact: ((String) -> Void)?
+    var onOpenDelivery: ((ChatMessage.DeliveryLocation) -> Void)?
+    private var deliveryLocation: ChatMessage.DeliveryLocation?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -173,6 +175,12 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
             case let .string(value): URL(string: value)
             }
             guard let url else { return }
+            if url.scheme?.lowercased() == "apelin-delivery" {
+                guard let self, let location = deliveryLocation,
+                      url.absoluteString == location.link else { return }
+                onOpenDelivery?(location)
+                return
+            }
             if url.scheme?.lowercased() == "apelin-artifact",
                url.host == "share",
                let id = url.pathComponents.dropFirst().first
@@ -263,6 +271,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         onPreview = nil
         onPreviewImages = nil
         onOpenArtifact = nil
+        onOpenDelivery = nil
+        deliveryLocation = nil
         footer.reset()
         footer.isHidden = true
         showsFooter = false
@@ -270,7 +280,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
 
     func show(_ message: ChatMessage, isStreaming: Bool = false, commandNameRange: NSRange? = nil) {
         let isSameMessage = shownID == message.id
-        let shouldStream = isStreaming && !message.isGeneratedFiles
+        deliveryLocation = message.deliveryLocation
+        let shouldStream = isStreaming && !message.isGeneratedFiles && message.deliveryLocation == nil
         markdownView.usesFileLinkColors = message.isGeneratedFiles
         showsGeneratedFilesCard = message.role == .assistant && message.isGeneratedFiles
         generatedArtifactLinks = message.searchBody == nil && showsGeneratedFilesCard ? Self.generatedArtifactLinks(in: message.text) : []

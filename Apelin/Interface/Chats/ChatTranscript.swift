@@ -132,6 +132,10 @@ struct ChatTranscript {
         var ended: Date?
         // 运行中的宿主自动报告只延续文件交付；视觉回合与统计仍各自保留。
         var continuesDelivery = false
+        /// 宿主自动报告与普通协作消息分开；仅前者可带出同任务交付提示。
+        var isAutomaticReport = false
+        var reportedSessions: Set<String> = []
+        var delegatedSessions: Set<String> = []
         var stats = ChatTurnStats()
     }
     /// Where the message streaming now began among `rows`, and the row it
@@ -260,11 +264,20 @@ struct ChatTranscript {
                         receivedTokens = nil
                         let named = payload?["from"]?.stringValue == nil ? Self.userMessageID(of: event) : nil
                         message.turnMessageID = named
-                        let continuesDelivery = ChatHistory.isAutomaticReport(event) && turns.last?.ended == nil && !turns.isEmpty
+                        let automaticReport = ChatHistory.isAutomaticReport(event)
+                        let continuesDelivery = automaticReport && turns.last?.ended == nil && !turns.isEmpty
+                        let reportedSessions: Set<String>
+                        if case let .array(reports)? = payload?["reports"] {
+                            reportedSessions = Set(reports.compactMap { $0["childSessionID"]?.stringValue })
+                        } else {
+                            reportedSessions = []
+                        }
                         endTurn(at: event.time)
                         turns.append(Turn(
                             start: rows.count, messageID: named, began: event.time,
                             continuesDelivery: continuesDelivery,
+                            isAutomaticReport: automaticReport,
+                            reportedSessions: reportedSessions,
                         ))
                     }
                     add(message)
@@ -371,6 +384,15 @@ struct ChatTranscript {
             case "toolResult":
                 if let toolID = payload?["id"]?.stringValue, let index = toolRows[toolID] {
                     let output = payload?["output"]?.stringValue ?? ""
+                    if payload?["isError"]?.boolValue != true,
+                       rows[index].tool == AgentToolName.conversationCreate.rawValue
+                           || rows[index].tool == AgentToolName.conversationSend.rawValue,
+                       let data = output.data(using: .utf8),
+                       let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let session = response["sessionID"] as? String, !session.isEmpty,
+                       let turn = turns.indices.last {
+                        turns[turn].delegatedSessions.insert(session)
+                    }
                     rows[index].detail += "\n\n" + output
                     rows[index].awaitsResult = false
                     if rows[index].banner?.file != nil, payload?["isError"]?.boolValue != true {
@@ -633,6 +655,7 @@ struct ChatTranscript {
             turnStarts: turnStarts,
             completedSummaryTurnStarts: completedSummaryTurnStarts,
         )
+        messages = withDeliveryNotices(messages)
         messages += queued
         appendSending(sending, queuedOnly: isCompacting)
     }
@@ -1225,6 +1248,60 @@ struct ChatTranscript {
         }
     }
 
+    /// 自动报告的收尾另起一轮时，用显示提示带回本任务已经出现的交付区。
+    /// 不改正文，不根据报告文本找文件；新请求立即截断此前的交付关联。
+    private func withDeliveryNotices(_ messages: [ChatMessage]) -> [ChatMessage] {
+        let visibleIDs = Set(messages.map(\.id))
+        let positions = Dictionary(messages.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        var filesByPrompt: [UUID: ChatMessage.DeliveryLocation] = [:]
+        for message in messages where message.isGeneratedFiles {
+            if let location = message.deliveryLocation { filesByPrompt[location.promptID] = location }
+        }
+        var latest: ChatMessage.DeliveryLocation?
+        var groupPrompt: UUID?
+        var sessionOwners: [String: Set<UUID>] = [:]
+        var notices: [UUID: ChatMessage.DeliveryLocation] = [:]
+        for (index, turn) in turns.enumerated() {
+            guard rows.indices.contains(turn.start) else { continue }
+            let prompt = rows[turn.start].id
+            if !turn.isAutomaticReport {
+                latest = nil
+                groupPrompt = prompt
+            }
+            if let groupPrompt {
+                for session in turn.delegatedSessions { sessionOwners[session, default: []].insert(groupPrompt) }
+            }
+            let belongsToGroup = groupPrompt.map { group in
+                !turn.reportedSessions.isEmpty && turn.reportedSessions.allSatisfy { sessionOwners[$0] == Set([group]) }
+            } ?? false
+            // 同一协作会话跨任务复用、或归属信息缺失时，不猜测旧报告属于新任务。
+            if turn.isAutomaticReport && !belongsToGroup { continue }
+            if let location = filesByPrompt[prompt] { latest = location }
+            guard turn.isAutomaticReport, turn.ended != nil,
+                  index < turns.count - 1 || !isWorking, let location = latest else { continue }
+            let end = turns.indices.contains(index + 1) ? turns[index + 1].start : rows.count
+            guard turn.start < min(end, rows.count),
+                  let reply = (turn.start ..< min(end, rows.count)).last(where: {
+                      rows[$0].isReply && !rows[$0].isRemoved
+                          && rows[$0].text.contains(where: { !$0.isWhitespace })
+                  }), visibleIDs.contains(rows[reply].id),
+                  let replyPosition = positions[rows[reply].id],
+                  let filesPosition = positions[location.filesID], filesPosition < replyPosition else { continue }
+            notices[rows[reply].id] = location
+        }
+        guard !notices.isEmpty else { return messages }
+        return messages.flatMap { message -> [ChatMessage] in
+            guard let location = notices[message.id] else { return [message] }
+            var notice = ChatMessage(
+                id: Self.rowID("delivery-notice:\(message.id)"), role: .assistant,
+                text: "文件已交付：[查看交付文件](\(location.link))"
+            )
+            notice.deliveryLocation = location
+            notice.turnMessageID = message.turnMessageID
+            return [message, notice]
+        }
+    }
+
     /// 正文中的本地文件链接是显式交付，类型不设白名单；只改变显示投影。
     private static func withInlineDeliveries(_ rows: [ChatMessage]) -> [ChatMessage] {
         rows.flatMap { row -> [ChatMessage] in
@@ -1262,8 +1339,9 @@ struct ChatTranscript {
         var seenAttachments: Set<UUID> = []
         var seenPaths: Set<String> = []
         func flush() {
-            guard var footer = files else { return }
+            guard var footer = files, let currentTurnStart else { return }
             let links = linkGroups.flatMap { $0.links }
+            footer.deliveryLocation = ChatMessage.DeliveryLocation(promptID: currentTurnStart, filesID: footer.id)
             footer.text = String(localized: "Files generated this turn:") + "\n\n" + links.joined(separator: "  \n")
             result.append(footer)
             files = nil
@@ -1283,7 +1361,7 @@ struct ChatTranscript {
                 continue
             }
             // 最终答复尚未完成或不存在时不展示；源行仍留在 `rows`，等待完整转录重建后再处理。
-            if let currentTurnStart, !completedSummaryTurnStarts.contains(currentTurnStart) { continue }
+            guard let currentTurnStart, completedSummaryTurnStarts.contains(currentTurnStart) else { continue }
             let newLinks = row.text.components(separatedBy: "  \n")
                 .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
             let newHistory = row.historyFiles.filter { seenPaths.insert($0.path).inserted }
