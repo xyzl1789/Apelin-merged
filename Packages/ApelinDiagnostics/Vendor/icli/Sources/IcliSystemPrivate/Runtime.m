@@ -1,0 +1,170 @@
+#import "IcliSystemPrivate.h"
+#import "SystemJSON.h"
+#import <CommonCrypto/CommonDigest.h>
+#import <dlfcn.h>
+#import <errno.h>
+#import <fcntl.h>
+#import <mach-o/dyld.h>
+#import <os/lock.h>
+#import <sys/mount.h>
+#import <sys/sysctl.h>
+#import <unistd.h>
+
+extern int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
+
+static os_unfair_lock bootstrapLock = OS_UNFAIR_LOCK_INIT;
+static NSString *bootstrapPrefix, *rootfsPrefix, *bootstrapSource;
+static char *(*convertJB)(const char *, char *), *(*convertRoot)(const char *, char *);
+
+static void setRootLocked(NSString *jb, NSString *rootfs, NSString *src) {
+    while (jb.length > 1 && [jb hasSuffix:@"/"]) jb = [jb substringToIndex:jb.length - 1];
+    bootstrapPrefix = jb; rootfsPrefix = rootfs; bootstrapSource = src;
+}
+
+// Resolve bootstrap APIs at runtime so one Mach-O works across rootful/rootless/roothide; caller holds bootstrapLock.
+static void resolveBootstrapLocked(void) {
+    if (bootstrapPrefix) return;
+    for (NSString *p in @[@"@executable_path/../lib/libroot.dylib", @"@executable_path/.jbroot/usr/lib/libroot.dylib",
+                          @"/var/jb/usr/lib/libroot.dylib", @"/usr/lib/libroot.dylib"]) {
+        void *h = dlopen(p.UTF8String, RTLD_NOW | RTLD_LOCAL);
+        if (!h) continue;
+        const char *(*getJB)(void) = dlsym(h, "libroot_get_jbroot_prefix"), *(*getRoot)(void) = dlsym(h, "libroot_get_root_prefix");
+        const char *prefix = getJB ? getJB() : NULL;
+        if (!prefix) { dlclose(h); continue; }
+        const char *root = getRoot ? getRoot() : NULL;
+        setRootLocked(prefix[0] ? @(prefix) : @"/", root && root[0] ? @(root) : @"/", @"libroot");
+        convertJB = dlsym(h, "libroot_jbrootpath");
+        convertRoot = dlsym(h, "libroot_rootfspath");
+        return; // Keep loaded for conversion functions.
+    }
+    for (NSString *p in @[@"@executable_path/.jbroot/usr/lib/libroothide.dylib", @"@executable_path/../lib/libroothide.dylib"]) {
+        void *h = dlopen(p.UTF8String, RTLD_NOW | RTLD_LOCAL);
+        if (!h) continue;
+        const char *(*getJB)(const char *) = dlsym(h, "jbroot"), *prefix = getJB ? getJB("/") : NULL;
+        if (prefix && prefix[0] == '/') setRootLocked(@(prefix), @"/rootfs", @"libroothide");
+        dlclose(h);
+        if (bootstrapPrefix) return;
+    }
+    char exe[PATH_MAX], resolved[PATH_MAX];
+    uint32_t sz = sizeof(exe);
+    if (_NSGetExecutablePath(exe, &sz) == 0 &&
+        realpath([[@(exe) stringByDeletingLastPathComponent] stringByAppendingPathComponent:@".jbroot"].fileSystemRepresentation, resolved)) {
+        setRootLocked(@(resolved), @"/rootfs", @"executable .jbroot");
+        return;
+    }
+    void *hook = dlopen("systemhook.dylib", RTLD_NOLOAD);
+    if (hook) {
+        const char *(*getJB)(void) = dlsym(hook, "get_jbroot"), *prefix = getJB ? getJB() : NULL;
+        BOOL isDir = NO;
+        if (prefix && prefix[0] == '/' && strcmp(prefix, "/") != 0 &&
+            [NSFileManager.defaultManager fileExistsAtPath:@(prefix) isDirectory:&isDir] && isDir)
+            setRootLocked(@(prefix), @"/rootfs", @"systemhook");
+        dlclose(hook);
+        if (bootstrapPrefix) return;
+    }
+    if (access("/var/jb", F_OK) != 0) {
+        char *root = icli_roothide_root_in("/private/var/containers/Bundle/Application");
+        if (root) { setRootLocked(@(root), @"/rootfs", @"filesystem .jbroot"); free(root); return; }
+    }
+    setRootLocked(access("/var/jb", F_OK) == 0 ? @"/var/jb" : @"/", @"/", @"filesystem fallback");
+}
+
+static NSString *bootstrapLayoutLocked(void) {
+    if ([rootfsPrefix isEqual:@"/rootfs"] || [bootstrapPrefix containsString:@".jbroot-"]) return @"roothide";
+    if (![bootstrapPrefix isEqual:@"/"]) return @"rootless";
+    struct statfs mnt;
+    return statfs("/", &mnt) == 0 && !(mnt.f_flags & MNT_RDONLY) ? @"rootful" : nil;
+}
+
+char *icli_bootstrap_json(void) {
+    os_unfair_lock_lock(&bootstrapLock);
+    // Re-probe if the prior lookup found none or the directory disappeared.
+    if (bootstrapPrefix && (!bootstrapLayoutLocked() || access(bootstrapPrefix.fileSystemRepresentation, F_OK) != 0)) {
+        setRootLocked(nil, nil, nil);
+        convertJB = convertRoot = NULL;
+    }
+    resolveBootstrapLocked();
+    NSString *layout = bootstrapLayoutLocked();
+    NSDictionary *info = @{@"jbroot": layout ? bootstrapPrefix : NSNull.null, @"rootfs": rootfsPrefix,
+                           @"layout": layout ?: NSNull.null, @"source": bootstrapSource};
+    os_unfair_lock_unlock(&bootstrapLock);
+    return icli_system_json(info);
+}
+
+static char *convertPath(const char *path, bool toRootfs) {
+    if (!path || path[0] != '/') return path ? strdup(path) : NULL;
+    os_unfair_lock_lock(&bootstrapLock);
+    resolveBootstrapLocked();
+    char *(*fn)(const char *, char *) = toRootfs ? convertRoot : convertJB;
+    NSString *jb = bootstrapPrefix, *rootfs = rootfsPrefix;
+    os_unfair_lock_unlock(&bootstrapLock);
+    if (fn) return fn(path, NULL);
+    NSString *input = @(path), *base = toRootfs ? rootfs : jb;
+    if (!input) return strdup(path);
+    if (toRootfs && ![jb isEqual:@"/"] && [input hasPrefix:[jb stringByAppendingString:@"/"]])
+        return strdup([input substringFromIndex:jb.length].UTF8String);
+    if ([base isEqual:@"/"] || (!toRootfs && [input isEqual:jb]) || [input hasPrefix:[base stringByAppendingString:@"/"]])
+        return strdup(path);
+    return strdup([base stringByAppendingPathComponent:input].fileSystemRepresentation);
+}
+char *icli_jbroot_path(const char *path) { return convertPath(path, false); }
+char *icli_rootfs_path(const char *path) { return convertPath(path, true); }
+
+char *icli_processes_json(void) {
+    int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
+    size_t len = 0;
+    struct kinfo_proc *procs = NULL;
+    if (sysctl(mib, 3, NULL, &len, NULL, 0)) return icli_system_json(@{@"error": @(strerror(errno))});
+    if (!(procs = calloc(1, len += 64 * sizeof(*procs)))) return icli_system_json(@{@"error": @"process allocation failed"});
+    if (sysctl(mib, 3, procs, &len, NULL, 0)) { int e = errno; free(procs); return icli_system_json(@{@"error": @(strerror(e))}); }
+    NSMutableArray *rows = [NSMutableArray array];
+    for (size_t i = 0; i < len / sizeof(*procs); i++) {
+        pid_t pid = procs[i].kp_proc.p_pid;
+        char path[4096] = {0};
+        proc_pidpath(pid, path, sizeof(path));
+        [rows addObject:@{@"pid": @(pid), @"name": icli_system_string(procs[i].kp_proc.p_comm, sizeof(procs[i].kp_proc.p_comm)),
+                          @"executable": icli_system_string(path, sizeof(path))}];
+    }
+    free(procs);
+    return icli_system_json(@{@"processes": rows});
+}
+
+char *icli_boot_info_json(void) {
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    struct timeval boot = {0};
+    char session[64] = {0};
+    size_t sz = sizeof(boot);
+    if (sysctlbyname("kern.boottime", &boot, &sz, NULL, 0) == 0) {
+        info[@"boot_time"] = @((double)boot.tv_sec + boot.tv_usec / 1e6);
+        info[@"uptime_seconds"] = @(NSProcessInfo.processInfo.systemUptime);
+    }
+    sz = sizeof(session) - 1;
+    if (sysctlbyname("kern.bootsessionuuid", session, &sz, NULL, 0) == 0)
+        info[@"boot_session_uuid"] = icli_system_string(session, sizeof(session));
+    return icli_system_json(info);
+}
+
+// Stream in 1 MiB chunks: CC_MD5 takes a 32-bit length (dpkg md5sums requires MD5).
+char *icli_file_md5(const char *path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NULL;
+    void *buf = malloc(1 << 20);
+    if (!buf) { close(fd); return NULL; }
+    unsigned char digest[CC_MD5_DIGEST_LENGTH];
+    ssize_t n;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CC_MD5_CTX ctx;
+    CC_MD5_Init(&ctx);
+    while ((n = read(fd, buf, 1 << 20)) != 0) {
+        if (n < 0) { if (errno == EINTR) continue; break; }
+        CC_MD5_Update(&ctx, buf, (CC_LONG)n);
+    }
+    CC_MD5_Final(digest, &ctx);
+#pragma clang diagnostic pop
+    free(buf); close(fd);
+    if (n < 0) return NULL;
+    char hex[CC_MD5_DIGEST_LENGTH * 2 + 1];
+    for (int i = 0; i < CC_MD5_DIGEST_LENGTH; i++) snprintf(hex + i * 2, 3, "%02x", digest[i]);
+    return strdup(hex);
+}

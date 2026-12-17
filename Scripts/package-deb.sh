@@ -239,7 +239,7 @@ foreground_source="$installed_share/ForegroundSource"
 mkdir -p "$foreground_dir" "$foreground_source"
 cp "$foreground_binary" "$foreground_dir/ApelinForeground.dylib"
 cp "$repository_root/Background/ApelinForeground.plist" "$foreground_dir/ApelinForeground.plist"
-for source_file in ApelinForeground.m ApelinForeground.plist build.sh README.md LICENSE; do
+for source_file in ApelinForeground.m ForegroundFocusServer.h ApelinForeground.plist build.sh README.md LICENSE; do
     cp "$repository_root/Background/$source_file" "$foreground_source/$source_file"
 done
 chmod 0644 "$foreground_dir/ApelinForeground.plist" "$foreground_source/"*
@@ -580,6 +580,7 @@ for component in Library/MobileSubstrate/DynamicLibraries/ApelinForeground.dylib
     Library/MobileSubstrate/DynamicLibraries/ApelinForeground.plist \
     Applications/Apelin.app/ApelinForeground-LICENSE.txt \
     usr/share/apelin/ForegroundSource/ApelinForeground.m \
+    usr/share/apelin/ForegroundSource/ForegroundFocusServer.h \
     usr/share/apelin/ForegroundSource/build.sh usr/share/apelin/ForegroundSource/LICENSE; do
     grep -F ".$install_prefix/$component" <<<"$contents" >/dev/null
 done

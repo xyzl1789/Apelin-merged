@@ -7415,3 +7415,31 @@ make harness 和完整应用构建，验证 Swift 类型、链接及授权写入
 新包真机仍需验收生命周期、点按拖动吸边与隐私、设置和商店、真实会话审批与问答、
 插件气泡及动作、原生授权与回收、全屏键盘安全区、工具栏和延迟菜单。不能据此认定
 第 1—10 项完整 1:1 通过。本轮未安装、提交或推送。
+
+## 保活与真实屏幕前台识别（2026-12-17，待完整构建验收）
+
+修改前基线为 main 49947392036f851245a90d46c0f9bdc3cccee889。场景保持、通知和卡片
+逻辑不修改；Background/ForegroundFocusServer.h 在既有 iOS16 ABI 门禁通过后，仅对
+当前 iPhone 提供按连接即时读取的真实前台 bundle/PID。iPad 多窗口未核实，不启用新桥。
+仅接受系统核实的 uid0/501、磁盘上 root 所有且不可由组或其他用户改写的客户端；
+客户端核验 LOCAL_PEERPID 确为当前系统 SpringBoard。缓存目录先 realpath，socket
+按当前 SpringBoard PID 命名，不读取旧 PID 端点、不覆盖已有路径，不缓存前台；
+每次应答最多1023字节、总等待350毫秒，失败、锁屏或状态未知保持未验证。服务主
+队列不等待读入，连接非阻塞，每轮最多8个。不更改系统锁屏和无障碍开关。
+
+诊断包将 icli1.1.0 固定在 Packages/ApelinDiagnostics/Vendor/icli，来源为
+62a07b896db2e4b88f28e627f15f22f9f7d86deb，UPSTREAM.json 保留111份原件摘要；
+原文件仅改 Launch.m 的统一入口和 Apps.swift 对返回 PID 的复核，新增客户端
+FocusBridge.m。界面读取、元素点击、等待元素与外层校验共用该识别；系统已安装
+的 icli CLI 本身没有被替换，不能声称其 app frontmost 命令也已修复。未安装桥时
+保留原 RunningBoard 识别；桥存在但拒绝或超时不可回退成“已验证”。
+
+可用回归：python3 -I -B Tests/BackgroundKeepAlive/test_contract.py 和
+Tests/BackgroundKeepAlive/test_focus_integration.py；SceneCheck.m、FocusCheck.m、
+FocusBridgeCheck.m 用 Foundation 编译，设备运行前先用既有 Tool.entitlements 签名。
+Makefile harness 包含上述入口。Background/build.sh 各编译 roothide/arm64e 和
+rootless/arm64 独立 dylib；Scripts/package-deb.sh 随包携带新增服务的完整对应源码。
+本机可运行隔离回归及双架构模块编译，但缺少 xcodebuild，make check 在51项清单
+通过后停止；完整 Swift 类型检查、依赖解析、应用构建仍欠第一台可用 Xcode 的主机。
+安装后需要确认服务实际加载、保活开/关对照、读界面与点击、切换动画、锁屏和系统
+面板，以及 Frida 按 PID 附加。隔离回归不是实际效果证据，不得写成已修好。

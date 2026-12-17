@@ -336,6 +336,7 @@ static void APFExit(id self, SEL cmd, id context) {
 }
 
 #ifndef APELIN_FOREGROUND_TEST
+#import "ForegroundFocusServer.h"
 __attribute__((constructor)) static void APFInitialize(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         APFScenes = [NSMapTable weakToStrongObjectsMapTable];
@@ -358,6 +359,7 @@ __attribute__((constructor)) static void APFInitialize(void) {
             hook(server, notice, (IMP)APFNotice, (IMP *)&APFOriginalNotice);
             hook(springboard, display, (IMP)APFDisplay, (IMP *)&APFOriginalDisplay);
             hook(application, exited, (IMP)APFExit, (IMP *)&APFOriginalExit);
+            APFStartFocusServer();
         } else {
             os_log_error(APFLog(), "场景保活接口不兼容，未安装保活及通知 hook");
         }

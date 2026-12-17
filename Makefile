@@ -463,6 +463,7 @@ harness:
 	@python3 -I -B "$(ROOT_DIR)/Tests/UpstreamFusion/test_contract.py"
 	@python3 -I -B "$(ROOT_DIR)/Tests/PetHUDLifecycle/test_ci_host_gate.py"
 	@python3 -I -B "$(ROOT_DIR)/Tests/BackgroundKeepAlive/test_contract.py"
+	@python3 -I -B "$(ROOT_DIR)/Tests/BackgroundKeepAlive/test_focus_integration.py"
 	@bash "$(ROOT_DIR)/Scripts/test-team-brief.sh"
 	@bash "$(ROOT_DIR)/Scripts/test-team-ledger.sh"
 	@bash "$(ROOT_DIR)/Scripts/test-team-delegation-store.sh"
@@ -480,6 +481,12 @@ harness:
 	xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Werror -Wno-unused-function \
 		-framework Foundation "$(ROOT_DIR)/Tests/BackgroundKeepAlive/SceneCheck.m" \
 		-o "$$harness_dir/foreground-scene" && "$$harness_dir/foreground-scene" && \
+	xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-variable \
+		-framework Foundation "$(ROOT_DIR)/Tests/BackgroundKeepAlive/FocusCheck.m" \
+		-o "$$harness_dir/foreground-focus" && "$$harness_dir/foreground-focus" && \
+	xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Werror \
+		-framework Foundation "$(ROOT_DIR)/Tests/BackgroundKeepAlive/FocusBridgeCheck.m" \
+		-o "$$harness_dir/foreground-focus-bridge" && "$$harness_dir/foreground-focus-bridge" && \
 	xcrun --sdk macosx swiftc -swift-version 5 \
 		"$(ROOT_DIR)/Shared/RoothideRoot.swift" \
 		"$(ROOT_DIR)/Tests/RoothideRoot/main.swift" \

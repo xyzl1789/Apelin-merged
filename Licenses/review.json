@@ -64,7 +64,7 @@
       "sha256": "f4f9cd2dcab0f513d4e47ab0f2026675a762b8d66a845cc8e9f8e8b13ff5366f",
       "license": "Public Domain"
     },
-    "icli/LICENSE": {
+    "vendored/icli": {
       "sha256": "79b8af7a9877c42384ecc70ee213d554ec4ba0c65a029ff3e6af2fe045595523",
       "license": "MIT"
     },

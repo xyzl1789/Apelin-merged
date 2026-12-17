@@ -1,0 +1,451 @@
+{
+  "repository": "https://github.com/owngoal-dev/icli",
+  "revision": "62a07b896db2e4b88f28e627f15f22f9f7d86deb",
+  "version": "1.1.0",
+  "files": [
+    {
+      "path": "LICENSE",
+      "sha256": "79b8af7a9877c42384ecc70ee213d554ec4ba0c65a029ff3e6af2fe045595523"
+    },
+    {
+      "path": "Package.swift",
+      "sha256": "7c296a3281a4c892747dbbe048d5239fa6ec6a174e7d348c1ff020e3de778d63"
+    },
+    {
+      "path": "Resources/Info.plist",
+      "sha256": "64551e30ff8f9d27165301096620041351e7aea360af857855715e724653ed31"
+    },
+    {
+      "path": "Resources/Licenses/ios-mcp.txt",
+      "sha256": "8c0071d4e3af0f3ded6d6401004e2da4d5610f8fa0d9849ab57db8fd7b3d1133"
+    },
+    {
+      "path": "Resources/Licenses/libarchive.txt",
+      "sha256": "d026cb2ca04b2eae819639f5e64a09549badefbd2eb2c410ef0f92b1048e2e1b"
+    },
+    {
+      "path": "Resources/Licenses/swift-argument-parser.txt",
+      "sha256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
+    },
+    {
+      "path": "Resources/icli.entitlements",
+      "sha256": "cb99d24c66604244bd8bff99e24b8bb6ca6ff9f6b5f0f48c5d10e8ea55988e53"
+    },
+    {
+      "path": "Sources/IcliKit/Apps/AppRegistration.swift",
+      "sha256": "a3242ed8fe28fad6375b9602f983bc057e2c5c79b87c3502f788196128e232e7"
+    },
+    {
+      "path": "Sources/IcliKit/Apps/Apps.swift",
+      "sha256": "0fe3b830f27028aa3d2485d3c6ee8ed368f86291fcc83e10b42de87a7db2bfe1"
+    },
+    {
+      "path": "Sources/IcliKit/Apps/ContainerInstallation.swift",
+      "sha256": "db96ce28bbe6ba4619ad44e2ebc820ddf8bd3cc96e470af18132cd93cd16d499"
+    },
+    {
+      "path": "Sources/IcliKit/Apps/Installation.swift",
+      "sha256": "c6b56bf47faab1e4b5a6a8b439a28e22e86c897dddcd3a8992219fda52952501"
+    },
+    {
+      "path": "Sources/IcliKit/Apps/MachO.swift",
+      "sha256": "4ba618f1c27667641a0d557565e5e3d1ba5c6f6df6a30a5dc011edb9b20e9a8c"
+    },
+    {
+      "path": "Sources/IcliKit/Clipboard.swift",
+      "sha256": "2cc63df1565f24d1b2c46c9a434ac55d1f46b13c70f69ecca9d1bd2352e5e772"
+    },
+    {
+      "path": "Sources/IcliKit/Device/Device.swift",
+      "sha256": "8b5097eecb0ebdc24c0d1c41f12ab82b8d5eb5e44153399b701cff82652c0009"
+    },
+    {
+      "path": "Sources/IcliKit/Device/Passcode.swift",
+      "sha256": "e2117241b06e18670457762bd823e849b4e9c0bd40bb1f548e3ea807709ee61e"
+    },
+    {
+      "path": "Sources/IcliKit/Device/PasscodeLedger.swift",
+      "sha256": "c36f742665caaffecc05f2d0a997f1bc2332986d909003b1f4f12c3f11e9772f"
+    },
+    {
+      "path": "Sources/IcliKit/Device/SystemControl.swift",
+      "sha256": "4d567214be2e18936a801c28780f2240ab851d4d225d38a2785bde8d964c7292"
+    },
+    {
+      "path": "Sources/IcliKit/Device/SystemModes.swift",
+      "sha256": "8487980acf6fdff948e9066ef13b342b3fa509302ab3dd8767553270bc085b42"
+    },
+    {
+      "path": "Sources/IcliKit/Device/TimeZone.swift",
+      "sha256": "1e56d75e76e3de75efcfe8b14205438e0127a618e8a5f571b91a4f38ca97f0ae"
+    },
+    {
+      "path": "Sources/IcliKit/Envelope.swift",
+      "sha256": "5b919278619e84ca9f5ac44606c192449b9210504a4a5b9322c825f41f9d960a"
+    },
+    {
+      "path": "Sources/IcliKit/Filesystem.swift",
+      "sha256": "9cb05b35b9ef3d7b381a46c354bd5728a826725825baa9d79b9e554b6e0a2a46"
+    },
+    {
+      "path": "Sources/IcliKit/Host/FilePrefix.swift",
+      "sha256": "08cd58505336ae95615b3c111183d89d4ed88c5bcee9bf78089a9aba907b441b"
+    },
+    {
+      "path": "Sources/IcliKit/Host/Host.swift",
+      "sha256": "e2aa67fb61cbb6d08502174ddf3cd32ea65ca6cc6de1ba0c4e0f5ce773b063aa"
+    },
+    {
+      "path": "Sources/IcliKit/Host/Packages.swift",
+      "sha256": "7dff7724cfd47cb6c37960c226edf6cc6d7a8505166c65bdeade5c843844f252"
+    },
+    {
+      "path": "Sources/IcliKit/Host/Syslog.swift",
+      "sha256": "2b39bf6b50c2db43a50651ca439a67d2a52a1a715aee8dfef7a80d46f42989eb"
+    },
+    {
+      "path": "Sources/IcliKit/Host/SyslogFilter.swift",
+      "sha256": "35a23f1b21074067d95feb8d20bb3092e662ed85ff6cca3053db51cb012f49e5"
+    },
+    {
+      "path": "Sources/IcliKit/Input/InterfaceGeometry.swift",
+      "sha256": "109bbf318b535608f4aa519acbfcbea07ae856ea3fc3d0a1e1a6956a760c7c1b"
+    },
+    {
+      "path": "Sources/IcliKit/Input/Pointer.swift",
+      "sha256": "3009b08b76039f4c7404672adfa09088901e9972792cf75fa6a94f7979e23cb9"
+    },
+    {
+      "path": "Sources/IcliKit/Input/RawInput.swift",
+      "sha256": "ca49f6a7ce758bfa2a8770580187446c484a2c70d34c05fd5badf319c2f33f9b"
+    },
+    {
+      "path": "Sources/IcliKit/Input/Screen.swift",
+      "sha256": "36b0d4a8a921423afb569d930e80672538a2639170137ef6192366eb6f682f45"
+    },
+    {
+      "path": "Sources/IcliKit/Internal.swift",
+      "sha256": "6d8af4b8aeca2eb288fdf6b0532df5f7207fd2c180366f4769fb50a289631e29"
+    },
+    {
+      "path": "Sources/IcliKit/KeychainDatabase.swift",
+      "sha256": "43f9796fa8b6bca93406943323227db9b142fbea57928140900ea7b98ce1ca41"
+    },
+    {
+      "path": "Sources/IcliKit/Location.swift",
+      "sha256": "a221295bbbb6cafafd31fc5179cc23e7f2ac61ea06572b917777df6a885dae98"
+    },
+    {
+      "path": "Sources/IcliKit/Notifications.swift",
+      "sha256": "090c4127bbdbc3ebffee32dada83a37e54ddaa57f0192544abd87d23805baf06"
+    },
+    {
+      "path": "Sources/IcliKit/Preferences.swift",
+      "sha256": "cb6aea7a7d3602962f82bc333b371bcce2bca728733e092f9cfe469fb9a285a9"
+    },
+    {
+      "path": "Sources/IcliKit/Probe.swift",
+      "sha256": "6a5907966b3161a0ee55e91401940ffe040c8a73cc11bcfa7f125fd07c5ffb89"
+    },
+    {
+      "path": "Sources/IcliKit/SelfTests.swift",
+      "sha256": "a589f4e22f920b7b3402d4d9ede2eccb0bf261ab9ea7fec91fd2627c12d3748f"
+    },
+    {
+      "path": "Sources/IcliKit/Services.swift",
+      "sha256": "189b3275d95bfc2d65d0a3632ec144f4514a95396fbaf0a85f9c385a88d79b3c"
+    },
+    {
+      "path": "Sources/IcliLaunch/Launch.swift",
+      "sha256": "0dd63a49753d0b9b7ac8a68b15ccefba223536770c1f14eef42a2aeced9c8c34"
+    },
+    {
+      "path": "Sources/IcliLaunchPrivate/Launch.m",
+      "sha256": "0a4d2a604e41fbb87a94663b69411ac049d86fe46c33f93e2ecb39453a7e67c5"
+    },
+    {
+      "path": "Sources/IcliLaunchPrivate/include/IcliLaunchPrivate.h",
+      "sha256": "333debf679aa9b5b871e3ab159bead81e12b38bd4bc42ea83169c5291f1060d9"
+    },
+    {
+      "path": "Sources/IcliPrivate/Accessibility.m",
+      "sha256": "ca5baff152b8361c5f40a99a5673f14e66b97e23bc550e976731ef1a19c1edaf"
+    },
+    {
+      "path": "Sources/IcliPrivate/Account.m",
+      "sha256": "56e18dc8c0200b251ca19c2cb42929595d3f4e97acd959c1667c4ac548c18a08"
+    },
+    {
+      "path": "Sources/IcliPrivate/AppHandlers.m",
+      "sha256": "b615db8afb92bc786186aaa373051333c83f579b6b13fe2cc78fc6d5f39b0dad"
+    },
+    {
+      "path": "Sources/IcliPrivate/AppRegistration.m",
+      "sha256": "e670f4e2c6ccce8c2c40b096b74575ab7a6dcf0d2ab252fc0f4f0a237362496f"
+    },
+    {
+      "path": "Sources/IcliPrivate/Archive.m",
+      "sha256": "5d28d356f9ae67faa9ae1e86c0e785287e7514eb112af08377fe3178f5d4b85e"
+    },
+    {
+      "path": "Sources/IcliPrivate/ArchiveInternal.h",
+      "sha256": "2e438efa2030b4e597b99a6a58a7ab4f7e454e56e063df02311db130443fe0a1"
+    },
+    {
+      "path": "Sources/IcliPrivate/Audio.m",
+      "sha256": "c0d70f8a356019a51cf4a9bb401a4885411501438778a92b151cf5edcc5d5a6a"
+    },
+    {
+      "path": "Sources/IcliPrivate/BootLogo.m",
+      "sha256": "74674fcdc017dbe44e47b7f92daee975372ef270af44ad9bb428601b35f3e475"
+    },
+    {
+      "path": "Sources/IcliPrivate/Capture.m",
+      "sha256": "6555bee268c30d2ed50674262d13bf46d003b951e3cb9425a97641d3013de0bc"
+    },
+    {
+      "path": "Sources/IcliPrivate/Containers.m",
+      "sha256": "0a530c09c9f468b92bb9fa3c1e469d7b1274260277641be83fbec937350545ec"
+    },
+    {
+      "path": "Sources/IcliPrivate/Deb.m",
+      "sha256": "b337a02ad8ff250548ba0a03ec8d14a2545601f34f75f6e4c86fa5db1b8fa3c2"
+    },
+    {
+      "path": "Sources/IcliPrivate/DebianVersion.c",
+      "sha256": "e840ed55df940a2151a017c2fb42aef7958613cab7999d0dc1015aee74fff054"
+    },
+    {
+      "path": "Sources/IcliPrivate/IORegistry.m",
+      "sha256": "1c9284288e371e638bcc78335a3d4e64084601f228d8f1ebecfdb8f47ec0ab61"
+    },
+    {
+      "path": "Sources/IcliPrivate/IcliJSON.h",
+      "sha256": "0b00e5cb2a1a7f1551716297cef23e5b9aac5db2b20cbc0d368f8ecdc94242db"
+    },
+    {
+      "path": "Sources/IcliPrivate/IcliPrivate.m",
+      "sha256": "f2006c78de0887859dedcd8a400911bce7b45f98a15d9f9c63ad36435e65c91b"
+    },
+    {
+      "path": "Sources/IcliPrivate/InterfaceGeometry.c",
+      "sha256": "1a784c9b5f457a71242a79c70392a2af2c2f81674896489e9f13d98761ddf020"
+    },
+    {
+      "path": "Sources/IcliPrivate/Keybag.m",
+      "sha256": "1b7e016e305d3ef82468c1045632feb57af59b34dd4695434c59f378a31b56d9"
+    },
+    {
+      "path": "Sources/IcliPrivate/Levels.m",
+      "sha256": "eff00d81b3ba9553e43e97970ba316d7536084d4eb0cf5a21d30516522ed50ca"
+    },
+    {
+      "path": "Sources/IcliPrivate/Location.m",
+      "sha256": "44905735040ca2503c97a2ca2a438fd7f882e40e616a816819a8fc609ffd0098"
+    },
+    {
+      "path": "Sources/IcliPrivate/Logging.m",
+      "sha256": "797ebab0b79f78f27896bd8b46cb819148f11546eb6352d0e18136219c8c4847"
+    },
+    {
+      "path": "Sources/IcliPrivate/Modes.m",
+      "sha256": "2df8838d031b29d6208075850be579a26969cf3a09a1f6d42b041ea00842a42c"
+    },
+    {
+      "path": "Sources/IcliPrivate/Notify.m",
+      "sha256": "0691ee2baea7ba35ea07087c28b10b6b714e1e10faf08654d039bf0eb650b4fd"
+    },
+    {
+      "path": "Sources/IcliPrivate/OpenURLInternal.h",
+      "sha256": "e910d52a38f19365bdc75481453e72c5c673472e6bebddac0fb78d36195f54ae"
+    },
+    {
+      "path": "Sources/IcliPrivate/Pointer.m",
+      "sha256": "ea6dfd22471db1d4491cb7f73c66ba2830cfcc1480e564937fc2d07209966561"
+    },
+    {
+      "path": "Sources/IcliPrivate/RegistrationInternal.h",
+      "sha256": "a10a715240dfdac3961524f09f8cb3da8571f54419d4aa52ac430408b776741f"
+    },
+    {
+      "path": "Sources/IcliPrivate/RunningApps.m",
+      "sha256": "7607116100af88b29c03f92408416dc2ee09f541a6574e74aa72b0a2ef2c0a9a"
+    },
+    {
+      "path": "Sources/IcliPrivate/SHA512Crypt.h",
+      "sha256": "9753578e1e2608604fb12cd3be649e92dc3bce3432a57aa7a6478db57c1e76f7"
+    },
+    {
+      "path": "Sources/IcliPrivate/SHA512Crypt.m",
+      "sha256": "c0c43b87497637ae29b0004720c5d33dafa27736c1be10bfbb675a622d3a9fb4"
+    },
+    {
+      "path": "Sources/IcliPrivate/Settle.h",
+      "sha256": "4ca4ae76d8d54c15885b9b9afb450d6710f66c7bf566c7dc5a25c3b8627699c5"
+    },
+    {
+      "path": "Sources/IcliPrivate/Syslog.h",
+      "sha256": "becf067641824795b2ca6a3bb4d75500d36d75cb0359915bfefece4d31b7475b"
+    },
+    {
+      "path": "Sources/IcliPrivate/System.m",
+      "sha256": "335296e9779ebfb9ea591946f9dd24a068ae02a8ae356766953ee6cda4e41637"
+    },
+    {
+      "path": "Sources/IcliPrivate/include/IcliInterfaceGeometry.h",
+      "sha256": "fae3087f4d5c428fdd8ae2b6c7f256df7c2d6b6503860b1572126dd424bd0527"
+    },
+    {
+      "path": "Sources/IcliPrivate/include/IcliPrivate.h",
+      "sha256": "441b4aefef36390a3ed1b256fa870ab22a4a23611a367a1481904030786d0472"
+    },
+    {
+      "path": "Sources/IcliProbe/IcliProbeBridge.h",
+      "sha256": "24d28a8fc025432a73fd004561df25f12ec8779e79e1a863fa63877ddaa1b98f"
+    },
+    {
+      "path": "Sources/IcliProbe/IcliProbeBridge.m",
+      "sha256": "06a541bb2517e9ff564902f269e630ca4a76e96efcdcc0fa2d8aacaa6b0da02b"
+    },
+    {
+      "path": "Sources/IcliProbe/IcliProbeContext.m",
+      "sha256": "fa31d8e7a7640c7271061aa4a2548c2285f7732b5c4c4641400ef58f6174dd1e"
+    },
+    {
+      "path": "Sources/IcliProbe/IcliProbeRepl.m",
+      "sha256": "a6eded45e612a60600e683ce6523c9b08201cd39e0b293cebfd5db255190587f"
+    },
+    {
+      "path": "Sources/IcliProbe/include/IcliProbe.h",
+      "sha256": "58727f1e9f3d0de60be7bb2861e760faecef334cc1aef0f456ca75b3fc1f5d61"
+    },
+    {
+      "path": "Sources/IcliSystem/Apps.swift",
+      "sha256": "a1f1e5614c193ad16038c9ac5301e1f07cf00afe92168adfbe262d831135c2e0"
+    },
+    {
+      "path": "Sources/IcliSystem/Device.swift",
+      "sha256": "f38f1024e49aa9578d905fe50630804f17b800c3da7c2538068261bc3f1f8a50"
+    },
+    {
+      "path": "Sources/IcliSystem/Errors.swift",
+      "sha256": "eb907fdc0b1d3f3a8b37b3ae28370aa45c37f2ccfbb13fa6f5edca4b67e87ae9"
+    },
+    {
+      "path": "Sources/IcliSystem/Host.swift",
+      "sha256": "ba05f1f8e2389e79f5341d22cd716864b4c8baf9dbba4b7dd2a589b16ed63ed9"
+    },
+    {
+      "path": "Sources/IcliSystem/JSONSafe.swift",
+      "sha256": "c054255af89321a16cb2e209a18340caca3a6f9af4be262e4a262f7f799b7e77"
+    },
+    {
+      "path": "Sources/IcliSystem/JailbreakRoot.swift",
+      "sha256": "f274ddcf3c0bafbe209c16f06d1fa835e23e5ce9f2552d94739fc860dd2fccd6"
+    },
+    {
+      "path": "Sources/IcliSystem/Jetsam.swift",
+      "sha256": "dee183a365e69054b43b084038534c1510c4555e6a44baf533442d6ae7e6a989"
+    },
+    {
+      "path": "Sources/IcliSystem/LaunchdPlistPaths.swift",
+      "sha256": "0d25c1f2213e742877b7f505d85c9a7dfdd1a4c7109dbe95199be05719221275"
+    },
+    {
+      "path": "Sources/IcliSystem/Services.swift",
+      "sha256": "f5358154510d2a25bfbf65ae8af7806dbece053fa7838a240584a9072df790d4"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/ForegroundUID.h",
+      "sha256": "fbdb80b8a090462b67c515c2bf05f44cb9231af8b042622e6b963777a353e141"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/Jetsam.m",
+      "sha256": "705eb2c9d525ebedecf2fcf181a9971487473b5cb72960f3d294f6bb2ad0a93d"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/LaunchServices.m",
+      "sha256": "e9981da36bfbf36bd627412f3ba6e2456a3bfdf1d57a43d9ac387f0030f1f0c8"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/Launchd.m",
+      "sha256": "cecda50ceafceb9bbcf0fd548c37c469e68d712f5a6e794210602dc6b3c67279"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/RootHideRoot.c",
+      "sha256": "31fe0ba63a77091ae5dc3f03c0d23fe416644920dc24eb04531dee6f354d9f99"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/Runtime.m",
+      "sha256": "aef0d16f4ec25755231ce107e070f9694cbd2334a8551f70e448883a4a89a7a3"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/SystemJSON.h",
+      "sha256": "52e80ec50f25467ed7239e7a1ab3e0eff64cc3df529a82538cff455e18fd3b8d"
+    },
+    {
+      "path": "Sources/IcliSystemPrivate/include/IcliSystemPrivate.h",
+      "sha256": "1fcbecf5a81cfb439ff6e04382e7552b70695fbec7842c2e36b2f436bd7ccb39"
+    },
+    {
+      "path": "Sources/icli/AppCommands.swift",
+      "sha256": "fcb5fee2e63566bc8b30ff64b6e5312f8e639198d6ffc6954964da8268f8db9e"
+    },
+    {
+      "path": "Sources/icli/DeviceCommands.swift",
+      "sha256": "b80d1f5551443dbf0af7a6fb8a69e0146fd267ba47f2de5e543329affc7b6055"
+    },
+    {
+      "path": "Sources/icli/FileSystemCommands.swift",
+      "sha256": "dbfcfd27b36e2c4b93a35ae46dfc3a44dd605f02561550d15eacc1dd022efa90"
+    },
+    {
+      "path": "Sources/icli/HostCommands.swift",
+      "sha256": "5ac53294e0a85681fe2ccc6066d79b7d2925fa081ee0a1365d7d5a75d82e5417"
+    },
+    {
+      "path": "Sources/icli/Icli.swift",
+      "sha256": "58ff5286466b1431e673151933a17ba9239fbf8f675d36982f30126df89e24ef"
+    },
+    {
+      "path": "Sources/icli/LocationCommands.swift",
+      "sha256": "4d16cd2ed648b35ca121e32acf37b5f3d50160b816df3bee9bca341c13dc6595"
+    },
+    {
+      "path": "Sources/icli/NotifyCommands.swift",
+      "sha256": "7865e1f40bc371937fc9357aeb08a692f834dd6c5e843ffb74cd90a40a724d98"
+    },
+    {
+      "path": "Sources/icli/PasscodeCommands.swift",
+      "sha256": "c418f2653587469d2459443e7729c0d4d866855dde3bb6223e60eec7a01bef1c"
+    },
+    {
+      "path": "Sources/icli/PrefsCommands.swift",
+      "sha256": "5d4973c0242f947ab9e2d3eb275f436c5c3a93ec3c1b52710b032979ae4aab25"
+    },
+    {
+      "path": "Sources/icli/ProbeCommands.swift",
+      "sha256": "de535a5f38e2efc2e3e7599d7430470a521ffe2dc8747f20d3ed944a70d12327"
+    },
+    {
+      "path": "Sources/icli/ScreenCommands.swift",
+      "sha256": "771a79402562ad4082944e3c387e736fd90ff5cf36cbe5ace5caac31c95895c5"
+    },
+    {
+      "path": "Sources/icli/SecurityCommands.swift",
+      "sha256": "9cedb074850cb68fd4a9fa8126b24a4802214e4a7f1dd1370823d4d3c633743f"
+    },
+    {
+      "path": "Sources/icli/ServiceCommands.swift",
+      "sha256": "32f1adea0aa928ab75c3c311d03a144e0a785348be73ac0062487b52a6b91248"
+    },
+    {
+      "path": "Sources/icli/TestCommands.swift",
+      "sha256": "d00359d5bb048c3e3560ed105cf1aa173743fddbb6834dda69ac822a7937d1e8"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha256": "c2d91f2bb33d7075b1fe3fc295e255108eeae9d52fa759b5650b9cdc94ce98cf"
+    }
+  ]
+}

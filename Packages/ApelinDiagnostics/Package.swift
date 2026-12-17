@@ -32,9 +32,8 @@ let package = Package(
         .library(name: "ApelinLogReaderWorker", targets: ["ApelinLogReaderWorker"]),
     ],
     dependencies: [
-        // owngoal-dev/icli, MIT. Any 1.x release; Package.resolved records the
-        // reviewed version.
-        .package(url: "https://github.com/owngoal-dev/icli.git", from: "1.0.0"),
+        // 固定原版 1.1.0，仅在内部增加真实前台查询；界面读取和点击共用入口。
+        .package(path: "Vendor/icli"),
         // Apelin's own wire and worker channel. System code only.
         .package(path: "../ApelinKit"),
     ],

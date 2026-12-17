@@ -988,7 +988,7 @@ def build_graph(config: str = "release", overlay: dict[str, Path] | None = None)
     products: dict[str, list[str]] = {}
 
     # 1. Scan all local Packages/* and vendored Vendor/packages/*
-    for parent in (ROOT / "Packages", ROOT / "Vendor" / "packages"):
+    for parent in (ROOT / "Packages", ROOT / "Vendor" / "packages", ROOT / "Packages" / "ApelinDiagnostics" / "Vendor"):
         if not parent.is_dir():
             continue
         for entry in sorted(parent.iterdir()):
@@ -1001,10 +1001,10 @@ def build_graph(config: str = "release", overlay: dict[str, Path] | None = None)
             for pname, ptargets in pkg_products.items():
                 products[pname] = ptargets
             for spec in pkg_targets:
-                spec.is_vendored = (parent.name == "packages")
+                spec.is_vendored = parent.name != "Packages"
                 spec.package_name_flag = pkg_ident
-                # Prefer local Packages/ over Vendor/packages/ on name collision
-                if spec.name not in targets or parent.name == "Packages":
+                # 本地包和诊断包固定的 icli 优先于通用 Vendor/packages 快照。
+                if spec.name not in targets or parent.name in ("Packages", "Vendor"):
                     targets[spec.name] = spec
 
     # 2. Register synthetic XPC overlay module
