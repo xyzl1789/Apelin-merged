@@ -25,18 +25,32 @@
 
 ## 用起来还缺什么
 
-本机查过：`python3` 有，`radare2 / r2 / rizin / rz-bin / node` 都没有。
-所以现在只能存档，不能运行。要用起来需要：
+本项目的原生逆向分析扩展已经把 **radare2 6.2.6 + r2ghidra 6.2.6** 静态编进
+`xyzl-reverse-worker`（源码在 `build/reverse-analysis/distribution/native-v2/<arch>/deps/`），
+版本与这份脚本要求的一致。缺的不是引擎，而是一个**独立的 `r2` 命令行**：
+`r2_ida_mcp.py` 走的是 `r2 -q0` 的进程管道，worker 里的库不能被 Python 这样驱动。
 
-1. **原生 arm64 radare2 6.2.6**（不是 ish 的 musl 版，也不需要 `--without-ptrace-wrap`；
-   越狱环境里 ptrace 可用，调试相关能力保留）。构建参数取其 `rea/scripts/build-radare2.sh`：
-   `--prefix=... --with-rpath`，自带 capstone v5，不依赖 libuv / OpenSSL，strip 后可执行文件约 9.3MB。
-2. **r2ghidra 6.2.6**（必须与 radare2 同版本，`core_ghidra.so` + `r2ghidra_sleigh/` 规格，
-   含 AARCH64 / ARM / x86）。没有它则只有 `pdc` 水平伪代码。
-3. `R2IDA_DECOMPILER=pdg`、`SLEIGHHOME` 指向规格目录、`R2IDA_R2` 指向原生 r2。
+所以要用起来只有一步：在设备上用同一份 6.2.6 源码编一个 arm64e 的 `radare2` CLI
+（`--with-rpath`，自带 capstone v5，不依赖 libuv / OpenSSL；越狱环境 ptrace 可用，
+无需 `--without-ptrace-wrap`），然后：
 
-REA 本体（rea-agents 7.0.0）不在此列：它是纯 JS，要求 Node ≥ 24.22.1；
-本机没有 Node，且 iOS 上无现成 Node 24 运行时，所以「完整移植 REA」不是一条现实路径。
+1. `R2IDA_R2` 指向它；
+2. `R2IDA_DECOMPILER=pdg`，`SLEIGHHOME` 指向 r2ghidra 的 `sleigh/` 规格目录
+   （已在 `native-v2/<arch>/runtime/sleigh/`，含 AARCH64 等）；
+3. `python3` 已有。
+
+REA 本体（rea-agents 7.0.0）不在此列：纯 JS，要求 Node ≥ 24.22.1；
+本机没有 Node，iOS 上也没有现成的 Node 24 运行时，所以「完整移植 REA」不是一条现实路径。
+
+## 与现有扩展的关系
+
+底座是同一个引擎，差别只在包装：
+
+| | 本项目扩展 | REA / `r2_ida_mcp.py` |
+| --- | --- | --- |
+| 引擎 | radare2 6.2.6 + r2ghidra 6.2.6 | 相同 |
+| 工具面 | `analyze_functions`、`analyze_cfg`、`analyze_references`、`decompile_function`、`dump_objc_headers` | 15 个：函数分页、按名/地址解析、字符串正则、反汇编、callees、xrefs、callgraph、函数档案、字节查询 |
+| 传输 | worker 自有协议 | MCP（ida-pro-mcp 2.x 形状） |
 
 ## 关于「还原出插件代码」
 
