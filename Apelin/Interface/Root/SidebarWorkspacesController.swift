@@ -84,6 +84,7 @@ final class SidebarWorkspacesController: UIViewController {
     /// The three things the page draws, as the sidebar works them out.
     func update(projects: [ProjectSummary], current: ProjectSummary?, chats: [ChatSummary]) {
         let changedProjects = self.projects != projects
+        let changedRows = changedProjects ? Self.changedRows(from: self.projects, to: projects) : []
         let nextActivity = ChatWorkspaceActivity(chats)
         if isViewLoaded, !changedProjects, self.activity == nextActivity,
            !dataSource.snapshot().itemIdentifiers.isEmpty {
@@ -97,13 +98,23 @@ final class SidebarWorkspacesController: UIViewController {
         self.activity = nextActivity
         guard isViewLoaded else { return }
         if changedProjects || dataSource.snapshot().itemIdentifiers.isEmpty {
-            applySnapshot()
+            applySnapshot(reloading: changedRows)
         } else {
             applySnapshot(reloads: true)
         }
     }
 
-    private func applySnapshot(reloads: Bool = false) {
+    /// 行以文件夹名为身份，改名只换显示名而不换行：不重新配置，
+    /// 屏幕上那一行会一直写着旧名字，直到一次与它无关的刷新。
+    private static func changedRows(from old: [ProjectSummary], to new: [ProjectSummary]) -> Set<String> {
+        let previous = Dictionary(old.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        return Set(new.compactMap { summary in
+            guard let earlier = previous[summary.name], earlier != summary else { return nil }
+            return summary.name
+        })
+    }
+
+    private func applySnapshot(reloads: Bool = false, reloading names: Set<String> = []) {
         var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
         snapshot.appendSections([0])
         let rows = Self.order(projects: projects, activity: activity)
@@ -111,6 +122,13 @@ final class SidebarWorkspacesController: UIViewController {
         if reloads {
             let existing = dataSource.snapshot().itemIdentifiers
             snapshot.reloadItems(rows.filter { existing.contains($0) })
+        } else if !names.isEmpty {
+            // 只重配内容变了的行：正在滑动的其他行和它们的辅助视图不受打扰。
+            let existing = dataSource.snapshot().itemIdentifiers
+            snapshot.reloadItems(rows.filter { row in
+                guard case let .project(name) = row else { return false }
+                return names.contains(name) && existing.contains(row)
+            })
         }
         dataSource.applyChange(snapshot, to: tableView, animated: false) { [weak self] in
             self?.selectCurrent()
