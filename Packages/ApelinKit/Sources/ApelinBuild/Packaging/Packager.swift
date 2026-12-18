@@ -72,6 +72,7 @@ public struct ArtifactRecord: Codable, Sendable, Equatable {
             packagingDigest: packagingDigest,
             path: path,
             projectID: projectID,
+            architecture: architecture,
             packageFiles: packageFiles,
             format: format,
         )
@@ -286,9 +287,17 @@ public struct Packager: Sendable {
             writer.maintainerScripts[script] = Data(substituted.utf8)
         }
 
-        let destination = inputs.workDirectory
-            .appendingPathComponent("\(project.package.id)_\(project.package.version)_\(layout.architecture).deb")
-            .path
+        // 交付给用户的文件名统一在这里生成，对话里的交付卡片读的就是它。
+        // 插件名优先用项目在侧栏显示的名字，没有才用包的显示名。
+        let destination = inputs.workDirectory.appendingPathComponent(
+            ArtifactFileName.make(
+                name: project.displayName ?? project.package.name,
+                packageID: project.package.id,
+                version: project.package.version,
+                bootstrap: inputs.bootstrap.rawValue,
+                architecture: layout.architecture
+            ),
+        ).path
         try writer.write(toPath: destination)
         let data = try Data(contentsOf: URL(fileURLWithPath: destination))
         return Output(

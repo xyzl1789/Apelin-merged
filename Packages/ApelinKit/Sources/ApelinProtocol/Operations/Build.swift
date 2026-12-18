@@ -29,6 +29,8 @@ public struct BuildArtifact: Codable, Sendable, Equatable {
     /// the host copies it to private staging and checks `digest` there.
     public var path: String?
     public var projectID: String?
+    /// 包的架构（`iphoneos-arm64e`）；旧记录里可能没有。
+    public var architecture: String?
     /// The regular files and links the deb installs, as dpkg lists them
     /// (`/var/jb/usr/bin/x`), fewest components first and at most
     /// `maximumPackageFiles`: what the host looks up in the package
@@ -65,6 +67,7 @@ public struct BuildArtifact: Codable, Sendable, Equatable {
         packagingDigest: String? = nil,
         path: String? = nil,
         projectID: String? = nil,
+        architecture: String? = nil,
         packageFiles: [String]? = nil,
         format: String? = nil,
     ) {
@@ -78,6 +81,7 @@ public struct BuildArtifact: Codable, Sendable, Equatable {
         self.packagingDigest = packagingDigest
         self.path = path
         self.projectID = projectID
+        self.architecture = architecture
         self.packageFiles = packageFiles
         self.format = format
     }

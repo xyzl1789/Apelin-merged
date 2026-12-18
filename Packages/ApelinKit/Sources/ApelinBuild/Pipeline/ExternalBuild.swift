@@ -111,7 +111,7 @@ public enum ExternalBuild {
         }
 
         reporter.stage("verify", product: nil)
-        let deb = try onePackage(in: packages)
+        var deb = try onePackage(in: packages)
         let contents: DebArchiveReader.Contents
         let control: DebianControlFile
         do {
@@ -129,6 +129,9 @@ public enum ExternalBuild {
                 "\(deb.lastPathComponent) is for \(control.architecture ?? "no architecture"), not \(expected), the \(inputs.bootstrap.rawValue) package architecture (APELIN_ARCHITECTURE)",
             )
         }
+        // 工作区脚本自己起的包名各不相同；校验通过后换成交付用的统一名字，
+        // 读的还是同一份字节，摘要不变。
+        deb = deliveredName(of: deb, control: control, expected: expected, inputs: inputs, in: packages)
         let bytes = try Data(contentsOf: deb)
         if cancellation.isCancelled {
             throw BuildCancelled()
@@ -248,6 +251,33 @@ public enum ExternalBuild {
             throw BuildFailure("\(debs[0]) in APELIN_PACKAGE_DIR is not a regular file")
         }
         return url
+    }
+
+    /// The package under the name Apelin hands to the user: `<插件名>_<版本>_<环境>-<架构>.deb`,
+    /// taken from the package's own control file, since a workspace's script
+    /// decides all of it. A file already under that name stays as the script
+    /// wrote it; the build's record then names whichever file it is.
+    private static func deliveredName(
+        of deb: URL,
+        control: DebianControlFile,
+        expected: String,
+        inputs: Inputs,
+        in packages: URL
+    ) -> URL {
+        guard let packageID = control.package, let version = control.version else { return deb }
+        let name = ArtifactFileName.make(
+            name: control["Name"],
+            packageID: packageID,
+            version: version,
+            bootstrap: inputs.bootstrap.rawValue,
+            architecture: expected
+        )
+        guard name != deb.lastPathComponent else { return deb }
+        let destination = packages.appendingPathComponent(name)
+        guard !FileManager.default.fileExists(atPath: destination.path),
+              (try? FileManager.default.moveItem(at: deb, to: destination)) != nil
+        else { return deb }
+        return destination
     }
 
     /// What an install of this package is approved by: the control file but

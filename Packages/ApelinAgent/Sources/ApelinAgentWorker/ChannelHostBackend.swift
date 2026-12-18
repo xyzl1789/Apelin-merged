@@ -180,11 +180,20 @@ public struct ChannelHostBackend: AgentHostBackend {
             case "artifact":
                 if let artifact = try? event.payload?.decode(ApelinProtocol.BuildArtifact.self) {
                     let file = artifact.path.map { ($0 as NSString).lastPathComponent }
-                    let bootstrap = artifact.bootstrap.map { "_\($0)" } ?? ""
+                    // 路径缺失时也要给出与其他项目一致的名字，对话里才分得清该装哪一个。
+                    let fallback = artifact.format == ApelinProtocol.BuildArtifact.ipaFormat
+                        ? "\(artifact.packageID)_\(artifact.version).ipa"
+                        : ArtifactFileName.make(
+                            name: nil,
+                            packageID: artifact.packageID,
+                            version: artifact.version,
+                            bootstrap: artifact.bootstrap ?? "",
+                            architecture: artifact.architecture ?? ""
+                        )
                     artifacts.append(ApelinAgent.BuildArtifact(
                         id: artifact.artifactID,
                         kind: .package,
-                        name: file ?? "\(artifact.packageID)_\(artifact.version)\(bootstrap).deb",
+                        name: file ?? fallback,
                         digest: artifact.digest,
                         bootstrap: artifact.bootstrap,
                     ))

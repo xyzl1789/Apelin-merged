@@ -250,7 +250,10 @@ final class BuildWorkerTests: XCTestCase {
         let (home, _) = try makeHome(in: scratch)
         let worker = BuildWorker(installRoot: "/var/jb", home: home.path, registry: registry, extensionDirectory: Repository.extensions)
         let project = try worker.projectCreate(ProjectCreateRequest(templateID: "wiki.qaq.apelin.dev.cli/c", name: "Distribution"))
+        let document = try worker.store.locate(project.projectID).project
+        let packageName = document.displayName ?? document.package.name
         var digests = Set<String>()
+        var versions: [String: String] = [:]
         for target in BuildBootstrap.allCases {
             let events = Events()
             let id = TaskID.make()
@@ -261,13 +264,36 @@ final class BuildWorkerTests: XCTestCase {
             XCTAssertEqual(artifact.bootstrap, target.rawValue)
             let path = try XCTUnwrap(artifact.path)
             let contents = try DebArchiveReader.contents(of: .path(path))
-            XCTAssertEqual(try contents.control().architecture, target == .rootless ? "iphoneos-arm64" : "iphoneos-arm64e")
+            let control = try contents.control()
+            XCTAssertEqual(control.architecture, target == .rootless ? "iphoneos-arm64" : "iphoneos-arm64e")
+            XCTAssertEqual(control.version, artifact.version, "the record's version is the package's")
+            XCTAssertEqual(
+                URL(fileURLWithPath: path).lastPathComponent,
+                ArtifactFileName.make(
+                    name: packageName,
+                    packageID: artifact.packageID,
+                    version: artifact.version,
+                    bootstrap: target.rawValue,
+                    architecture: control.architecture ?? "",
+                ),
+                "交付的文件名统一成 插件名_版本_环境-架构",
+            )
             XCTAssertTrue(contents.files.contains(target == .rootless ? "/var/jb/usr/bin/Distribution" : "/usr/bin/Distribution"), "\(contents.files)")
             XCTAssertEqual(events.payloads("stage").last?["stage"]?.stringValue, "verify")
             XCTAssertEqual(try CanonicalJSON.sha256Tag(Data(contentsOf: URL(fileURLWithPath: path))), artifact.digest)
             digests.insert(artifact.digest)
+            versions[target.rawValue] = artifact.version
         }
         XCTAssertEqual(digests.count, 2, "the two outputs must be independently built packages")
+        XCTAssertEqual(Set(versions.values).count, 1, "one release round shares its version: \(versions)")
+
+        // 同一配置的下一轮在上一轮版本上进位。
+        let next = Events()
+        try worker.buildStart(BuildStartRequest(projectID: project.projectID, configuration: .release, bootstrap: .roothide), taskID: TaskID.make()) { next.append($0, $1, $2) }
+        XCTAssertEqual(next.finished.wait(timeout: .now() + 120), .success)
+        let nextArtifact = try XCTUnwrap(next.payloads("artifact").first).decode(BuildArtifact.self)
+        let first = try XCTUnwrap(versions["roothide"])
+        XCTAssertEqual(nextArtifact.version, BuildVersionLedger.increment(first))
         for target in BuildBootstrap.allCases {
             let check = try worker.projectCheck(ProjectCheckRequest(projectID: project.projectID, purpose: .distribution, bootstrap: target))
             XCTAssertFalse(check.diagnostics.contains { $0.code == "distribution.version.packaged" }, "\(check.diagnostics)")

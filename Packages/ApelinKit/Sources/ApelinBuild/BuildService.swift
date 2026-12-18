@@ -51,6 +51,22 @@ public enum BuildService {
         // matches nothing.
         inputs.checkedFiles = digests.build.files.merging(digests.packaging.files) { $0 == $1 ? $0 : "" }
 
+        // 这个项目这次出包的版本：账本里还没被另一个目标用掉的版本先复用，
+        // 都用过就在上一个版本上进位。只在打包成功后提交，失败不占号。
+        let format = inputs.project.package.effectiveFormat
+        let ledger = BuildVersionLedger(buildsDirectory: store.buildsDirectory)
+        let issue = format == .deb
+            ? ledger.issue(
+                projectID: inputs.project.projectID,
+                base: inputs.project.package.version,
+                configuration: inputs.configuration,
+                bootstrap: inputs.bootstrap
+            )
+            : nil
+        if let issue {
+            inputs.project.package.version = issue.version
+        }
+
         // This project's older build folders go before this one starts: each
         // holds about 94 MB of objects, products, dSYM and package, nothing
         // reads it again, and sixty-five of them came to six gigabytes. The
@@ -72,7 +88,6 @@ public enum BuildService {
         }
 
         reporter.stage("package", product: nil)
-        let format = inputs.project.package.effectiveFormat
         let output: Packager.Output
         let architecture: String
         if format == .ipa {
@@ -137,6 +152,10 @@ public enum BuildService {
             packageFiles: packageFiles,
         )
         try ArtifactStore(store: store).save(record)
+        if let issue {
+            // 记录写盘之后才占号：失败的构建、被取消的构建都不会用掉一个版本。
+            try? ledger.commit(issue, projectID: inputs.project.projectID)
+        }
         return Result(record: record, products: products)
     }
 

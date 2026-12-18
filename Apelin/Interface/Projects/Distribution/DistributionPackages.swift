@@ -121,7 +121,7 @@ enum DistributionPackages {
                     // only a deb is published, so neither is offered here.
                     && !record.isIPA
                     && !record.isAPK
-                    && (package.map { record.packageID == $0.id && record.packageVersion == $0.version } ?? true)
+                    && (package.map { record.packageID == $0.id } ?? true)
             }
             let debs = repository.flatMap(debsFolder(of:))
             var found: [BuildBootstrap: DistributionPackage] = [:]

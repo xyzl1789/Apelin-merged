@@ -177,7 +177,12 @@ final class ExternalBuildTests: XCTestCase {
         XCTAssertEqual(artifact.projectID, project.id)
         XCTAssertEqual(artifact.buildID, taskID.rawValue)
         let work = worker.store.buildsDirectory.appendingPathComponent(project.id).appendingPathComponent(taskID.rawValue)
-        XCTAssertEqual(artifact.path, work.appendingPathComponent("package/\(deb.lastPathComponent)").path, "the package stays in the build's folder")
+        XCTAssertEqual(
+            artifact.path,
+            work.appendingPathComponent("package/imported_1.0.1_roothide-iphoneos-arm64e.deb").path,
+            "the package stays in the build's folder, under the name the user is handed",
+        )
+        XCTAssertEqual(artifact.architecture, "iphoneos-arm64e")
         XCTAssertEqual(artifact.digest, try CanonicalJSON.sha256Tag(Data(contentsOf: deb)))
         XCTAssertEqual(
             artifact.packageFiles,
