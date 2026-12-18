@@ -1,0 +1,46 @@
+# Tools rea-ish never advertises on Minis' ish (Alpine 3.21 aarch64, musl).
+# One tool per line or space separated; '#' starts a comment line.
+# Each group names why the tool always fails there.
+
+# Hopper/Ghidra document tools that the radare2 (IDA-profile) engine does not
+# declare. Use execute_rizin_command for the radare2 equivalents
+# (iS segments, px/p8 bytes, /x search, f/afn names, CC comments, oo+;wx patch).
+define_native_data_types inspect_native_load_image inspect_native_instruction
+resolve_native_call_targets annotate_native_function inspect_native_data_type
+address_name comment inline_comment current_address current_procedure current_document
+goto_address next_address prev_address get_navigation_context
+list_bookmarks set_bookmark unset_bookmark
+list_names list_segments procedure_info procedure_references procedure_callers
+read_bytes search_bytes address_to_file_offset
+set_address_name set_addresses_names set_comment set_inline_comment
+
+# macOS host only (otool/codesign/lipo/swift-demangle/AX/lldb)
+inspect_macho inspect_signature inspect_plist list_architectures demangle_swift
+inspect_native_dispatch_metadata get_objc_classes get_objc_protocols
+observe_native_ui capture_native_ui_scenario observe_native_calls trace_native_ui_action
+inspect_asset_catalog
+
+# ptrace debuggers and the Cutter GUI (no ptrace/GUI in ish)
+start_gdb_session gdb_console gdb_session_status close_gdb_session
+start_rizin_debug_session rizin_debug_command rizin_debug_session_status close_rizin_debug_session
+list_cutter_sessions cutter_command
+
+# JVM engines (jadx, apktool, JEB) - no JVM on ish
+inspect_android_jni_bindings inspect_android_package search_android_classes
+inspect_android_class inspect_android_method trace_android_references
+inspect_apktool_client decode_android_resources
+inspect_jeb_client open_jeb_project list_jeb_units decompile_jeb_item
+
+# Live Chromium/Electron (CDP) capture - no browser runtime on ish
+list_browser_targets inspect_web_page analyze_web_bundle observe_web_session
+discover_webmcp_tools capture_web_screenshot capture_browser_scenario
+observe_web_execution inspect_web_event_listeners
+list_electron_targets inspect_electron_page capture_electron_scenario
+
+# Desktop build computer (X11/containers)
+start_build_computer act_on_build_computer start_build_capture mark_build_checkpoint
+stop_build_capture export_build_environment check_build_task record_build_consent
+close_build_computer measure_build_task
+
+# Linux x86-64-only profiles and the Node 24 SQLite API
+inspect_binary_layout inspect_recorded_crash inspect_evm_interface inspect_sqlite_database
