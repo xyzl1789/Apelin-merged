@@ -24,6 +24,7 @@ enum BuiltInSkills {
         deviceCLI,
         fridaDebugging,
         nativeReverseAnalysis,
+        iosRuntimeDebugging,
         gitWorkflow,
         createPlugin,
         githubActions,

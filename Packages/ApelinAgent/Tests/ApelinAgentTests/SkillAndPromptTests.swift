@@ -144,7 +144,8 @@ struct SkillAndPromptTests {
         for name in ["apelin-tweak-development", "apelin-bootstrap-paths", "apelin-tweak-runtime", "apelin-preference-bundle",
                      "apelin-project-description", "apelin-external-build", "apelin-packaging-and-install",
                      "apelin-package-dependencies", "apelin-crash-triage", "apelin-icli", "apelin-frida-debugging", "apelin-device-executables",
-                     "apelin-create-plugin", "apelin-package-depiction", "apelin-github-actions", "apelin-reverse-analysis", "grill-me"]
+                     "apelin-create-plugin", "apelin-package-depiction", "apelin-github-actions", "apelin-reverse-analysis",
+                     "apelin-ios-runtime-debugging", "grill-me"]
         {
             #expect(names.contains(name), "no built-in skill \(name)")
             #expect(prompt.contains("<skill name=\"\(name)\">"), "the prompt does not list \(name)")
@@ -192,13 +193,42 @@ struct SkillAndPromptTests {
             #expect(script.contains(marker), "脚本缺少 \(marker)")
         }
         #expect(!script.contains("shutil.rmtree(target)"))
+        // ObjC 桥：ESM 拍平脚本与用法都在同一个技能里。
+        let flatten = try #require(skill.files["frida_objc_bridge_flatten.py"])
+        for marker in ["def strip", "lib/fastpaths.js", "--tgz", "--out", "已存在"] {
+            #expect(flatten.contains(marker), "拍平脚本缺少 \(marker)")
+        }
+        #expect(!flatten.contains("urllib"), "拍平脚本不联网")
+        for marker in ["Objective-C／Swift 桥", "runtime.classes", "$ownMethods", "frida_objc_bridge_flatten.py"]
+        {
+            #expect(skill.body.contains(marker), "技能缺少 ObjC 桥说明：\(marker)")
+        }
         #expect(skill.body.contains("等待用户明确同意"))
         #expect(skill.body.contains("Frida 17"))
         let runner = try runner(home)
-        let served = try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString,
-                                               arguments: ["name": "apelin-frida-debugging", "file": "frida_ios_stage.py"],
-                                               cancellation: nil, mcp: nil))
-        #expect(served == script)
+        for (name, expected) in [("frida_ios_stage.py", script), ("frida_objc_bridge_flatten.py", flatten)] {
+            let served = try await text(runner.run(.local(.skillRead), toolCallID: UUID().uuidString,
+                                                   arguments: ["name": "apelin-frida-debugging", "file": name],
+                                                   cancellation: nil, mcp: nil))
+            #expect(served == expected)
+        }
+    }
+
+    @Test
+    func `运行期调试技能覆盖 LLDB、注入探针与 xyzprobe 的边界`() throws {
+        let skill = try #require(BuiltInSkills.all.first { $0.name == "apelin-ios-runtime-debugging" })
+        #expect(skill.description.contains("LLDB"))
+        for marker in [
+            "process attach --pid", "MSHookMessageEx", "os_log", "xyzprobe on <bundleid>",
+            "xyzprobe patch", "xyzprobe analyze", "apelin-reverse-analysis", "apelin-frida-debugging",
+            "未验证",
+        ] {
+            #expect(skill.body.contains(marker), "技能缺少 \(marker)")
+        }
+        // 本机失败样例与特定 App 的案例留在记忆或用户技能里，随版本过期的东西不进内置。
+        for absent in ["TunnelShareVPN", "Unknown error: 202", "debugserver-14"] {
+            #expect(!skill.body.contains(absent), "\(absent) 不该写进内置技能")
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

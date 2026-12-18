@@ -1,7 +1,7 @@
 extension BuiltInSkills {
     static let fridaDebugging = SkillDocument(
         name: "apelin-frida-debugging",
-        description: "在越狱 iOS 上使用 Frida 调试授权目标：检查本机服务与 Python 依赖，按已安装 frida-server 的版本适配、签名 Python 绑定，处理 roothide／rootless 路径和 Frida 17 的附加、桥接及崩溃边界。",
+        description: "在越狱 iOS 上使用 Frida 调试授权目标：检查本机服务与 Python 依赖，按已安装 frida-server 的版本适配、签名 Python 绑定，处理 roothide／rootless 路径和 Frida 17 的附加、ObjC 桥接及崩溃边界。",
         body: #"""
         # 在设备上使用 Frida 调试
 
@@ -159,8 +159,72 @@ extension BuiltInSkills {
         调用 → Interceptor 临时 Hook 与命中计数 → 主模块内存读取 → RPC 返回 → 清理。
         这些步骤会在目标进程执行代码，必须限于用户授权的目标，逐项记录实际结果。
         本地离线回归只测试脚本的解析与目录保护，不证明上述真机行为通过。
+
+        ## 五、Objective-C／Swift 桥
+
+        Frida 17 的核心运行时不带 ObjC／Swift 桥，GumJS 里没有全局 `ObjC`。要用类、协议、
+        发消息或按选择器 Hook，必须显式加载 `frida-objc-bridge`；它只在 npm 发布，不随
+        frida-server 附带，也不在任何系统包管理器里。桥没加载时顶层异常会让 `rpc.exports`
+        根本没注册，不能因此断定目标 App 有问题。
+
+        ### 取桥与拍平
+
+        8.x 的包是 ESM（`index.js` 里 `import ... from './lib/api.js'`），GumJS 直接加载会因
+        `import` 失败。先按本技能开头的规则说明网络与文件写入，再取 npm 包：
+
+        ```sh
+        curl -sS -o bridge.tgz https://registry.npmjs.org/frida-objc-bridge/-/frida-objc-bridge-8.0.6.tgz
+        ```
+
+        附件 `frida_objc_bridge_flatten.py` 把解开的 `package/{index.js,lib/api.js,lib/fastpaths.js}`
+        拼成单文件：去掉 `import` 与 `export default`，把 `export const/let/var/function/class`
+        还原成同名声明。以 mobile 执行：
+
+        ```sh
+        python3 <脚本> --tgz bridge.tgz --out frida-objc-bridge.js
+        ```
+
+        输出文件已存在时脚本拒绝覆盖；版本号用来源明确、与服务端和绑定相近的那一个，
+        不猜“最新”。
+
+        ### 用法
+
+        桥与自己的脚本必须拼成同一份 source；`runtime` 是桥顶层的全局对象：
+
+        ```python
+        script = session.create_script(bridge_src + "\n" + user_src, name="bridge-test")
+        script.load()
+        ```
+
+        ```js
+        runtime.available            // 目标是否有 ObjC 运行时
+        runtime.classes.FridaTest    // 类；isKindOfClass 之类判断给字符串
+        runtime.protocols.Xxx
+        const FridaTest = runtime.classes.FridaTest;
+        FridaTest.$className; FridaTest.$superClass.$className; FridaTest.$ownMethods;
+        const obj = FridaTest.alloc().init();
+        obj.addOne_(5);              // 选择器冒号变下划线
+        const impl = FridaTest['- addOne:'].implementation;
+        Interceptor.attach(impl, { onEnter() { hits += 1; } });
+        ```
+
+        - 方法对象的 `.name` 返回 `"m"`，不是选择器；判断方法用 `$ownMethods`、`$methods`
+          或 `FridaTest['- sel:']`。
+        - 桥会缓存类与 msgSend 的签名；目标里新建类之后要重新取 `runtime.classes`。
+        - 8.x 没有全局 `ObjC`，只有 `runtime`；取不到就如实记录，不猜 API、不为绕过而换桥版本。
+
+        ### 验收顺序
+
+        附加 → `available` → 类／方法枚举 → `alloc/init` 发消息拿回值 → `Interceptor.attach`
+        实际命中计数 → `unhook()` → `script.unload()` → `session.detach()`；目标继续输出日志
+        才算干净收尾。自测目标用自己编译并 `ldid` 签名的 ObjC 程序（签名规则见
+        apelin-device-executables），不拿系统进程试桥。桥与服务端某一版本组合下的实测
+        结果写进当次记录，不在本技能里当作永久保证。
         """#,
-        files: ["frida_ios_stage.py": fridaIOSStageScript],
+        files: [
+            "frida_ios_stage.py": fridaIOSStageScript,
+            "frida_objc_bridge_flatten.py": fridaObjCBridgeFlattenScript,
+        ],
     )
 
     // 来源：Luros v1.0.7 的同名脚本；保留适配方案，补暂存及输入边界。
@@ -436,5 +500,108 @@ extension BuiltInSkills {
             main()
         except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
             raise SystemExit("Frida 暂存失败：" + str(error))
+    """#
+
+    // frida-objc-bridge 8.x 是 ESM，GumJS 加载不了 import：拼成单文件再交给 create_script。
+    static let fridaObjCBridgeFlattenScript = #"""
+    #!/usr/bin/env python3
+    """把 frida-objc-bridge 的 npm 包拍平成一个 GumJS 可加载的源文件；不联网，不改原包。"""
+    import argparse
+    import os
+    import sys
+    import tarfile
+    from pathlib import PurePosixPath
+
+    MEMBERS = ("lib/api.js", "lib/fastpaths.js", "index.js")
+    MAX_BYTES = 8 * 1024 * 1024
+    PREFIXES = (
+        ("export async function ", "async function "),
+        ("export const ", "const "),
+        ("export let ", "let "),
+        ("export var ", "var "),
+        ("export function ", "function "),
+        ("export class ", "class "),
+    )
+
+
+    def require(ok, message):
+        if not ok:
+            raise ValueError(message)
+
+
+    def strip(text):
+        out = []
+        for line in text.splitlines(True):
+            if line.startswith("import "):
+                continue
+            if line.startswith("export default "):
+                continue
+            for prefix, replacement in PREFIXES:
+                if line.startswith(prefix):
+                    line = replacement + line[len(prefix):]
+                    break
+            out.append(line)
+        return "".join(out)
+
+
+    def read_package(path):
+        files = {}
+        for name in MEMBERS:
+            full = os.path.join(path, name)
+            require(os.path.isfile(full) and not os.path.islink(full), "缺少文件：" + name)
+            require(os.path.getsize(full) <= MAX_BYTES, "文件过大：" + name)
+            with open(full, encoding="utf-8") as handle:
+                files[name] = handle.read(MAX_BYTES + 1)
+        return files
+
+
+    def read_tgz(path):
+        files = {}
+        with tarfile.open(path, "r:gz") as archive:
+            members = archive.getmembers()
+            require(len(members) <= 512, "压缩包成员过多")
+            wanted = {"package/" + name for name in MEMBERS}
+            for member in members:
+                parts = PurePosixPath(member.name).parts
+                require(parts and not member.name.startswith("/") and ".." not in parts
+                        and "\\" not in member.name, "压缩包包含越界路径：" + member.name)
+                if member.isdir():
+                    continue
+                require(member.isfile(), "压缩包包含非普通文件：" + member.name)
+                require(member.size <= MAX_BYTES, "压缩包成员过大：" + member.name)
+                if member.name not in wanted:
+                    continue
+                handle = archive.extractfile(member)
+                require(handle is not None, "无法读取：" + member.name)
+                files[member.name[len("package/"):]] = handle.read(MAX_BYTES + 1).decode("utf-8")
+        return files
+
+
+    def main():
+        parser = argparse.ArgumentParser(description="把 frida-objc-bridge 拍平成单文件；输出已存在时拒绝覆盖")
+        source = parser.add_mutually_exclusive_group(required=True)
+        source.add_argument("--tgz", help="npm 下载的 .tgz")
+        source.add_argument("--package", help="已解开的 package 目录")
+        parser.add_argument("--out", required=True, help="写出的 .js；不能已存在")
+        args = parser.parse_args()
+        require(not os.path.lexists(args.out), "输出文件已存在；换一个名字或先确认旧文件")
+        files = read_tgz(args.tgz) if args.tgz else read_package(args.package)
+        for name in MEMBERS:
+            require(name in files, "缺少文件：" + name)
+        text = (strip(files["lib/api.js"]) + "\n" + strip(files["lib/fastpaths.js"])
+                + "\n" + strip(files["index.js"]))
+        for line in text.splitlines():
+            require(not line.startswith("import ") and not line.startswith("export "),
+                    "仍有顶层 import／export：" + line[:40])
+        with open(args.out, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        print("已写出 %s（%d 字节）" % (args.out, len(text.encode("utf-8"))))
+
+
+    if __name__ == "__main__":
+        try:
+            main()
+        except (ValueError, OSError, tarfile.TarError, UnicodeDecodeError) as error:
+            raise SystemExit("拍平失败：" + str(error))
     """#
 }
