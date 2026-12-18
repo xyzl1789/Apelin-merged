@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import stat
 import struct
+import tarfile
 import tempfile
 import textwrap
 import unittest
@@ -28,6 +29,12 @@ SCRIPT = textwrap.dedent(MATCH.group(1))
 ast.parse(SCRIPT)
 NS = {"__name__": "frida_stage_offline"}
 exec(compile(SCRIPT, str(SOURCE), "exec"), NS)
+
+FLATTEN_MATCH = re.search(r'static let fridaObjCBridgeFlattenScript = #"""\n(.*?)\n    """#', TEXT, re.S)
+if FLATTEN_MATCH is None:
+    raise RuntimeError("没有找到 ObjC 桥拍平脚本")
+FLATTEN = textwrap.dedent(FLATTEN_MATCH.group(1))
+ast.parse(FLATTEN)
 
 
 def dylib(path, command=0xC):
@@ -82,9 +89,38 @@ class StageTests(unittest.TestCase):
         registry = (ROOT / "Packages/ApelinAgent/Sources/ApelinAgent/Skills/BuiltInSkills.swift").read_text()
         self.assertIn("fridaDebugging,", registry)
         self.assertIn('name: "apelin-frida-debugging"', TEXT)
-        self.assertIn('files: ["frida_ios_stage.py": fridaIOSStageScript]', TEXT)
+        self.assertIn('"frida_ios_stage.py": fridaIOSStageScript', TEXT)
+        self.assertIn('"frida_objc_bridge_flatten.py": fridaObjCBridgeFlattenScript', TEXT)
         self.assertNotIn("luros_", TEXT)
         self.assertNotIn("shutil.rmtree(target)", SCRIPT)
+
+    def test_objc_bridge_flatten_joins_members_and_refuses_bad_input(self):
+        ns = {"__name__": "frida_objc_bridge_offline"}
+        exec(compile(FLATTEN, str(SOURCE), "exec"), ns)
+        joined = ns["strip"]("import a from './lib/a.js';\nexport const x = 1;\nexport default y;\n")
+        self.assertNotIn("import ", joined)
+        self.assertNotIn("export ", joined)
+        self.assertIn("const x = 1;", joined)
+
+        package = self.root / "package"
+        (package / "lib").mkdir(parents=True)
+        (package / "index.js").write_text("export const runtime = 1;\nimport './lib/api.js';\n", encoding="utf-8")
+        (package / "lib/api.js").write_text("export function f(){}\n", encoding="utf-8")
+        (package / "lib/fastpaths.js").write_text("export class C {}\n", encoding="utf-8")
+        files = ns["read_package"](str(package))
+        self.assertEqual(sorted(files), ["index.js", "lib/api.js", "lib/fastpaths.js"])
+
+        archive = self.root / "bridge.tgz"
+        with tarfile.open(archive, "w:gz") as handle:
+            handle.add(package, arcname="package")
+        packed = ns["read_tgz"](str(archive))
+        self.assertEqual(sorted(packed), ["index.js", "lib/api.js", "lib/fastpaths.js"])
+
+        escape = self.root / "escape.tgz"
+        with tarfile.open(escape, "w:gz") as handle:
+            handle.add(package / "index.js", arcname="package/../index.js")
+        with self.assertRaises(ValueError):
+            ns["read_tgz"](str(escape))
 
     def test_skill_requires_scoped_service_cleanup(self):
         section = TEXT.split('### 每次按需启停服务', 1)[1].split('## 二、', 1)[0]
