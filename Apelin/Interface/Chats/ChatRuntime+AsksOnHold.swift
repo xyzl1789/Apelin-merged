@@ -1,3 +1,4 @@
+import ApelinProtocol
 import Foundation
 
 /// 其它会话正在等待的一件事：一个审批，或一个问题。输入框上方的卡片区按等待
