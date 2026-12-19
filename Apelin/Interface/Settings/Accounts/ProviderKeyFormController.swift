@@ -62,8 +62,7 @@ final class ProviderKeyFormController: TableController {
         self.keys = keys.filter { $0.field != .defaultModel }
         self.alternatives = alternatives
         self.initialValues = initialValues
-        let provider = noteProvider?.kind == .openAICompatible ? noteProvider : nil
-        self.noteProvider = provider
+        self.noteProvider = noteProvider
         super.init(style: .insetGrouped)
     }
 

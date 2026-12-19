@@ -8,13 +8,12 @@ import UIKit
 enum Preferences {
     /// 备注只保存在本机，按服务商实例区分，不进入凭据或请求。
     enum ProviderNotes {
+        /// 备注所有服务商都能存；统计里只给兼容类显示（见 `UsageProviderPresentation`）。
         static func note(for provider: AgentProvider) -> String? {
-            guard provider.kind == .openAICompatible else { return nil }
-            return UserDefaults.standard.string(forKey: key(for: provider))
+            UserDefaults.standard.string(forKey: key(for: provider))
         }
 
         static func save(_ text: String, for provider: AgentProvider) {
-            guard provider.kind == .openAICompatible else { return }
             let text = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
             if text.isEmpty {
                 UserDefaults.standard.removeObject(forKey: key(for: provider))
