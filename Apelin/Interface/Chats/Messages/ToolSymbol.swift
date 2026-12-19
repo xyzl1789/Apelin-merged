@@ -29,7 +29,7 @@ enum ToolSymbol {
              .gitBranchRename, .gitMerge, .gitMergeAbort, .gitFetch, .gitPull, .gitPush, .gitClone,
              .gitSquash, .gitRemoteSet, .gitRemoteRemove, .gitResetToRemote, .gitReadSettings,
              .gitSetAuthor, .gitSaveCredential, .gitRemoveCredential, .gitCreateRepository,
-             .gitCreateIssue, .gitIssue, .gitPullRequest:
+             .gitCreateIssue, .gitIssue, .gitPullRequest, .gitWorkflows:
             return "arrow.triangle.branch"
         case .projectBuild, .toolchainSelfTest:
             return "hammer"
