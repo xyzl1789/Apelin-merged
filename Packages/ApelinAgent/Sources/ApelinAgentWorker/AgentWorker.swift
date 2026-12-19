@@ -1159,6 +1159,7 @@ actor EventRelay {
             switch write {
             case let .issue(query): fields = try? ApelinCore.JSONValue(encoding: query)
             case let .pull(query): fields = try? ApelinCore.JSONValue(encoding: query)
+            case let .workflows(query): fields = try? ApelinCore.JSONValue(encoding: query)
             }
             payload["detail"] = .object(["githubWrite": fields ?? .null])
         // The project the host matches an agent's projectDelete to
