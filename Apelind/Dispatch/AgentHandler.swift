@@ -975,10 +975,9 @@ enum AgentHandler: DomainHandler {
         case .app: "app"
         case let .worker(role, instance): "worker:\(role):\(instance ?? "-")"
         }
-        let decision: String = switch approve.decision {
-        case let .approve(scope): "approve:\(scope)"
-        case let .deny(reason): "deny:\(reason ?? "-")"
-        }
+        let decision = approve.decision == .approve
+            ? "approve:\(approve.scope?.rawValue ?? "once")"
+            : "deny"
         let hasNote = approve.note.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
         let stamp = ISO8601DateFormatter().string(from: Date())
         let line = "\(stamp) caller=\(caller) session=\(approve.sessionID) approval=\(approve.approvalID) "
