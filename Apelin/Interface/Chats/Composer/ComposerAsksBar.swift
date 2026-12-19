@@ -10,12 +10,16 @@ final class ComposerAsksBar: UIView {
     var onOpen: ((AskOnHold) -> Void)?
     /// 回到刚才离开的会话。
     var onReturn: (() -> Void)?
+    /// 处理完后留在当前会话，收起那一行。
+    var onStay: (() -> Void)?
 
     /// 五条之外的不显示，排队等着。
     static let maximumRows = 5
 
     private let stack = UIStackView()
     private var items: [AskOnHold] = []
+    /// 刚处理完的那一条：显示成「已处理」，并让读者选留在当前或回去。
+    private var handledTitle: String?
     private var returnTitle: String?
     private var returnRow: UIControl?
     /// 行高按字号算，`preferredHeight` 给输入区排版用。
@@ -51,26 +55,40 @@ final class ComposerAsksBar: UIView {
     /// 显示这些条目（已按等待时间排序、已去掉隐藏的）与返回原会话的那一行。
     func show(_ items: [AskOnHold], returnTo title: String?) {
         let shown = Array(items.prefix(Self.maximumRows))
-        guard shown != self.items || title != returnTitle else { return }
+        guard shown != self.items || title != returnTitle || handledTitle != nil else { return }
         self.items = shown
         returnTitle = title
+        handledTitle = nil
+        rebuild()
+    }
+
+    /// 刚处理完的一条：一行「已处理：标题」，加「留在当前」「返回原会话」。
+    func showHandled(_ title: String?, returnTo back: String?) {
+        guard handledTitle != title || returnTitle != back else { return }
+        handledTitle = title
+        returnTitle = back
+        items = []
         rebuild()
     }
 
     /// 有卡片，或者有一行「返回原会话」。
-    var hasContent: Bool { !items.isEmpty || returnTitle != nil }
+    var hasContent: Bool { handledTitle != nil || !items.isEmpty || returnTitle != nil }
 
     private func rebuild() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for item in items {
-            stack.addArrangedSubview(row(for: item))
-        }
-        if let returnTitle {
-            let back = backRow(title: returnTitle)
-            returnRow = back
-            stack.addArrangedSubview(back)
+        if let handledTitle {
+            stack.addArrangedSubview(handledRow(title: handledTitle))
         } else {
-            returnRow = nil
+            for item in items {
+                stack.addArrangedSubview(row(for: item))
+            }
+            if let returnTitle {
+                let back = backRow(title: returnTitle)
+                returnRow = back
+                stack.addArrangedSubview(back)
+            } else {
+                returnRow = nil
+            }
         }
         let fitting = stack.systemLayoutSizeFitting(
             CGSize(width: bounds.width > 0 ? bounds.width - 20 : 320, height: 0),
@@ -124,6 +142,38 @@ final class ComposerAsksBar: UIView {
             line.heightAnchor.constraint(greaterThanOrEqualToConstant: 30),
         ])
         row.addAction(UIAction { [weak self] _ in self?.onOpen?(item) }, for: .primaryActionTriggered)
+        return row
+    }
+
+    private func handledRow(title: String) -> UIView {
+        let row = UIStackView()
+        row.axis = .vertical
+        row.spacing = 4
+
+        let label = UILabel()
+        label.text = String(localized: "Handled: \(title)")
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+
+        let stay = UIButton(type: .system)
+        stay.setTitle(String(localized: "Stay here"), for: .normal)
+        stay.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
+        stay.addAction(UIAction { [weak self] _ in self?.onStay?() }, for: .touchUpInside)
+
+        let back = UIButton(type: .system)
+        back.setTitle(String(localized: "Back to the original conversation"), for: .normal)
+        back.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
+        back.addAction(UIAction { [weak self] _ in self?.onReturn?() }, for: .touchUpInside)
+
+        let buttons = UIStackView(arrangedSubviews: [stay, back])
+        buttons.axis = .horizontal
+        buttons.alignment = .center
+        buttons.spacing = 12
+
+        row.addArrangedSubview(label)
+        row.addArrangedSubview(buttons)
         return row
     }
 

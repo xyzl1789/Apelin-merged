@@ -536,6 +536,12 @@ class ComposerView: ComposerSectionView {
         layoutIfNeeded()
     }
 
+    func showHandled(_ title: String?, returnTo: String?) {
+        asksBar.showHandled(title, returnTo: returnTo)
+        setNeedsLayout()
+        layoutIfNeeded()
+    }
+
     func showApproval(_ message: ChatMessage?) {
         if message != nil {
             inputEditor.endEditing(true)
