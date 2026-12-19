@@ -1072,6 +1072,10 @@ actor ToolRunner {
                 return try await json(backend.gitPullRequest(PullRequestQueryToolRequest(context: context, query: query)))
             case let .workflows(query):
                 return try await json(backend.gitWorkflows(WorkflowQueryToolRequest(context: context, query: query)))
+            case let .fork(query):
+                return try await json(backend.gitForkRepository(ForkRepositoryToolRequest(context: context, query: query)))
+            case let .comment(query):
+                return try await json(backend.gitCommentIssue(CommentIssueToolRequest(context: context, query: query)))
             }
 
         case .gitForkRepository:
