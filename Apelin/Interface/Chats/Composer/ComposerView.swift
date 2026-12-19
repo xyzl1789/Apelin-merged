@@ -49,6 +49,8 @@ class ComposerView: ComposerSectionView {
     let rewriteBar = ComposerRewriteBar()
     /// The conversation's todo list, read from the store the agent writes.
     let todoPanel = ComposerTodoPanel()
+    /// 其它会话正在等的审批／提问，一叠小卡片，最多五条。
+    let asksBar = ComposerAsksBar()
     private var currentDraft = ComposerDraft()
     private var panelHost = ComposerPanelHost()
 
@@ -162,6 +164,8 @@ class ComposerView: ComposerSectionView {
         addSubview(queuePanel)
         panelHost.add(todoPanel)
         addSubview(todoPanel)
+        addSubview(asksBar)
+        asksBar.isHidden = true
         panelHost.onHeightChanged = { [weak self] in
             self?.setNeedsLayout()
             self?.layoutIfNeeded()
@@ -219,7 +223,20 @@ class ComposerView: ComposerSectionView {
         // own column, and push it down rather than covering what is typed. That
         // is as true of the card a request turns into: it starts under them,
         // never at the top of the composer, where they would be drawn over it.
-        var bandsTop = placePanel(todoPanel, at: presentingRequest ? spacing : inputTop)
+        var bandsTop = inputTop
+        if asksBar.hasContent {
+            asksBar.isHidden = false
+            asksBar.frame = CGRect(
+                x: spacing,
+                y: bandsTop,
+                width: bounds.width - spacing * 2,
+                height: asksBar.preferredHeight,
+            )
+            bandsTop = asksBar.frame.maxY + spacing
+        } else {
+            asksBar.isHidden = true
+        }
+        bandsTop = placePanel(todoPanel, at: presentingRequest ? spacing : bandsTop)
         bandsTop = placePanel(queuePanel, at: bandsTop)
         if !rewriteBar.isHidden {
             let height = max(20, UIFont.preferredFont(forTextStyle: .caption1).lineHeight)
@@ -511,6 +528,12 @@ class ComposerView: ComposerSectionView {
         commands.setSkills(skills)
         inputEditor.refreshCommandStyle()
         refreshMenus()
+    }
+
+    func showAsks(_ items: [AskOnHold], returnTo title: String?) {
+        asksBar.show(items, returnTo: title)
+        setNeedsLayout()
+        layoutIfNeeded()
     }
 
     func showApproval(_ message: ChatMessage?) {

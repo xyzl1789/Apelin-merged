@@ -113,6 +113,8 @@ final class ChatController: UIViewController {
     /// reader is still looking for the message they are dragging to.
     private let rulerVeil = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
     private weak var tracePage: TraceController?
+    /// 从哪里跳过来的会话：卡片跳转后，返回那一行用它。
+    private var returnTo: (chatID: UUID, title: String)?
     /// Builds the rows again once a running turn has gone quiet.
     private let quietWatch = ChatQuietWatch()
     /// While the page is up, asks the host whether this conversation is running
@@ -320,6 +322,20 @@ final class ChatController: UIViewController {
         composer.approvalSection.onAnswerOther = { [weak self] request, chosen in
             guard let self, let chat else { return }
             askForOwnAnswer(to: request, chosen: chosen, in: chat.id)
+        }
+        composer.asksBar.onHide = { [weak self] item in
+            AskOnHoldHidden.hide(item.approvalID)
+            self?.refreshAsks()
+        }
+        composer.asksBar.onOpen = { [weak self] item in
+            guard let self, let chat, chat.id != item.chatID else { return }
+            returnTo = (chat.id, chat.title)
+            openChat(item.chatID)
+        }
+        composer.asksBar.onReturn = { [weak self] in
+            guard let self, let target = returnTo else { return }
+            returnTo = nil
+            openChat(target.chatID)
         }
         composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortSheet() }
         composer.modelBar.onTierTapped = { [weak self] in self?.presentTierSheet() }
@@ -760,6 +776,7 @@ final class ChatController: UIViewController {
         }
         sayUnsent()
         refreshRuntime()
+        refreshAsks()
         refreshBalances()
         startBalanceTimer()
         watchRuns()
@@ -819,6 +836,7 @@ final class ChatController: UIViewController {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled, let self else { return }
                 await runtime.reconcileRuns()
+                self.refreshAsks()
             }
         }
     }
@@ -1561,10 +1579,25 @@ final class ChatController: UIViewController {
         composer.showApproval(request)
     }
 
+    /// 其它会话在等的事，去掉隐藏的，最多五条，其余排队。
+    private func refreshAsks() {
+        guard let chat else { return }
+        let items = runtime.asksOnHold(except: chat.id)
+            .filter { !AskOnHoldHidden.isHidden($0.approvalID) }
+        composer.showAsks(items, returnTo: returnTo?.title)
+    }
+
+    /// 打开另一个会话，走应用自己的会话链接；返回仍由卡片那行提供。
+    private func openChat(_ id: UUID) {
+        guard let url = URL(string: "apelin://conversation/\(id.uuidString)") else { return }
+        UIApplication.shared.open(url)
+    }
+
     /// A new user message starts a turn, whose output the list then follows
     /// (`followTurn`) while the reader is at the latest message.
     private func updateMessages(_ items: [ChatMessage]) {
         guard Self.differs(messages, items) else { return }
+        refreshAsks()
         let readsPanel = isReadingPanel || visiblePausedThought != nil
         if readsPanel {
             if followedTurn != nil || holdsLatestMessage {
