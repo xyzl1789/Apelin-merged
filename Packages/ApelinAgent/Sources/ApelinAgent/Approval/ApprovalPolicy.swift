@@ -695,7 +695,7 @@ public struct ApprovalPolicy: Sendable, Hashable {
             return .ask(reason: Self.repositoryReason(repository), detail: .repositoryCreate(repository))
 
         // 修改已在模式分流前逐次审批。此处仅剩完成参数校验的 list / read。
-        case .gitIssue, .gitPullRequest:
+        case .gitIssue, .gitPullRequest, .gitWorkflows:
             return .allow(.preset(tool.rawValue))
 
         // An issue under the user's GitHub account on a repository they
@@ -864,6 +864,12 @@ public struct ApprovalPolicy: Sendable, Hashable {
             case .close: return "将关闭拉取请求 \(target)，不合并代码。"
             case .review: return "将使用你的 GitHub 账号在 \(target) 提交评审（\(request.verdict ?? "")）。"
             case .read, .list: return "读取 GitHub 拉取请求。"
+            }
+        case let .workflows(request):
+            switch request.action {
+            case .run:
+                return "将使用你的 GitHub 账号在 \(request.repository) 上触发工作流 \(request.workflow ?? "")（ref：\(request.ref ?? "")），它会真正开始一次运行。"
+            case .list, .runs: return "读取 GitHub 工作流。"
             }
         }
     }

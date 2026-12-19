@@ -26,6 +26,18 @@ public struct PullRequestQueryToolRequest: Sendable {
 public typealias IssueQueryToolResponse = IssueQueryResponse
 public typealias PullRequestQueryToolResponse = PullRequestQueryResponse
 
+public struct WorkflowQueryToolRequest: Sendable {
+    public let context: HostCallContext
+    public let query: WorkflowQueryRequest
+
+    public init(context: HostCallContext, query: WorkflowQueryRequest) {
+        self.context = context
+        self.query = query
+    }
+}
+
+public typealias WorkflowQueryToolResponse = WorkflowQueryResponse
+
 public extension AgentHostBackend {
     func gitIssue(_: IssueQueryToolRequest) async throws -> IssueQueryToolResponse {
         throw ToolDeniedError(message: "当前后端不支持 GitHub 议题。")
@@ -34,12 +46,17 @@ public extension AgentHostBackend {
     func gitPullRequest(_: PullRequestQueryToolRequest) async throws -> PullRequestQueryToolResponse {
         throw ToolDeniedError(message: "当前后端不支持 GitHub 拉取请求。")
     }
+
+    func gitWorkflows(_: WorkflowQueryToolRequest) async throws -> WorkflowQueryToolResponse {
+        throw ToolDeniedError(message: "当前后端不支持 GitHub 工作流。")
+    }
 }
 
 /// 通过同一解码入口构造预审和实际执行的请求。只读操作不生成写入授权。
 public enum GitHubWriteApproval: Hashable, Sendable, Codable {
     case issue(IssueQueryRequest)
     case pull(PullRequestQueryRequest)
+    case workflows(WorkflowQueryRequest)
 
     static func query(_ name: AgentToolName, arguments: KWWKAI.JSONValue) throws -> Self {
         let data = try JSONEncoder().encode(arguments)
@@ -57,6 +74,12 @@ public enum GitHubWriteApproval: Hashable, Sendable, Codable {
             }
             if let problem = request.problem { throw ToolArgumentError(problem) }
             return .pull(request)
+        case .gitWorkflows:
+            guard let request = try? decoder.decode(WorkflowQueryRequest.self, from: data) else {
+                throw ToolArgumentError("请检查工作流操作、仓库名和参数类型。")
+            }
+            if let problem = request.problem { throw ToolArgumentError(problem) }
+            return .workflows(request)
         default:
             throw ToolArgumentError("无效的 GitHub 工具。")
         }
@@ -66,6 +89,7 @@ public enum GitHubWriteApproval: Hashable, Sendable, Codable {
         switch self {
         case let .issue(request): return request.isWrite
         case let .pull(request): return request.isWrite
+        case let .workflows(request): return request.isWrite
         }
     }
 }

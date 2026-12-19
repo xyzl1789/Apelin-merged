@@ -36,6 +36,7 @@ public final class EnvironmentWorker: @unchecked Sendable {
     var feedback: FeedbackService
     var repositories: GitHubRepositoryService
     var issues: GitHubIssueService
+    var workflows: GitHubWorkflowService
     let toolchains: ToolchainService
     let transfers: TransferService
     let archives: ProjectArchives
@@ -66,6 +67,7 @@ public final class EnvironmentWorker: @unchecked Sendable {
         feedback = FeedbackService(layout: layout, credentials: credentials)
         repositories = GitHubRepositoryService(credentials: credentials)
         issues = GitHubIssueService(layout: layout, credentials: credentials)
+        workflows = GitHubWorkflowService(credentials: credentials)
         toolchains = ToolchainService(layout: layout, backend: backend)
         transfers = TransferService(layout: layout, toolchains: toolchains, sdk: sdk)
         archives = ProjectArchives(layout: layout)
@@ -350,6 +352,8 @@ public final class EnvironmentWorker: @unchecked Sendable {
             await WorkerMain.serve(IssueQueryRequest.self, request) { [self] in try await issues.query($0) }
         case .gitPullRequest:
             await WorkerMain.serve(PullRequestQueryRequest.self, request) { [self] in try await issues.query($0) }
+        case .gitWorkflows:
+            await WorkerMain.serve(WorkflowQueryRequest.self, request) { [self] in try await workflows.query($0) }
         case .gitSquash:
             await WorkerMain.serve(GitSquashRequest.self, request) { [self] in try git.squash($0) }
         case .archiveExtract:

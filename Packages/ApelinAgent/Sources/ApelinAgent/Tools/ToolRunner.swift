@@ -1064,12 +1064,14 @@ actor ToolRunner {
         case .gitRemoteList:
             return try await json(backend.gitRemoteList(GitRemoteListToolRequest(context: context)))
 
-        case .gitIssue, .gitPullRequest:
+        case .gitIssue, .gitPullRequest, .gitWorkflows:
             switch try GitHubWriteApproval.query(name, arguments: arguments) {
             case let .issue(query):
                 return try await json(backend.gitIssue(IssueQueryToolRequest(context: context, query: query)))
             case let .pull(query):
                 return try await json(backend.gitPullRequest(PullRequestQueryToolRequest(context: context, query: query)))
+            case let .workflows(query):
+                return try await json(backend.gitWorkflows(WorkflowQueryToolRequest(context: context, query: query)))
             }
 
         case .gitRemoteSet:

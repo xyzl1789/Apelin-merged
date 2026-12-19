@@ -1208,6 +1208,7 @@ struct ChatTranscript {
         case .gitCreateIssue: return String(localized: "Create a GitHub issue")
         case .gitIssue: return String(localized: "GitHub Issues")
         case .gitPullRequest: return String(localized: "GitHub Pull Requests")
+        case .gitWorkflows: return String(localized: "GitHub Workflows")
         case .conversationCreate: return String(localized: "Create a chat")
         case .conversationSend: return String(localized: "Send to a chat")
         case .conversationList: return String(localized: "List chats")

@@ -18,6 +18,14 @@ public extension ChannelHostBackend {
         }
     }
 
+    func gitWorkflows(_ request: WorkflowQueryToolRequest) async throws -> WorkflowQueryToolResponse {
+        do {
+            return try await service.gitWorkflows(request.query)
+        } catch let error as ApelinError {
+            throw Self.githubQueryFailure(error)
+        }
+    }
+
     private static func githubQueryFailure(_ error: ApelinError) -> GitToolFailure {
         GitToolFailure(message: error.reason == .authenticationRequired
             ? "请先在「设置 → Git」中登录 GitHub，再重试。"

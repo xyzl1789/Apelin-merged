@@ -78,6 +78,19 @@ enum GitHandler: DomainHandler {
                 }
             }
             return await host.forward(request, to: .environment)
+        case .gitWorkflows:
+            if case let .worker(.agent, instance) = request.caller {
+                let workflows: WorkflowQueryRequest
+                do {
+                    workflows = try request.decode(WorkflowQueryRequest.self)
+                } catch {
+                    return request.fail(error)
+                }
+                if let refusal = await AgentGitHubWriteRules.authorize(workflows, session: instance, registry: host.registry) {
+                    return request.fail(refusal)
+                }
+            }
+            return await host.forward(request, to: .environment)
         case .gitIssueCreate:
             return await createIssue(request, host: host)
         case .gitClone:
@@ -106,7 +119,7 @@ enum GitHandler: DomainHandler {
     /// (AgentGitHubWriteRules).
     private static let unscoped: Set<AppOperation> = [
         .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate, .gitIssueCreate,
-        .gitIssue, .gitPullRequest,
+        .gitIssue, .gitPullRequest, .gitWorkflows,
     ]
 
     /// An agent's git call acts on its own session's project and no other:

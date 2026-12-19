@@ -438,6 +438,10 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: PullRequestQueryResponse(repository: "u/r", pullRequests: [])) {
                 _ = try await $0.gitPullRequest(PullRequestQueryRequest(repository: "u/r", action: .list))
             }
+        case .gitWorkflows:
+            return Row(reply: WorkflowQueryResponse(repository: "u/r", workflows: [])) {
+                _ = try await $0.gitWorkflows(WorkflowQueryRequest(repository: "u/r", action: .list))
+            }
         case .gitSquash:
             let squashed = GitSquashResponse(branch: "main", previousHead: "h", base: "b", commits: [], count: 2)
             return Row(reply: squashed) { _ = try await $0.gitSquash(GitSquashRequest(projectID: "p", count: 2, preview: true)) }

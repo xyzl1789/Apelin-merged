@@ -245,8 +245,8 @@ public actor ConsoleRunner {
             throw ApelinError(.denied, "A git credential is saved only in Settings ▸ Git.")
         }
         // 控制台脚本不能代替聊天中的逐次授权，也不落盘用户私有仓库的内容。
-        guard operation != .gitIssue, operation != .gitPullRequest else {
-            throw ApelinError(.denied, "GitHub 议题和拉取请求仅可在会话中操作。")
+        guard operation != .gitIssue, operation != .gitPullRequest, operation != .gitWorkflows else {
+            throw ApelinError(.denied, "GitHub 议题、拉取请求和工作流仅可在会话中操作。")
         }
         // The same for the device passcode, which also locks the device to
         // test it: a person types it in Settings, and nothing else sends it.

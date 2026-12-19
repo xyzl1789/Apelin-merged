@@ -130,6 +130,9 @@ public protocol AgentHostBackend: Sendable {
     func gitIssue(_ request: IssueQueryToolRequest) async throws -> IssueQueryToolResponse
     /// A repository's pull requests, read or changed the same way.
     func gitPullRequest(_ request: PullRequestQueryToolRequest) async throws -> PullRequestQueryToolResponse
+    /// A repository's GitHub Actions: its workflows, their runs, and one run
+    /// the user asked for, through GitHub's REST API.
+    func gitWorkflows(_ request: WorkflowQueryToolRequest) async throws -> WorkflowQueryToolResponse
     /// Another conversation in the session's project, opened with a first
     /// message; answers without waiting for it.
     func conversationCreate(_ request: ConversationCreateToolRequest) async throws -> ConversationCreateToolResponse

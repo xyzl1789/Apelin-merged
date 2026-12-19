@@ -174,6 +174,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case gitIssueCreate
     case gitIssue
     case gitPullRequest
+    case gitWorkflows
     case gitSquash
     case gitRemoteList
     case gitRemoteSet
@@ -279,7 +280,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitClone, .gitCloneInto, .gitFetch,
              .gitPull,
              .gitPush, .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate,
-             .gitIssueCreate, .gitIssue, .gitPullRequest, .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview,
+             .gitIssueCreate, .gitIssue, .gitPullRequest, .gitWorkflows, .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview,
              .gitResetToRemote, .gitBranches, .gitBranchCreate, .gitBranchCheckout, .gitBranchDelete,
              .gitBranchRename, .gitMerge, .gitMergeAbort, .gitTagCreate, .gitTagDelete, .gitLog,
              .gitCommitDetail, .gitCommitFileDiff, .gitFileVersions, .gitRestore, .gitDeletePaths,
@@ -437,6 +438,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitIssueCreate: GitIssueCreateRequest.self
         case .gitIssue: IssueQueryRequest.self
         case .gitPullRequest: PullRequestQueryRequest.self
+        case .gitWorkflows: WorkflowQueryRequest.self
         case .gitSquash: GitSquashRequest.self
         case .gitRemoteList: GitRemoteListRequest.self
         case .gitRemoteSet: GitRemoteSetRequest.self
