@@ -953,8 +953,10 @@ enum AgentHandler: DomainHandler {
     private static func approve(_ request: HostRequest, host: SessionHost) async -> HostReply {
         let relay = { await forward(request, AgentApproveRequest.self, host: host) { $0.sessionID } }
         do {
+            let approve = try request.decode(AgentApproveRequest.self)
+            noteApprovalSource(request, approve, host: host)
             return try await AgentApprovals.relay(
-                request.decode(AgentApproveRequest.self),
+                approve,
                 registry: host.registry,
                 ledger: host.approvals,
                 forward: relay,
@@ -963,6 +965,43 @@ enum AgentHandler: DomainHandler {
         } catch {
             return request.fail(error)
         }
+    }
+
+    /// 每次审批决定记一行来源，便于追查「问题被跳过」究竟由谁发出：
+    /// 主应用、微信或桌宠绑定、控制台都走同一个入口，这里能分清。
+    /// 不写正文，只写谁、哪个审批、什么决定、有没有附言或回答。
+    private static func noteApprovalSource(_ request: HostRequest, _ approve: AgentApproveRequest, host: SessionHost) {
+        let caller: String = switch request.caller {
+        case .app: "app"
+        case let .worker(role, instance): "worker:\(role):\(instance ?? "-")"
+        }
+        let decision: String = switch approve.decision {
+        case let .approve(scope): "approve:\(scope)"
+        case let .deny(reason): "deny:\(reason ?? "-")"
+        }
+        let hasNote = approve.note.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let line = "\(stamp) caller=\(caller) session=\(approve.sessionID) approval=\(approve.approvalID) "
+            + "decision=\(decision) note=\(hasNote ? "yes" : "no") answer=\(approve.answer == nil ? "no" : "yes")\n"
+        let journal = URL(fileURLWithPath: host.home)
+            .appendingPathComponent("Documents/wiki.qaq.apelin/Journal/Agent-approvals.log")
+        if !FileManager.default.fileExists(atPath: journal.path) {
+            guard FileManager.default.createFile(
+                atPath: journal.path,
+                contents: Data(line.utf8),
+                attributes: [.posixPermissions: 0o644],
+            ) else { return }
+            // 数据目录归 mobile，日志也要让它和代理都能读到。
+            try? FileManager.default.setAttributes(
+                [.ownerAccountID: 501, .groupOwnerAccountID: 501],
+                ofItemAtPath: journal.path,
+            )
+            return
+        }
+        guard let handle = try? FileHandle(forWritingTo: journal) else { return }
+        defer { try? handle.close() }
+        try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data(line.utf8))
     }
 
     /// Only the session's own worker may run code, only in its project,

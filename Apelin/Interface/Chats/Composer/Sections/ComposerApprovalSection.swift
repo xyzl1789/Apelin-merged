@@ -22,7 +22,10 @@ final class ComposerApprovalSection: ComposerSectionView {
     /// with the labels already chosen.
     var onAnswerOther: ((ChatMessage, [String]) -> Void)?
     private var request: ChatMessage?
-    var isPresentingRequest: Bool {
+    /// 卡片出现（或换成另一张）的时刻：刚出现的一秒内不接收决定，
+    /// 免得手指落在输入框位置时被新卡片接走。
+    private var shownAt: Date?
+    private var isPresentingRequest: Bool {
         request != nil
     }
 
@@ -110,7 +113,8 @@ final class ComposerApprovalSection: ComposerSectionView {
     }
 
     func show(_ message: ChatMessage?) {
-        guard request != message else { return }
+        guard request?.id != message?.id else { return }
+        if message != nil { shownAt = Date() } else { shownAt = nil }
         let replacing = request != nil
         if let message, !replacing {
             // Placed while still hidden, so the content is revealed by the
@@ -283,6 +287,8 @@ final class ComposerApprovalSection: ComposerSectionView {
 
     private func decide(_ decision: ApprovalDecision) {
         guard let request else { return }
+        // 卡片刚出现的一秒内忽略决定：那一秒里的点击多半是落在输入框或发送键上。
+        if let shownAt, Date().timeIntervalSince(shownAt) < 1 { return }
         let note = noteField.isHidden
             ? nil
             : noteField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
