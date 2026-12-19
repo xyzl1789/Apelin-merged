@@ -25,7 +25,7 @@ final class ComposerApprovalSection: ComposerSectionView {
     /// 卡片出现（或换成另一张）的时刻：刚出现的一秒内不接收决定，
     /// 免得手指落在输入框位置时被新卡片接走。
     private var shownAt: Date?
-    private var isPresentingRequest: Bool {
+    var isPresentingRequest: Bool {
         request != nil
     }
 
