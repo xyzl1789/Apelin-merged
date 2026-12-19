@@ -12,16 +12,22 @@ final class ModelLimitsController: TableController {
     private let storeID: String?
     private let model: String
     private let automatic: AgentModelLimits?
+    /// 模型目录是否报告这个模型会思考；开关默认跟随它。
+    private let catalogSupportsReasoning: Bool
+    @objc private dynamic var reasoningEnabled: Bool
+    private let reasoningSwitch = UISwitch()
     private let windowField = UITextField()
     private let outputField = UITextField()
     private lazy var cells: [Section: UITableViewCell] = [
         .window: cell(containing: windowField),
         .output: cell(containing: outputField),
+        .thinking: switchCell(),
     ]
 
     private enum Section: Hashable {
         case window
         case output
+        case thinking
     }
 
     private lazy var dataSource = TableDataSource<Section, Section, Section>(
@@ -31,11 +37,15 @@ final class ModelLimitsController: TableController {
         self?.cells[section]
     }
 
-    init(provider: AgentProvider, storeID: String? = nil, model: String, automatic: AgentModelLimits?) {
+    init(provider: AgentProvider, storeID: String? = nil, model: String, automatic: AgentModelLimits?,
+         catalogSupportsReasoning: Bool = false) {
         self.provider = provider
         self.storeID = storeID
         self.model = model
         self.automatic = automatic
+        self.catalogSupportsReasoning = catalogSupportsReasoning
+        reasoningEnabled = ModelParameters.values(for: provider, storeID: storeID, model: model).reasoning
+            ?? catalogSupportsReasoning
         super.init(style: .insetGrouped)
     }
 
@@ -62,6 +72,11 @@ final class ModelLimitsController: TableController {
         windowField.addAction(UIAction { [weak self] _ in self?.updateOutputPlaceholder() }, for: .editingChanged)
         updateOutputPlaceholder()
         dataSource.headerTitle = { Self.title($0) }
+        reasoningSwitch.isOn = reasoningEnabled
+        reasoningSwitch.accessibilityLabel = String(localized: "Thinking Levels")
+        reasoningSwitch.addAction(UIAction { [weak self] _ in
+            self?.reasoningEnabled = self?.reasoningSwitch.isOn ?? false
+        }, for: .valueChanged)
         dataSource.footerTitle = { section in
             switch section {
             case .window:
@@ -69,15 +84,18 @@ final class ModelLimitsController: TableController {
                 return String(localized: "The total tokens a model can process at once. Apelin compacts the chat when the context reaches \(share) of this window.")
             case .output:
                 return String(localized: "The maximum tokens one reply can use, including the model’s thinking. Leave a field empty to use the automatic value. A custom value cannot exceed what the server allows.")
+            case .thinking:
+                return String(localized: "Shows the thinking level selector for this model in chat. Turn this on only for models that support reasoning effort.")
             }
         }
-        dataSource.update([(.window, [.window]), (.output, [.output])])
+        dataSource.update([(.window, [.window]), (.output, [.output]), (.thinking, [.thinking])])
     }
 
     private static func title(_ section: Section) -> String {
         switch section {
         case .window: String(localized: "Context Window")
         case .output: String(localized: "Maximum Output")
+        case .thinking: String(localized: "Thinking Levels")
         }
     }
 
@@ -124,11 +142,26 @@ final class ModelLimitsController: TableController {
         return cell
     }
 
+    /// 一行「思考档位」：标题在左，开关在右；开关自己带 on/off，不再加说明。
+    private func switchCell() -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        var content = cell.defaultContentConfiguration()
+        content.text = String(localized: "Thinking Levels")
+        cell.contentConfiguration = content
+        reasoningSwitch.onTintColor = .tintColor
+        cell.accessoryView = reasoningSwitch
+        return cell
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch dataSource.value(at: indexPath) {
         case .window: windowField.becomeFirstResponder()
         case .output: outputField.becomeFirstResponder()
+        case .thinking:
+            reasoningEnabled.toggle()
+            reasoningSwitch.setOn(reasoningEnabled, animated: true)
         case nil: break
         }
     }
@@ -162,6 +195,13 @@ final class ModelLimitsController: TableController {
             return
         }
         let limits = AgentModelLimits(contextWindow: window, maxOutputTokens: output)
+        // 思考开关与「模型参数」页共用同一个值：与目录一致时存 nil，即跟随目录。
+        var values = ModelParameters.values(for: provider, storeID: storeID, model: model)
+        let reasoning: Bool? = reasoningEnabled == catalogSupportsReasoning ? nil : reasoningEnabled
+        if values.reasoning != reasoning {
+            values.reasoning = reasoning
+            ModelParameters.save(values, for: provider, storeID: storeID, model: model)
+        }
         let automaticWindow = automatic?.contextWindow
         if let problem = limits.problems(automaticWindow: automaticWindow).first {
             presentNotice(title: "Invalid Token Limit", message: Self.message(problem))

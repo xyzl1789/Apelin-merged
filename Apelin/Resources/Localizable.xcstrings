@@ -215122,6 +215122,170 @@
           "value" : "主题"
         }
       }
+    },
+    "Thinking Levels" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مستويات التفكير"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denkstufen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking Levels"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveles de razonamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveaux de réflexion"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Livelli di ragionamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考レベル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사고 수준"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Níveis de raciocínio"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уровни рассуждения"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mức suy luận"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考档位"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考等級"
+          }
+        }
+      }
+    },
+    "Shows the thinking level selector for this model in chat. Turn this on only for models that support reasoning effort." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعرض محدّد مستوى التفكير لهذا النموذج في المحادثة. شغّله فقط للنماذج التي تدعم جهد الاستدلال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt den Denkstufen-Wähler für dieses Modell im Chat. Nur für Modelle einschalten, die Reasoning-Aufwand unterstützen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the thinking level selector for this model in chat. Turn this on only for models that support reasoning effort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra el selector de nivel de razonamiento para este modelo en el chat. Actívalo solo en modelos que admitan esfuerzo de razonamiento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche le sélecteur de niveau de réflexion pour ce modèle dans la conversation. Activez-le uniquement pour les modèles qui prennent en charge l’effort de raisonnement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra il selettore del livello di ragionamento per questo modello in chat. Attivalo solo per i modelli che supportano lo sforzo di ragionamento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットでこのモデルの思考レベル選択を表示します。推論の強度に対応したモデルだけで有効にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅에서 이 모델의 사고 수준 선택기를 표시합니다. 추론 강도를 지원하는 모델에서만 켜세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra o seletor de nível de raciocínio deste modelo no chat. Ative apenas em modelos que aceitam esforço de raciocínio."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывает выбор уровня рассуждения для этой модели в чате. Включайте только для моделей, поддерживающих усилие рассуждения."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiển thị bộ chọn mức suy luận cho mô hình này trong cuộc trò chuyện. Chỉ bật cho mô hình hỗ trợ mức suy luận."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天中显示这个模型的思考档位选择器。只为支持推理档位的模型打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天中顯示這個模型的思考等級選擇器。只為支援推理等級的模型開啟。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

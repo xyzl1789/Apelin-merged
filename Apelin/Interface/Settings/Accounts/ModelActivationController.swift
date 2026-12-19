@@ -405,10 +405,20 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         return dot
     }
 
-    /// The page that sets `model`'s context window and largest reply.
+    /// The page that sets `model`'s context window, largest reply and thinking levels.
     @objc private dynamic func showLimits(of model: String) {
         guard !saving else { return }
-        let page = ModelLimitsController(provider: account.provider, storeID: account.storeID, model: model, automatic: automaticLimits[model])
+        // 目录报告过推理档位，说明模型会思考；否则开关默认关。
+        let catalogSupportsReasoning = !(account.reasoningEfforts?[model] ?? [])
+            .filter { [.low, .high, .max].contains($0) }
+            .isEmpty
+        let page = ModelLimitsController(
+            provider: account.provider,
+            storeID: account.storeID,
+            model: model,
+            automatic: automaticLimits[model],
+            catalogSupportsReasoning: catalogSupportsReasoning,
+        )
         page.onSave = { [weak self] in self?.updateRows() }
         navigationController?.pushViewController(page, animated: true)
     }
