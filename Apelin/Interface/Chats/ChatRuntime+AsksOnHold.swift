@@ -60,7 +60,7 @@ extension ChatRuntime {
                 if current?.id == id { current = nil }
             case "approvalRequested":
                 guard waiting, let id = payload?["approvalID"]?.stringValue, !resolved.contains(id) else { continue }
-                current = (id, event.date)
+                current = (id, event.time)
             case "finished", "prompt", "steer", "messageStarted":
                 waiting = false
                 current = nil
