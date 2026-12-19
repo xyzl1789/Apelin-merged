@@ -218,6 +218,30 @@ public enum CommandLineToolsSupport {
     /// See `Documents/Research/2026-10-17-Toolchain-Retarget.md` ▸ Other releases.
     public static let releases: [CommandLineToolsRelease] = [
         .init(
+            version: "27.3",
+            newestSDK: "27",
+            swift: .init(
+                version: "6.4.4",
+                minimumHost: "26.0",
+                cpuFeatures: ["FEAT_LRCPC", "FEAT_SHA3", "FEAT_DotProd"],
+                minimumHostBasis: "runtime-semantics",
+                verifiedHosts: [],
+            ),
+            swiftImportRenames: swiftImportRenames,
+            recommendedSDK: "27.0",
+            verifiedSDKs: ["27.0"],
+            verifiedSwiftSDKs: [],
+            packages: [.init(
+                productID: "142-28105",
+                sha256: "79e98a9a124171de68b51f0bad7ae9fef2dd285a556d9ca54a6177db7bb9608e",
+                url: "https://swcdn.apple.com/content/downloads/08/36/142-28105-A_F0FG4R1Z8A/izhlhjech0hbdntjjczgxtbxekul3hbw4l/CLTools_Executables.pkg",
+                size: 355_046_523,
+                upstreamDigest: "2d5db52055e90878163a1fb128a1b3acca595ba5",
+            )],
+            staticInstructionFeatures: ["FEAT_LRCPC", "FEAT_SHA3", "FEAT_DotProd"],
+            requiredLibcxxSymbols: ["_ZNSt3__122__libcpp_verbose_abortEPKcz"],
+        ),
+        .init(
             version: "27.2",
             newestSDK: "27",
             swift: .init(
@@ -237,6 +261,8 @@ public enum CommandLineToolsSupport {
                 url: "https://swcdn.apple.com/content/downloads/53/49/142-50405-A_WOBLDDXP4W/wk3d2yw94ir1jieuddcu9b9tffxrb09bq8/CLTools_Executables.pkg",
                 size: 351_228_115,
                 upstreamDigest: "3c54411a49b25492e548c7778deaf32846ebac47",
+                // Apple dropped 27.2 from its catalog when 27.3 shipped (#110).
+                withdrawn: true,
             )],
             staticInstructionFeatures: ["FEAT_LRCPC", "FEAT_SHA3", "FEAT_DotProd"],
             requiredLibcxxSymbols: ["_ZNSt3__122__libcpp_verbose_abortEPKcz"],
