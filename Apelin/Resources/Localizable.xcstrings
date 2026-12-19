@@ -167,11 +167,421 @@
         }
       }
     },
-    "Test Models" : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "اختبار النماذج"}},"de" : {"stringUnit" : {"state" : "translated","value" : "Modelle testen"}},"en" : {"stringUnit" : {"state" : "translated","value" : "Test Models"}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probar modelos"}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Tester les modèles"}},"it" : {"stringUnit" : {"state" : "translated","value" : "Testa modelli"}},"ja" : {"stringUnit" : {"state" : "translated","value" : "モデルをテスト"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "모델 테스트"}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testar modelos"}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверить модели"}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Kiểm tra mô hình"}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "测试模型"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "測試模型"}}}},
-    "Test All Models" : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "اختبار جميع النماذج"}},"de" : {"stringUnit" : {"state" : "translated","value" : "Alle Modelle testen"}},"en" : {"stringUnit" : {"state" : "translated","value" : "Test All Models"}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probar todos los modelos"}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Tester tous les modèles"}},"it" : {"stringUnit" : {"state" : "translated","value" : "Testa tutti i modelli"}},"ja" : {"stringUnit" : {"state" : "translated","value" : "すべてのモデルをテスト"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "모든 모델 테스트"}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testar todos os modelos"}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверить все модели"}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Kiểm tra tất cả mô hình"}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "一键测试"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "一鍵測試"}}}},
-    "Testing Models" : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "جارٍ اختبار النماذج"}},"de" : {"stringUnit" : {"state" : "translated","value" : "Modelle werden getestet"}},"en" : {"stringUnit" : {"state" : "translated","value" : "Testing Models"}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probando modelos"}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Test des modèles"}},"it" : {"stringUnit" : {"state" : "translated","value" : "Test dei modelli"}},"ja" : {"stringUnit" : {"state" : "translated","value" : "モデルをテスト中"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "모델 테스트 중"}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testando modelos"}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверка моделей"}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Đang kiểm tra mô hình"}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "正在测试模型"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "正在測試模型"}}}},
-    "No models to test." : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "لا توجد نماذج للاختبار."}},"de" : {"stringUnit" : {"state" : "translated","value" : "Keine Modelle zum Testen."}},"en" : {"stringUnit" : {"state" : "translated","value" : "No models to test."}},"es" : {"stringUnit" : {"state" : "translated","value" : "No hay modelos para probar."}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Aucun modèle à tester."}},"it" : {"stringUnit" : {"state" : "translated","value" : "Nessun modello da testare."}},"ja" : {"stringUnit" : {"state" : "translated","value" : "テストするモデルがありません。"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "테스트할 모델이 없습니다."}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Nenhum modelo para testar."}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Нет моделей для проверки."}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Không có mô hình để kiểm tra."}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "没有可测试的模型。"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "沒有可測試的模型。"}}}},
-    "Testing does not change which models are enabled." : {"extractionState" : "manual","localizations" : {"ar" : {"stringUnit" : {"state" : "translated","value" : "لا يغيّر الاختبار النماذج المفعّلة."}},"de" : {"stringUnit" : {"state" : "translated","value" : "Durch das Testen wird nicht geändert, welche Modelle aktiviert sind."}},"en" : {"stringUnit" : {"state" : "translated","value" : "Testing does not change which models are enabled."}},"es" : {"stringUnit" : {"state" : "translated","value" : "Probar no cambia qué modelos están habilitados."}},"fr" : {"stringUnit" : {"state" : "translated","value" : "Le test ne modifie pas les modèles activés."}},"it" : {"stringUnit" : {"state" : "translated","value" : "Il test non cambia quali modelli sono abilitati."}},"ja" : {"stringUnit" : {"state" : "translated","value" : "テストしても有効なモデルは変更されません。"}},"ko" : {"stringUnit" : {"state" : "translated","value" : "테스트해도 활성화된 모델은 변경되지 않습니다."}},"pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Testar não altera quais modelos estão ativados."}},"ru" : {"stringUnit" : {"state" : "translated","value" : "Проверка не изменяет список включённых моделей."}},"vi" : {"stringUnit" : {"state" : "translated","value" : "Việc kiểm tra không thay đổi các mô hình đã bật."}},"zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "测试不会改变已启用的模型。"}},"zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "測試不會改變已啟用的模型。"}}}},
+    "Test Models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختبار النماذج"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelle testen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar modelos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester les modèles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testa modelli"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルをテスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 테스트"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testar modelos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить модели"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra mô hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試模型"
+          }
+        }
+      }
+    },
+    "Test All Models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختبار جميع النماذج"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Modelle testen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test All Models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar todos los modelos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester tous les modèles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testa tutti i modelli"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのモデルをテスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 모델 테스트"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testar todos os modelos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить все модели"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra tất cả mô hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一键测试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一鍵測試"
+          }
+        }
+      }
+    },
+    "Testing Models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ اختبار النماذج"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelle werden getestet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testing Models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probando modelos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test des modèles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test dei modelli"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルをテスト中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 테스트 중"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testando modelos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка моделей"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang kiểm tra mô hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在测试模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在測試模型"
+          }
+        }
+      }
+    },
+    "No models to test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد نماذج للاختبار."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Modelle zum Testen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No models to test."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay modelos para probar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun modèle à tester."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun modello da testare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テストするモデルがありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트할 모델이 없습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum modelo para testar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет моделей для проверки."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có mô hình để kiểm tra."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可测试的模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可測試的模型。"
+          }
+        }
+      }
+    },
+    "Testing does not change which models are enabled." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يغيّر الاختبار النماذج المفعّلة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durch das Testen wird nicht geändert, welche Modelle aktiviert sind."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testing does not change which models are enabled."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar no cambia qué modelos están habilitados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le test ne modifie pas les modèles activés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il test non cambia quali modelli sono abilitati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テストしても有効なモデルは変更されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트해도 활성화된 모델은 변경되지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testar não altera quais modelos estão ativados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка не изменяет список включённых моделей."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Việc kiểm tra không thay đổi các mô hình đã bật."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试不会改变已启用的模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試不會改變已啟用的模型。"
+          }
+        }
+      }
+    },
     "Android Environment Settings…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5603,247 +6013,247 @@
       }
     },
     "GitHub Workflows" : {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سير عمل GitHub"
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سير عمل GitHub"
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub-Workflows"
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub-Workflows"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub Workflows"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Workflows"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flujos de trabajo de GitHub"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flujos de trabajo de GitHub"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flux de travail GitHub"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flux de travail GitHub"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flussi di lavoro GitHub"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flussi di lavoro GitHub"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub ワークフロー"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub ワークフロー"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub 워크플로"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 워크플로"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fluxos de trabalho do GitHub"
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fluxos de trabalho do GitHub"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Рабочие процессы GitHub"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Рабочие процессы GitHub"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quy trình GitHub"
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quy trình GitHub"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub 工作流"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 工作流"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub 工作流程"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 工作流程"
           }
         }
       }
     },
     "Fork a GitHub repository" : {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تفريع مستودع GitHub"
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفريع مستودع GitHub"
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein GitHub-Repository forken"
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein GitHub-Repository forken"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fork a GitHub repository"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fork a GitHub repository"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bifurcar un repositorio de GitHub"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bifurcar un repositorio de GitHub"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dupliquer un dépôt GitHub (fork)"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dupliquer un dépôt GitHub (fork)"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fai un fork di un repository GitHub"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai un fork di un repository GitHub"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub リポジトリをフォーク"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub リポジトリをフォーク"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub 저장소 포크"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 저장소 포크"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bifurcar um repositório do GitHub"
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bifurcar um repositório do GitHub"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сделать форк репозитория GitHub"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сделать форк репозитория GitHub"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tạo bản sao (fork) kho GitHub"
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tạo bản sao (fork) kho GitHub"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fork GitHub 仓库"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fork GitHub 仓库"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fork GitHub 儲存庫"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fork GitHub 儲存庫"
           }
         }
       }
     },
     "Comment on a GitHub issue" : {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "التعليق على مشكلة في GitHub"
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التعليق على مشكلة في GitHub"
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein GitHub-Issue kommentieren"
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein GitHub-Issue kommentieren"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comment on a GitHub issue"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on a GitHub issue"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comentar una incidencia de GitHub"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comentar una incidencia de GitHub"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Commenter un ticket GitHub"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commenter un ticket GitHub"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Commenta una issue di GitHub"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commenta una issue di GitHub"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub Issue にコメント"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Issue にコメント"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub 이슈에 댓글"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 이슈에 댓글"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comentar uma issue do GitHub"
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comentar uma issue do GitHub"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Прокомментировать issue на GitHub"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прокомментировать issue на GitHub"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bình luận một issue GitHub"
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bình luận một issue GitHub"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 GitHub 议题下评论"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 议题下评论"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 GitHub Issue 下留言"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub Issue 下留言"
           }
         }
       }
@@ -118818,82 +119228,82 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ساعدني في إنشاء إضافة JS جديدة لـ Apelin باستخدام مهارة apelin-create-plugin. اسألني أولاً عن الميزة المطلوبة، ثم اكتب manifest.json وbackend.js وui/index.html اختيارياً، وفعّلها وأعد تحميلها وتحقق من سجلاتها."
-        }
-      },
+          }
+        },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bitte erstelle ein neues Apelin-JS-Plugin mit dem Skill apelin-create-plugin. Frage mich zuerst nach der gewünschten Funktion, schreibe manifest.json, backend.js und optional ui/index.html, aktiviere es, lade es neu und prüfe die Logs."
-        }
-      },
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please help me create a new Apelin JS plugin using the apelin-create-plugin skill. Ask me what capability I want it to add, then write manifest.json, backend.js, and optional ui/index.html, enable it, reload it, and verify its logs."
-        }
-      },
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ayúdame a crear un nuevo plugin JS de Apelin usando la habilidad apelin-create-plugin. Pregúntame qué función quiero añadir, luego escribe manifest.json, backend.js y opcionalmente ui/index.html, actívalo, recárgalo y verifica sus registros."
-        }
-      },
+          }
+        },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aide-moi à créer un nouveau plugin JS Apelin avec la compétence apelin-create-plugin. Demande-moi la fonctionnalité souhaitée, écris manifest.json, backend.js et ui/index.html si besoin, active-le, recharge-le et vérifie ses journaux."
-        }
-      },
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aiutami a creare un nuovo plugin JS Apelin usando la skill apelin-create-plugin. Chiedimi quale funzione desidero, scrivi manifest.json, backend.js e opzionalmente ui/index.html, abilitalo, ricaricalo e verifica i log."
-        }
-      },
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "apelin-create-plugin スキルを使って新しい Apelin JS プラグインを作成してください。追加したい機能を確認した後、manifest.json・backend.js・必要なら ui/index.html を作成し、有効化・ホットリロードしてログを確認してください。"
-        }
-      },
+          }
+        },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "apelin-create-plugin 스킬을 사용해 새 Apelin JS 플러그인을 만들어 주세요. 원하는 기능을 먼저 물어본 뒤 manifest.json, backend.js 및 선택적 ui/index.html을 작성하고 활성화, 핫 리로드 및 로그 검증까지 진행해 주세요."
-        }
-      },
+          }
+        },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajude-me a criar um novo plugin JS do Apelin usando a habilidade apelin-create-plugin. Pergunte qual recurso desejo adicionar, escreva manifest.json, backend.js e ui/index.html opcional, ative, recarregue e verifique os logs."
-        }
-      },
+          }
+        },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Помоги создать новый JS-плагин Apelin с помощью навыка apelin-create-plugin. Сначала спроси, какую функцию я хочу добавить, затем напиши manifest.json, backend.js и при необходимости ui/index.html, включи, перезагрузи и проверь логи."
-        }
-      },
+          }
+        },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hãy dùng kỹ năng apelin-create-plugin giúp tôi tạo plugin JS Apelin mới. Hỏi tôi muốn thêm tính năng gì, sau đó viết manifest.json, backend.js và ui/index.html tùy chọn, bật lên, tải lại và kiểm tra nhật ký."
-        }
-      },
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "请使用 apelin-create-plugin 技能帮我创建一个新的 Apelin JS 插件。先询问我想添加什么功能，然后编写 manifest.json、backend.js 与可选的 ui/index.html，启用、热重载并检查其运行日志。"
-        }
-      },
+          }
+        },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "請使用 apelin-create-plugin 技能幫我建立一個新的 Apelin JS 外掛。先詢問我想新增什麼功能，接著撰寫 manifest.json、backend.js 與選用的 ui/index.html，啟用、熱重載並檢查執行日誌。"
+          }
         }
       }
-    }
-  },
+    },
     "Please star us on GitHub. It helps us go further." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -171077,335 +171487,334 @@
         }
       }
     },
-
-    "CPU" :   {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "المعالج"
+    "CPU" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المعالج"
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ЦП"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ЦП"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CPU"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU"
           }
         }
       }
     },
-    "RAM" :   {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "الذاكرة"
+    "RAM" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الذاكرة"
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "RAM"
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RAM"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "RAM"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RAM"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Memoria"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memoria"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mémoire"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mémoire"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Memoria"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memoria"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メモリ"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモリ"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "메모리"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메모리"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Memória"
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memória"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ОЗУ"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ОЗУ"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bộ nhớ"
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bộ nhớ"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内存"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内存"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "記憶體"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記憶體"
           }
         }
       }
     },
-    "System Resources" :   {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "موارد النظام"
+    "System Resources" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "موارد النظام"
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Systemressourcen"
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemressourcen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System Resources"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Resources"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recursos del sistema"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recursos del sistema"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ressources système"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ressources système"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Risorse di sistema"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Risorse di sistema"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "システムリソース"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システムリソース"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시스템 리소스"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 리소스"
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recursos do sistema"
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recursos do sistema"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ресурсы системы"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ресурсы системы"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tài nguyên hệ thống"
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tài nguyên hệ thống"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统资源"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统资源"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系統資源"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統資源"
           }
         }
       }
     },
-    "Select one or both targets, then tap “Build”. Each target is built separately." :   {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "حدد هدفًا واحدًا أو الهدفين، ثم اضغط على «بناء». يُبنى كل هدف على حدة."
+    "Select one or both targets, then tap “Build”. Each target is built separately." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حدد هدفًا واحدًا أو الهدفين، ثم اضغط على «بناء». يُبنى كل هدف على حدة."
           }
         },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle ein oder beide Ziele und tippe auf „Erstellen“. Jedes Ziel wird separat erstellt."
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle ein oder beide Ziele und tippe auf „Erstellen“. Jedes Ziel wird separat erstellt."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select one or both targets, then tap “Build”. Each target is built separately."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select one or both targets, then tap “Build”. Each target is built separately."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selecciona uno o ambos destinos y toca «Compilar». Cada destino se compila por separado."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona uno o ambos destinos y toca «Compilar». Cada destino se compila por separado."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sélectionnez une ou deux cibles, puis touchez « Compiler ». Chaque cible est compilée séparément."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionnez une ou deux cibles, puis touchez « Compiler ». Chaque cible est compilée séparément."
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seleziona una o entrambe le destinazioni, poi tocca «Compila». Ogni destinazione viene compilata separatamente."
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleziona una o entrambe le destinazioni, poi tocca «Compila». Ogni destinazione viene compilata separatamente."
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ターゲットを1つまたは両方選択し、「ビルド」をタップします。ターゲットごとに個別にビルドされます。"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ターゲットを1つまたは両方選択し、「ビルド」をタップします。ターゲットごとに個別にビルドされます。"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "대상을 하나 또는 둘 다 선택한 다음 ‘빌드’를 탭하세요. 각 대상은 별도로 빌드됩니다."
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대상을 하나 또는 둘 다 선택한 다음 ‘빌드’를 탭하세요. 각 대상은 별도로 빌드됩니다."
           }
         },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selecione um ou ambos os destinos e toque em “Compilar”. Cada destino é compilado separadamente."
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecione um ou ambos os destinos e toque em “Compilar”. Cada destino é compilado separadamente."
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Выберите одну или обе цели и нажмите «Собрать». Каждая цель собирается отдельно."
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите одну или обе цели и нажмите «Собрать». Каждая цель собирается отдельно."
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chọn một hoặc cả hai đích, rồi chạm vào “Biên dịch”. Mỗi đích được biên dịch riêng."
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn một hoặc cả hai đích, rồi chạm vào “Biên dịch”. Mỗi đích được biên dịch riêng."
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择一个或两个目标，然后轻点“构建”。每个目标会分别构建。"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一个或两个目标，然后轻点“构建”。每个目标会分别构建。"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選擇一個或兩個目標，然後點一下「建置」。每個目標會分別建置。"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇一個或兩個目標，然後點一下「建置」。每個目標會分別建置。"
           }
         }
       }
@@ -215069,57 +215478,580 @@
     },
     "Google AI Ultra" : {
       "localizations" : {
-        "ar" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "de" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "en" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "es" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "fr" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "it" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "ja" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "ko" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "ru" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "vi" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}},
-        "zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra"}}
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra"
+          }
+        }
       }
     },
     "Sign in with your Google AI Ultra plan." : {
       "localizations" : {
-        "ar" : {"stringUnit" : {"state" : "translated","value" : "سجّل الدخول باستخدام خطة Google AI Ultra."}},
-        "de" : {"stringUnit" : {"state" : "translated","value" : "Melde dich mit deinem Google-AI-Ultra-Tarif an."}},
-        "en" : {"stringUnit" : {"state" : "translated","value" : "Sign in with your Google AI Ultra plan."}},
-        "es" : {"stringUnit" : {"state" : "translated","value" : "Inicia sesión con tu plan Google AI Ultra."}},
-        "fr" : {"stringUnit" : {"state" : "translated","value" : "Connectez-vous avec votre forfait Google AI Ultra."}},
-        "it" : {"stringUnit" : {"state" : "translated","value" : "Accedi con il tuo piano Google AI Ultra."}},
-        "ja" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultraプランでサインインします。"}},
-        "ko" : {"stringUnit" : {"state" : "translated","value" : "Google AI Ultra 요금제로 로그인합니다."}},
-        "pt-BR" : {"stringUnit" : {"state" : "translated","value" : "Inicie sessão com seu plano Google AI Ultra."}},
-        "ru" : {"stringUnit" : {"state" : "translated","value" : "Войдите с тарифом Google AI Ultra."}},
-        "vi" : {"stringUnit" : {"state" : "translated","value" : "Đăng nhập bằng gói Google AI Ultra của bạn."}},
-        "zh-Hans" : {"stringUnit" : {"state" : "translated","value" : "使用你的 Google AI Ultra 套餐登录。"}},
-        "zh-Hant" : {"stringUnit" : {"state" : "translated","value" : "使用你的 Google AI Ultra 方案登入。"}}
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سجّل الدخول باستخدام خطة Google AI Ultra."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich mit deinem Google-AI-Ultra-Tarif an."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with your Google AI Ultra plan."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión con tu plan Google AI Ultra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous avec votre forfait Google AI Ultra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accedi con il tuo piano Google AI Ultra."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultraプランでサインインします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google AI Ultra 요금제로 로그인합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicie sessão com seu plano Google AI Ultra."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите с тарифом Google AI Ultra."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đăng nhập bằng gói Google AI Ultra của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你的 Google AI Ultra 套餐登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你的 Google AI Ultra 方案登入。"
+          }
+        }
       }
     },
-  "Add Allowed Model" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ar":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"de":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"es":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"fr":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"it":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ja":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ko":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"ru":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"vi":{"stringUnit":{"state":"translated","value":"Add Allowed Model"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"添加允许模型"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"新增允許的模型"}}}},
-  "Selected Models Allowlist Footnote" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ar":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"de":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"es":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"fr":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"it":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ja":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ko":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"pt-BR":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"ru":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"vi":{"stringUnit":{"state":"translated","value":"When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"开启时，只有已选模型可用；其他模型均不可用。未选择模型时，不允许使用任何模型。同一模型 ID 在不同供应商下是独立规则。"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"開啟時，只有已選模型可用；其他模型均不可用。未選擇模型時，不允許使用任何模型。同一模型 ID 在不同供應商下是獨立規則。"}}}},
-  "Selected Providers Allowlist Footnote" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ar":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"de":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"es":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"fr":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"it":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ja":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ko":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"pt-BR":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"ru":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"vi":{"stringUnit":{"state":"translated","value":"When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"开启时，已选供应商及其模型可用；其他供应商及其模型均不可用。未选择供应商时，不允许使用任何供应商。"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"開啟時，已選供應商及其模型可用；其他供應商及其模型均不可用。未選擇供應商時，不允許使用任何供應商。"}}}},
-  "Use Selected Models" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ar":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"de":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"es":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"fr":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"it":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ja":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ko":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"ru":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"vi":{"stringUnit":{"state":"translated","value":"Use Selected Models"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"使用已选模型"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"使用已選模型"}}}},
-  "Use Selected Providers" : {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ar":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"de":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"es":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"fr":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"it":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ja":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ko":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"ru":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"vi":{"stringUnit":{"state":"translated","value":"Use Selected Providers"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"使用已选供应商"}},"zh-Hant":{"stringUnit":{"state":"translated","value":"使用已選供應商"}}}}
-  },
-  "Theme" : {
-    "extractionState" : "manual",
-    "localizations" : {
-      "en" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "Theme"
+    "Add Allowed Model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Allowed Model"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加允许模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增允許的模型"
+          }
         }
-      },
-      "zh-Hans" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "主题"
+      }
+    },
+    "Selected Models Allowlist Footnote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected models are allowed; all other models are blocked. If none are selected, no model is allowed. The same model ID at another provider is a separate rule."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启时，只有已选模型可用；其他模型均不可用。未选择模型时，不允许使用任何模型。同一模型 ID 在不同供应商下是独立规则。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟時，只有已選模型可用；其他模型均不可用。未選擇模型時，不允許使用任何模型。同一模型 ID 在不同供應商下是獨立規則。"
+          }
+        }
+      }
+    },
+    "Selected Providers Allowlist Footnote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, selected providers and their models are allowed; all other providers and their models are blocked. If none are selected, no provider is allowed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启时，已选供应商及其模型可用；其他供应商及其模型均不可用。未选择供应商时，不允许使用任何供应商。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟時，已選供應商及其模型可用；其他供應商及其模型均不可用。未選擇供應商時，不允許使用任何供應商。"
+          }
+        }
+      }
+    },
+    "Use Selected Models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Models"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用已选模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用已選模型"
+          }
+        }
+      }
+    },
+    "Use Selected Providers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Selected Providers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用已选供应商"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用已選供應商"
+          }
         }
       }
     },
