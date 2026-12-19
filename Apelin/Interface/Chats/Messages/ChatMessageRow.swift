@@ -401,6 +401,12 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         setNeedsLayout()
     }
 
+    /// 文件卡片的宽度：用户消息沿用原宽度，智能体消息去掉两侧内缩，与交付区卡片同宽。
+    private static func attachmentCardWidth(for attachmentWidth: CGFloat, user: Bool) -> CGFloat {
+        let inset = user ? 0 : generatedFilesCardHorizontalPadding * 2
+        return min(350, max(1, attachmentWidth - inset))
+    }
+
     /// 构建产物在前，本轮交付的文件随后；两者是同一张卡片，只有动作不同。
     private static func deliveryCards(
         artifacts: [GeneratedArtifactLink],
@@ -502,8 +508,10 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let documentWidth = isUser ? Self.bubbleWidth(textSize: textSize, available: available) : 350
         let attachmentWidth = isUser ? available + Self.textPadding * 2 : content.width
         // 附件有自己的卡片宽度，不随一两个字的消息缩成小气泡。
-        let attachmentCardWidth = min(350, attachmentWidth)
+        // 智能体消息的文件卡片按交付区卡片的内缩与宽度摆放，两种卡片大小一致。
+        let attachmentCardWidth = Self.attachmentCardWidth(for: attachmentWidth, user: isUser)
         attachmentsView.documentWidthLimit = attachmentCardWidth
+        attachmentsView.documentInset = isUser ? 0 : Self.generatedFilesCardHorizontalPadding
         attachmentsView.previewHeightLimit = attachmentHeightLimit
         attachmentsView.displayScale = displayScale
         let attachmentHeight = MessageAttachmentsView.height(
@@ -730,7 +738,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let insets = Self.insets(for: width, generatedFilesFollowing: !user && message.isGeneratedFiles)
         let contentWidth = max(1, width - insets.left - insets.right)
         let attachmentWidth = user ? available + textPadding * 2 : contentWidth
-        let attachmentCardWidth = min(350, attachmentWidth)
+        let attachmentCardWidth = Self.attachmentCardWidth(for: attachmentWidth, user: user)
         let attachmentHeight = MessageAttachmentsView.height(
             for: user ? message.attachments : Self.mediaAttachments(of: message),
             width: attachmentWidth,

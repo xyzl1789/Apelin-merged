@@ -15,6 +15,15 @@ final class MessageAttachmentsView: UIView {
         }
     }
 
+    /// 文件卡片左右的内缩，让智能体消息里的文件卡片与交付区卡片同宽对齐；图片预览不缩。
+    @objc dynamic var documentInset: CGFloat = 0 {
+        didSet {
+            if documentInset != oldValue {
+                setNeedsLayout()
+            }
+        }
+    }
+
     @objc dynamic var previewHeightLimit: CGFloat = 0 {
         didSet {
             if previewHeightLimit != oldValue {
@@ -117,10 +126,16 @@ final class MessageAttachmentsView: UIView {
             if y > 0 {
                 y += ChatMarkdownView.blockSpacing
             }
-            let width = MessageDocumentCard.width(for: card.item, maximum: min(bounds.width, documentWidthLimit), userAttachment: true)
+            let maximum = min(bounds.width - documentInset * 2, documentWidthLimit)
+            let width = MessageDocumentCard.width(for: card.item, maximum: maximum, userAttachment: true)
             let height = min(previewHeightLimit, MessageDocumentCard.height(for: card.item, width: width, userAttachment: true))
             card.frame = directionalFrame(
-                CGRect(x: trailing ? bounds.width - width : 0, y: y, width: width, height: height),
+                CGRect(
+                    x: trailing ? bounds.width - documentInset - width : documentInset,
+                    y: y,
+                    width: width,
+                    height: height,
+                ),
             )
             y += height
         }
