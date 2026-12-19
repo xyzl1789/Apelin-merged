@@ -27,8 +27,8 @@ mkdir "$BK"; chmod 755 "$BK"
 
 restore() {
   echo "安装失败，回滚"
-  [ -e "$DEST/frida" ] && rm -rf "$DEST/frida" || true
-  [ -e "$DEST/$NEWMETA" ] && rm -rf "$DEST/$NEWMETA" || true
+  [ -e "${DEST:?}/frida" ] && rm -rf "${DEST:?}/frida" || true
+  [ -e "${DEST:?}/${NEWMETA:?}" ] && rm -rf "${DEST:?}/${NEWMETA:?}" || true
   [ -d "$BK/frida" ] && mv "$BK/frida" "$DEST/frida" || true
   [ -d "$BK/$OLDMETA" ] && mv "$BK/$OLDMETA" "$DEST/$OLDMETA" || true
   find "$TXN" -mindepth 1 -maxdepth 1 -exec mv {} "$DEST/" \; 2>/dev/null || true
