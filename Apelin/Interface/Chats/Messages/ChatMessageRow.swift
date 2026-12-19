@@ -898,9 +898,9 @@ private final class GeneratedArtifactCard: UIControl {
     }
 }
 
-extension GeneratedArtifactCard: UIContextMenuInteractionDelegate {
+extension GeneratedArtifactCard {
     /// 交付文件保留原来的长按：预览与分享；构建产物没有这一项。
-    func contextMenuInteraction(
+    override func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation _: CGPoint,
     ) -> UIContextMenuConfiguration? {
