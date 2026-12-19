@@ -58,6 +58,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     private let generatedFilesCard = UIView()
     private let generatedFilesHeading = UILabel()
     private var generatedArtifactLinks: [GeneratedArtifactLink] = []
+    /// 本轮交付的文件实体；和构件同卡片呈现，图片仍留在附件区。
+    private var deliveryDocuments: [ComposerAttachment] = []
     private var generatedArtifactCards: [GeneratedArtifactCard] = []
     private var showsGeneratedFilesCard = false
     private var structuredDelivery = false
@@ -262,6 +264,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         generatedArtifactCards.forEach { $0.removeFromSuperview() }
         generatedArtifactCards = []
         generatedArtifactLinks = []
+        deliveryDocuments = []
         generatedFilesHeading.isHidden = true
         onDocumentHeightChange = nil
         attachments = []
@@ -285,7 +288,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         markdownView.usesFileLinkColors = message.isGeneratedFiles
         showsGeneratedFilesCard = message.role == .assistant && message.isGeneratedFiles
         generatedArtifactLinks = message.searchBody == nil && showsGeneratedFilesCard ? Self.generatedArtifactLinks(in: message.text) : []
-        structuredDelivery = Self.usesStructuredDelivery(message, links: generatedArtifactLinks)
+        deliveryDocuments = showsGeneratedFilesCard ? Self.deliveryDocuments(in: message) : []
+        structuredDelivery = Self.usesStructuredDelivery(message, links: generatedArtifactLinks, documents: deliveryDocuments)
         updateGeneratedArtifactCards()
         updateGeneratedFilesCardAppearance()
         generatedFilesCard.isHidden = !showsGeneratedFilesCard
@@ -364,7 +368,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                 finishStream()
             }
         }
-        attachments = message.attachments
+        attachments = Self.mediaAttachments(of: message)
         attachmentsView.show(attachments, trailing: isUser, animated: isSameMessage)
         showsFooter = MessageFooterView.shows(message)
         footer.isHidden = !showsFooter
@@ -376,17 +380,64 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
 
     private func updateGeneratedArtifactCards() {
         generatedFilesHeading.isHidden = !structuredDelivery
-        guard generatedArtifactCards.map(\.link) != generatedArtifactLinks else { return }
+        let entries = Self.deliveryCards(artifacts: generatedArtifactLinks, documents: deliveryDocuments)
+        guard generatedArtifactCards.map(\.entry) != entries else { return }
         generatedArtifactCards.forEach { $0.removeFromSuperview() }
-        generatedArtifactCards = generatedArtifactLinks.map { link in
-            let card = GeneratedArtifactCard(link: link, byteCount: DistributionPackages.artifactByteCount(id: link.id))
-            card.addAction(UIAction { [weak self] _ in self?.onOpenArtifact?(link.id) }, for: .touchUpInside)
+        generatedArtifactCards = entries.map { entry in
+            let card = GeneratedArtifactCard(entry: entry)
+            card.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                if let id = entry.artifactID {
+                    onOpenArtifact?(id)
+                } else if let item = entry.attachment {
+                    onPreview?(item)
+                }
+            }, for: .touchUpInside)
             generatedFilesCard.addSubview(card)
             return card
         }
         generatedFilesHeading.isHidden = !structuredDelivery
         updateGeneratedFilesCardAppearance()
         setNeedsLayout()
+    }
+
+    /// 构建产物在前，本轮交付的文件随后；两者是同一张卡片，只有动作不同。
+    private static func deliveryCards(
+        artifacts: [GeneratedArtifactLink],
+        documents: [ComposerAttachment],
+    ) -> [DeliveryCardEntry] {
+        artifacts.map { link in
+            DeliveryCardEntry(
+                name: link.name,
+                metadata: UserAttachmentCardStyle.metadata(
+                    forFileName: link.name,
+                    byteCount: DistributionPackages.artifactByteCount(id: link.id),
+                ),
+                artifactID: link.id,
+                attachment: nil,
+            )
+        } + documents.map { item in
+            DeliveryCardEntry(
+                name: item.name,
+                metadata: UserAttachmentCardStyle.metadata(for: item, delivery: true),
+                artifactID: nil,
+                attachment: item,
+            )
+        }
+    }
+
+    /// 交付区承载本轮交付的文件；图片仍交给附件区的预览。
+    private static func deliveryDocuments(in message: ChatMessage) -> [ComposerAttachment] {
+        guard message.role == .assistant, message.isGeneratedFiles, message.searchBody == nil else { return [] }
+        return message.attachments.filter { !$0.isImage }
+    }
+
+    /// 附件区只画图片；交付文件由交付区卡片负责，同一条消息不再出现两张大小不同的卡。
+    private static func mediaAttachments(of message: ChatMessage) -> [ComposerAttachment] {
+        guard message.role == .assistant, message.isGeneratedFiles, message.searchBody == nil else {
+            return message.attachments
+        }
+        return message.attachments.filter { $0.isImage }
     }
 
     private static func generatedArtifactLinks(in text: String) -> [GeneratedArtifactLink] {
@@ -415,9 +466,14 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         return result
     }
 
-    private static func usesStructuredDelivery(_ message: ChatMessage, links: [GeneratedArtifactLink]) -> Bool {
+    private static func usesStructuredDelivery(
+        _ message: ChatMessage,
+        links: [GeneratedArtifactLink],
+        documents: [ComposerAttachment],
+    ) -> Bool {
         message.role == .assistant && message.isGeneratedFiles && message.searchBody == nil
-            && (!links.isEmpty || message.text.trimmingCharacters(in: .whitespacesAndNewlines) == String(localized: "Files generated this turn:"))
+            && (!links.isEmpty || !documents.isEmpty
+                || message.text.trimmingCharacters(in: .whitespacesAndNewlines) == String(localized: "Files generated this turn:"))
     }
 
     private static func generatedArtifactContentHeight(count: Int) -> CGFloat {
@@ -632,8 +688,11 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let artifactLinks = !user && message.isGeneratedFiles && message.searchBody == nil
             ? Self.generatedArtifactLinks(in: message.text)
             : []
-        let usesGeneratedArtifactCards = Self.usesStructuredDelivery(message, links: artifactLinks)
-        let cardContentHeight = usesGeneratedArtifactCards ? Self.generatedArtifactContentHeight(count: artifactLinks.count) : 0
+        let documents = user ? [] : Self.deliveryDocuments(in: message)
+        let usesGeneratedArtifactCards = Self.usesStructuredDelivery(message, links: artifactLinks, documents: documents)
+        let cardContentHeight = usesGeneratedArtifactCards
+            ? Self.generatedArtifactContentHeight(count: artifactLinks.count + documents.count)
+            : 0
         let cardHorizontalPadding = !user && message.isGeneratedFiles && !usesGeneratedArtifactCards ? generatedFilesCardHorizontalPadding : 0
         let markdownWidth = max(1, available - cardHorizontalPadding * 2)
         let userTextSize: CGSize?
@@ -673,7 +732,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let attachmentWidth = user ? available + textPadding * 2 : contentWidth
         let attachmentCardWidth = min(350, attachmentWidth)
         let attachmentHeight = MessageAttachmentsView.height(
-            for: message.attachments,
+            for: user ? message.attachments : Self.mediaAttachments(of: message),
             width: attachmentWidth,
             documentWidthLimit: attachmentCardWidth,
             maximumPreviewHeight: maximumAttachmentHeight,
@@ -736,15 +795,25 @@ private struct GeneratedArtifactLink: Equatable {
     var id: String
 }
 
+/// 交付区一张卡片：构建产物或本轮交付的文件，外观完全一致。
+private struct DeliveryCardEntry: Equatable {
+    let name: String
+    /// 与文件类型一起算好：交付文件带时长，构建产物只有类型和大小。
+    let metadata: String
+    /// 构建产物走分享；文件走预览。两者只留其一。
+    let artifactID: String?
+    let attachment: ComposerAttachment?
+}
+
 private final class GeneratedArtifactCard: UIControl {
-    let link: GeneratedArtifactLink
+    let entry: DeliveryCardEntry
     private let icon = UIImageView()
     private let name = UILabel()
     private let metadata = UILabel()
     private let disclosure = UIImageView(image: UIImage(systemName: "chevron.forward"))
 
-    init(link: GeneratedArtifactLink, byteCount: Int64?) {
-        self.link = link
+    init(entry: DeliveryCardEntry) {
+        self.entry = entry
         super.init(frame: .zero)
         layer.cornerRadius = 16
         layer.cornerCurve = .continuous
@@ -758,12 +827,12 @@ private final class GeneratedArtifactCard: UIControl {
         name.adjustsFontForContentSizeCategory = true
         name.numberOfLines = 2
         name.lineBreakMode = .byTruncatingMiddle
-        name.text = link.name
+        name.text = entry.name
         metadata.font = .preferredFont(forTextStyle: .caption1)
         metadata.adjustsFontForContentSizeCategory = true
         metadata.textColor = .secondaryLabel
         metadata.lineBreakMode = .byTruncatingMiddle
-        metadata.text = UserAttachmentCardStyle.metadata(forFileName: link.name, byteCount: byteCount)
+        metadata.text = entry.metadata
         disclosure.contentMode = .scaleAspectFit
         disclosure.tintColor = .tertiaryLabel
         for view in [icon, name, metadata, disclosure] {
@@ -772,21 +841,24 @@ private final class GeneratedArtifactCard: UIControl {
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = link.name
+        accessibilityLabel = entry.name
         accessibilityValue = metadata.text
+        if entry.attachment != nil {
+            addInteraction(UIContextMenuInteraction(delegate: self))
+        }
         updateAppearance()
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
-        fatalError("Use init(link:byteCount:)")
+        fatalError("Use init(entry:)")
     }
 
     func updateAppearance() {
         backgroundColor = UserAttachmentCardStyle.surfaceColor
         layer.borderColor = UserAttachmentCardStyle.borderColor.resolvedColor(with: traitCollection).cgColor
-        let color = UserAttachmentCardStyle.color(forFileName: link.name)
-        icon.image = UserAttachmentCardStyle.image(forFileName: link.name)
+        let color = UserAttachmentCardStyle.color(forFileName: entry.name)
+        icon.image = UserAttachmentCardStyle.image(forFileName: entry.name)
         icon.tintColor = color
         icon.backgroundColor = color.withAlphaComponent(0.10)
     }
@@ -815,6 +887,28 @@ private final class GeneratedArtifactCard: UIControl {
         name.frame = directionalFrame(CGRect(x: textX, y: content.minY, width: textWidth, height: nameHeight))
         metadata.frame = directionalFrame(CGRect(x: textX, y: content.minY + nameHeight + 6, width: textWidth, height: metadataHeight))
         disclosure.frame = directionalFrame(CGRect(x: content.maxX - 10, y: content.midY - 6, width: 8, height: 12))
+    }
+}
+
+extension GeneratedArtifactCard: UIContextMenuInteractionDelegate {
+    /// 交付文件保留原来的长按：预览与分享；构建产物没有这一项。
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation _: CGPoint,
+    ) -> UIContextMenuConfiguration? {
+        guard let attachment = entry.attachment else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            return UIMenu(children: [
+                UIAction(title: "预览", image: UIImage(systemName: "eye")) { [weak self] _ in
+                    self?.sendActions(for: .touchUpInside)
+                },
+                UIAction(title: "分享", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+                    guard let self else { return }
+                    UserAttachmentSharing.present(attachment, from: self)
+                },
+            ])
+        }
     }
 }
 
