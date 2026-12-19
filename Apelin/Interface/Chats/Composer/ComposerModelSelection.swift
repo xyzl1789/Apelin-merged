@@ -34,9 +34,17 @@ struct ComposerModelSelection: Codable, Equatable {
     var effectiveEfforts: [AgentReasoningEffort] {
         let values = ModelParameters.values(for: provider, storeID: storeID, model: model)
         if values.reasoning == false { return [] }
-        guard let efforts = values.reasoningEfforts, !efforts.isEmpty else { return supportedEfforts }
-        return AgentReasoningEffort.allCases.filter { efforts.contains($0) }
+        if let efforts = values.reasoningEfforts, !efforts.isEmpty {
+            return AgentReasoningEffort.allCases.filter { efforts.contains($0) }
+        }
+        if !supportedEfforts.isEmpty { return supportedEfforts }
+        // 模型目录没有报告任何档位，而用户在模型参数里把思考打开时，给它一套
+        // 通用档位：这正是未编目模型和自定义服务商需要的那条路（#91）。
+        return values.reasoning == true ? Self.customReasoningEfforts : []
     }
+
+    /// 目录没有档位、思考又被打开时给出的通用档位。
+    static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high]
 
     var effectiveTiers: [AgentServiceTier] {
         ModelParameters.values(for: provider, storeID: storeID, model: model).serviceTiers ?? supportedTiers ?? []
