@@ -172,6 +172,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case gitCredentialRemove
     case gitRepositoryCreate
     case gitIssueCreate
+    case gitRepositoryFork
+    case gitIssueComment
     case gitIssue
     case gitPullRequest
     case gitWorkflows
@@ -280,7 +282,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitClone, .gitCloneInto, .gitFetch,
              .gitPull,
              .gitPush, .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate,
-             .gitIssueCreate, .gitIssue, .gitPullRequest, .gitWorkflows, .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview,
+             .gitIssueCreate, .gitRepositoryFork, .gitIssueComment, .gitIssue, .gitPullRequest, .gitWorkflows, .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview,
              .gitResetToRemote, .gitBranches, .gitBranchCreate, .gitBranchCheckout, .gitBranchDelete,
              .gitBranchRename, .gitMerge, .gitMergeAbort, .gitTagCreate, .gitTagDelete, .gitLog,
              .gitCommitDetail, .gitCommitFileDiff, .gitFileVersions, .gitRestore, .gitDeletePaths,
@@ -436,6 +438,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitCredentialRemove: GitCredentialRemoveRequest.self
         case .gitRepositoryCreate: GitRepositoryCreateRequest.self
         case .gitIssueCreate: GitIssueCreateRequest.self
+        case .gitRepositoryFork: ForkRepositoryRequest.self
+        case .gitIssueComment: CommentIssueRequest.self
         case .gitIssue: IssueQueryRequest.self
         case .gitPullRequest: PullRequestQueryRequest.self
         case .gitWorkflows: WorkflowQueryRequest.self

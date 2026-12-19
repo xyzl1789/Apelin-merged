@@ -89,6 +89,8 @@ enum CallerPolicy {
         // chose, under Confirm only as the user approved exactly it
         // (AgentIssueCreateRules).
         .gitIssueCreate,
+        // fork 仓库与单独评论也都是用户账号上的写入，逐次由 AgentGitHubWriteRules 核对。
+        .gitRepositoryFork, .gitIssueComment,
         // 读取不消耗授权。所有写入都由 AgentGitHubWriteRules 逐次核对。
         .gitIssue, .gitPullRequest, .gitWorkflows,
         // A public issue on Apelin's own repository with the user's GitHub

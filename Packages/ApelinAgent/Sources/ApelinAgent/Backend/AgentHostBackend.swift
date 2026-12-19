@@ -133,6 +133,11 @@ public protocol AgentHostBackend: Sendable {
     /// A repository's GitHub Actions: its workflows, their runs, and one run
     /// the user asked for, through GitHub's REST API.
     func gitWorkflows(_ request: WorkflowQueryToolRequest) async throws -> WorkflowQueryToolResponse
+    /// A fork of a repository on the user's account or an organization they
+    /// named, under their GitHub sign-in.
+    func gitForkRepository(_ request: ForkRepositoryToolRequest) async throws -> ForkRepositoryToolResponse
+    /// One comment on an issue, under the user's GitHub sign-in.
+    func gitCommentIssue(_ request: CommentIssueToolRequest) async throws -> CommentIssueToolResponse
     /// Another conversation in the session's project, opened with a first
     /// message; answers without waiting for it.
     func conversationCreate(_ request: ConversationCreateToolRequest) async throws -> ConversationCreateToolResponse

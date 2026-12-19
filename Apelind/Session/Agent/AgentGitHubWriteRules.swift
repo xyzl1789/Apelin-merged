@@ -31,6 +31,16 @@ enum AgentGitHubWriteRules {
         return await spend(session: session, registry: registry) { covers(workflows, tool: .gitWorkflows, asked: $0) }
     }
 
+    static func authorize(_ fork: ForkRepositoryRequest, session: String?, registry: TaskRegistry) async -> ApelinError? {
+        if let problem = fork.problem { return ApelinError(.badRequest, problem) }
+        return await spend(session: session, registry: registry) { covers(fork, tool: .gitForkRepository, asked: $0) }
+    }
+
+    static func authorize(_ comment: CommentIssueRequest, session: String?, registry: TaskRegistry) async -> ApelinError? {
+        if let problem = comment.problem { return ApelinError(.badRequest, problem) }
+        return await spend(session: session, registry: registry) { covers(comment, tool: .gitCommentIssue, asked: $0) }
+    }
+
     private static func spend(
         session: String?,
         registry: TaskRegistry,

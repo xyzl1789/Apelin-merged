@@ -26,6 +26,22 @@ public extension ChannelHostBackend {
         }
     }
 
+    func gitForkRepository(_ request: ForkRepositoryToolRequest) async throws -> ForkRepositoryToolResponse {
+        do {
+            return try await service.gitForkRepository(request.query)
+        } catch let error as ApelinError {
+            throw Self.githubQueryFailure(error)
+        }
+    }
+
+    func gitCommentIssue(_ request: CommentIssueToolRequest) async throws -> CommentIssueToolResponse {
+        do {
+            return try await service.gitCommentIssue(request.query)
+        } catch let error as ApelinError {
+            throw Self.githubQueryFailure(error)
+        }
+    }
+
     private static func githubQueryFailure(_ error: ApelinError) -> GitToolFailure {
         GitToolFailure(message: error.reason == .authenticationRequired
             ? "请先在「设置 → Git」中登录 GitHub，再重试。"

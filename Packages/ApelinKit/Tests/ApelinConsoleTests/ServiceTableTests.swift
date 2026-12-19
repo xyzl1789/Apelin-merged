@@ -442,6 +442,14 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: WorkflowQueryResponse(repository: "u/r", workflows: [])) {
                 _ = try await $0.gitWorkflows(WorkflowQueryRequest(repository: "u/r", action: .list))
             }
+        case .gitRepositoryFork:
+            return Row(reply: ForkRepositoryResponse(fullName: "u/r", url: "https://github.com/u/r", cloneURL: "https://github.com/u/r.git", isPrivate: false)) {
+                _ = try await $0.gitForkRepository(ForkRepositoryRequest(repository: "u/r"))
+            }
+        case .gitIssueComment:
+            return Row(reply: CommentIssueResponse(repository: "u/r", issueNumber: 1, id: 1, url: "https://github.com/u/r/issues/1#issuecomment-1")) {
+                _ = try await $0.gitCommentIssue(CommentIssueRequest(repository: "u/r", number: 1, body: "b"))
+            }
         case .gitSquash:
             let squashed = GitSquashResponse(branch: "main", previousHead: "h", base: "b", commits: [], count: 2)
             return Row(reply: squashed) { _ = try await $0.gitSquash(GitSquashRequest(projectID: "p", count: 2, preview: true)) }

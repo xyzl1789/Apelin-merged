@@ -258,7 +258,7 @@ extension ToolRunner {
                 throw ToolArgumentError("未发布：\(refusal.explanation).")
             }
             facts.issueCreate = IssueCreateApproval(repository: request.repository, title: request.title, body: request.body)
-        case .gitIssue, .gitPullRequest, .gitWorkflows:
+        case .gitIssue, .gitPullRequest, .gitWorkflows, .gitForkRepository, .gitCommentIssue:
             let query = try GitHubWriteApproval.query(name, arguments: arguments)
             if query.isWrite { facts.githubWrite = query }
         case .packageConfirmLoaded where arguments.argBool("respring") == true:

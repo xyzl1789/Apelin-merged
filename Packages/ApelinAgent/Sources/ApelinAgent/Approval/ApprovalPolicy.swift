@@ -695,7 +695,7 @@ public struct ApprovalPolicy: Sendable, Hashable {
             return .ask(reason: Self.repositoryReason(repository), detail: .repositoryCreate(repository))
 
         // 修改已在模式分流前逐次审批。此处仅剩完成参数校验的 list / read。
-        case .gitIssue, .gitPullRequest, .gitWorkflows:
+        case .gitIssue, .gitPullRequest, .gitWorkflows, .gitForkRepository, .gitCommentIssue:
             return .allow(.preset(tool.rawValue))
 
         // An issue under the user's GitHub account on a repository they
@@ -871,6 +871,11 @@ public struct ApprovalPolicy: Sendable, Hashable {
                 return "将使用你的 GitHub 账号在 \(request.repository) 上触发工作流 \(request.workflow ?? "")（ref：\(request.ref ?? "")），它会真正开始一次运行。"
             case .list, .runs: return "读取 GitHub 工作流。"
             }
+        case let .fork(request):
+            let target = request.organization.map { "组织 \($0)" } ?? "你的 GitHub 账号"
+            return "将使用你的 GitHub 账号把 \(request.repository) fork 到\(target)，fork 出的仓库长久保留。"
+        case let .comment(request):
+            return "将使用你的 GitHub 账号在 \(request.repository) #\(request.number) 发表评论，正文如下。"
         }
     }
 

@@ -98,6 +98,28 @@ public struct GitHubIssueService: Sendable {
         }
     }
 
+    /// One comment on an issue, with its id and page (`git_comment_issue`).
+    public func comment(_ request: CommentIssueRequest) async throws -> CommentIssueResponse {
+        if let problem = request.problem {
+            throw ApelinError(.badRequest, problem)
+        }
+        if let refusal = report.privateData(in: request.body) {
+            throw ApelinError(.denied, refusal)
+        }
+        let api = try GitHubAPI.signedIn(credentials, exchange: exchange)
+        let comment = try await api.commentOnIssue(
+            request.repository,
+            number: request.number,
+            body: request.body,
+        )
+        return CommentIssueResponse(
+            repository: request.repository,
+            issueNumber: request.number,
+            id: comment.id,
+            url: comment.htmlURL,
+        )
+    }
+
     private static func summary(_ detail: GitHubAPI.IssueDetail) -> IssueSummary {
         IssueSummary(
             number: detail.number,

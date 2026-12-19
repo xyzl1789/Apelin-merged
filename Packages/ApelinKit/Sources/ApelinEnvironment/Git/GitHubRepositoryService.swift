@@ -16,6 +16,28 @@ public struct GitHubRepositoryService: Sendable {
         self.credentials = credentials
     }
 
+    /// Fork `request.repository` to the user's account, or into the
+    /// organization they named (`git_fork_repository`).
+    public func fork(_ request: ForkRepositoryRequest) async throws -> ForkRepositoryResponse {
+        if let problem = request.problem {
+            throw ApelinError(.badRequest, problem)
+        }
+        let api = try GitHubAPI.signedIn(credentials, exchange: exchange)
+        let forked = try await api.fork(
+            request.repository,
+            organization: request.organization,
+            name: request.name,
+            defaultBranchOnly: request.defaultBranchOnly,
+        )
+        return ForkRepositoryResponse(
+            fullName: forked.fullName,
+            url: forked.htmlURL,
+            cloneURL: forked.cloneURL,
+            defaultBranch: forked.defaultBranch,
+            isPrivate: forked.isPrivate,
+        )
+    }
+
     public func create(_ request: GitRepositoryCreateRequest) async throws -> GitRepositoryCreateResponse {
         if let problem = request.problem {
             throw ApelinError(.badRequest, problem)

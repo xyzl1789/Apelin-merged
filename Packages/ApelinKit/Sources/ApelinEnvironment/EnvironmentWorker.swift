@@ -348,6 +348,10 @@ public final class EnvironmentWorker: @unchecked Sendable {
             await WorkerMain.serve(GitRepositoryCreateRequest.self, request) { [self] in try await repositories.create($0) }
         case .gitIssueCreate:
             await WorkerMain.serve(GitIssueCreateRequest.self, request) { [self] in try await issues.create($0) }
+        case .gitRepositoryFork:
+            await WorkerMain.serve(ForkRepositoryRequest.self, request) { [self] in try await repositories.fork($0) }
+        case .gitIssueComment:
+            await WorkerMain.serve(CommentIssueRequest.self, request) { [self] in try await issues.comment($0) }
         case .gitIssue:
             await WorkerMain.serve(IssueQueryRequest.self, request) { [self] in try await issues.query($0) }
         case .gitPullRequest:

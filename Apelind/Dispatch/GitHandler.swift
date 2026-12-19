@@ -91,6 +91,32 @@ enum GitHandler: DomainHandler {
                 }
             }
             return await host.forward(request, to: .environment)
+        case .gitRepositoryFork:
+            if case let .worker(.agent, instance) = request.caller {
+                let fork: ForkRepositoryRequest
+                do {
+                    fork = try request.decode(ForkRepositoryRequest.self)
+                } catch {
+                    return request.fail(error)
+                }
+                if let refusal = await AgentGitHubWriteRules.authorize(fork, session: instance, registry: host.registry) {
+                    return request.fail(refusal)
+                }
+            }
+            return await host.forward(request, to: .environment)
+        case .gitIssueComment:
+            if case let .worker(.agent, instance) = request.caller {
+                let comment: CommentIssueRequest
+                do {
+                    comment = try request.decode(CommentIssueRequest.self)
+                } catch {
+                    return request.fail(error)
+                }
+                if let refusal = await AgentGitHubWriteRules.authorize(comment, session: instance, registry: host.registry) {
+                    return request.fail(refusal)
+                }
+            }
+            return await host.forward(request, to: .environment)
         case .gitIssueCreate:
             return await createIssue(request, host: host)
         case .gitClone:
@@ -119,7 +145,7 @@ enum GitHandler: DomainHandler {
     /// (AgentGitHubWriteRules).
     private static let unscoped: Set<AppOperation> = [
         .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate, .gitIssueCreate,
-        .gitIssue, .gitPullRequest, .gitWorkflows,
+        .gitIssue, .gitPullRequest, .gitWorkflows, .gitRepositoryFork, .gitIssueComment,
     ]
 
     /// An agent's git call acts on its own session's project and no other:

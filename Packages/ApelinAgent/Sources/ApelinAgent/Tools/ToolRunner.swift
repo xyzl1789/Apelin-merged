@@ -1074,6 +1074,16 @@ actor ToolRunner {
                 return try await json(backend.gitWorkflows(WorkflowQueryToolRequest(context: context, query: query)))
             }
 
+        case .gitForkRepository:
+            let fork = try GitHubWriteApproval.query(name, arguments: arguments)
+            guard case let .fork(query) = fork else { throw ToolArgumentError("无效的 fork 请求。") }
+            return try await json(backend.gitForkRepository(ForkRepositoryToolRequest(context: context, query: query)))
+
+        case .gitCommentIssue:
+            let comment = try GitHubWriteApproval.query(name, arguments: arguments)
+            guard case let .comment(query) = comment else { throw ToolArgumentError("无效的评论请求。") }
+            return try await json(backend.gitCommentIssue(CommentIssueToolRequest(context: context, query: query)))
+
         case .gitRemoteSet:
             return try await json(backend.gitRemoteSet(GitRemoteSetToolRequest(
                 context: context,

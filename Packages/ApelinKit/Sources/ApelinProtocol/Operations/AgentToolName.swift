@@ -92,6 +92,8 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case gitRemoteRemove = "git_remote_remove"
     case gitIssue = "git_issue"
     case gitWorkflows = "git_workflows"
+    case gitForkRepository = "git_fork_repository"
+    case gitCommentIssue = "git_comment_issue"
     case gitPullRequest = "git_pull_request"
     case gitResetToRemote = "git_reset_to_remote"
     case gitReadSettings = "apelin_git_read_settings"
