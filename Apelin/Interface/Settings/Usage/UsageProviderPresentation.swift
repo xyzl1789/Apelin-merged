@@ -18,7 +18,7 @@ enum UsageProviderPresentation {
             if let provider = AgentProvider(rawValue: identity.accountID) {
                 // 统计里只有兼容类显示备注；账号登录类只显示自己的名字。
                 if provider.kind == .openAICompatible {
-                    if let note = Preferences.ProviderNotes.note(for: provider),
+                    if let note = Preferences.ProviderNotes.note(for: provider, storeID: identity.accountID),
                        !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         titles[identity.accountID] = note
                     }

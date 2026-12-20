@@ -462,6 +462,7 @@ final class ProviderLoginController: UIViewController {
                 alternatives: methods.filter { $0 != method },
                 initialValues: savedValues,
                 noteProvider: provider,
+                noteStoreID: accountID,
             )
             form.onSubmit = { [weak self] values in self?.send(values) }
             form.onSwitchMethod = { [weak self] method in self?.switchMethod(to: method) }

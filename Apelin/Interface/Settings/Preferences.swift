@@ -6,24 +6,26 @@ import UIKit
 /// What the reader chose for the app as a whole, kept in the device's
 /// defaults beside the composer's own behaviour.
 enum Preferences {
-    /// 备注只保存在本机，按服务商实例区分，不进入凭据或请求。
+    /// 备注只保存在本机，按账号区分，不进入凭据或请求。
+    /// 键与账号名称用同一套 `storageKey`：首账号沿用旧键，额外账号各存各的。
     enum ProviderNotes {
         /// 备注所有服务商都能存；统计里只给兼容类显示（见 `UsageProviderPresentation`）。
-        static func note(for provider: AgentProvider) -> String? {
-            UserDefaults.standard.string(forKey: key(for: provider))
+        static func note(for provider: AgentProvider, storeID: String? = nil) -> String? {
+            UserDefaults.standard.string(forKey: key(for: provider, storeID: storeID))
         }
 
-        static func save(_ text: String, for provider: AgentProvider) {
+        static func save(_ text: String, for provider: AgentProvider, storeID: String? = nil) {
             let text = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+            let key = key(for: provider, storeID: storeID)
             if text.isEmpty {
-                UserDefaults.standard.removeObject(forKey: key(for: provider))
+                UserDefaults.standard.removeObject(forKey: key)
             } else {
-                UserDefaults.standard.set(String(text.prefix(120)), forKey: key(for: provider))
+                UserDefaults.standard.set(String(text.prefix(120)), forKey: key)
             }
         }
 
-        private static func key(for provider: AgentProvider) -> String {
-            "agent.providerNote.\(provider.rawValue)"
+        private static func key(for provider: AgentProvider, storeID: String?) -> String {
+            "agent.providerNote.\(AccountPreferences.storageKey(provider: provider, storeID: storeID))"
         }
     }
 

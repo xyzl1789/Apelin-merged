@@ -2028,7 +2028,7 @@ final class ChatController: UIViewController {
             let account = AgentAccount(provider: entry.provider, method: .apiKey, signedIn: false, storeID: entry.storeID)
             return ComposerChoiceSheet.Group(
                 title: AccountNames.groupTitle(for: account),
-                note: Preferences.ProviderNotes.note(for: entry.provider),
+                note: Preferences.ProviderNotes.note(for: entry.provider, storeID: entry.storeID),
                 titleUsesAccent: AccountNames.customName(
                     for: account.provider, storeID: account.storeID,
                 ) != nil,
@@ -2131,7 +2131,7 @@ final class ChatController: UIViewController {
         return accounts.map { account in
             ComposerChoiceSheet.Group(
                 title: AccountNames.groupTitle(for: account),
-                note: Preferences.ProviderNotes.note(for: account.provider),
+                note: Preferences.ProviderNotes.note(for: account.provider, storeID: account.storeID),
                 titleUsesAccent: AccountNames.customName(
                     for: account.provider, storeID: account.storeID,
                 ) != nil,

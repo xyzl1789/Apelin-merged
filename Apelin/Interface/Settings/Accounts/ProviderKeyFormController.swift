@@ -20,6 +20,8 @@ final class ProviderKeyFormController: TableController {
     private let initialValues: [String: String]
     /// 添加/编辑服务商时直接填备注：非空提交即保存到本机。
     private let noteProvider: AgentProvider?
+    /// 备注按账号存：登录页把它正在编辑的账号 ID 传进来。
+    private let noteStoreID: String?
     private var noteField: UITextField?
     private var noteCell: UITableViewCell?
     private var fields: [AgentSignInField: UITextField] = [:]
@@ -58,11 +60,13 @@ final class ProviderKeyFormController: TableController {
         alternatives: [AgentSignInMethod],
         initialValues: [String: String] = [:],
         noteProvider: AgentProvider? = nil,
+        noteStoreID: String? = nil,
     ) {
         self.keys = keys.filter { $0.field != .defaultModel }
         self.alternatives = alternatives
         self.initialValues = initialValues
         self.noteProvider = noteProvider
+        self.noteStoreID = noteStoreID
         super.init(style: .insetGrouped)
     }
 
@@ -129,7 +133,7 @@ final class ProviderKeyFormController: TableController {
             field.clearButtonMode = .whileEditing
             field.returnKeyType = .done
             field.placeholder = String(localized: "Note (Optional)")
-            field.text = Preferences.ProviderNotes.note(for: noteProvider)
+            field.text = Preferences.ProviderNotes.note(for: noteProvider, storeID: noteStoreID)
             field.accessibilityLabel = String(localized: "Provider Note")
             field.addAction(UIAction { [weak self] _ in self?.noteField?.resignFirstResponder() }, for: .editingDidEndOnExit)
             noteField = field
@@ -346,7 +350,7 @@ final class ProviderKeyFormController: TableController {
         view.endEditing(true)
         // 表单里直接填的备注随提交保存到本机；左滑入口继续可用。
         if let noteProvider {
-            Preferences.ProviderNotes.save(noteField?.text ?? "", for: noteProvider)
+            Preferences.ProviderNotes.save(noteField?.text ?? "", for: noteProvider, storeID: noteStoreID)
         }
         onSubmit?(values)
     }

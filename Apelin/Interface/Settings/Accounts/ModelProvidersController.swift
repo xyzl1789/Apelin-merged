@@ -327,7 +327,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             let shown = query.isEmpty
                 ? accounts
                 : SearchScorer.sorted(accounts, query: query) {
-                    "\($0.provider.displayName) \($0.account ?? "") \(Preferences.ProviderNotes.note(for: $0.provider) ?? "")"
+                    "\($0.provider.displayName) \($0.account ?? "") \(Preferences.ProviderNotes.note(for: $0.provider, storeID: $0.storeID) ?? "")"
                 }
             let groups: [(Group, [AgentAccount])] = [
                 (.signedIn, shown.filter(\.signedIn)),
@@ -336,7 +336,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             ]
             sections = groups.filter { !$0.1.isEmpty }.map { group, accounts in
                 (.group(group), accounts.map { account in
-                    .account(account, note: Preferences.ProviderNotes.note(for: account.provider), quota: QuotaFormatting.snapshot(for: account, in: quotas))
+                    .account(account, note: Preferences.ProviderNotes.note(for: account.provider, storeID: account.storeID), quota: QuotaFormatting.snapshot(for: account, in: quotas))
                 })
             }
             if sections.isEmpty {
@@ -532,8 +532,8 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         present(alert, animated: true)
     }
 
-    private func noteActionTitle(for provider: AgentProvider) -> String {
-        Preferences.ProviderNotes.note(for: provider) == nil
+    private func noteActionTitle(for provider: AgentProvider, storeID: String?) -> String {
+        Preferences.ProviderNotes.note(for: provider, storeID: storeID) == nil
             ? String(localized: "Add Note")
             : String(localized: "Edit Note")
     }
@@ -544,10 +544,11 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     ) -> UISwipeActionsConfiguration? {
         guard let account = account(at: indexPath), account.signedIn else { return nil }
         let provider = account.provider
-        let action = UIContextualAction(style: .normal, title: noteActionTitle(for: provider)) { [weak self] _, _, completion in
+        let storeID = account.storeID
+        let action = UIContextualAction(style: .normal, title: noteActionTitle(for: provider, storeID: storeID)) { [weak self] _, _, completion in
             guard let self, presentedViewController == nil else { completion(false); return }
             completion(true)
-            editNote(for: provider)
+            editNote(for: provider, storeID: storeID)
         }
         action.backgroundColor = .systemIndigo
         let configuration = UISwipeActionsConfiguration(actions: [action])
@@ -555,18 +556,18 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         return configuration
     }
 
-    private func editNote(for provider: AgentProvider) {
-        let title = noteActionTitle(for: provider)
+    private func editNote(for provider: AgentProvider, storeID: String?) {
+        let title = noteActionTitle(for: provider, storeID: storeID)
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.addTextField { field in
-            field.text = Preferences.ProviderNotes.note(for: provider)
+            field.text = Preferences.ProviderNotes.note(for: provider, storeID: storeID)
             field.accessibilityLabel = String(localized: "Provider Note")
             field.clearButtonMode = .whileEditing
         }
         alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: String(localized: "Save"), style: .default) { [weak self, weak alert] _ in
             guard let field = alert?.textFields?.first else { return }
-            Preferences.ProviderNotes.save(field.text ?? "", for: provider)
+            Preferences.ProviderNotes.save(field.text ?? "", for: provider, storeID: storeID)
             self?.regroup()
         })
         present(alert, animated: true)
@@ -670,10 +671,8 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
                 CheckInStore.shared.configurationChanged(provider: provider, accountID: accountID)
                 EnabledModels.remove(for: provider, storeID: accountID)
                 AccountNames.remove(for: provider, storeID: accountID)
-                // 备注仍属于服务商，只有最后一个账号退出才清空。
-                if self?.accounts.contains(where: { $0.provider == provider && $0.signedIn && $0.storeID != accountID }) == false {
-                    Preferences.ProviderNotes.save("", for: provider)
-                }
+                // 备注按账号存：这个账号退出时只清它自己的。
+                Preferences.ProviderNotes.save("", for: provider, storeID: accountID)
                 self?.load()
             } catch {
                 self?.presentNotice(title: "Unable to Sign Out", message: error.readableMessage)

@@ -300,11 +300,8 @@ final class ProviderQuotaDetailController: TableController {
                 CheckInStore.shared.configurationChanged(provider: account.provider, accountID: account.storeID)
                 EnabledModels.remove(for: account.provider, storeID: account.storeID)
                 AccountNames.remove(for: account.provider, storeID: account.storeID)
-                if let accounts = try? await ApelinService.app.agentAccountList().accounts,
-                   !accounts.contains(where: { $0.provider == account.provider && $0.signedIn })
-                {
-                    Preferences.ProviderNotes.save("", for: account.provider)
-                }
+                // 备注按账号存：这个账号退出时只清它自己的。
+                Preferences.ProviderNotes.save("", for: account.provider, storeID: account.storeID)
                 onAccountsChanged()
                 if navigationController?.viewControllers.first === self { dismiss(animated: true) }
                 else { navigationController?.popViewController(animated: true) }
