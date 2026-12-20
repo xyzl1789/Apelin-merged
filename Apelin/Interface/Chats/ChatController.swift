@@ -175,6 +175,11 @@ final class ChatController: UIViewController {
     @objc dynamic private var isHoldingLatestMessage = false
     @objc dynamic private var latestMessageHoldScheduled = false
     @objc dynamic private var latestMessageDisplayLink: CADisplayLink?
+    /// 只在读者点“回到底部”时采集这一段的布局测量统计。
+    private var latestScrollDiagnosticStarted: CFTimeInterval?
+    private var latestScrollDiagnosticLayoutPasses = 0
+    private var latestScrollDiagnosticArmed = false
+    private var latestScrollDiagnosticTimeout: DispatchWorkItem?
 
     @MainActor
     private final class LatestMessageFrameTarget: NSObject {
@@ -573,6 +578,7 @@ final class ChatController: UIViewController {
         let list = messageList
         list.onContentLayout = { [weak self, weak list] in
             guard let self, let list, messageList === list else { return }
+            recordLatestScrollDiagnosticLayout()
             scheduleLatestMessageHold()
         }
         messageList.rows {
@@ -767,6 +773,9 @@ final class ChatController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if latestScrollDiagnosticStarted != nil {
+            finishLatestScrollDiagnostic(outcome: "离开聊天页面")
+        }
         cancelRulerJump()
         if ConversationNotices.shared.visibleChat === self {
             ConversationNotices.shared.visibleChat = nil
@@ -1088,6 +1097,9 @@ final class ChatController: UIViewController {
         loadViewIfNeeded()
         timing.mark("加载视图")
         let previous = self.chat
+        if previous?.id != chat.id, latestScrollDiagnosticStarted != nil {
+            finishLatestScrollDiagnostic(outcome: "切换会话")
+        }
         if previous?.id != chat.id {
             closeSearch()
             cancelRulerJump()
@@ -2924,6 +2936,9 @@ extension ChatController: ComposerView.Delegate {
 
 extension ChatController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_: UIScrollView) {
+        if latestScrollDiagnosticStarted != nil {
+            finishLatestScrollDiagnostic(outcome: "读者接管滚动")
+        }
         cancelRulerJump()
         stopLatestMessageMotion()
         needsInitialScroll = false
@@ -2974,6 +2989,9 @@ extension ChatController: UIScrollViewDelegate {
 
     func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
         setComposerFaded(false)
+        if latestScrollDiagnosticArmed {
+            finishLatestScrollDiagnostic(outcome: "滚动动画结束")
+        }
     }
 
     /// What is typed fades while the list moves under it, as aimini's input bar
@@ -3002,6 +3020,12 @@ extension ChatController: UIScrollViewDelegate {
             holdLatestMessage()
         }
         updateLatestMessageButton()
+        if latestScrollDiagnosticArmed,
+           distanceFromLatestMessage <= 0.5,
+           (UIAccessibility.isReduceMotionEnabled || chat?.isWorking == true)
+        {
+            finishLatestScrollDiagnostic(outcome: "到达底部")
+        }
         if messageRuler.alpha > 0 {
             messageRuler.setCurrent(rulerIndexAtTop())
         }
@@ -3131,6 +3155,9 @@ extension ChatController: UIScrollViewDelegate {
         isHoldingLatestMessage = false
         if distanceFromLatestMessage <= 0.5 || abs(messageList.contentOffset.y - offset.y) < 0.01 {
             stopLatestMessageMotion()
+            if latestScrollDiagnosticArmed, distanceFromLatestMessage <= 0.5 {
+                finishLatestScrollDiagnostic(outcome: "到达底部")
+            }
         }
     }
 
@@ -3172,17 +3199,65 @@ extension ChatController: UIScrollViewDelegate {
     }
 
     @objc dynamic private func revealLatestFromButton() {
-        leaveHistoryWindow()
-        let thought = visiblePausedThought
-        if let thought {
+        if let thought = visiblePausedThought {
+            leaveHistoryWindow()
             thought.resumeThoughtScrollFollowing()
             if pausedThought === thought { pausedThought = nil }
-        }
-        if resumeFollowingAtLatest(requestedByButton: true) || thought != nil {
             updateLatestMessageButton()
-        } else {
-            revealLatestMessage()
+            return
         }
+
+        beginLatestScrollDiagnostic()
+        leaveHistoryWindow()
+        if resumeFollowingAtLatest(requestedByButton: true) {
+            latestScrollDiagnosticArmed = true
+            updateLatestMessageButton()
+            if distanceFromLatestMessage <= 0.5 {
+                finishLatestScrollDiagnostic(outcome: "已在底部")
+            }
+        } else {
+            let startsAtBottom = distanceFromLatestMessage <= 0.5
+            let reducesMotion = UIAccessibility.isReduceMotionEnabled
+            latestScrollDiagnosticArmed = true
+            revealLatestMessage()
+            if distanceFromLatestMessage <= 0.5, (startsAtBottom || reducesMotion) {
+                finishLatestScrollDiagnostic(outcome: "已在底部")
+            }
+        }
+    }
+
+    private func beginLatestScrollDiagnostic() {
+        if latestScrollDiagnosticStarted != nil {
+            finishLatestScrollDiagnostic(outcome: "被再次点按打断")
+        }
+        latestScrollDiagnosticStarted = CACurrentMediaTime()
+        latestScrollDiagnosticLayoutPasses = 0
+        latestScrollDiagnosticArmed = false
+        ChatTraceSteps.beginLatestScrollDiagnostic()
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.finishLatestScrollDiagnostic(outcome: "超过30秒仍未结束")
+        }
+        latestScrollDiagnosticTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(30), execute: timeout)
+    }
+
+    private func recordLatestScrollDiagnosticLayout() {
+        guard latestScrollDiagnosticStarted != nil else { return }
+        latestScrollDiagnosticLayoutPasses += 1
+    }
+
+    private func finishLatestScrollDiagnostic(outcome: String) {
+        guard let started = latestScrollDiagnosticStarted else { return }
+        latestScrollDiagnosticStarted = nil
+        latestScrollDiagnosticArmed = false
+        latestScrollDiagnosticTimeout?.cancel()
+        latestScrollDiagnosticTimeout = nil
+        ChatTraceSteps.finishLatestScrollDiagnostic(
+            totalMilliseconds: (CACurrentMediaTime() - started) * 1000,
+            layoutPasses: latestScrollDiagnosticLayoutPasses,
+            remainingPoints: distanceFromLatestMessage,
+            outcome: outcome,
+        )
     }
 
     private func updateLatestMessageButton() {

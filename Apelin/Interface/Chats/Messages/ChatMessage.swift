@@ -260,34 +260,51 @@ struct ChatMessageShape: Hashable {
     }
 }
 
-/// 每个步骤独立缓存测高结果，缓存键覆盖内容、展开状态、宽度和动态字体。
+/// 每个步骤独立缓存测高结果；超过容量时只淘汰最近最少使用的条目。
 struct ChatStepHeights<Stamp: Equatable> {
     private struct Entry {
         var stamp: Stamp
         var height: CGFloat
+        var lastUsed: UInt64
     }
 
     private let capacity: Int
+    private var clock: UInt64 = 0
     private var entries: [UUID: Entry] = [:]
 
     init(capacity: Int = 1024) {
-        self.capacity = capacity
+        self.capacity = max(0, capacity)
     }
 
     var count: Int { entries.count }
+    private(set) var evictionCount: UInt64 = 0
+
+    func contains(_ id: UUID, stamp: Stamp) -> Bool {
+        entries[id]?.stamp == stamp
+    }
 
     mutating func height(for id: UUID, stamp: Stamp, measure: () -> CGFloat) -> CGFloat {
-        if let entry = entries[id], entry.stamp == stamp { return entry.height }
-        let height = measure()
-        if entries.count >= capacity, entries[id] == nil {
-            entries.removeAll(keepingCapacity: true)
+        clock &+= 1
+        if var entry = entries[id], entry.stamp == stamp {
+            entry.lastUsed = clock
+            entries[id] = entry
+            return entry.height
         }
-        entries[id] = Entry(stamp: stamp, height: height)
+        let height = measure()
+        guard capacity > 0 else { return height }
+        if entries[id] == nil, entries.count >= capacity,
+           let oldest = entries.min(by: { $0.value.lastUsed < $1.value.lastUsed })?.key
+        {
+            entries.removeValue(forKey: oldest)
+            evictionCount &+= 1
+        }
+        entries[id] = Entry(stamp: stamp, height: height, lastUsed: clock)
         return height
     }
 
     mutating func forget() {
         entries.removeAll(keepingCapacity: true)
+        clock = 0
     }
 }
 

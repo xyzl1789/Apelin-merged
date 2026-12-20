@@ -105,14 +105,22 @@ final class ChatTraceSteps: UIView {
     }
 
     static func height(for summary: ChatMessage, width: CGFloat) -> CGFloat {
-        guard width > 1 else { return 0 }
+        let started: CFTimeInterval? = latestScrollMetrics == nil ? nil : CACurrentMediaTime()
+        guard width > 1 else {
+            if let started { recordHeightPass(steps: 0, elapsed: (CACurrentMediaTime() - started) * 1000) }
+            return 0
+        }
         let steps = drawn(summary).map { paced($0) }
-        guard !steps.isEmpty else { return 0 }
+        guard !steps.isEmpty else {
+            if let started { recordHeightPass(steps: 0, elapsed: (CACurrentMediaTime() - started) * 1000) }
+            return 0
+        }
         var total: CGFloat = 0
         for (index, step) in steps.enumerated() {
             if index > 0 { total += spacing }
             total += measuredHeight(of: step, width: width)
         }
+        if let started { recordHeightPass(steps: steps.count, elapsed: (CACurrentMediaTime() - started) * 1000) }
         return ceil(total)
     }
 
@@ -132,6 +140,62 @@ final class ChatTraceSteps: UIView {
     private static let slowStep: CFTimeInterval = 0.004
     private static let log = Logger(subsystem: "wiki.qaq.apelin", category: "ChatTranscript")
 
+    private struct LatestScrollMetrics {
+        var heightPasses = 0
+        var stepsVisited = 0
+        var cacheHits = 0
+        var cacheMisses = 0
+        var evictionsAtStart: UInt64 = 0
+        var heightPassMilliseconds = 0.0
+        var maximumHeightPassMilliseconds = 0.0
+        var stepMeasureMilliseconds = 0.0
+        var maximumStepMeasureMilliseconds = 0.0
+    }
+
+    private static var latestScrollMetrics: LatestScrollMetrics?
+
+    static func beginLatestScrollDiagnostic() {
+        var metrics = LatestScrollMetrics()
+        metrics.evictionsAtStart = heights.evictionCount
+        latestScrollMetrics = metrics
+    }
+
+    static func finishLatestScrollDiagnostic(
+        totalMilliseconds: Double,
+        layoutPasses: Int,
+        remainingPoints: CGFloat,
+        outcome: String,
+    ) {
+        guard let metrics = latestScrollMetrics else { return }
+        let evictions = heights.evictionCount - metrics.evictionsAtStart
+        latestScrollMetrics = nil
+        log.notice(
+            "回底诊断 总耗时=\(totalMilliseconds, privacy: .public)毫秒 结果=\(outcome, privacy: .public) 布局次数=\(layoutPasses, privacy: .public) 行高计算=\(metrics.heightPasses, privacy: .public) 步骤访问=\(metrics.stepsVisited, privacy: .public) 缓存命中=\(metrics.cacheHits, privacy: .public) 缓存未命中=\(metrics.cacheMisses, privacy: .public) 缓存淘汰=\(evictions, privacy: .public) 行高计算耗时=\(metrics.heightPassMilliseconds, privacy: .public)毫秒 最长行高计算=\(metrics.maximumHeightPassMilliseconds, privacy: .public)毫秒 单步测量耗时=\(metrics.stepMeasureMilliseconds, privacy: .public)毫秒 最慢单步=\(metrics.maximumStepMeasureMilliseconds, privacy: .public)毫秒 剩余距离=\(remainingPoints, privacy: .public)点",
+        )
+    }
+
+    private static func recordHeightPass(steps: Int, elapsed: Double) {
+        guard var metrics = latestScrollMetrics else { return }
+        metrics.heightPasses += 1
+        metrics.stepsVisited += steps
+        metrics.heightPassMilliseconds += elapsed
+        metrics.maximumHeightPassMilliseconds = max(metrics.maximumHeightPassMilliseconds, elapsed)
+        latestScrollMetrics = metrics
+    }
+
+    private static func recordStepCache(hit: Bool) {
+        guard var metrics = latestScrollMetrics else { return }
+        if hit { metrics.cacheHits += 1 } else { metrics.cacheMisses += 1 }
+        latestScrollMetrics = metrics
+    }
+
+    private static func recordStepMeasurement(_ elapsed: Double) {
+        guard var metrics = latestScrollMetrics else { return }
+        metrics.stepMeasureMilliseconds += elapsed
+        metrics.maximumStepMeasureMilliseconds = max(metrics.maximumStepMeasureMilliseconds, elapsed)
+        latestScrollMetrics = metrics
+    }
+
     private static func measuredHeight(of step: ChatMessage, width: CGFloat) -> CGFloat {
         let stamp = StepStamp(
             shape: ChatMessageShape(step),
@@ -139,15 +203,22 @@ final class ChatTraceSteps: UIView {
             width: width,
             size: UIApplication.shared.preferredContentSizeCategory,
         )
-        return heights.height(for: step.id, stamp: stamp) {
+        let tracking = latestScrollMetrics != nil
+        let cacheHit = tracking && heights.contains(step.id, stamp: stamp)
+        if tracking { recordStepCache(hit: cacheHit) }
+        var measuredMilliseconds = 0.0
+        let height = heights.height(for: step.id, stamp: stamp) {
             let started = CACurrentMediaTime()
             let height = fittedHeight(of: step, width: width)
             let elapsed = CACurrentMediaTime() - started
+            measuredMilliseconds = elapsed * 1000
             if elapsed > slowStep {
                 log.notice("步骤测高耗时 \(elapsed * 1000, privacy: .public) 毫秒，宽度 \(width, privacy: .public) 点，正文 \(step.text.utf8.count, privacy: .public) 字节")
             }
             return height
         }
+        if tracking && !cacheHit { recordStepMeasurement(measuredMilliseconds) }
+        return height
     }
 
     private static func fittedHeight(of step: ChatMessage, width: CGFloat) -> CGFloat {

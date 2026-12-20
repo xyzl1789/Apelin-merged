@@ -28,16 +28,26 @@ func checkStepHeights() {
     precondition(height(first, 2) == 2)
     precondition(measured == [first, first, second, first], "清除缓存后重新测量")
 
-    var small = ChatStepHeights<Int>(capacity: 2)
-    let ids = (0 ..< 4).map { _ in UUID() }
-    for id in ids { _ = small.height(for: id, stamp: 0) { 10 } }
-    precondition(small.count == 2, "超出容量后清空旧条目")
-    var remeasured = false
-    _ = small.height(for: ids[0], stamp: 0) {
-        remeasured = true
-        return 10
+    let ids = (0 ..< 3).map { _ in UUID() }
+    var lru = ChatStepHeights<Int>(capacity: 2)
+    _ = lru.height(for: ids[0], stamp: 0) { 10 }
+    _ = lru.height(for: ids[1], stamp: 0) { 11 }
+    _ = lru.height(for: ids[0], stamp: 0) { 99 }
+    _ = lru.height(for: ids[2], stamp: 0) { 12 }
+    precondition(lru.count == 2, "LRU 缓存不超过容量")
+    precondition(lru.evictionCount == 1, "容量到顶只淘汰一个旧条目")
+    var keptRecent = false
+    _ = lru.height(for: ids[0], stamp: 0) {
+        keptRecent = true
+        return 99
     }
-    precondition(remeasured)
+    precondition(!keptRecent, "最近使用的步骤应在容量淘汰时保留")
+    var evictedOld = false
+    _ = lru.height(for: ids[1], stamp: 0) {
+        evictedOld = true
+        return 11
+    }
+    precondition(evictedOld, "只淘汰最久未使用的步骤")
 
     struct Stamp: Equatable {
         var shape: ChatMessageShape
@@ -68,7 +78,7 @@ func checkStepHeights() {
     stamp.textSize = "accessibilityExtraLarge"
     recordMeasurement(stamp)
     precondition(measurements == 5, "同长度改文、展开、宽度和动态字体都会让缓存失效")
-    print("通过：步骤测高按内容与布局状态缓存，支持独立步骤、容量和清空")
+    print("通过：步骤测高缓存按内容与布局状态失效，容量内按最近使用淘汰")
 }
 
 func checkRowDelta() {
