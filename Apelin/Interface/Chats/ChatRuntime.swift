@@ -303,14 +303,14 @@ final class ChatRuntime {
             guard let self else { return false }
             defer { hydrating[id] = nil }
             guard deferredIDs.contains(id) else { return records[id] != nil }
-            guard let loaded = try? await store.loadRecord(id) else { return false }
+            guard let diskRecord = try? await store.loadRecord(id) else { return false }
             guard let current = records[id] else {
                 deferredIDs.remove(id)
                 indexEntries.removeValue(forKey: id)
                 eventCounts.removeValue(forKey: id)
                 return false
             }
-            var loaded = loaded
+            var loaded = diskRecord
             let unsent = loaded.sending != nil
             loaded.reclaimUnsent(folder: .app)
             loaded.summary = current.summary
