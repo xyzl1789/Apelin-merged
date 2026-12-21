@@ -30,17 +30,8 @@ extension ComposerInputView {
             return commands
         }
 
-        func refreshKeyCommands() {
-            var responder: UIResponder? = self
-            while let current = responder {
-                if let controller = current as? UIViewController {
-                    controller.setNeedsUpdateOfKeyCommands()
-                    return
-                }
-                responder = current.next
-            }
-        }
-
+        // UIKit exposes no setNeedsUpdateOfKeyCommands() API on iOS 17.4;
+        // keyCommands is queried again when the first responder changes.
         @objc dynamic var onReturnKeyPressed: () -> Void = {}
         @objc dynamic var onCommandReturnKeyPressed: () -> Void = {}
         @objc dynamic var onRecallLastMessage: () -> Void = {}
@@ -110,7 +101,6 @@ extension ComposerInputView: UITextViewDelegate {
     }
 
     @objc dynamic func textViewDidChange(_ textView: UITextView) {
-        (textView as? TextEditorView)?.refreshKeyCommands()
         refreshCommandStyle()
         updatePlaceholderAlpha()
         scheduleTextHeightUpdate()
