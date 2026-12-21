@@ -318,7 +318,7 @@ final class ChatRuntime {
             loaded.task = current.task ?? loaded.task
             loaded.run = current.run ?? loaded.run
             if let pending = current.sending, !pending.isEmpty {
-                let existingIDs = Set((loaded.sending ?? []).map(\\.id))
+                let existingIDs = Set((loaded.sending ?? []).map(\.id))
                 loaded.sending = (loaded.sending ?? []) + pending.filter { !existingIDs.contains($0.id) }
             }
             if dirtyDraftIDs.remove(id) != nil {
