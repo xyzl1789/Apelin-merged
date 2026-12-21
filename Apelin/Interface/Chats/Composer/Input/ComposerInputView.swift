@@ -182,6 +182,9 @@ class ComposerInputView: ComposerSectionView {
         textView.onCommandReturnKeyPressed = { [weak self] in
             self?.delegate?.onComposerInputSubmitButtonTapped()
         }
+        textView.onRecallLastMessage = { [weak self] in
+            self?.delegate?.onComposerInputRecallLastMessage()
+        }
         textView.onImagePasted = { [weak self] image in
             self?.delegate?.onComposerInputPastingImage(image: image)
         }

@@ -144,6 +144,7 @@ final class RootInterfaceController: UIViewController {
         page.onDelete = { [weak self, weak page] id in
             self?.sidebar.delete(id, from: .moreMenu, presenter: page)
         }
+        page.onSelectHistoryChat = { [weak self] summary in self?.open(summary, picked: true) }
         page.onOpenChat = { [weak self] summary in
             // `open` moves the sidebar's highlight with the page
             self?.open(summary, picked: true)

@@ -106,6 +106,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case agentSetRunMode
     case agentQueue
     case agentApprove
+    /// 实时同步主应用中的审批模式和屏幕使用许可到已打开会话。
+    case agentUpdatePolicy
     case agentAttach
     case agentList
     case agentClose
@@ -270,7 +272,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .confirmLoaded, .confirmLoadedAttach, .confirmLoadedCancel, .captureScreen, .readUITree, .uiAction,
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove:
             .diagnostics
-        case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetTitle, .agentSetRunMode, .agentQueue, .agentApprove, .agentAttach, .agentList,
+        case .agentDelegation, .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentGenerateImage, .agentConfigure, .agentSetTitle, .agentSetRunMode, .agentQueue, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
              .agentPluginCatalog, .agentPluginDispatch, .agentPluginSync, .agentPluginReply,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
              .agentRewritePrompt, .agentModelTest, .agentModelTestCancel, .agentProviderBalances, .agentProviderQuota, .agentCheckIn, .agentSetTraeCheckInDeviceID, .agentMCPTools,
@@ -385,6 +387,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentSetTitle: AgentSetTitleRequest.self
         case .agentSetRunMode: AgentSetRunModeRequest.self
         case .agentApprove: AgentApproveRequest.self
+        case .agentUpdatePolicy: AgentUpdatePolicyRequest.self
         case .agentAttach: AgentAttachRequest.self
         case .agentList: AgentListRequest.self
         case .agentClose: AgentCloseRequest.self

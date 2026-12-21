@@ -7,8 +7,15 @@ import Foundation
 struct ChatRunActivity {
     private(set) var isWorking = false
     private(set) var isCompacting = false
+    private(set) var isStopped = false
 
     init(events: [TaskEvent] = []) {
+        if let boundary = events.last(where: {
+            $0.kind == "turnStopAccepted" || $0.kind == "prompt" || $0.kind == "steer"
+        }), boundary.kind == "turnStopAccepted" {
+            isStopped = true
+            return
+        }
         // 恢复跟随时，每个状态只取最后一次变更，找到后不再读更早的回合。
         var working: Bool?
         var compacting: Bool?
@@ -23,10 +30,23 @@ struct ChatRunActivity {
     }
 
     func isActive(runEnded: Bool) -> Bool {
-        !runEnded && (isWorking || isCompacting)
+        !runEnded && !isStopped && (isWorking || isCompacting)
     }
 
     mutating func apply(_ event: TaskEvent) {
+        if event.kind == "turnStopAccepted" {
+            isStopped = true
+            isWorking = false
+            isCompacting = false
+            return
+        }
+        if isStopped {
+            guard event.kind == "prompt" || event.kind == "steer" else { return }
+            isStopped = false
+            isWorking = true
+            isCompacting = false
+            return
+        }
         let change = Self.change(for: event)
         isWorking = change.working ?? isWorking
         isCompacting = change.compacting ?? isCompacting
@@ -36,13 +56,14 @@ struct ChatRunActivity {
     mutating func endTask() {
         isWorking = false
         isCompacting = false
+        isStopped = true
     }
 
     private static func change(for event: TaskEvent) -> (working: Bool?, compacting: Bool?) {
         switch event.kind {
         case "prompt": return (true, false)
         case "steer", "messageStarted": return (true, nil)
-        case "finished": return (false, false)
+        case "finished", "turnStopAccepted": return (false, false)
         case "compactionStarted": return (nil, true)
         case "compactionFinished": return (nil, false)
         case TaskEvent.stateKind where ChatTranscript.endsTask(event): return (false, false)

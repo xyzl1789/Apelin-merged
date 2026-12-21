@@ -158,5 +158,47 @@ class FusionContract(unittest.TestCase):
         for forbidden in ("PluginSupervisor", "APPluginRuntime", "APPluginHostClient"):
             self.assertNotIn(forbidden, block)
 
+    def test_history_search_opens_cross_project_chat_through_root(self):
+        history = read("Apelin/Interface/Root/ChatHistorySheetController.swift")
+        sidebar = read("Apelin/Interface/Root/SidebarSessionsController.swift")
+        title = read("Apelin/Interface/Chats/ChatTitleView.swift")
+        controller = read("Apelin/Interface/Chats/ChatController.swift")
+        root = read("Apelin/Interface/Root/RootInterfaceController.swift")
+        for marker in ("runtime.summaries", "runtime.searchPreview(for: summary.id)", "currentProjectName", "allChats"):
+            self.assertIn(marker, history)
+        self.assertIn("SidebarTree(all, matching: matches)", sidebar)
+        self.assertIn("var onTap: (() -> Void)?", title)
+        self.assertIn("presentConversationHistory()", controller)
+        self.assertIn("page.onSelectHistoryChat", root)
+        self.assertIn("self?.open(summary, picked: true)", root)
+
+    def test_failed_turn_retry_and_empty_composer_arrow_recall(self):
+        controller = read("Apelin/Interface/Chats/ChatController.swift")
+        row = read("Apelin/Interface/Chats/Messages/ChatMessageRow.swift")
+        input_view = read("Apelin/Interface/Chats/Composer/Input/ComposerInputView+TextView.swift")
+        self.assertIn("messages[failureIndex].failure != nil", controller)
+        self.assertIn("messages[..<failureIndex].last(where:", controller)
+        self.assertIn("row.onRetry =", controller)
+        self.assertIn("retryButton.isHidden = message.failure == nil", row)
+        self.assertIn("UIKeyCommand(input: UIKeyCommand.inputUpArrow", input_view)
+        self.assertIn("if text.isEmpty", input_view)
+        self.assertIn("guard text.isEmpty else { return }", input_view)
+        self.assertIn("setNeedsUpdateOfKeyCommands()", input_view)
+
+    def test_permissions_update_live_descendants_and_stop_boundary_survives_late_events(self):
+        permissions = read("Apelin/Interface/Settings/AgentPermissions.swift")
+        runtime = read("Apelin/Interface/Chats/ChatRuntime.swift")
+        handler = read("Apelind/Dispatch/AgentHandler.swift")
+        transcript = read("Apelin/Interface/Chats/ChatTranscript.swift")
+        controller = read("Apelin/Interface/Settings/PermissionModeController.swift")
+        self.assertGreaterEqual(permissions.count("NotificationCenter.default.post(name: .agentPermissionsChanged"), 3)
+        self.assertIn("forName: .agentPermissionsChanged", runtime)
+        self.assertIn("agentUpdatePolicy(", runtime)
+        self.assertIn("descendantSessionIDs(of:", handler)
+        self.assertGreaterEqual(handler.count('kind: "turnStopAccepted"'), 2)
+        self.assertIn("if isStopped {", transcript)
+        self.assertIn("关闭后会始终允许屏幕控制", controller)
+        self.assertIn("allowsUnlock", controller)
+
 if __name__ == "__main__":
     unittest.main()

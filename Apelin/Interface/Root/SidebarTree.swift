@@ -35,11 +35,13 @@ struct SidebarTree {
     }
 
     private(set) var chats: [UUID: ChatSummary]
+    private var explicitMatches: Set<UUID>?
     private(set) var parents: [UUID: UUID] = [:]
     private var children: [UUID: [UUID]] = [:]
 
-    init(_ summaries: [ChatSummary]) {
+    init(_ summaries: [ChatSummary], matching explicitMatches: Set<UUID>? = nil) {
         chats = Dictionary(summaries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.explicitMatches = explicitMatches
         for chat in summaries {
             guard chat.relationship != nil, let parent = chat.parentChatID,
                   parent != chat.id, let owner = chats[parent],
@@ -90,6 +92,11 @@ struct SidebarTree {
     }
 
     private func matching(_ query: String) -> Set<UUID> {
+        if let explicitMatches {
+            var included = explicitMatches
+            for id in explicitMatches { included.formUnion(ancestors(of: id)) }
+            return included
+        }
         guard !query.isEmpty else { return Set(chats.keys) }
         var included: Set<UUID> = []
         for chat in chats.values where chat.displayTitle.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil {

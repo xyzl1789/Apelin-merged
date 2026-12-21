@@ -369,7 +369,7 @@ public actor AgentSession {
         journal.toolExtensionOffer(toolExtensions, reason: "session-open")
         toolExtensions.logLeftOut()
         journal.startup("tool extensions and MCP: \(Self.milliseconds(since: connecting))")
-        let skills = SkillCatalog.load(userDirectory: configuration.dataRoot.skills)
+        let skills = SkillCatalog.loadMetadata(userDirectory: configuration.dataRoot.skills)
         let snapshot = PromptState.read(
             configuration,
             root: root,
@@ -640,7 +640,7 @@ public actor AgentSession {
         PromptState.read(
             configuration,
             root: workspace,
-            skills: SkillCatalog.load(userDirectory: configuration.dataRoot.skills).skills,
+            skills: SkillCatalog.loadMetadata(userDirectory: configuration.dataRoot.skills).skills,
             toolExtensions: toolExtensions.extensions,
             injected: promptInjection,
         )

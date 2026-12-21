@@ -51,6 +51,8 @@ enum AgentHandler: DomainHandler {
             return await forward(request, AgentConfigureRequest.self, host: host) { $0.sessionID }
         case .agentSetRunMode:
             return await forward(request, AgentSetRunModeRequest.self, host: host) { $0.sessionID }
+        case .agentUpdatePolicy:
+            return await updatePolicy(request, host: host)
         // The reader's changes to the history, the app's alone (CallerPolicy):
         // the session's worker makes each one, between runs.
         case .agentRewind:
@@ -832,6 +834,7 @@ enum AgentHandler: DomainHandler {
         }
         guard let reply = taken else {
             NSLog("apelind-session: 会话 %@ 未及时接收停止请求，正在结束原进程", id)
+            _ = await host.registry.append(task, kind: "turnStopAccepted", payload: nil)
             await AgentSessionTable.shared.stopCommands(in: id, task: task)
             await host.workers.endAgent(session: id, task: task)
             return (.success(wire.requestID, Acknowledged()), [])
@@ -846,6 +849,7 @@ enum AgentHandler: DomainHandler {
                 }
             }
         } else {
+            _ = await host.registry.append(task, kind: "turnStopAccepted", payload: nil)
             await AgentSessionTable.shared.stopCommands(in: id, task: task)
         }
         return reply
@@ -964,6 +968,51 @@ enum AgentHandler: DomainHandler {
             )
         } catch {
             return request.fail(error)
+        }
+    }
+
+    /// 主应用改变默认权限后，同步当前会话及其派生会话；worker 收到请求前先更新 host 的授权账本。
+    private static func updatePolicy(_ request: HostRequest, host: SessionHost) async -> HostReply {
+        guard request.caller == .app else {
+            return request.fail(ApelinError(.denied, "only Apelin can update a session's approval policy"))
+        }
+        let update: AgentUpdatePolicyRequest
+        do { update = try request.decode(AgentUpdatePolicyRequest.self) }
+        catch { return request.fail(error) }
+
+        let reply = await applyPolicy(update, request: request, host: host)
+        guard case .success = reply.0.result else { return reply }
+        for childID in await AgentSessionTable.shared.descendantSessionIDs(of: update.sessionID) {
+            let child = AgentUpdatePolicyRequest(
+                sessionID: childID,
+                approvalMode: update.approvalMode,
+                asksBeforeScreen: update.asksBeforeScreen,
+                allowsUnlock: update.allowsUnlock,
+            )
+            guard let wire = try? WireRequest(child) else { continue }
+            let childRequest = HostRequest(request: wire, descriptors: [], caller: .app)
+            _ = await applyPolicy(child, request: childRequest, host: host)
+        }
+        return reply
+    }
+
+    private static func applyPolicy(
+        _ update: AgentUpdatePolicyRequest,
+        request: HostRequest,
+        host: SessionHost,
+    ) async -> HostReply {
+        await deliver(request.request, descriptors: request.descriptors, to: update.sessionID, host: host) { _ in
+            if let asks = update.asksBeforeScreen {
+                await AgentSessionTable.shared.setAsksBeforeScreen(asks, session: update.sessionID)
+            }
+            if let allows = update.allowsUnlock {
+                await AgentSessionTable.shared.setAllowsUnlock(allows, session: update.sessionID)
+            }
+            if let mode = update.approvalMode {
+                await host.approvals.setMode(mode, session: update.sessionID)
+                await AgentSessionTable.shared.setMode(mode, session: update.sessionID)
+            }
+            return true
         }
     }
 

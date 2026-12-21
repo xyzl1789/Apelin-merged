@@ -11,6 +11,12 @@ import KWWKAI
 struct SkillTools {
     /// 名称长度沿用 kwwk，描述和正文只保留格式及文件大小约束。
     static let maximumNameLength = SkillManifest.maximumNameLength
+    static let maximumDescriptionLength = SkillManifest.maximumDescriptionLength
+    static let maxBodyBytes = 64 * 1024
+    static let defaultListLimit = 30
+    static let maximumListLimit = 100
+    static let maximumListDescriptionLength = 240
+    static let maximumListProblems = 20
 
     let directory: URL
 
@@ -32,6 +38,10 @@ struct SkillTools {
 
         var skills: [Skill]
         var problems: [Problem]
+        var total: Int
+        var offset: Int
+        var hasMore: Bool
+        var omittedProblems: Int
     }
 
     struct Saved: Encodable {
@@ -46,15 +56,53 @@ struct SkillTools {
         var location: String
     }
 
-    /// What a session is offered, without the instructions apelin_skill_read
-    /// answers.
+    /// What a session is offered, without instructions. Results are searchable and paged.
     func list() -> Listing {
-        let listing = SkillCatalog.listing(userDirectory: directory)
+        makeListing(query: nil, source: "all", offset: 0, limit: Self.defaultListLimit)
+    }
+
+    func list(_ arguments: JSONValue) throws -> Listing {
+        let source = arguments.argNonEmptyString("source")?.lowercased() ?? "all"
+        guard ["all", "user", "built_in", "builtin"].contains(source) else {
+            throw ToolArgumentError("source 只能是 all、user 或 built_in。")
+        }
+        return makeListing(
+            query: arguments.argNonEmptyString("query"),
+            source: source,
+            offset: max(0, arguments.argInt("offset") ?? 0),
+            limit: min(Self.maximumListLimit, max(1, arguments.argInt("limit") ?? Self.defaultListLimit)),
+        )
+    }
+
+    private func makeListing(query: String?, source: String, offset: Int, limit: Int) -> Listing {
+        let catalog = SkillCatalog.loadMetadata(userDirectory: directory)
+        let terms = (query ?? "").split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        let matched = catalog.skills.filter { skill in
+            guard source == "all"
+                || (source == "user" && skill.isUserSkill)
+                || ((source == "built_in" || source == "builtin") && !skill.isUserSkill)
+            else { return false }
+            let haystack = (skill.name + "\n" + skill.description).lowercased()
+            return terms.allSatisfy(haystack.contains)
+        }
+        let page = Array(matched.dropFirst(min(offset, matched.count)).prefix(limit))
+        let problems = Array(catalog.diagnostics.prefix(Self.maximumListProblems))
         return Listing(
-            skills: listing.skills.filter(\.isEnabled).map {
-                Listing.Skill(name: $0.name, description: $0.description, source: $0.source.rawValue, location: $0.location, files: $0.files)
+            skills: page.map { skill in
+                let files = skill.directory.map(SkillReader.files(in:)) ?? []
+                return Listing.Skill(
+                    name: skill.name,
+                    description: SkillCatalog.promptDescription(skill.description, limit: Self.maximumListDescriptionLength),
+                    source: skill.isUserSkill ? "user" : "builtIn",
+                    location: skill.location,
+                    files: files,
+                )
             },
-            problems: listing.problems.map { Listing.Problem(location: $0.location, message: $0.message) },
+            problems: problems.map { Listing.Problem(location: $0.location, message: $0.message) },
+            total: matched.count,
+            offset: min(offset, matched.count),
+            hasMore: offset + page.count < matched.count,
+            omittedProblems: max(0, catalog.diagnostics.count - problems.count),
         )
     }
 
@@ -68,12 +116,13 @@ struct SkillTools {
             throw ToolArgumentError("\(name) is a built-in skill's name; choose another.")
         }
         let description = try arguments.requireString("description").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !description.isEmpty, !description.contains(where: \.isNewline), !description.contains("\0") else {
-            throw ToolArgumentError("描述应为非空单行文本，说明何时使用该技能。")
+        guard !description.isEmpty, !description.contains(where: \.isNewline), !description.contains("\0"),
+              description.count <= Self.maximumDescriptionLength else {
+            throw ToolArgumentError("描述应为 1 到 \(Self.maximumDescriptionLength) 个字符的单行文本，说明何时使用该技能。")
         }
         let instructions = try arguments.requireString("instructions").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !instructions.isEmpty, !instructions.contains("\0") else {
-            throw ToolArgumentError("指令必须是非空且不含空字符的文本。")
+        guard !instructions.isEmpty, !instructions.contains("\0"), instructions.utf8.count <= Self.maxBodyBytes else {
+            throw ToolArgumentError("指令必须是 1 到 \(Self.maxBodyBytes) 字节的文本。")
         }
         let text = "---\nname: \(name)\ndescription: \(description)\n---\n\n\(instructions)\n"
         guard text.utf8.count <= SkillFolder.maximumBytes else {
@@ -126,12 +175,14 @@ struct SkillTools {
         } catch SkillFolder.Failure.exists {
             throw ToolArgumentError("技能文件夹中已有 \(change.name)；传入 replace: true 以替换。")
         }
+        SkillCatalog.invalidate(userDirectory: directory)
         return Saved(name: change.name, location: change.location, replaced: change.replacing)
     }
 
     func remove(_ change: SkillChangeApproval) throws -> Removed {
         guard change.action == "remove" else { throw ToolDeniedError(message: "不是要移除的技能") }
         try SkillFolder(root: directory).remove(change.location)
+        SkillCatalog.invalidate(userDirectory: directory)
         return Removed(name: change.name, location: change.location)
     }
 

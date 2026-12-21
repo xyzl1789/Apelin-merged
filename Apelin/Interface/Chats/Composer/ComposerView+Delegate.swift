@@ -40,5 +40,10 @@ extension ComposerView {
         func onComposerStopTapped()
         /// The provider's mark was tapped: choose which model answers.
         func onComposerModelPickerTapped()
+        func onComposerRecallLastMessage()
     }
+}
+
+extension ComposerView.Delegate {
+    func onComposerRecallLastMessage() {}
 }

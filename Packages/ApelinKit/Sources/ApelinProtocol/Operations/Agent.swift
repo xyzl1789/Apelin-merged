@@ -1113,6 +1113,28 @@ public struct AgentAttachRequest: TaskAttachRequest {
     }
 }
 
+/// A main-app permission change applied to an already open session.
+public struct AgentUpdatePolicyRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.agentUpdatePolicy
+    public var sessionID: String
+    public var approvalMode: ApprovalMode?
+    public var asksBeforeScreen: Bool?
+    public var allowsUnlock: Bool?
+
+    public init(
+        sessionID: String,
+        approvalMode: ApprovalMode? = nil,
+        asksBeforeScreen: Bool? = nil,
+        allowsUnlock: Bool? = nil,
+    ) {
+        self.sessionID = sessionID
+        self.approvalMode = approvalMode
+        self.asksBeforeScreen = asksBeforeScreen
+        self.allowsUnlock = allowsUnlock
+    }
+}
+
 public struct AgentListRequest: OperationRequest {
     public typealias Response = AgentListResponse
     public static let operation = AppOperation.agentList
@@ -1213,6 +1235,20 @@ public extension ApelinService {
             ownerVerified: ownerVerified,
             answer: answer,
             note: note,
+        ))
+    }
+
+    func agentUpdatePolicy(
+        sessionID: String,
+        approvalMode: ApprovalMode? = nil,
+        asksBeforeScreen: Bool? = nil,
+        allowsUnlock: Bool? = nil,
+    ) async throws {
+        _ = try await send(AgentUpdatePolicyRequest(
+            sessionID: sessionID,
+            approvalMode: approvalMode,
+            asksBeforeScreen: asksBeforeScreen,
+            allowsUnlock: allowsUnlock,
         ))
     }
 

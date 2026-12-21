@@ -77,6 +77,7 @@ final class ChatController: UIViewController {
     /// Delete Conversation… in the `…` menu: the sidebar asks and deletes,
     /// as its own Delete does.
     var onDelete: ((UUID) -> Void)?
+    var onSelectHistoryChat: ((ChatSummary) -> Void)?
     /// A conversation to show instead, picked as the sidebar picks one: a
     /// fork Fork from Here made.
     var onOpenChat: ((ChatSummary) -> Void)?
@@ -159,6 +160,7 @@ final class ChatController: UIViewController {
     private var needsFileRefresh = false
     private var historyLoadGeneration = UUID()
     private var pendingOpeningChat: UUID?
+    private var awaitingHydration: UUID?
     private var openingPresentationReady = false
     /// While `use(_:)` swaps another conversation in: nothing animates, and
     /// the list's opening scroll waits for its rows.
@@ -309,6 +311,7 @@ final class ChatController: UIViewController {
         view.addSubview(topBlur)
 
         composer.delegate = self
+        titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
         composer.queuePanel.onEdit = { [weak self] message in self?.editPendingMessage(message) }
@@ -703,6 +706,7 @@ final class ChatController: UIViewController {
                         self?.copyText(of: message)
                         row?.showCopied()
                     }
+                    row.onRetry = { [weak self] in self?.retryFailedTurn(at: message.id) }
                     row.onRewind = { [weak self] in self?.presentRewind(for: message.id) }
                     row.onMore = { [weak self] in self?.presentMessageMenu(for: message.id) }
                     row.onPreviewImages = { [weak self] images, selectedID in
@@ -1120,6 +1124,7 @@ final class ChatController: UIViewController {
         let generation = UUID()
         historyLoadGeneration = generation
         pendingOpeningChat = chat.id
+        awaitingHydration = runtime.isDeferred(chat.id) ? chat.id : nil
         openingPresentationReady = false
         ChatOpeningRecovery.begin(chat.id)
         if ForegroundBackground.isActuallyVisible {
@@ -1139,6 +1144,12 @@ final class ChatController: UIViewController {
                 try await fullHistory
                 try Task.checkCancellation()
                 guard self.chat?.id == chat.id, self.historyLoadGeneration == generation else { return }
+                if self.awaitingHydration == chat.id {
+                    self.awaitingHydration = nil
+                    if let draft = runtime.records[chat.id]?.draft {
+                        self.composer.restore(draft: draft)
+                    }
+                }
                 self.refreshRuntime()
                 self.openingPresentationReady = true
                 self.view.setNeedsLayout()
@@ -2629,6 +2640,17 @@ extension ChatController: ComposerCommandContext {
         }
     }
 
+    @objc private dynamic func presentConversationHistory() {
+        guard presentedViewController == nil else { return }
+        let page = ChatHistorySheetController(
+            runtime: runtime,
+            currentChatID: chat?.id,
+            currentProjectName: chat?.projectName,
+        )
+        page.onSelect = { [weak self] summary in self?.onSelectHistoryChat?(summary) }
+        presentPageAsFormSheet(page)
+    }
+
     func send(prompt: String) {
         sendPrompt(prompt)
     }
@@ -2729,6 +2751,29 @@ extension ChatController: ComposerView.Delegate {
         presentModelSheet()
     }
 
+    private func retryFailedTurn(at failureID: UUID) {
+        guard chat?.isWorking != true,
+              let failureIndex = messages.firstIndex(where: { $0.id == failureID }),
+              messages[failureIndex].failure != nil,
+              let lastUser = messages[..<failureIndex].last(where: {
+                  $0.role == .user && (!$0.text.isEmpty || !$0.attachments.isEmpty)
+              })
+        else { return }
+        onComposerSubmit(draft: ComposerDraft(text: lastUser.text, attachments: lastUser.attachments)) {}
+    }
+
+    func onComposerRecallLastMessage() {
+        guard let lastUser = messages.last(where: {
+            $0.role == .user && (!$0.text.isEmpty || !$0.attachments.isEmpty)
+        }) else { return }
+        var draft = composer.draft
+        draft.text = lastUser.text
+        draft.attachments = lastUser.attachments
+        composer.restore(draft: draft)
+        if let chatID = chat?.id { runtime.saveDraft(draft, for: chatID) }
+        composer.beginEditing()
+    }
+
     func onComposerBeginEditing() {
         ensureModelSelection()
         loadSkillsIfNeeded()
@@ -2799,6 +2844,7 @@ extension ChatController: ComposerView.Delegate {
 
     func onComposerUpdateDraft(_ draft: ComposerDraft) {
         guard let chat else { return }
+        awaitingHydration = nil
         let previous = runtime.records[chat.id]?.draft ?? ComposerDraft()
         let wasEmpty = previous.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && previous.attachments.isEmpty

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// A skill's `SKILL.md` as kwwk's loader reads it (KWWKAgent's `Skills`:
@@ -13,6 +14,8 @@ import Foundation
 public struct SkillManifest: Sendable, Equatable {
     /// 名称沿用 kwwk 的长度限制，描述仅要求非空单行。
     public static let maximumNameLength = 64
+    public static let maximumDescriptionLength = 1024
+    public static let defaultHeaderBytes = 8192
 
     /// Why a name is none kwwk takes, the first rule it breaks.
     public enum NameProblem: Sendable, Equatable {
@@ -61,6 +64,61 @@ public struct SkillManifest: Sendable, Equatable {
     /// command, and Apelin's catalogue leaves it out without a word.
     public var disablesModelInvocation: Bool {
         fields["disable-model-invocation"]?.lowercased() == "true"
+    }
+
+    /// The front matter read from the start of a skill file without reading its instructions.
+    public struct HeaderChunk: Sendable, Equatable {
+        public let text: String
+        public let reachedEOF: Bool
+    }
+
+    public static func readHeaderChunk(at url: URL, maxBytes: Int = defaultHeaderBytes) -> HeaderChunk? {
+        guard maxBytes > 0, maxBytes < Int.max else { return nil }
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { return nil }
+        defer { Darwin.close(descriptor) }
+        var info = stat()
+        guard Darwin.fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        if info.st_size == 0 { return HeaderChunk(text: "", reachedEOF: true) }
+        let capacity = maxBytes + 1
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        let count = buffer.withUnsafeMutableBytes { raw -> Int in
+            guard let base = raw.baseAddress else { return -1 }
+            var total = 0
+            while total < capacity {
+                let readCount = Darwin.read(descriptor, base.advanced(by: total), capacity - total)
+                if readCount > 0 {
+                    total += readCount
+                } else if readCount == 0 {
+                    break
+                } else if errno == EINTR {
+                    continue
+                } else {
+                    return -1
+                }
+            }
+            return total
+        }
+        guard count >= 0 else { return nil }
+        let reachedEOF = count <= maxBytes
+        let prefixCount = min(count, maxBytes)
+        let validCount = reachedEOF ? prefixCount : completeUTF8Prefix(buffer, count: prefixCount)
+        guard let text = String(bytes: buffer[..<validCount], encoding: .utf8) else { return nil }
+        return HeaderChunk(text: text, reachedEOF: reachedEOF)
+    }
+
+    private static func completeUTF8Prefix(_ bytes: [UInt8], count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        var index = count - 1
+        let floor = max(0, count - 4)
+        while index > floor, (bytes[index] & 0xC0) == 0x80 { index -= 1 }
+        let first = bytes[index]
+        let expected = if (first & 0x80) == 0 { 1 }
+            else if (first & 0xE0) == 0xC0 { 2 }
+            else if (first & 0xF0) == 0xE0 { 3 }
+            else if (first & 0xF8) == 0xF0 { 4 }
+            else { 1 }
+        return count - index < expected ? index : count
     }
 
     /// Why `name` is no skill name kwwk takes, or nil. kwwk also asks a

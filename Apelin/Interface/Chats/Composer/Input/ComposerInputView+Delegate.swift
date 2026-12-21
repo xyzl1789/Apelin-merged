@@ -9,6 +9,7 @@ extension ComposerInputView {
         func onComposerInputBeginEditing()
         func onComposerInputEndEditing()
         func onComposerInputSubmitButtonTapped()
+        func onComposerInputRecallLastMessage()
         /// The wand was tapped, with the draft as it stood.
         func onComposerInputRewriteRequested(draft: String)
         /// The wand was tapped again while a rewrite ran.
@@ -18,4 +19,8 @@ extension ComposerInputView {
         func onComposerInputPastingLargeTextAsDocument(content: String)
         func onComposerInputPastingImage(image: UIImage)
     }
+}
+
+extension ComposerInputView.Delegate {
+    func onComposerInputRecallLastMessage() {}
 }

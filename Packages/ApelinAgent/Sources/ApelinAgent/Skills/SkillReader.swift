@@ -1,10 +1,11 @@
+import ApelinProtocol
 import Foundation
 import KWWKAI
 
-/// `apelin_skill_read`: a skill's instructions, or a file from its folder, read
-/// when a task calls for them. The catalogue is loaded again on each call,
-/// so a skill added or edited during a session is the one read.
+/// `apelin_skill_read`: a skill's instructions, or one file from its folder,
+/// read when a task calls for them.
 struct SkillReader {
+    static let maxBodyBytes = 64 * 1024
     static let maxFileBytes = 256 * 1024
     static let maxListedFiles = 100
 
@@ -12,27 +13,44 @@ struct SkillReader {
 
     func read(_ arguments: JSONValue) throws -> String {
         let asked = try arguments.requireString("name")
-        let skills = SkillCatalog.load(userDirectory: userDirectory).skills
-        let name = skills.contains { $0.name == asked } ? asked : BuiltInSkills.legacyNames[asked] ?? asked
-        guard let skill = skills.first(where: { $0.name == name }) else {
-            throw ToolArgumentError("没有名为 \(name) 的技能。现有技能：\(skills.map(\.name).joined(separator: "、"))。")
+        let available = SkillCatalog.loadMetadata(userDirectory: userDirectory).skills
+        let name = available.contains { $0.name == asked } ? asked : BuiltInSkills.legacyNames[asked] ?? asked
+        guard let metadata = available.first(where: { $0.name == name }) else {
+            throw ToolArgumentError("没有名为 \(name) 的技能。现有技能：\(available.map(\.name).joined(separator: "、"))。")
+        }
+        let detail = SkillCatalog.listing(
+            userDirectory: userDirectory,
+            includeBodies: true,
+            name: name,
+            limit: 1,
+        )
+        if let problem = detail.problems.first(where: { $0.location == metadata.location && $0.message.contains("无法读取技能") }) {
+            throw ToolArgumentError(problem.message)
+        }
+        guard let skill = detail.skills.first else {
+            throw ToolArgumentError("无法读取技能 \(name) 的正文。")
         }
         if let file = arguments.argNonEmptyString("file") {
-            if let contents = skill.files[file] {
+            if !metadata.isUserSkill,
+               let builtIn = BuiltInSkills.all.first(where: { $0.name == name }),
+               let contents = builtIn.files[file] {
                 return Self.bounded(Data(contents.utf8), Self.maxFileBytes)
             }
-            guard let directory = skill.directory else {
-                let files = skill.files.keys.sorted()
+            guard metadata.isUserSkill,
+                  let location = metadata.location,
+                  !location.hasSuffix(".md")
+            else {
+                let files = skill.files
                 throw ToolArgumentError(files.isEmpty
                     ? "\(name) has no files; leave file out to read its instructions."
                     : "\(name) has no file \(file). Its files: \(files.joined(separator: ", ")).")
             }
+            let directory = userDirectory.appendingPathComponent(location, isDirectory: true).path
             return try readFile(file, in: directory)
         }
         var text = skill.body
-        let files = skill.files.keys.sorted() + (skill.directory.map(Self.files(in:)) ?? [])
-        if !files.isEmpty {
-            text += "\n\nFiles in this skill's folder (apelin_skill_read with file): " + files.joined(separator: ", ")
+        if !skill.files.isEmpty {
+            text += "\n\nFiles in this skill's folder (apelin_skill_read with file): " + skill.files.joined(separator: ", ")
         }
         return text
     }

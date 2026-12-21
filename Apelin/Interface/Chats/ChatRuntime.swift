@@ -46,6 +46,12 @@ final class ChatRuntime {
     private(set) var records: [UUID: ChatRecord] = [:]
     private let store = ChatStore(folder: .app)
     @objc dynamic private var revision = 0
+    private var deferredIDs: Set<UUID> = []
+    private var dirtyDraftIDs: Set<UUID> = []
+    private var indexEntries: [UUID: ChatIndexEntry] = [:]
+    private var hydrating: [UUID: Task<Bool, Never>] = [:]
+    private var previewCache: [UUID: (eventCount: Int, text: String)] = [:]
+    private var widgetCache: [UUID: (eventCount: Int, failed: Bool, waitingTool: String?)] = [:]
     private var readers: [UUID: Task<Void, Never>] = [:]
     private var readerTasks: [UUID: TaskHandle] = [:]
     private var readerTokens: [UUID: UUID] = [:]
@@ -56,12 +62,34 @@ final class ChatRuntime {
     private var noticeTitleUpdates: [UUID: Task<Void, Never>] = [:]
     /// 只缓存已经确认的会话／任务／标题；本地标题仍由原 ChatStore 持久化。
     private var noticeTitlesConfirmed: [UUID: NoticeTitleTarget] = [:]
+    private var permissionObserver: NSObjectProtocol?
+    private var policySyncTask: Task<Void, Never>?
+    private var policySyncDirty = false
 
     private struct NoticeTitleTarget: Equatable {
         var sessionID: String
         var task: TaskHandle?
         var title: String
     }
+
+    init() {
+        permissionObserver = NotificationCenter.default.addObserver(
+            forName: .agentPermissionsChanged,
+            object: nil,
+            queue: .main,
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.syncPolicyToLiveSessions()
+            }
+        }
+    }
+
+    deinit {
+        if let permissionObserver {
+            NotificationCenter.default.removeObserver(permissionObserver)
+        }
+    }
+
     /// 提交后、host 回执前仍在途的发送；Stop 可先撤回草稿，不必等网络请求返回。
     private var pendingSends: [PendingSend] = []
     /// 手动压缩期间本地收下的草稿按提交顺序交给宿主，尾部只属于这一条会话。
@@ -224,27 +252,149 @@ final class ChatRuntime {
         }
     }
 
+    /// 将权限设置变更同步到当前所有正在跟随的会话；新变更在前一批完成后再发送。
+    func syncPolicyToLiveSessions() async {
+        policySyncDirty = true
+        if let existing = policySyncTask {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { policySyncTask = nil }
+            while policySyncDirty {
+                policySyncDirty = false
+                let mode = AgentPermissions.mode
+                let asksBeforeScreen = AgentPermissions.asksBeforeScreen
+                let allowsUnlock = AgentPermissions.allowsUnlock
+                let sessions = records.values.compactMap { record -> String? in
+                    guard let sessionID = record.sessionID, readers[record.summary.id] != nil else { return nil }
+                    return sessionID
+                }
+                guard !sessions.isEmpty else { continue }
+                await withTaskGroup(of: Void.self) { group in
+                    for sessionID in sessions {
+                        group.addTask {
+                            _ = try? await ApelinService.app.agentUpdatePolicy(
+                                sessionID: sessionID,
+                                approvalMode: mode,
+                                asksBeforeScreen: asksBeforeScreen,
+                                allowsUnlock: allowsUnlock,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        policySyncTask = task
+        await task.value
+    }
+
+    func isDeferred(_ id: UUID) -> Bool {
+        deferredIDs.contains(id)
+    }
+
+    /// Loads one cached head when the reader selects or changes that conversation.
+    @discardableResult
+    func ensureLoaded(_ id: UUID) async -> Bool {
+        guard deferredIDs.contains(id) else { return records[id] != nil }
+        if let existing = hydrating[id] { return await existing.value }
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            defer { hydrating[id] = nil }
+            guard deferredIDs.contains(id) else { return records[id] != nil }
+            guard let loaded = try? await store.loadRecord(id) else { return false }
+            guard let current = records[id] else {
+                deferredIDs.remove(id)
+                indexEntries.removeValue(forKey: id)
+                eventCounts.removeValue(forKey: id)
+                return false
+            }
+            var loaded = loaded
+            let unsent = loaded.sending != nil
+            loaded.reclaimUnsent(folder: .app)
+            loaded.summary = current.summary
+            loaded.sessionID = current.sessionID ?? loaded.sessionID
+            loaded.task = current.task ?? loaded.task
+            loaded.run = current.run ?? loaded.run
+            if let pending = current.sending, !pending.isEmpty {
+                let existingIDs = Set((loaded.sending ?? []).map(\\.id))
+                loaded.sending = (loaded.sending ?? []) + pending.filter { !existingIDs.contains($0.id) }
+            }
+            if dirtyDraftIDs.remove(id) != nil {
+                loaded.draft = current.draft
+            } else if loaded.draft.text.isEmpty, loaded.draft.attachments.isEmpty,
+                      !current.draft.text.isEmpty || !current.draft.attachments.isEmpty
+            {
+                loaded.draft = current.draft
+            }
+            records[id] = loaded
+            deferredIDs.remove(id)
+            previewCache.removeValue(forKey: id)
+            widgetCache.removeValue(forKey: id)
+            transcripts.remove(id)
+            if unsent { persist(id, urgent: true) }
+            onChange?()
+            return true
+        }
+        hydrating[id] = task
+        return await task.value
+    }
+
+    func searchPreview(for id: UUID) -> String {
+        if deferredIDs.contains(id) { return indexEntries[id]?.previewText ?? "" }
+        guard let record = records[id] else { return "" }
+        if let cached = previewCache[id], cached.eventCount == record.events.count { return cached.text }
+        let text = ChatIndexEntry.previewText(of: record)
+        previewCache[id] = (record.events.count, text)
+        return text
+    }
+
+    func widgetState(for id: UUID) -> (hasActivity: Bool, failed: Bool, waitingTool: String?) {
+        if let entry = indexEntries[id], deferredIDs.contains(id) || unloadedEvents.contains(id) {
+            return (entry.eventCount > 0 || entry.hasSending, entry.widgetFailed, entry.widgetWaitingTool)
+        }
+        guard let record = records[id] else { return (false, false, nil) }
+        let hasActivity = (eventCounts[id] ?? record.events.count) > 0 || record.sending != nil
+        guard hasActivity else { return (false, false, nil) }
+        if let cached = widgetCache[id], cached.eventCount == record.events.count {
+            return (true, cached.failed, cached.waitingTool)
+        }
+        let computed = ChatIndexEntry.widgetSummary(of: record.events)
+        widgetCache[id] = (record.events.count, computed.failed, computed.waitingTool)
+        return (true, computed.failed, computed.waitingTool)
+    }
+
+    func widgetFocus(for id: UUID) -> ChatActivityFocus? {
+        guard let record = records[id], record.summary.isWorking else { return nil }
+        if deferredIDs.contains(id) || unloadedEvents.contains(id) {
+            return ChatActivityFocus(
+                id: id,
+                lastInteraction: record.summary.lastInteraction,
+                approvalID: nil,
+                isStopping: record.run == .stopping,
+            )
+        }
+        return record.widgetFocus
+    }
+
     /// 读取已保存的会话。未触碰的空会话只保留全局选中项和各项目最后打开项。
     /// A folder that cannot be read leaves no saved conversation, says
     /// so, and still lets the reader start one: the list is loaded, empty
     /// (issue #33).
     func load(keeping selected: UUID?) async {
         do {
-            // A launch reads each conversation's head and how many events sit
-            // beside it, never the events themselves: their megabytes are what
-            // this costs. A conversation's events are read when it is opened,
-            // followed or paged through (`loadEvents`).
-            let loaded = try await store.load(readingEvents: false)
-            for (name, error) in loaded.unreadable {
-                ConversationJournal.unreadable(name, error)
-            }
+            let loaded = try await store.loadForLaunch(selected: selected)
+            loaded.unreadable.forEach(ConversationJournal.unreadable)
+            deferredIDs = loaded.deferredIDs
+            indexEntries = loaded.indexEntries
             for record in loaded.records {
                 let id = record.summary.id
                 eventCounts[id] = loaded.eventCounts[id] ?? record.events.count
                 unloadedEvents.insert(id)
                 records[id] = record
                 if record.sending != nil {
-                    // 只有读到历史才能识别已投递的消息。单个文件读取失败时保留原稿，继续加载其余会话。
+                    // A pending send is never hidden behind an index row: its echo must be reconciled before the composer opens.
                     do {
                         try await prepareEvents(id)
                         records[id]?.reclaimUnsent(folder: .app)
@@ -269,7 +419,11 @@ final class ChatRuntime {
             }
         }
         // a project deleted while the app was away
-        await forget(DeletedProjects.gone(from: summaries, in: .app))
+        let currentSummaries = summaries
+        let gone = await Task.detached(priority: .utility) {
+            DeletedProjects.gone(from: currentSummaries, in: .app)
+        }.value
+        await forget(gone)
         restoreLineage()
         isLoaded = true
         onChange?()
@@ -783,8 +937,11 @@ final class ChatRuntime {
     /// Nothing sent, typed or attached, no session opening, not pinned and
     /// not named: a row that holds nothing but its place.
     private func isUntouched(_ record: ChatRecord) -> Bool {
-        // A chat with a history is never untouched, whether that history is in
-        // memory or still on disk: the count knows before the events are read.
+        if deferredIDs.contains(record.summary.id), let entry = indexEntries[record.summary.id] {
+            return entry.isUntouched && opening[record.summary.id] == nil
+        }
+        // A chat with a history is never untouched, whether its events are in
+        // memory or still on disk: the count is known before the events load.
         (eventCounts[record.summary.id] ?? record.events.count) == 0
             && record.sessionID == nil && record.task == nil && opening[record.summary.id] == nil
             && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
@@ -793,6 +950,7 @@ final class ChatRuntime {
 
     func saveDraft(_ draft: ComposerDraft, for id: UUID) {
         records[id]?.draft = draft
+        if deferredIDs.contains(id) { dirtyDraftIDs.insert(id) }
         persist(id)
     }
 
@@ -894,7 +1052,10 @@ final class ChatRuntime {
     @discardableResult
     func forgetDeletedProjects() async -> Set<String> {
         guard isLoaded else { return [] }
-        let gone = DeletedProjects.gone(from: summaries, in: .app)
+        let currentSummaries = summaries
+        let gone = await Task.detached(priority: .utility) {
+            DeletedProjects.gone(from: currentSummaries, in: .app)
+        }.value
         guard !gone.conversations.isEmpty else { return [] }
         for name in gone.projects {
             Preferences.PromptInjection.removeProjectText(name)
@@ -952,6 +1113,12 @@ final class ChatRuntime {
         noticeTitlesConfirmed[id] = nil
         savesDeferred.removeValue(forKey: id)?.cancel()
         savedAt[id] = nil
+        hydrating.removeValue(forKey: id)?.cancel()
+        deferredIDs.remove(id)
+        dirtyDraftIDs.remove(id)
+        indexEntries.removeValue(forKey: id)
+        previewCache.removeValue(forKey: id)
+        widgetCache.removeValue(forKey: id)
         records.removeValue(forKey: id)
         transcripts.remove(id)
         historyIndices[id] = nil
@@ -984,6 +1151,7 @@ final class ChatRuntime {
     private var eventLoads: [UUID: EventLoad] = [:]
 
     private func prepareEvents(_ id: UUID, priority: EventLoadPriority = .interactive) async throws {
+        guard await ensureLoaded(id) else { throw CocoaError(.fileReadNoSuchFile) }
         guard unloadedEvents.contains(id), records[id] != nil else { return }
         let load: EventLoad
         if let existing = eventLoads[id] {
@@ -1829,10 +1997,15 @@ final class ChatRuntime {
             try await ApelinService.app.agentAbort(sessionID: sessionID, expectedTask: stoppedTask?.taskID)
             guard stopContinuations[id] == continuation, records[id]?.task == stoppedTask,
                   records[id]?.sessionID == sessionID else { return }
-            // 只有原任务可以接收续排，避免迟到的回执恢复同名会话的新队列。
-            if records[id]?.summary.isWorking == true, records[id]?.run != .ended {
+            // Worker 已确认停止。保留 stopping 栅栏并立即清除忙碌态；新 prompt/steer 到达后才恢复运行。
+            if records[id]?.run != .ended {
+                let wasWorking = records[id]?.summary.isWorking == true
                 records[id]?.run = .stopping
-                changed(id)
+                records[id]?.summary.isWorking = false
+                if wasWorking {
+                    ConversationJournal.stateChanged(session: sessionID, from: true, to: false)
+                }
+                changed(id, urgent: true)
             }
             if continueQueue, records[id]?.run != .ended {
                 _ = try await ApelinService.app.agentQueue(AgentQueueRequest(
@@ -2285,11 +2458,8 @@ final class ChatRuntime {
                     let realtime = fresh.filter { !ChatFork.isHistorical($0) }
                     // Stop 的回执可能晚于下一轮消息；新回合一旦真正开始，
                     // 旧的 stopping 只能失效，不能继续覆盖顶部状态。
-                    if realtime.contains(where: {
-                        switch $0.kind {
-                        case "prompt", "steer", "messageStarted", "compactionStarted": true
-                        default: false
-                        }
+                    if !activity.isStopped && realtime.contains(where: {
+                        $0.kind == "prompt" || $0.kind == "steer"
                     }) {
                         // An old abort may answer after the next prompt. Once
                         // the new turn is recorded, that continuation no longer
@@ -2531,20 +2701,31 @@ final class ChatRuntime {
     }
 
     @objc dynamic private func write(_ id: UUID) {
-        guard let record = records[id] else {
+        guard records[id] != nil else {
             unsaved.remove(id)
             return
         }
         saving.insert(id)
         revision += 1
         let revision = revision
-        // A conversation whose events were never read is saved as its head
-        // alone, with the count its file holds: writing an empty event list
-        // would be writing the history away.
-        let writesEvents = !unloadedEvents.contains(id)
-        if writesEvents { eventCounts[id] = record.events.count }
-        let eventCount = eventCounts[id]
         Task { [store, weak self] in
+            guard let self else { return }
+            if deferredIDs.contains(id), !(await ensureLoaded(id)) {
+                unsaved.insert(id)
+                saveEnded(id)
+                return
+            }
+            guard let record = records[id] else {
+                saving.remove(id)
+                drainSaves()
+                return
+            }
+            // A conversation whose events were never read is saved as its head
+            // alone, with the count its file holds; writing an empty event list
+            // would be writing the history away.
+            let writesEvents = !unloadedEvents.contains(id)
+            if writesEvents { eventCounts[id] = record.events.count }
+            let eventCount = eventCounts[id]
             do {
                 try await store.save(
                     record,
@@ -2552,12 +2733,12 @@ final class ChatRuntime {
                     writesEvents: writesEvents,
                     eventCount: eventCount,
                 )
-                self?.saved(id)
+                saved(id)
             } catch {
-                self?.unsaved.insert(id)
-                self?.onSaveFailure?(error)
+                unsaved.insert(id)
+                onSaveFailure?(error)
             }
-            self?.saveEnded(id)
+            saveEnded(id)
         }
     }
 

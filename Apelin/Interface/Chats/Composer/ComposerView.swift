@@ -703,6 +703,10 @@ extension ComposerView: ComposerInputView.Delegate {
         submitValues()
     }
 
+    func onComposerInputRecallLastMessage() {
+        delegate?.onComposerRecallLastMessage()
+    }
+
     func onComposerInputRewriteRequested(draft: String) {
         delegate?.onComposerRewriteRequested(draft: draft)
     }

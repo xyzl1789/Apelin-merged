@@ -235,6 +235,20 @@ public enum AgentWorker {
                 try await state.approve(approve)
                 return Acknowledged()
             }
+        case .agentUpdatePolicy:
+            await WorkerMain.serve(AgentUpdatePolicyRequest.self, request) { update in
+                let session = try await state.session(update.sessionID)
+                if let mode = update.approvalMode {
+                    await session.setApprovalMode(AgentWorker.approvalMode(mode))
+                }
+                if let asks = update.asksBeforeScreen {
+                    await session.setAsksBeforeScreen(asks)
+                }
+                if let allowsUnlock = update.allowsUnlock {
+                    await session.setAllowsUnlock(allowsUnlock)
+                }
+                return Acknowledged()
+            }
         case .agentClose:
             await WorkerMain.serve(AgentCloseRequest.self, request) { close in
                 _ = try await state.session(close.sessionID)
@@ -287,9 +301,17 @@ public enum AgentWorker {
                 return try await accounts.checkIn(platforms: checkIn.platforms, force: checkIn.force, home: home, accountIDs: checkIn.accountIDs)
             }
         case .agentSkillList:
-            await WorkerMain.serve(AgentSkillListRequest.self, request) { _ in
+            await WorkerMain.serve(AgentSkillListRequest.self, request) { query in
                 let home = URL(fileURLWithPath: context.assignment.home, isDirectory: true)
-                return SkillCatalog.listing(userDirectory: ApelinDataRoot(home: home).skills)
+                return SkillCatalog.listing(
+                    userDirectory: ApelinDataRoot(home: home).skills,
+                    includeBodies: query.includeBodies,
+                    name: query.name,
+                    query: query.query,
+                    source: query.source,
+                    offset: query.offset,
+                    limit: query.limit,
+                )
             }
         case .agentModelTest:
             await WorkerMain.serve(AgentModelTestRequest.self, request) { query in

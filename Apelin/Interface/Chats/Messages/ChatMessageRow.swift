@@ -78,9 +78,15 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
     private let attachmentsView = MessageAttachmentsView()
     /// The line under the message (`MessageFooterView`).
     private let footer = MessageFooterView()
+    private let retryButton = UIButton(type: .system)
     private var showsFooter = false
     /// Between what the message shows and the line under it.
     private static let footerSpacing: CGFloat = 4
+    private static let retrySpacing: CGFloat = 8
+    private static var retryButtonHeight: CGFloat {
+        max(36, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 12)
+    }
+    @objc dynamic var onRetry: (() -> Void)?
     var onCopy: (() -> Void)? {
         get { footer.onCopy }
         set { footer.onCopy = newValue }
@@ -204,6 +210,16 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         addSubview(attachmentsView)
         footer.isHidden = true
         addSubview(footer)
+        var retryConfiguration = UIButton.Configuration.gray()
+        retryConfiguration.title = "重试发送"
+        retryConfiguration.image = UIImage(systemName: "arrow.clockwise")
+        retryConfiguration.imagePadding = 6
+        retryConfiguration.cornerStyle = .capsule
+        retryConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
+        retryButton.configuration = retryConfiguration
+        retryButton.isHidden = true
+        retryButton.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .touchUpInside)
+        addSubview(retryButton)
         revealObservation = markdownView.streamLabel.observe(\.isAnimating) { [weak self] _, _ in
             // Called while the label is still taking its animation down.
             DispatchQueue.main.async { [weak self] in
@@ -278,6 +294,8 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         deliveryLocation = nil
         footer.reset()
         footer.isHidden = true
+        retryButton.isHidden = true
+        onRetry = nil
         showsFooter = false
     }
 
@@ -372,6 +390,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         attachmentsView.show(attachments, trailing: isUser, animated: isSameMessage)
         showsFooter = MessageFooterView.shows(message)
         footer.isHidden = !showsFooter
+        retryButton.isHidden = message.failure == nil
         if showsFooter {
             footer.show(message)
         }
@@ -524,6 +543,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         )
         let gap = hasText && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
         let footerHeight = showsFooter ? MessageFooterView.height + Self.footerSpacing : 0
+        let retryReserve = retryButton.isHidden ? 0 : Self.retrySpacing + Self.retryButtonHeight
         if isUser {
             let textHeight = textSize.map { ceil($0.height) + Self.textPadding * 2 } ?? 0
             let width = documentWidth
@@ -568,7 +588,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
             let cardBottomPadding = showsGeneratedFilesCard ? Self.generatedFilesCardBottomPadding : 0
             let textHeight = usesGeneratedArtifactCards
                 ? Self.generatedArtifactContentHeight(count: generatedArtifactCards.count)
-                : hasText ? max(0, content.height - attachmentHeight - gap - footerHeight - cardTopPadding - cardBottomPadding) : 0
+                : hasText ? max(0, content.height - attachmentHeight - gap - footerHeight - retryReserve - cardTopPadding - cardBottomPadding) : 0
             if showsGeneratedFilesCard {
                 generatedFilesCard.frame = CGRect(
                     x: content.minX,
@@ -630,6 +650,18 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                     y: content.minY + textHeight + cardTopPadding + cardBottomPadding + gap + attachmentHeight + Self.footerSpacing,
                     width: footerWidth,
                     height: MessageFooterView.height,
+                ))
+            }
+            if !retryButton.isHidden {
+                retryButton.sizeToFit()
+                let buttonWidth = min(content.width, max(110, ceil(retryButton.intrinsicContentSize.width)))
+                let retryY = content.minY + textHeight + cardTopPadding + cardBottomPadding + gap + attachmentHeight
+                    + (showsFooter ? Self.footerSpacing + MessageFooterView.height : 0) + Self.retrySpacing
+                retryButton.frame = directionalFrame(CGRect(
+                    x: content.minX,
+                    y: retryY,
+                    width: buttonWidth,
+                    height: Self.retryButtonHeight,
                 ))
             }
         }
@@ -750,10 +782,11 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         let gap = textHeight > 0 && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
         let senderHeight = user && message.sender != nil ? Self.senderHeight : 0
         let footerHeight = MessageFooterView.shows(message) ? MessageFooterView.height + footerSpacing : 0
+        let retryReserve = message.failure == nil ? 0 : Self.retrySpacing + Self.retryButtonHeight
         let generatedFilesCardHeight = !user && message.isGeneratedFiles
             ? (usesGeneratedArtifactCards ? generatedFilesCardBottomPadding : generatedFilesCardTopPadding + generatedFilesCardBottomPadding)
             : 0
-        return senderHeight + textHeight + generatedFilesCardHeight + attachmentHeight + gap + footerHeight + insets.top + insets.bottom
+        return senderHeight + textHeight + generatedFilesCardHeight + attachmentHeight + gap + footerHeight + retryReserve + insets.top + insets.bottom
     }
 
     private static var senderFont: UIFont {

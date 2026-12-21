@@ -19,15 +19,20 @@ extension ComposerInputView {
         }
 
         override var keyCommands: [UIKeyCommand]? {
-            [
+            var commands = [
                 UIKeyCommand(input: "\r", modifierFlags: .alternate, action: #selector(insertNewLine)),
                 UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(returnPressed)),
                 UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(commandReturnPressed)),
             ]
+            if text.isEmpty {
+                commands.append(UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(recallLastMessage)))
+            }
+            return commands
         }
 
         @objc dynamic var onReturnKeyPressed: () -> Void = {}
         @objc dynamic var onCommandReturnKeyPressed: () -> Void = {}
+        @objc dynamic var onRecallLastMessage: () -> Void = {}
         @objc dynamic var onImagePasted: (UIImage) -> Void = { _ in }
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -69,6 +74,11 @@ extension ComposerInputView {
         @objc dynamic private func commandReturnPressed() {
             onCommandReturnKeyPressed()
         }
+
+        @objc dynamic private func recallLastMessage() {
+            guard text.isEmpty else { return }
+            onRecallLastMessage()
+        }
     }
 }
 
@@ -89,6 +99,7 @@ extension ComposerInputView: UITextViewDelegate {
     }
 
     @objc dynamic func textViewDidChange(_ textView: UITextView) {
+        (textView as? TextEditorView)?.setNeedsUpdateOfKeyCommands()
         refreshCommandStyle()
         updatePlaceholderAlpha()
         scheduleTextHeightUpdate()

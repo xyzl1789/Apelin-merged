@@ -515,6 +515,22 @@ actor AgentSessionTable {
         entries[session]?.asksBeforeScreen = asks
     }
 
+    /// 返回派生会话的所有后代，保证权限变更能覆盖已打开的子代理。
+    func descendantSessionIDs(of ancestor: String) -> [String] {
+        var descendants: [String] = []
+        var frontier = [ancestor]
+        var visited: Set<String> = [ancestor]
+        while let parent = frontier.popLast() {
+            let children = entries.values
+                .filter { $0.parentSessionID == parent && visited.insert($0.sessionID).inserted }
+                .map(\.sessionID)
+                .sorted()
+            descendants.append(contentsOf: children)
+            frontier.append(contentsOf: children)
+        }
+        return descendants
+    }
+
     func setAllowsUnlock(_ allows: Bool, session: String) {
         entries[session]?.allowsUnlock = allows
     }

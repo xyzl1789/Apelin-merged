@@ -70,6 +70,26 @@ public struct SkillActivationStore: Sendable {
         }
     }
 
+    /// Changes several user skills in one locked read and atomic replacement.
+    /// Existing unreadable entries remain preserved by `PreservedList`.
+    public func setEnabled(_ enabled: Bool, for locations: [String]) throws {
+        var unique: [String] = []
+        var seen: Set<String> = []
+        for location in locations where seen.insert(location).inserted {
+            _ = try DisabledLocation(location)
+            unique.append(location)
+        }
+        guard !unique.isEmpty else { return }
+        let changed = Set(unique)
+        try locked { directory in
+            guard directory >= 0 else { throw SkillActivationStoreError.unsafeFile }
+            var state = try read(in: directory)
+            state.items.removeAll { changed.contains($0.location) }
+            if !enabled { state.items.append(contentsOf: try unique.map(DisabledLocation.init)) }
+            try write(state, in: directory)
+        }
+    }
+
     private func locked<T>(_ operation: (Int32) throws -> T) throws -> T {
         let path = root.path
         var info = stat()

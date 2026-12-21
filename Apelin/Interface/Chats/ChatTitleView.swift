@@ -20,7 +20,14 @@ final class ChatTitleView: UIView {
     private let label = LTXAnimatableLabel()
     private let badge = UILabel()
     private(set) var title = ""
+    var onTap: (() -> Void)? {
+        didSet {
+            accessibilityTraits = onTap == nil ? .header : [.header, .button]
+            accessibilityHint = onTap == nil ? nil : "打开会话历史"
+        }
+    }
     private var presentation = ChatTitlePresentation(title: "")
+
     /// Whether the change waiting for the next layout pass rolls in.
     private var animatesNextChange = false
 
@@ -49,6 +56,18 @@ final class ChatTitleView: UIView {
         // largest text sizes; so is this one
         showsLargeContentViewer = true
         addInteraction(UILargeContentViewerInteraction())
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        addGestureRecognizer(tap)
+    }
+
+    @objc private func handleTap() {
+        onTap?()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let onTap else { return false }
+        onTap()
+        return true
     }
 
     @available(*, unavailable)

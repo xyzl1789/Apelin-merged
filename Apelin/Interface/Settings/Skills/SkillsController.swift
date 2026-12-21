@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// in from Files (`SkillFolder`) or from a public repository on GitHub
 /// (`GitHubSkillsController`); a skill of the folder, or a problem, is
 /// removed with a trailing swipe after a confirmation.
-final class SkillsController: TableController {
+final class SkillsController: TableController, UISearchResultsUpdating {
     private enum Section: Hashable {
         case builtIn
         case user
@@ -41,6 +41,8 @@ final class SkillsController: TableController {
     private let folder = SkillFolder(root: DataFolder.app.root.appendingPathComponent("skills", isDirectory: true))
     private var listing: AgentSkillListResponse?
     private var loader: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
+    private lazy var searchController = UISearchController(searchResultsController: nil)
 
     init() {
         super.init(style: .insetGrouped)
@@ -55,7 +57,12 @@ final class SkillsController: TableController {
         super.viewDidLoad()
         title = String(localized: "Skills")
         navigationItem.backButtonDisplayMode = .minimal
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
+        searchController.searchResultsUpdater = self
+        searchController.obscuresBackgroundDuringPresentation = false
+        searchController.searchBar.placeholder = "搜索技能名称或说明"
+        navigationItem.searchController = searchController
+        navigationItem.hidesSearchBarWhenScrolling = false
+        let importButton = UIBarButtonItem(
             systemItem: .add,
             menu: UIMenu(children: [
                 UIAction(title: String(localized: "From Files…"), image: UIImage(systemName: "folder")) { [weak self] _ in
@@ -66,6 +73,18 @@ final class SkillsController: TableController {
                 },
             ]),
         ).then { $0.accessibilityLabel = String(localized: "Import Skill") }
+        let manageButton = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis.circle"),
+            menu: UIMenu(children: [
+                UIAction(title: "启用全部技能", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in
+                    self?.confirmBulkToggle(enabled: true)
+                },
+                UIAction(title: "停用全部技能", image: UIImage(systemName: "xmark.circle")) { [weak self] _ in
+                    self?.confirmBulkToggle(enabled: false)
+                },
+            ]),
+        ).then { $0.accessibilityLabel = "批量管理技能" }
+        navigationItem.rightBarButtonItems = [importButton, manageButton]
         dataSource.allowsEditing = true
         tableView.register(UserSkillCell.self, forCellReuseIdentifier: UserSkillCell.reuseIdentifier)
         dataSource.headerTitle = { section in
@@ -100,11 +119,44 @@ final class SkillsController: TableController {
     /// Reads the list again; a problem the agent finds at one of the places
     /// in `check`, just imported, is shown.
     @objc private dynamic func load(then check: [String] = []) {
+        let query = searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        load(query: query?.isEmpty == true ? nil : query, then: check)
+    }
+
+    private func load(query: String?, then check: [String] = []) {
         loader?.cancel()
         dataSource.beginLoad()
         loader = Task { [weak self] in
             do {
-                let listing = try await ApelinService.app.agentSkillList()
+                let first = try await ApelinService.app.agentSkillList(
+                    includeBodies: false,
+                    query: query,
+                    offset: 0,
+                    limit: 100,
+                )
+                var skills = first.skills
+                var nextOffset = skills.count
+                var hasMore = first.hasMore
+                while hasMore, !Task.isCancelled {
+                    let page = try await ApelinService.app.agentSkillList(
+                        includeBodies: false,
+                        query: query,
+                        offset: nextOffset,
+                        limit: 100,
+                    )
+                    guard !page.skills.isEmpty else { break }
+                    skills.append(contentsOf: page.skills)
+                    nextOffset = skills.count
+                    hasMore = page.hasMore
+                }
+                let listing = AgentSkillListResponse(
+                    skills: skills,
+                    problems: first.problems,
+                    total: first.total,
+                    offset: 0,
+                    hasMore: false,
+                    omittedProblems: first.omittedProblems,
+                )
                 guard !Task.isCancelled, let self else { return }
                 show(listing)
                 if let problem = listing.problems.first(where: { $0.location.map(check.contains) == true }) {
@@ -121,6 +173,16 @@ final class SkillsController: TableController {
                     )
                 }
             }
+        }
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        searchTask?.cancel()
+        let query = searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled, let self else { return }
+            load(query: query?.isEmpty == true ? nil : query)
         }
     }
 
@@ -175,6 +237,58 @@ final class SkillsController: TableController {
         return cell
     }
 
+    private func confirmBulkToggle(enabled: Bool) {
+        let alert = UIAlertController(
+            title: enabled ? "启用全部用户技能？" : "停用全部用户技能？",
+            message: enabled ? "所有用户技能都将在后续对话中提供。" : "所有用户技能都将从后续对话的技能列表中隐藏。",
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: enabled ? "全部启用" : "全部停用", style: enabled ? .default : .destructive) { [weak self] _ in
+            self?.bulkToggle(enabled: enabled)
+        })
+        present(alert, animated: true)
+    }
+
+    private func bulkToggle(enabled: Bool) {
+        loader?.cancel()
+        loader = Task { [weak self] in
+            do {
+                var skills: [AgentSkill] = []
+                var offset = 0
+                var hasMore = true
+                while hasMore, !Task.isCancelled {
+                    let page = try await ApelinService.app.agentSkillList(
+                        includeBodies: false,
+                        source: .user,
+                        offset: offset,
+                        limit: 100,
+                    )
+                    skills.append(contentsOf: page.skills)
+                    hasMore = page.hasMore
+                    offset += page.skills.count
+                    if page.skills.isEmpty { break }
+                }
+                let locations = skills.compactMap(\.location)
+                guard !locations.isEmpty else {
+                    self?.presentNotice(title: "没有用户技能", message: "导入技能后即可批量启用或停用。")
+                    return
+                }
+                try SkillActivationStore(root: DataFolder.app.root).setEnabled(enabled, for: locations)
+                guard let self else { return }
+                SPIndicator.present(
+                    title: enabled ? "已启用全部技能" : "已停用全部技能",
+                    preset: .done,
+                    haptic: .success,
+                )
+                load()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.presentNotice(title: "批量更新失败", message: error.readableMessage)
+            }
+        }
+    }
+
     private func toggle(_ skill: AgentSkill) {
         guard skill.source == .user, let location = skill.location else { return }
         do {
@@ -200,7 +314,20 @@ final class SkillsController: TableController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard case let .skill(skill)? = dataSource.value(at: indexPath) else { return }
-        navigationController?.pushViewController(SkillTextController(skill: skill), animated: true)
+        Task { [weak self] in
+            do {
+                let detail = try await ApelinService.app.agentSkillList(
+                    includeBodies: true,
+                    name: skill.name,
+                    source: skill.source,
+                    limit: 1,
+                )
+                guard let self, let fullSkill = detail.skills.first else { return }
+                navigationController?.pushViewController(SkillTextController(skill: fullSkill), animated: true)
+            } catch {
+                self?.presentNotice(title: "Unable to Read Skill", message: error.readableMessage)
+            }
+        }
     }
 
     /// What a swipe at `indexPath` removes: a skill of the folder, or a

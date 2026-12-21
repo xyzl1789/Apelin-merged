@@ -73,22 +73,97 @@ public struct AgentSkillProblem: Codable, Sendable, Equatable {
 public struct AgentSkillListRequest: OperationRequest {
     public typealias Response = AgentSkillListResponse
     public static let operation = AppOperation.agentSkillList
-    public init() {}
+
+    public var includeBodies: Bool
+    public var name: String?
+    public var query: String?
+    public var source: AgentSkillSource?
+    public var offset: Int
+    public var limit: Int
+
+    private enum CodingKeys: String, CodingKey { case includeBodies, name, query, source, offset, limit }
+
+    public init(
+        includeBodies: Bool = false,
+        name: String? = nil,
+        query: String? = nil,
+        source: AgentSkillSource? = nil,
+        offset: Int = 0,
+        limit: Int = 100,
+    ) {
+        self.includeBodies = includeBodies
+        self.name = name
+        self.query = query
+        self.source = source
+        self.offset = offset
+        self.limit = limit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        includeBodies = try values.decodeIfPresent(Bool.self, forKey: .includeBodies) ?? false
+        name = try values.decodeIfPresent(String.self, forKey: .name)
+        query = try values.decodeIfPresent(String.self, forKey: .query)
+        source = try values.decodeIfPresent(AgentSkillSource.self, forKey: .source)
+        offset = try values.decodeIfPresent(Int.self, forKey: .offset) ?? 0
+        limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? 100
+    }
 }
 
 public struct AgentSkillListResponse: Codable, Sendable, Equatable {
     public var skills: [AgentSkill]
     public var problems: [AgentSkillProblem]
+    public var total: Int
+    public var offset: Int
+    public var hasMore: Bool
+    public var omittedProblems: Int
 
-    public init(skills: [AgentSkill] = [], problems: [AgentSkillProblem] = []) {
+    public init(
+        skills: [AgentSkill] = [],
+        problems: [AgentSkillProblem] = [],
+        total: Int? = nil,
+        offset: Int = 0,
+        hasMore: Bool = false,
+        omittedProblems: Int = 0,
+    ) {
         self.skills = skills
         self.problems = problems
+        self.total = total ?? skills.count
+        self.offset = offset
+        self.hasMore = hasMore
+        self.omittedProblems = omittedProblems
+    }
+
+    private enum CodingKeys: String, CodingKey { case skills, problems, total, offset, hasMore, omittedProblems }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        skills = try values.decodeIfPresent([AgentSkill].self, forKey: .skills) ?? []
+        problems = try values.decodeIfPresent([AgentSkillProblem].self, forKey: .problems) ?? []
+        total = try values.decodeIfPresent(Int.self, forKey: .total) ?? skills.count
+        offset = try values.decodeIfPresent(Int.self, forKey: .offset) ?? 0
+        hasMore = try values.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
+        omittedProblems = try values.decodeIfPresent(Int.self, forKey: .omittedProblems) ?? 0
     }
 }
 
 public extension ApelinService {
-    func agentSkillList() async throws -> AgentSkillListResponse {
-        try await send(AgentSkillListRequest())
+    func agentSkillList(
+        includeBodies: Bool = false,
+        name: String? = nil,
+        query: String? = nil,
+        source: AgentSkillSource? = nil,
+        offset: Int = 0,
+        limit: Int = 100,
+    ) async throws -> AgentSkillListResponse {
+        try await send(AgentSkillListRequest(
+            includeBodies: includeBodies,
+            name: name,
+            query: query,
+            source: source,
+            offset: offset,
+            limit: limit,
+        ))
     }
 
     /// One turn of a model with no session: the composer's rewrite.

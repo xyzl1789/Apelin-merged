@@ -4,50 +4,105 @@ import ImageIO
 import UIKit
 
 /// One project as the sidebar's title and the picker show it.
+private actor ProjectSummaryCache {
+    static let shared = ProjectSummaryCache()
+
+    private struct Flight {
+        let id: UUID
+        let task: Task<[ProjectSummary], Error>
+    }
+
+    private var cached: [ProjectSummary]?
+    private var inFlight: Flight?
+    private var generation: UInt64 = 0
+
+    func invalidate() {
+        generation &+= 1
+        cached = nil
+        inFlight = nil
+        ProjectIcon.invalidateCaches()
+    }
+
+    func load(forceRefresh: Bool) async throws -> [ProjectSummary] {
+        if !forceRefresh, let cached { return cached }
+        if !forceRefresh, let inFlight { return try await inFlight.task.value }
+        if forceRefresh {
+            generation &+= 1
+            inFlight = nil
+        }
+
+        let startGeneration = generation
+        let id = UUID()
+        let task = Task.detached(priority: .userInitiated) {
+            try ProjectSummary.scanDisk()
+        }
+        inFlight = Flight(id: id, task: task)
+        do {
+            let projects = try await task.value
+            if generation == startGeneration, inFlight?.id == id {
+                cached = projects
+                inFlight = nil
+            }
+            return projects
+        } catch {
+            if inFlight?.id == id { inFlight = nil }
+            throw error
+        }
+    }
+}
+
 struct ProjectSummary: Hashable, Sendable {
-    static func load() async throws -> [ProjectSummary] {
+    static func invalidateCache() {
+        Task { await ProjectSummaryCache.shared.invalidate() }
+    }
+
+    static func invalidateCacheAndWait() async {
+        await ProjectSummaryCache.shared.invalidate()
+    }
+
+    static func load(forceRefresh: Bool = false) async throws -> [ProjectSummary] {
+        try await ProjectSummaryCache.shared.load(forceRefresh: forceRefresh)
+    }
+
+    fileprivate static func scanDisk() throws -> [ProjectSummary] {
         let folder = DataFolder.app
-        return try await Task.detached {
-            try folder.makeLevels(to: folder.projects)
-            guard let projectsPath = CanonicalPath.resolve(folder.projects.path) else {
-                throw CocoaError(.fileReadNoSuchFile)
-            }
-            return try FileManager.default.contentsOfDirectory(
-                atPath: folder.projects.path,
-            ).sorted().compactMap { name in
-                guard let url = folder.project(named: name), let root = CanonicalPath.resolve(url.path),
-                      root == projectsPath + "/" + name,
-                      let manifest = CanonicalPath.resolve(root + "/apelin-project.json"),
-                      manifest == root + "/apelin-project.json",
-                      let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
-                      let document = try? JSONCoding.decode(JSONValue.self, from: data),
-                      document["projectID"]?.stringValue != nil
-                else { return nil }
-                let rootURL = URL(fileURLWithPath: root, isDirectory: true)
-                let isAndroid = isAndroidProject(root: rootURL, manifest: document)
-                let kind: DevelopmentExtensionKind = if isAndroid {
-                    .app
-                } else {
-                    switch document["kind"]?.stringValue {
-                    case "app": .app
-                    case "tweak": .tweak
-                    case "cli": .commandLineTool
-                    case "preferences": .preferenceBundle
-                    default: .workspace
-                    }
+        try folder.makeLevels(to: folder.projects)
+        guard let projectsPath = CanonicalPath.resolve(folder.projects.path) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        return try FileManager.default.contentsOfDirectory(atPath: folder.projects.path).sorted().compactMap { name in
+            guard let url = folder.project(named: name), let root = CanonicalPath.resolve(url.path),
+                  root == projectsPath + "/" + name,
+                  let manifest = CanonicalPath.resolve(root + "/apelin-project.json"),
+                  manifest == root + "/apelin-project.json",
+                  let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
+                  let document = try? JSONCoding.decode(JSONValue.self, from: data),
+                  document["projectID"]?.stringValue != nil
+            else { return nil }
+            let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+            let isAndroid = isAndroidProject(root: rootURL, manifest: document)
+            let kind: DevelopmentExtensionKind = if isAndroid {
+                .app
+            } else {
+                switch document["kind"]?.stringValue {
+                case "app": .app
+                case "tweak": .tweak
+                case "cli": .commandLineTool
+                case "preferences": .preferenceBundle
+                default: .workspace
                 }
-                return ProjectSummary(
-                    name: name,
-                    kind: kind,
-                    displayName: document["displayName"]?.stringValue,
-                    projectID: document["projectID"]?.stringValue,
-                    automaticallyNamed: document["autoName"]?.boolValue == true,
-                    buildMethod: ProjectBuildMethod(manifest: document),
-                    isAndroid: isAndroid,
-                    created: (try? FileManager.default.attributesOfItem(atPath: root))?[.creationDate] as? Date,
-                )
             }
-        }.value
+            return ProjectSummary(
+                name: name,
+                kind: kind,
+                displayName: document["displayName"]?.stringValue,
+                projectID: document["projectID"]?.stringValue,
+                automaticallyNamed: document["autoName"]?.boolValue == true,
+                buildMethod: ProjectBuildMethod(manifest: document),
+                isAndroid: isAndroid,
+                created: (try? FileManager.default.attributesOfItem(atPath: root))?[.creationDate] as? Date,
+            )
+        }
     }
 
     static func isAndroidProject(root: URL, manifest: JSONValue) -> Bool {
@@ -119,16 +174,61 @@ enum ProjectIcon {
     /// agent's file tools included — and an app sets it to the app's icon.
     static let fileName = "apelin-icon.png"
 
+    private final class CachedEntry: NSObject {
+        let mtime: TimeInterval
+        let size: Int64
+        let image: UIImage
+
+        init(mtime: TimeInterval, size: Int64, image: UIImage) {
+            self.mtime = mtime
+            self.size = size
+            self.image = image
+        }
+    }
+
+    private static let rowCache: NSCache<NSString, CachedEntry> = {
+        let cache = NSCache<NSString, CachedEntry>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    private static let menuCache: NSCache<NSString, CachedEntry> = {
+        let cache = NSCache<NSString, CachedEntry>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func invalidateCaches() {
+        rowCache.removeAllObjects()
+        menuCache.removeAllObjects()
+    }
+
     static func image(for project: ProjectSummary) -> UIImage? {
-        if let folder = DataFolder.app.project(named: project.name),
-           let own = thumbnail(of: folder.appendingPathComponent(fileName))
-        {
-            return rounded(own)
+        if let folder = DataFolder.app.project(named: project.name) {
+            let iconURL = folder.appendingPathComponent(fileName)
+            if let stamp = fileStamp(at: iconURL.path) {
+                let key = project.name as NSString
+                if let cached = rowCache.object(forKey: key), cached.mtime == stamp.mtime, cached.size == stamp.size {
+                    return cached.image
+                }
+                if let own = thumbnail(of: iconURL) {
+                    let rendered = rounded(own)
+                    rowCache.setObject(CachedEntry(mtime: stamp.mtime, size: stamp.size, image: rendered), forKey: key)
+                    return rendered
+                }
+            }
         }
         if project.isAndroid {
             return androidImage(side: 36)
         }
         return image(for: project.kind)
+    }
+
+    private static func fileStamp(at path: String) -> (mtime: TimeInterval, size: Int64)? {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let mtime = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
+        return (mtime, Int64(info.st_size))
     }
 
     /// A compact Android robot mark, used only for projects recognized as
@@ -217,24 +317,42 @@ enum ProjectIcon {
     /// Only the built-in artwork needs optical compensation for its inset
     /// mark and pale plate. User artwork keeps the standard toolbar size.
     static func menuImage(for project: ProjectSummary) -> UIImage? {
-        let image: UIImage
+        let key = "\(project.name):\(project.kind.rawValue):\(project.isAndroid)" as NSString
+        if let folder = DataFolder.app.project(named: project.name) {
+            let iconURL = folder.appendingPathComponent(fileName)
+            if let stamp = fileStamp(at: iconURL.path) {
+                if let cached = menuCache.object(forKey: key), cached.mtime == stamp.mtime, cached.size == stamp.size {
+                    return cached.image
+                }
+                if let own = thumbnail(of: iconURL) {
+                    let rendered = renderMenuImage(rounded(own), side: 24)
+                    menuCache.setObject(CachedEntry(mtime: stamp.mtime, size: stamp.size, image: rendered), forKey: key)
+                    return rendered
+                }
+            }
+        }
+        let kindKey = "kind:\(project.kind.rawValue):\(project.isAndroid)" as NSString
+        if let cached = menuCache.object(forKey: kindKey) {
+            return cached.image
+        }
+        let fallback: UIImage?
         let side: CGFloat
-        if let folder = DataFolder.app.project(named: project.name),
-           let own = thumbnail(of: folder.appendingPathComponent(fileName))
-        {
-            image = rounded(own)
+        if project.isAndroid {
+            fallback = androidImage(side: 24)
             side = 24
-        } else if project.isAndroid {
-            return androidImage(side: 24)
         } else {
-            guard let fallback = self.image(for: project.kind) else { return nil }
-            image = fallback
+            fallback = image(for: project.kind)
             side = 28
         }
+        guard let fallback else { return nil }
+        let rendered = renderMenuImage(fallback, side: side)
+        menuCache.setObject(CachedEntry(mtime: 0, size: 0, image: rendered), forKey: kindKey)
+        return rendered
+    }
+
+    private static func renderMenuImage(_ image: UIImage, side: CGFloat) -> UIImage {
         let bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        return UIGraphicsImageRenderer(bounds: bounds).image { _ in
-            image.draw(in: bounds)
-        }.withRenderingMode(.alwaysOriginal)
+        return UIGraphicsImageRenderer(bounds: bounds).image { _ in image.draw(in: bounds) }.withRenderingMode(.alwaysOriginal)
     }
 
     /// A project's own image is square; it is shown with an app icon's

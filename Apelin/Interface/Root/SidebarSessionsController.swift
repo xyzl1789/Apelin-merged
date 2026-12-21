@@ -30,6 +30,7 @@ final class SidebarSessionsController: UIViewController {
     private var projectName: String?
     private var chats: [ChatSummary] = []
     private var query = ""
+    private var allChats = false
     private var selectedID: UUID?
     private var tree = SidebarTree([])
     private var rows: [SidebarTree.Item: SidebarTree.Row] = [:]
@@ -61,6 +62,18 @@ final class SidebarSessionsController: UIViewController {
             pacing.begin()
             applySnapshot()
         }
+    }
+
+    private lazy var scopeButton = UIButton(configuration: .plain()).then {
+        $0.setImage(UIImage(systemName: "tray.2"), for: .normal)
+        $0.tintColor = .secondaryLabel
+        $0.accessibilityLabel = "聊天范围"
+        $0.accessibilityValue = "当前工作区"
+        $0.menu = UIMenu(children: [
+            UIAction(title: "当前工作区", image: UIImage(systemName: "folder"), state: .on) { [weak self] _ in self?.showProjectChats() },
+            UIAction(title: "全部聊天", image: UIImage(systemName: "tray.2")) { [weak self] _ in self?.showAllChats() },
+        ])
+        $0.showsMenuAsPrimaryAction = true
     }
 
     private lazy var newChatButton = UIButton(type: .system).then {
@@ -107,7 +120,13 @@ final class SidebarSessionsController: UIViewController {
         let summary = item.chatID.flatMap(chat)
         let title: String
         switch item {
-        case .chat: title = summary?.displayTitle ?? ""
+        case .chat:
+            if let summary, !query.isEmpty || allChats {
+                let project = summary.projectName ?? String(localized: "General Chat")
+                title = "\(project) · \(summary.displayTitle)"
+            } else {
+                title = summary?.displayTitle ?? ""
+            }
         case .group(_, .branch): title = String(localized: "Branches")
         case .group(_, .derived): title = String(localized: "Delegated Chats")
         }
@@ -132,13 +151,19 @@ final class SidebarSessionsController: UIViewController {
         }
 
         view.addSubview(searchField)
+        view.addSubview(scopeButton)
         view.addSubview(newChatButton)
         view.addSubview(tableView)
 
         searchField.snp.makeConstraints { x in
             x.top.equalToSuperview()
             x.leading.equalToSuperview().offset(16)
-            x.trailing.equalTo(newChatButton.snp.leading).offset(-8)
+            x.trailing.equalTo(scopeButton.snp.leading).offset(-4)
+        }
+        scopeButton.snp.makeConstraints { x in
+            x.centerY.equalTo(searchField)
+            x.trailing.equalTo(newChatButton.snp.leading).offset(-4)
+            x.size.equalTo(40)
         }
         newChatButton.snp.makeConstraints { x in
             x.centerY.equalTo(searchField)
@@ -159,10 +184,53 @@ final class SidebarSessionsController: UIViewController {
         NotificationCenter.default.removeObserver(self)
     }
 
-    // MARK: - What the sidebar asks for
+    private var listedChats: [ChatSummary] {
+        allChats ? (runtime?.summaries ?? []) : (runtime?.summaries ?? []).filter { $0.projectName == projectName }
+    }
+
+    private func updateScopeMenu() {
+        scopeButton.accessibilityValue = allChats ? "全部聊天" : "当前工作区"
+        scopeButton.menu = UIMenu(children: [
+            UIAction(title: "当前工作区", image: UIImage(systemName: "folder"), state: allChats ? .off : .on) { [weak self] _ in
+                self?.showProjectChats()
+            },
+            UIAction(title: "全部聊天", image: UIImage(systemName: "tray.2"), state: allChats ? .on : .off) { [weak self] _ in
+                self?.showAllChats()
+            },
+        ])
+    }
+
+    private func showAllChats() {
+        guard !allChats else { return }
+        allChats = true
+        query = ""
+        searchField.text = ""
+        selectedID = nil
+        updateScopeMenu()
+        reload()
+    }
+
+    private func showProjectChats() {
+        guard allChats else { return }
+        allChats = false
+        query = ""
+        searchField.text = ""
+        selectedID = nil
+        updateScopeMenu()
+        reload()
+    }
+
 
     func switchProject(to name: String?) {
-        guard name != projectName else { return }
+        let leftAllChats = allChats
+        if leftAllChats {
+            allChats = false
+            updateScopeMenu()
+        }
+        guard name != projectName else {
+            if leftAllChats { reload() }
+            return
+        }
         projectName = name
         query = ""
         searchField.text = ""
@@ -174,11 +242,11 @@ final class SidebarSessionsController: UIViewController {
     func refresh() {
         guard isViewLoaded else { return }
         let previous = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
-        let next = runtime.summaries.filter { $0.projectName == projectName }
+        let next = listedChats
         let nextByID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
         // Dictionary 的迭代顺序不是侧栏顺序；以 ID 和摘要比较，避免
         // 后台正文更新时反复创建完全相同的树、分区和差异快照。
-        guard previous != nextByID else { return }
+        guard previous != nextByID || !query.isEmpty || allChats else { return }
         chats = next
         let pinChanged = chats.contains { chat in
             previous[chat.id].map { $0.isPinned != chat.isPinned } ?? false
@@ -223,8 +291,8 @@ final class SidebarSessionsController: UIViewController {
             query = ""
             searchField.text = ""
         }
-        chats = runtime.summaries.filter { $0.projectName == projectName }
-        tree = SidebarTree(chats)
+        chats = listedChats
+        tree = makeTree()
         expanded = tree.revealing(summary.id, in: expanded)
         saveExpansion()
         applySnapshot()
@@ -295,12 +363,12 @@ final class SidebarSessionsController: UIViewController {
     // MARK: - The list
 
     private func reload() {
-        chats = runtime?.summaries.filter { $0.projectName == projectName } ?? []
+        chats = listedChats
         applySnapshot()
     }
 
     private func chat(_ id: UUID) -> ChatSummary? {
-        chats.first { $0.id == id }
+        runtime.summary(id) ?? chats.first { $0.id == id }
     }
 
     private func toggle(_ item: SidebarTree.Item) {
@@ -322,6 +390,25 @@ final class SidebarSessionsController: UIViewController {
         UserDefaults.standard.set(expanded.sorted(), forKey: "sidebar.expandedConversations.v1")
     }
 
+    private func makeTree() -> SidebarTree {
+        guard !query.isEmpty else { return SidebarTree(chats) }
+        let all = allChats ? runtime.summaries : chats
+        let matches = Set(all.compactMap { summary -> UUID? in
+            if summary.displayTitle.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+                return summary.id
+            }
+            let projectName = summary.projectName ?? String(localized: "General Chat")
+            if projectName.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+                return summary.id
+            }
+            return runtime.searchPreview(for: summary.id).range(
+                of: query,
+                options: [.caseInsensitive, .diacriticInsensitive],
+            ) == nil ? nil : summary.id
+        })
+        return SidebarTree(all, matching: matches)
+    }
+
     private func applySnapshot(
         changedRows: [UUID] = [],
         restoreSelection: Bool = true,
@@ -329,7 +416,7 @@ final class SidebarSessionsController: UIViewController {
         completion: (() -> Void)? = nil,
     ) {
         var snapshot = NSDiffableDataSourceSnapshot<Section, SidebarTree.Item>()
-        tree = SidebarTree(chats)
+        tree = makeTree()
         let shown = tree.roots(query: query)
         let order = SidebarOrder.sections(of: shown)
         let previousRows = rows

@@ -1,5 +1,6 @@
 import ApelinCore
 import ApelinProtocol
+import Darwin
 import Foundation
 
 struct ChatRecord: Codable, Sendable {
@@ -127,6 +128,115 @@ enum ChatRunState: String, Codable, Sendable {
     case stopping
     /// Nothing more is coming for that turn.
     case ended
+}
+
+/// Lightweight metadata cached in `Chats/index.json` so launch can skip decoding unchanged conversation heads.
+struct ChatIndexEntry: Codable, Sendable, Equatable {
+    static let currentVersion = 1
+    static let maximumPreviewCharacters = 600
+
+    var mtime: TimeInterval
+    var size: Int64
+    var eventsMtime: TimeInterval
+    var eventsSize: Int64
+    var summary: ChatSummary
+    var sessionID: String?
+    var eventCount: Int
+    var hasSending: Bool
+    var isUntouched: Bool
+    var previewText: String
+    var widgetFailed: Bool
+    var widgetWaitingTool: String?
+
+    static func make(from record: ChatRecord, eventCount: Int, mtime: TimeInterval, size: Int64,
+                     eventsMtime: TimeInterval, eventsSize: Int64, summaryEvents: [TaskEvent]? = nil,
+                     preserving old: ChatIndexEntry? = nil) -> ChatIndexEntry {
+        let untouched = eventCount == 0 && record.sessionID == nil && record.task == nil
+            && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
+            && !record.summary.isPinned && record.summary.isNamedByReader != true
+        let presentationEvents = summaryEvents ?? record.events
+        let hasLoadedEvents = !record.events.isEmpty || eventCount == 0 || summaryEvents != nil
+        let widget = hasLoadedEvents ? widgetSummary(of: presentationEvents) : nil
+        return ChatIndexEntry(
+            mtime: mtime,
+            size: size,
+            eventsMtime: eventsMtime,
+            eventsSize: eventsSize,
+            summary: record.summary,
+            sessionID: record.sessionID,
+            eventCount: eventCount,
+            hasSending: !(record.sending ?? []).isEmpty,
+            isUntouched: untouched,
+            previewText: hasLoadedEvents ? previewText(of: presentationEvents) : (old?.previewText ?? ""),
+            widgetFailed: widget?.failed ?? old?.widgetFailed ?? false,
+            widgetWaitingTool: widget?.waitingTool ?? old?.widgetWaitingTool,
+        )
+    }
+
+    static func previewText(of record: ChatRecord) -> String {
+        previewText(of: record.events)
+    }
+
+    static func previewText(of events: [TaskEvent]) -> String {
+        var chunks: [String] = []
+        var remaining = maximumPreviewCharacters
+        for event in events.reversed() where remaining > 0 {
+            let text: String? = switch event.kind {
+            case "prompt", "steer", "message": event.payload?["text"]?.stringValue
+            default: nil
+            }
+            guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { continue }
+            let slice = raw.count > remaining ? String(raw.prefix(remaining)) : raw
+            chunks.append(slice)
+            remaining -= slice.count + 1
+        }
+        return chunks.reversed().joined(separator: " ")
+    }
+
+    static func widgetSummary(of events: [TaskEvent]) -> (failed: Bool, waitingTool: String?) {
+        var waiting: [(id: String, tool: String)] = []
+        var turnOpen = false
+        var failed = false
+        var stopped = false
+        for event in events {
+            let payload = event.payload
+            switch event.kind {
+            case "turnStopAccepted":
+                turnOpen = false
+                failed = false
+                stopped = true
+                waiting.removeAll()
+            case "prompt", "steer":
+                turnOpen = true
+                failed = false
+                stopped = false
+            case "messageStarted":
+                guard !stopped else { continue }
+                turnOpen = true
+                failed = false
+            case "approvalRequested":
+                if let id = payload?["approvalID"]?.stringValue {
+                    let tool = payload?["tool"]?.stringValue ?? ""
+                    waiting.append((id, AgentToolName.canonical(tool)?.rawValue ?? tool))
+                }
+            case "approvalResolved":
+                let id = payload?["approvalID"]?.stringValue
+                waiting.removeAll { $0.id == id }
+            case "finished", TaskEvent.stateKind:
+                if event.kind == "finished" {
+                    failed = payload?["reason"]?.stringValue == "failed"
+                } else {
+                    guard let state = payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue:)), state.isTerminal else { continue }
+                    failed = failed || (turnOpen && (state == .failed || state == .interrupted))
+                }
+                turnOpen = false
+                waiting.removeAll()
+            default:
+                break
+            }
+        }
+        return (failed, waiting.last?.tool)
+    }
 }
 
 /// The replay a reopened session's task starts with: every event of the
@@ -357,7 +467,7 @@ extension ChatRecord {
         // A task is followed again, so whatever turn it is in is going until
         // the host or its events say otherwise — unless the host has already
         // reported it ended, which the newest task of a stored session is.
-        run = ended ? .ended : .running
+        run = ended ? .ended : (run == .stopping ? .stopping : .running)
         guard self.task != task else { return }
         self.task = task
         replay = events.isEmpty ? nil : SessionReplay(of: events)
@@ -369,10 +479,10 @@ extension ChatRecord {
             run = .ended
             summary.isWorking = isSending
         } else if let isActive {
-            // 空闲的任务仍能接收下一轮及 prompt 前的审批。只有宿主终态才关闭它。
+            // 停止回执的本地栅栏一直保留到下一条 prompt/steer；迟到事件不能解除它。
             if isActive, run != .stopping { run = .running }
-            if !isActive, run == .stopping { run = .running }
-            summary.isWorking = isActive || isSending
+            if !isActive, run == nil { run = .running }
+            summary.isWorking = isActive || (run == .stopping ? false : isSending)
         } else if isSending {
             summary.isWorking = true
         }
@@ -477,11 +587,44 @@ extension ChatRecord {
 
 /// Serial disk writes keep a slow earlier save from replacing a newer transcript.
 actor ChatStore {
+    private struct IndexFile: Codable {
+        var version: Int
+        var entries: [String: ChatIndexEntry]
+    }
+
+    private struct Candidate: Sendable {
+        let id: UUID
+        let url: URL
+        let path: String
+        let mtime: TimeInterval
+        let size: Int64
+        let eventsMtime: TimeInterval
+        let eventsSize: Int64
+    }
+
+    private enum DecodedFile: Sendable {
+        case record(UUID, ChatRecord, Int, Candidate, Bool, [TaskEvent]?)
+        case unreadable(UUID, URL, any Error)
+        case skipped(UUID)
+    }
+
     private let folder: DataFolder
     private var revisions: [UUID: Int] = [:]
+    private var mutationEpoch: UInt64 = 0
+    private var indexCache: [String: ChatIndexEntry] = [:]
+    private var indexLoaded = false
+    private static let decodeConcurrency = 6
 
     init(folder: DataFolder) {
         self.folder = folder
+    }
+
+    private var chatsDirectory: URL {
+        folder.root.appendingPathComponent("Chats", isDirectory: true)
+    }
+
+    private var indexURL: URL {
+        chatsDirectory.appendingPathComponent("index.json")
     }
 
     /// What `load` read, and the files that did not decode: each one moved
@@ -495,6 +638,14 @@ actor ChatStore {
         /// this and reads no events, so the sidebar and the pruning rules
         /// know a chat has a history without its megabytes.
         var eventCounts: [UUID: Int] = [:]
+        var unreadable: [(name: String, error: any Error)] = []
+    }
+
+    struct LaunchLoaded {
+        var records: [ChatRecord] = []
+        var eventCounts: [UUID: Int] = [:]
+        var deferredIDs: Set<UUID> = []
+        var indexEntries: [UUID: ChatIndexEntry] = [:]
         var unreadable: [(name: String, error: any Error)] = []
     }
 
@@ -554,6 +705,249 @@ actor ChatStore {
 
     /// How many events of each conversation are on disk, as `save` left them.
     private var written: [UUID: Int] = [:]
+
+    /// Fast launch loader: cached summaries stand in for unchanged heads until a chat is opened.
+    func loadForLaunch(selected: UUID?) async throws -> LaunchLoaded {
+        let directory = chatsDirectory
+        try folder.makeLevels(to: directory)
+        guard let directoryPath = CanonicalPath.resolve(directory.path) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        restoreReadable(in: directory)
+        let existingIndex = readIndex()
+        indexCache = existingIndex
+        indexLoaded = true
+        let candidates = candidateFiles(in: directory, directoryPath: directoryPath)
+
+        var result = LaunchLoaded()
+        var toDecode: [Candidate] = []
+        var nextIndex: [String: ChatIndexEntry] = [:]
+        for item in candidates {
+            let key = item.id.uuidString
+            if item.id != selected,
+               let cached = existingIndex[key],
+               cached.mtime == item.mtime,
+               cached.size == item.size,
+               cached.eventsMtime == item.eventsMtime,
+               cached.eventsSize == item.eventsSize,
+               !cached.hasSending
+            {
+                result.records.append(ChatRecord(summary: cached.summary, sessionID: cached.sessionID))
+                result.eventCounts[item.id] = cached.eventCount
+                result.deferredIDs.insert(item.id)
+                result.indexEntries[item.id] = cached
+                nextIndex[key] = cached
+            } else {
+                toDecode.append(item)
+            }
+        }
+
+        let revisionsBefore = revisions
+        let epochBefore = mutationEpoch
+        var indexDirty = nextIndex != existingIndex
+        let decoded = await Self.decodeConcurrently(toDecode)
+        for outcome in decoded {
+            switch outcome {
+            case let .record(id, record, count, item, legacy, summaryEvents):
+                guard revisions[id] != Int.max else { continue }
+                let key = id.uuidString
+                if revisions[id] != revisionsBefore[id], let current = indexCache[key] {
+                    nextIndex[key] = current
+                    result.indexEntries[id] = current
+                    continue
+                }
+                var record = record
+                var currentItem = item
+                if legacy {
+                    do {
+                        try migrate(record, into: directory)
+                        written[id] = count
+                        currentItem = Candidate(
+                            id: id,
+                            url: item.url,
+                            path: item.path,
+                            mtime: item.mtime,
+                            size: item.size,
+                            eventsMtime: Self.fileStamp(at: ChatEventsFile.url(for: id, in: directory).path)?.mtime ?? 0,
+                            eventsSize: Self.fileStamp(at: ChatEventsFile.url(for: id, in: directory).path)?.size ?? 0,
+                        )
+                    } catch {
+                        result.unreadable.append((item.url.lastPathComponent, error))
+                        setAside(item.url, in: directory)
+                        indexDirty = true
+                        continue
+                    }
+                } else {
+                    written[id] = count
+                }
+                let entry = ChatIndexEntry.make(
+                    from: record,
+                    eventCount: count,
+                    mtime: currentItem.mtime,
+                    size: currentItem.size,
+                    eventsMtime: currentItem.eventsMtime,
+                    eventsSize: currentItem.eventsSize,
+                    summaryEvents: summaryEvents,
+                    preserving: existingIndex[key],
+                )
+                record.events = []
+                result.records.append(record)
+                result.eventCounts[id] = count
+                result.indexEntries[id] = entry
+                nextIndex[key] = entry
+                if existingIndex[key] != entry { indexDirty = true }
+            case let .unreadable(id, url, error):
+                guard revisions[id] != Int.max, revisions[id] == revisionsBefore[id] else { continue }
+                result.unreadable.append((url.lastPathComponent, error))
+                setAside(url, in: directory)
+                indexDirty = true
+            case .skipped:
+                break
+            }
+        }
+
+        if mutationEpoch != epochBefore {
+            for (id, revision) in revisions where revision != revisionsBefore[id] {
+                let key = id.uuidString
+                if revision == Int.max {
+                    if nextIndex.removeValue(forKey: key) != nil { indexDirty = true }
+                    result.records.removeAll { $0.summary.id == id }
+                    result.deferredIDs.remove(id)
+                    result.eventCounts.removeValue(forKey: id)
+                    result.indexEntries.removeValue(forKey: id)
+                } else if let current = indexCache[key] {
+                    if nextIndex[key] != current { nextIndex[key] = current; indexDirty = true }
+                    if result.indexEntries[id] != nil { result.indexEntries[id] = current }
+                }
+            }
+            let changedIDs = Set(revisions.keys).subtracting(revisionsBefore.keys)
+            for id in changedIDs where revisions[id] != Int.max {
+                if let current = indexCache[id.uuidString] {
+                    nextIndex[id.uuidString] = current
+                    indexDirty = true
+                }
+            }
+        }
+        if nextIndex != existingIndex { indexDirty = true }
+        indexCache = nextIndex
+        indexLoaded = true
+        if indexDirty { persistIndex() }
+        return result
+    }
+
+    /// Loads one head after a cached launch row is selected; its event file remains lazy.
+    func loadRecord(_ id: UUID) throws -> ChatRecord? {
+        let directory = chatsDirectory
+        guard let directoryPath = CanonicalPath.resolve(directory.path) else { return nil }
+        let url = directory.appendingPathComponent(id.uuidString + ".json")
+        guard let path = CanonicalPath.resolve(url.path),
+              CanonicalPath.isCanonical(path, inside: directoryPath),
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+        let (record, _) = try read(id: id, data: data, in: directory, readingEvents: false)
+        ShareInbox.acknowledge(record.draft.attachments + (record.sending ?? []).flatMap(\.attachments))
+        for batch in record.receivedShares ?? [] { ShareInbox.acknowledgeBatch(batch) }
+        return record
+    }
+
+    private func candidateFiles(in directory: URL, directoryPath: String) -> [Candidate] {
+        guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [] }
+        return urls.compactMap { url in
+            guard url.pathExtension == "json",
+                  let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                  let path = CanonicalPath.resolve(url.path),
+                  CanonicalPath.isCanonical(path, inside: directoryPath),
+                  let stamp = Self.fileStamp(at: path)
+            else { return nil }
+            let eventURL = ChatEventsFile.url(for: id, in: directory)
+            let eventStamp = Self.fileStamp(at: eventURL.path)
+            return Candidate(
+                id: id,
+                url: url,
+                path: path,
+                mtime: stamp.mtime,
+                size: stamp.size,
+                eventsMtime: eventStamp?.mtime ?? 0,
+                eventsSize: eventStamp?.size ?? 0,
+            )
+        }.sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+
+    private static func fileStamp(at path: String) -> (mtime: TimeInterval, size: Int64)? {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let mtime = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
+        return (mtime, Int64(info.st_size))
+    }
+
+    private static func decodeConcurrently(_ items: [Candidate]) async -> [DecodedFile] {
+        guard items.count > 1 else { return items.map(decodeOne) }
+        return await withTaskGroup(of: DecodedFile.self) { group in
+            var results: [DecodedFile] = []
+            results.reserveCapacity(items.count)
+            var next = 0
+            let limit = min(decodeConcurrency, items.count)
+            while next < limit {
+                let item = items[next]
+                next += 1
+                group.addTask { decodeOne(item) }
+            }
+            while let result = await group.next() {
+                results.append(result)
+                if next < items.count {
+                    let item = items[next]
+                    next += 1
+                    group.addTask { decodeOne(item) }
+                }
+            }
+            return results
+        }
+    }
+
+    private static func decodeOne(_ item: Candidate) -> DecodedFile {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: item.path)) else { return .skipped(item.id) }
+        let decoder = JSONDecoder()
+        if let head = try? decoder.decode(Head.self, from: data) {
+            let sample = summaryEvents(for: item)
+            return .record(item.id, head.record(events: []), head.eventCount, item, false, sample)
+        }
+        do {
+            let record = try decoder.decode(ChatRecord.self, from: data)
+            return .record(item.id, record, record.events.count, item, true, record.events)
+        } catch {
+            return .unreadable(item.id, item.url, error)
+        }
+    }
+
+    private static func summaryEvents(for item: Candidate) -> [TaskEvent]? {
+        guard item.eventsSize > 0 else { return [] }
+        let directory = item.url.deletingLastPathComponent()
+        if item.eventsSize <= 2 * 1024 * 1024 {
+            return try? ChatEventsFile.read(item.id, in: directory)
+        }
+        return try? ChatEventsFile.readPreview(item.id, in: directory)
+    }
+
+    private func readIndex() -> [String: ChatIndexEntry] {
+        // persisted-read: 该索引只是由会话头与事件文件派生的可丢弃元数据，解码失败后可从源文件重建。
+        guard let directory = CanonicalPath.resolve(chatsDirectory.path),
+              directory == chatsDirectory.path,
+              let path = CanonicalPath.resolve(indexURL.path),
+              path == directory + "/index.json",
+              let stamp = Self.fileStamp(at: path), stamp.size <= 32 * 1024 * 1024,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let file = try? JSONDecoder().decode(IndexFile.self, from: data),
+              file.version == ChatIndexEntry.currentVersion
+        else { return [:] }
+        return file.entries
+    }
+
+    private func persistIndex() {
+        guard let directory = CanonicalPath.resolve(chatsDirectory.path),
+              directory == chatsDirectory.path,
+              let data = try? JSONEncoder().encode(IndexFile(version: ChatIndexEntry.currentVersion, entries: indexCache))
+        else { return }
+        try? data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("index.json"), options: .atomic)
+    }
 
     /// `readingEvents` false is what launching does: it reads each record's
     /// head and how many events sit beside it, and no event at all. The
@@ -739,6 +1133,28 @@ actor ChatStore {
         for batch in record.receivedShares ?? [] { ShareInbox.acknowledgeBatch(batch) }
         if writesEvents { written[id] = record.events.count }
         revisions[id] = revision
+        mutationEpoch &+= 1
+        if !indexLoaded {
+            indexCache = readIndex()
+            indexLoaded = true
+        }
+        let key = id.uuidString
+        let count = writesEvents ? record.events.count : (eventCount ?? indexCache[key]?.eventCount ?? record.events.count)
+        let headURL = directory.appendingPathComponent(key + ".json")
+        let eventsURL = ChatEventsFile.url(for: id, in: directory)
+        if let headStamp = Self.fileStamp(at: headURL.path) {
+            let eventStamp = Self.fileStamp(at: eventsURL.path)
+            indexCache[key] = ChatIndexEntry.make(
+                from: record,
+                eventCount: count,
+                mtime: headStamp.mtime,
+                size: headStamp.size,
+                eventsMtime: eventStamp?.mtime ?? 0,
+                eventsSize: eventStamp?.size ?? 0,
+                preserving: indexCache[key],
+            )
+            persistIndex()
+        }
     }
 
     /// What a read of a conversation's events found on disk, after a launch
@@ -765,5 +1181,13 @@ actor ChatStore {
         ChatEventsFile.remove(id, in: directory)
         written[id] = 0
         revisions[id] = Int.max
+        mutationEpoch &+= 1
+        if !indexLoaded {
+            indexCache = readIndex()
+            indexLoaded = true
+        }
+        if indexCache.removeValue(forKey: id.uuidString) != nil {
+            persistIndex()
+        }
     }
 }

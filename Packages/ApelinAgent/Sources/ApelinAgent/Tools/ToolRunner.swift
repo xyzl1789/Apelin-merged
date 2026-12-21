@@ -596,7 +596,7 @@ actor ToolRunner {
             return try text(SkillReader(userDirectory: skills).read(arguments))
 
         case .skillList:
-            return try json(skillTools().list())
+            return try json(skillTools().list(arguments))
 
         case .skillSave, .skillRemove:
             // The skill the card named, checked again as kwwk reads it.

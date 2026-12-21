@@ -67,6 +67,22 @@ final class ChatWidgetPublisher {
         let title = record.summary.displayTitle
         let isStopping = record.run == .stopping
         let isPinned = pinnedChatID == id
+        let activity = runtime?.widgetState(for: id) ?? (hasActivity: !record.events.isEmpty || record.sending != nil,
+                                                         failed: false, waitingTool: nil)
+        if runtime?.isDeferred(id) == true || runtime?.historyIsReady(id) == false {
+            let status: ChatWidgetSnapshot.Chat.Status = record.summary.isWorking
+                ? (activity.waitingTool == nil ? .working : .waiting)
+                : (activity.failed ? .failed : .done)
+            var chat = ChatWidgetSnapshot.Chat(
+                id: id.uuidString,
+                title: String(title.prefix(80)),
+                project: projectName,
+                status: status,
+                approvalTool: status == .waiting ? activity.waitingTool : nil,
+            )
+            chat.isPinned = isPinned
+            return chat
+        }
         let cached = chatRows[id]
         if let cached, cached.events == record.events.count, cached.lastEvent == record.events.last,
            cached.working == record.summary.isWorking, cached.isStopping == isStopping,
@@ -154,7 +170,7 @@ final class ChatWidgetPublisher {
 
     @objc dynamic func chatsChanged() {
         guard let runtime, runtime.isReconciled, !Self.isClosedForQuit else { return }
-        let focus = Set(runtime.records.values.compactMap(\.widgetFocus))
+        let focus = Set(runtime.records.keys.compactMap { runtime.widgetFocus(for: $0) })
         let front = focus.min(by: ChatActivityFocus.precedes)
         let stepSignal = front.flatMap { item in
             item.approvalID == nil ? runtime.records[item.id]?.widgetStepSignal : nil
@@ -207,9 +223,15 @@ final class ChatWidgetPublisher {
         let sessionTitles = records.reduce(into: [String: String]()) { titles, record in
             if let session = record.sessionID { titles[session] = record.summary.displayTitle }
         }
-        let listed = records.filter { $0.isListedInWidgets || $0.summary.isWorking }.map { record in
+        let listed = records.compactMap { record -> (chat: ChatWidgetSnapshot.Chat, updated: Date, listed: Bool)? in
+            let activity = runtime.widgetState(for: record.summary.id)
+            guard activity.hasActivity || record.summary.isWorking else { return nil }
             let project = record.summary.projectName.map { projectNames[$0] ?? $0 }
-            return (chat: chatRow(record, projectName: project), updated: record.summary.lastInteraction, listed: record.isListedInWidgets)
+            return (
+                chat: chatRow(record, projectName: project),
+                updated: record.summary.lastInteraction,
+                listed: activity.hasActivity,
+            )
         }
         let widgetChats = listed.filter { $0.listed }.map { row -> (chat: ChatWidgetSnapshot.Chat, updated: Date) in
             var chat = row.chat
