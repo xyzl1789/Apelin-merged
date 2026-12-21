@@ -104,6 +104,8 @@ struct AgentNoticeTrack: Sendable {
         title: String?,
         posted: AgentNoticeMarks,
     ) -> AgentNotice? {
+        // 回放仍须恢复上下文和计数。即使去重记录缺失或落后，也只为实时事件生成通知。
+        let canNotify = !headless && payload?["historical"]?.boolValue != true
         switch kind {
         case "prompt":
             turnNotices = 0
@@ -127,7 +129,7 @@ struct AgentNoticeTrack: Sendable {
             }
         case "approvalRequested":
             marks.approvals += 1
-            guard !headless, marks.approvals > posted.approvals else { return nil }
+            guard canNotify, marks.approvals > posted.approvals else { return nil }
             // A question shows itself; any other request the agent's words
             // for the call, else why the gate asked.
             let question = payload?["detail"]?[AgentQuestionRules.detailKey]?["question"]?.stringValue
@@ -158,7 +160,7 @@ struct AgentNoticeTrack: Sendable {
                 reasons = [:]
                 turnNotices = 0
             }
-            guard !suppress, !headless, marks.turns > posted.turns else { return nil }
+            guard !suppress, canNotify, marks.turns > posted.turns else { return nil }
             let excerpt = lastMessage.flatMap { AgentNoticeText.excerpt($0) }
             let identifier = "\(sessionID).turn.\(marks.turns)"
             switch payload?["reason"]?.stringValue {
@@ -186,7 +188,7 @@ struct AgentNoticeTrack: Sendable {
             turnNotices += 1
             // Plain and bounded again here: the event is the worker's, and
             // its text the model's.
-            guard !headless, marks.notices > posted.notices, turnNotices <= AgentNoticeRules.maximumPerTurn,
+            guard canNotify, marks.notices > posted.notices, turnNotices <= AgentNoticeRules.maximumPerTurn,
                   let body = AgentNoticeRules.bounded(
                       payload?["body"]?.stringValue,
                       limit: AgentNoticeRules.maximumBodyLength,

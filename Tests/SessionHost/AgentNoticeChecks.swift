@@ -288,6 +288,36 @@ func agentNoticeChecks() async {
         "the replayed notice posts nothing, the new one does: \(sent.all.map(\.identifier))",
     )
     check(saved()?[notifier] == AgentNoticeMarks(turns: 1, approvals: 0, notices: 2), "a session's notices are on disk: \(String(describing: saved()))")
+    // 磁盘上没有该会话的去重记录时，回放也只能重建计数，不能补发旧通知。
+    let restored = UUID().uuidString.lowercased()
+    try? FileManager.default.createDirectory(at: sessions.appendingPathComponent(restored), withIntermediateDirectories: true)
+    let replayed = Posted()
+    let restoring = AgentNotices(file: file, sessions: sessions) { replayed.append($0) }
+    let task = TaskID.make()
+    let restoredRecord = record(task, session: restored)
+    await restoring.opened(session: restored, task: task, headless: false)
+    let history: [(String, JSONValue)] = [
+        ("prompt", object(["historical": .bool(true), "text": .string("旧任务")])),
+        ("approvalRequested", object(["historical": .bool(true), "approvalID": .string("old")])),
+        ("notice", object(["historical": .bool(true), "body": .string("旧进度")])),
+        ("finished", object(["historical": .bool(true), "reason": .string("completed")])),
+        ("error", object(["historical": .bool(true), "message": .string("旧错误")])),
+        ("finished", object(["historical": .bool(true), "reason": .string("failed")])),
+    ]
+    for (kind, payload) in history {
+        await restoring.relayed(restoredRecord, kind: kind, payload: payload)
+    }
+    check(replayed.all.isEmpty, "缺少去重记录时，历史审批、主动通知和成功或失败的回合都应静默")
+    check(saved()?[restored] == AgentNoticeMarks(turns: 2, approvals: 1, notices: 1), "静默回放仍应保存计数")
+    await restoring.relayed(restoredRecord, kind: "prompt", payload: object(["text": .string("新任务")]))
+    await restoring.relayed(restoredRecord, kind: "approvalRequested", payload: object(["approvalID": .string("new")]))
+    await restoring.relayed(restoredRecord, kind: "notice", payload: object(["body": .string("新进度")]))
+    await restoring.relayed(restoredRecord, kind: "finished", payload: object(["historical": .bool(false), "reason": .string("failed")]))
+    check(
+        replayed.all.map(\.identifier) == ["\(restored).approval.2", "\(restored).notice.2", "\(restored).turn.3"],
+        "回放后的实时通知应各发送一次，且编号延续历史计数",
+    )
+    check(replayed.all.last?.body == nil, "实时失败通知不能沿用历史错误")
     await agentDisplayTitleChecks(scratch: folder)
 }
 
