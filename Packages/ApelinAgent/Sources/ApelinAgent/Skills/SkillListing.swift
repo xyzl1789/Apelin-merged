@@ -35,7 +35,10 @@ public extension SkillCatalog {
         let safeOffset = max(0, min(offset, matched.count))
         let safeLimit = min(100, max(1, limit))
         let page = Array(matched.dropFirst(safeOffset).prefix(safeLimit))
-        var problems = Array(catalog.diagnostics.prefix(20))
+        var problems = Array(catalog.diagnostics.prefix(20)).map {
+            AgentSkillProblem(location: $0.location, message: $0.message)
+        }
+        var omittedProblems = max(0, catalog.diagnostics.count - problems.count)
         let returned = page.map { skill in
             let files = skill.files.keys.sorted() + (skill.directory.map(SkillReader.files(in:)) ?? [])
             let body: String
@@ -48,7 +51,12 @@ public extension SkillCatalog {
                     body = builtIn.body
                 } else {
                     body = ""
-                    problems.append(AgentSkillProblem(location: skill.location, message: "无法读取技能 \(skill.name) 的正文。"))
+                    let problem = AgentSkillProblem(location: skill.location, message: "无法读取技能 \(skill.name) 的正文。")
+                    if problems.count < 20 {
+                        problems.append(problem)
+                    } else {
+                        omittedProblems += 1
+                    }
                 }
             } else {
                 body = skill.body
@@ -69,7 +77,7 @@ public extension SkillCatalog {
             total: matched.count,
             offset: safeOffset,
             hasMore: safeOffset + returned.count < matched.count,
-            omittedProblems: max(0, catalog.diagnostics.count - min(20, catalog.diagnostics.count)),
+            omittedProblems: omittedProblems,
         )
     }
 
