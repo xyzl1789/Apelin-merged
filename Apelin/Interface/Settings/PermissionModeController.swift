@@ -38,7 +38,7 @@ final class PermissionModeController: TableController {
         dataSource.footerTitle = { section in
             switch section {
             case .modes: AgentPermissions.explanation
-            case .screen: String(localized: "开启时，每次打开应用或链接、读取屏幕或操作界面前，智能体都会先在对话中询问；截图始终单独询问。关闭后会始终允许屏幕控制。已打开的会话会立即同步设置。")
+            case .screen: String(localized: "Ask before opening apps or links, reading or interacting with the screen. Screenshots always require separate consent. When off, screen control is always allowed. Changes sync to open chats immediately.")
             case .unlock: "开启后，智能体可使用在此保存并测试过的密码自行解锁设备，让需要屏幕的任务继续进行。无密码设备无需保存密码。密码只保存在本机钥匙串，智能体无法看到。已打开的会话会立即同步设置。"
             }
         }
@@ -216,9 +216,9 @@ final class PermissionModeController: TableController {
         switch mode {
         case .full:
             presentConfirmation(
-                title: "启用完全模式？",
-                message: "智能体可无需询问，以 root 身份运行命令并完全控制设备。所有已打开的会话会立即切换。",
-                confirmTitle: "启用完全模式",
+                title: "Enable Full Mode?",
+                message: "The agent can run commands as root without asking and fully control this device. All open chats switch immediately.",
+                confirmTitle: "Enable Full Mode",
                 destructive: true,
             ) { [weak self] in
                 Task { @MainActor in
@@ -230,9 +230,9 @@ final class PermissionModeController: TableController {
             }
         case .relaxed where current == .confirm:
             presentConfirmation(
-                title: "启用宽松模式？",
-                message: "智能体可在应用权限范围内直接运行命令和修改内容；以 root 身份运行的命令仍会询问。所有已打开的会话会立即切换。",
-                confirmTitle: "启用宽松模式",
+                title: "Enable Relaxed Mode?",
+                message: "The agent can run commands and make changes within the app's permissions without asking; commands run as root still require approval. All open chats switch immediately.",
+                confirmTitle: "Enable Relaxed Mode",
             ) { [weak self] in self?.save(mode) }
         default:
             save(mode)

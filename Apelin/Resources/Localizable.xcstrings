@@ -1,6 +1,421 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Ask before opening apps or links, reading or interacting with the screen. Screenshots always require separate consent. When off, screen control is always allowed. Changes sync to open chats immediately." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask before opening apps or links, reading or interacting with the screen. Screenshots always require separate consent. When off, screen control is always allowed. Changes sync to open chats immediately."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند التفعيل، يسأل الوكيل في المحادثة قبل فتح تطبيق أو رابط، أو قراءة الشاشة أو التفاعل معها. لقطات الشاشة تتطلب دائمًا موافقة منفصلة. عند الإيقاف، يُسمح بالتحكم في الشاشة دائمًا. تتم مزامنة التغييرات فورًا مع المحادثات المفتوحة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn aktiviert, fragt der Agent vor dem Öffnen von Apps oder Links, dem Lesen des Bildschirms oder der Interaktion mit ihm im Chat nach. Screenshots erfordern immer eine separate Zustimmung. Wenn deaktiviert, ist die Bildschirmsteuerung immer erlaubt. Änderungen werden sofort mit offenen Chats synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si está activado, el agente pregunta en el chat antes de abrir una app o un enlace, leer la pantalla o interactuar con ella. Las capturas de pantalla siempre requieren un consentimiento aparte. Si está desactivado, el control de la pantalla siempre está permitido. Los cambios se sincronizan de inmediato con los chats abiertos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque cette option est activée, l’agent demande dans la conversation avant d’ouvrir une app ou un lien, de lire l’écran ou d’interagir avec lui. Les captures d’écran nécessitent toujours un consentement distinct. Lorsqu’elle est désactivée, le contrôle de l’écran est toujours autorisé. Les modifications sont synchronisées immédiatement avec les conversations ouvertes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando è attivo, l’agente chiede in chat prima di aprire app o link, leggere lo schermo o interagirvi. Gli screenshot richiedono sempre un consenso separato. Quando è disattivato, il controllo dello schermo è sempre consentito. Le modifiche vengono sincronizzate subito con le chat aperte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにすると、アプリやリンクを開く前、画面を読み取る前、画面を操作する前に、エージェントは必ず会話の中で確認します。スクリーンショットは常に個別に確認します。オフにすると、画面操作は常に許可されます。開いているチャットには変更がすぐに反映されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜면 에이전트가 앱이나 링크를 열기 전, 화면을 읽거나 조작하기 전에 대화에서 먼저 묻습니다. 스크린샷은 항상 따로 묻습니다. 끄면 화면 제어가 항상 허용됩니다. 열려 있는 대화에는 변경 사항이 즉시 적용됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando ativado, o agente pergunta no chat antes de abrir apps ou links, ler a tela ou interagir com ela. Capturas de tela sempre exigem consentimento separado. Quando desativado, o controle da tela é sempre permitido. As alterações são sincronizadas imediatamente com os chats abertos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если включено, агент спрашивает в чате перед открытием приложения или ссылки, чтением экрана или действиями с ним. Снимки экрана всегда требуют отдельного согласия. Если выключено, управление экраном разрешено всегда. Изменения сразу синхронизируются с открытыми чатами."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi bật, tác nhân sẽ hỏi trong cuộc trò chuyện trước khi mở ứng dụng hoặc liên kết, đọc màn hình hoặc tương tác với màn hình. Ảnh chụp màn hình luôn cần sự đồng ý riêng. Khi tắt, điều khiển màn hình luôn được phép. Các thay đổi được đồng bộ ngay với các cuộc trò chuyện đang mở."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启时，每次打开应用或链接、读取屏幕或操作界面前，智能体都会先在对话中询问；截图始终单独询问。关闭后会始终允许屏幕控制。已打开的会话会立即同步设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟時，每次開啟 App 或連結、讀取螢幕或操作螢幕前，智慧體都會先在對話中詢問；截圖始終單獨詢問。關閉後會始終允許螢幕控制。已開啟的對話會立即同步設定。"
+          }
+        }
+      }
+    },
+    "The agent can run commands as root without asking and fully control this device. All open chats switch immediately." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The agent can run commands as root without asking and fully control this device. All open chats switch immediately."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكن للوكيل تنفيذ الأوامر بصلاحية root دون سؤال والتحكم الكامل في هذا الجهاز. تتحول جميع المحادثات المفتوحة فورًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Agent kann Befehle ohne Nachfrage als root ausführen und dieses Gerät vollständig steuern. Alle offenen Chats werden sofort umgestellt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El agente puede ejecutar comandos como root sin preguntar y controlar este dispositivo por completo. Todos los chats abiertos cambian de inmediato."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’agent peut exécuter des commandes en tant que root sans demander et contrôler entièrement cet appareil. Toutes les conversations ouvertes basculent immédiatement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’agente può eseguire comandi come root senza chiedere e controllare completamente questo dispositivo. Tutte le chat aperte cambiano subito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントは確認なしで root としてコマンドを実行し、このデバイスを完全に制御できます。開いているすべてのチャットはすぐに切り替わります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 묻지 않고 root로 명령을 실행하고 이 기기를 완전히 제어할 수 있습니다. 열려 있는 모든 대화가 즉시 전환됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O agente pode executar comandos como root sem perguntar e controlar totalmente este dispositivo. Todos os chats abertos mudam imediatamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Агент может выполнять команды от имени root без запроса и полностью управлять этим устройством. Все открытые чаты переключатся сразу."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tác nhân có thể chạy lệnh với quyền root mà không hỏi và kiểm soát hoàn toàn thiết bị này. Mọi cuộc trò chuyện đang mở chuyển ngay lập tức."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体可无需询问，以 root 身份运行命令并完全控制设备。所有已打开的会话会立即切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智慧體可無需詢問，以 root 身分執行指令並完全控制裝置。所有已開啟的對話會立即切換。"
+          }
+        }
+      }
+    },
+    "The agent can run commands and make changes within the app's permissions without asking; commands run as root still require approval. All open chats switch immediately." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The agent can run commands and make changes within the app's permissions without asking; commands run as root still require approval. All open chats switch immediately."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكن للوكيل تنفيذ الأوامر وإجراء التغييرات ضمن أذونات التطبيق دون سؤال؛ الأوامر التي تُنفذ بصلاحية root لا تزال تتطلب الموافقة. تتحول جميع المحادثات المفتوحة فورًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Agent kann innerhalb der App-Berechtigungen Befehle ausführen und Änderungen vornehmen, ohne zu fragen; Befehle als root erfordern weiterhin eine Zustimmung. Alle offenen Chats werden sofort umgestellt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El agente puede ejecutar comandos y hacer cambios dentro de los permisos de la app sin preguntar; los comandos ejecutados como root siguen requiriendo aprobación. Todos los chats abiertos cambian de inmediato."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’agent peut exécuter des commandes et apporter des modifications dans les limites des autorisations de l’app sans demander ; les commandes exécutées en tant que root nécessitent toujours une approbation. Toutes les conversations ouvertes basculent immédiatement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’agente può eseguire comandi e fare modifiche entro i permessi dell’app senza chiedere; i comandi eseguiti come root richiedono ancora approvazione. Tutte le chat aperte cambiano subito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントはアプリの権限の範囲内で確認なしにコマンドの実行や変更ができます。root として実行するコマンドは引き続き承認が必要です。開いているすべてのチャットはすぐに切り替わります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 앱 권한 범위 안에서 묻지 않고 명령을 실행하고 내용을 변경할 수 있습니다. root로 실행하는 명령은 계속 승인이 필요합니다. 열려 있는 모든 대화가 즉시 전환됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O agente pode executar comandos e fazer alterações dentro das permissões do app sem perguntar; comandos executados como root ainda exigem aprovação. Todos os chats abertos mudam imediatamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Агент может выполнять команды и вносить изменения в пределах разрешений приложения без запроса; команды от имени root по-прежнему требуют одобрения. Все открытые чаты переключатся сразу."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tác nhân có thể chạy lệnh và thực hiện thay đổi trong phạm vi quyền của ứng dụng mà không hỏi; lệnh chạy với quyền root vẫn cần được phê duyệt. Mọi cuộc trò chuyện đang mở chuyển ngay lập tức."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智能体可在应用权限范围内直接运行命令和修改内容；以 root 身份运行的命令仍会询问。所有已打开的会话会立即切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智慧體可在 App 權限範圍內直接執行指令和修改內容；以 root 身分執行的指令仍會詢問。所有已開啟的對話會立即切換。"
+          }
+        }
+      }
+    },
+    "Import skills first to enable or disable all user skills at once." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import skills first to enable or disable all user skills at once."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استورد المهارات أولًا لتمكين أو تعطيل كل مهارات المستخدم دفعة واحدة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importiere zuerst Skills, um alle Benutzer-Skills auf einmal zu aktivieren oder zu deaktivieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa habilidades primero para activar o desactivar de una vez todas las habilidades de usuario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importez d’abord des compétences pour activer ou désactiver d’un coup toutes les compétences utilisateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa prima le competenze per attivare o disattivare in una volta tutte le competenze utente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルをインポートすると、すべてのユーザースキルを一括で有効化または無効化できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬을 가져오면 모든 사용자 스킬을 한 번에 활성화하거나 비활성화할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importe habilidades primeiro para ativar ou desativar de uma vez todas as habilidades do usuário."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала импортируйте навыки, чтобы включить или отключить все пользовательские навыки сразу."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy nhập kỹ năng trước để bật hoặc tắt tất cả kỹ năng người dùng cùng lúc."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入技能后即可批量启用或停用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入技能後即可批次啟用或停用。"
+          }
+        }
+      }
+    },
+    "Unable to Read Skill" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to Read Skill"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذرت قراءة المهارة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skill kann nicht gelesen werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede leer la habilidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire la compétence"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile leggere la competenza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキルを読み取れません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬을 읽을 수 없음"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler a habilidade"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать навык"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc kỹ năng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取技能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取技能"
+          }
+        }
+      }
+    },
     "Unable to Locate Delivered Files" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -271,7 +271,7 @@ final class SkillsController: TableController, UISearchResultsUpdating {
                 }
                 let locations = skills.compactMap(\.location)
                 guard !locations.isEmpty else {
-                    self?.presentNotice(title: "没有用户技能", message: "导入技能后即可批量启用或停用。")
+                    self?.presentNotice(title: "No Skills Found", message: "Import skills first to enable or disable all user skills at once.")
                     return
                 }
                 try SkillActivationStore(root: DataFolder.app.root).setEnabled(enabled, for: locations)
@@ -284,7 +284,7 @@ final class SkillsController: TableController, UISearchResultsUpdating {
                 load()
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.presentNotice(title: "批量更新失败", message: error.readableMessage)
+                self?.presentNotice(title: "Unable to Update", message: error.readableMessage)
             }
         }
     }
