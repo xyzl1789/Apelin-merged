@@ -197,7 +197,10 @@ class FusionContract(unittest.TestCase):
         self.assertIn("descendantSessionIDs(of:", handler)
         self.assertGreaterEqual(handler.count('kind: "turnStopAccepted"'), 2)
         self.assertIn("if isStopped {", transcript)
-        self.assertIn("关闭后会始终允许屏幕控制", controller)
+        self.assertIn("Ask before opening apps or links, reading or interacting with the screen.", controller)
+        catalog = json.loads(read("Apelin/Resources/Localizable.xcstrings"))["strings"]
+        screen_footer = catalog["Ask before opening apps or links, reading or interacting with the screen. Screenshots always require separate consent. When off, screen control is always allowed. Changes sync to open chats immediately."]
+        self.assertIn("关闭后会始终允许屏幕控制", screen_footer["localizations"]["zh-Hans"]["stringUnit"]["value"])
         self.assertIn("allowsUnlock", controller)
 
 if __name__ == "__main__":

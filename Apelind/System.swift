@@ -37,3 +37,8 @@ func canonicalPath(_ path: String) -> String? {
     defer { free(resolved) }
     return String(cString: resolved)
 }
+
+/// A path relative to the install root, spelled the way the bootstrap sees it.
+func bootstrapPath(_ relative: String, installRoot: String) -> String {
+    (installRoot == "/" ? "" : installRoot) + relative
+}

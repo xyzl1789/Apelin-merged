@@ -17,6 +17,15 @@ private func terminalForkPTY(
     _ winsize: UnsafeMutablePointer<winsize>?,
 ) -> pid_t
 
+@_silgen_name("proc_pidpath")
+private func terminalProcPIDPath(_ pid: Int32, _ buffer: UnsafeMutableRawPointer, _ size: UInt32) -> Int32
+
+private func terminalProcessPath(_ pid: pid_t) -> String? {
+    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    let length = buffer.withUnsafeMutableBytes { terminalProcPIDPath(pid, $0.baseAddress!, UInt32($0.count)) }
+    return length > 0 ? String(cString: buffer) : nil
+}
+
 /// One pseudo-terminal and the shell on it, run as mobile.
 ///
 /// The session host is root; the shell never is. Before `execve` the child
@@ -119,6 +128,7 @@ final class TerminalSession: @unchecked Sendable {
         let report = UnsafeMutablePointer<Int32>.allocate(capacity: 2)
         defer { report.deallocate() }
 
+        let ownPath = terminalProcessPath(getpid())
         var master: Int32 = -1
         let pid = terminalForkPTY(&master, nil, nil, &size)
         if pid == 0 {
@@ -182,18 +192,50 @@ final class TerminalSession: @unchecked Sendable {
             close(reportRead)
             throw Failure.system("forkpty", errno)
         }
-        // Blocks until the child execs (EOF) or reports why it could not.
+        // Blocks until the child execs (EOF), reports why it could not, or
+        // shows signs of having exec'd on a kernel where execve does not close
+        // the close-on-exec report pipe (iDroid's ikernel).
         var total = 0
         let wanted = MemoryLayout<Int32>.size * 2
+        let deadline = DispatchTime.now().uptimeNanoseconds + 500_000_000
         while total < wanted {
-            let count = read(reportRead, UnsafeMutableRawPointer(report).advanced(by: total), wanted - total)
-            if count > 0 {
-                total += count; continue
+            var fds = [
+                pollfd(fd: reportRead, events: Int16(POLLIN | POLLHUP | POLLERR), revents: 0),
+                pollfd(fd: master, events: Int16(POLLIN), revents: 0),
+            ]
+            let ready = poll(&fds, nfds_t(fds.count), 20)
+            if ready < 0 {
+                if errno == EINTR {
+                    continue
+                }
+                break
             }
-            if count < 0, errno == EINTR {
-                continue
+            if fds[0].revents & Int16(POLLIN) != 0 {
+                let count = read(reportRead, UnsafeMutableRawPointer(report).advanced(by: total), wanted - total)
+                if count > 0 {
+                    total += count; continue
+                }
+                if count < 0, errno == EINTR {
+                    continue
+                }
+                break
             }
-            break
+            if fds[0].revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0 {
+                break
+            }
+            guard total == 0 else { continue }
+            let masterReadable = fds[1].revents & Int16(POLLIN) != 0
+            let imageChanged = ownPath.flatMap { own in terminalProcessPath(pid).map { $0 != own } } ?? false
+            var timedOut = false
+            if DispatchTime.now().uptimeNanoseconds >= deadline {
+                var status: Int32 = 0
+                timedOut = waitpid(pid, &status, WNOHANG) == 0
+            }
+            if masterReadable || imageChanged || timedOut {
+                var check = pollfd(fd: reportRead, events: Int16(POLLIN), revents: 0)
+                if poll(&check, 1, 0) > 0, check.revents & Int16(POLLIN) != 0 { continue }
+                break
+            }
         }
         close(reportRead)
         if total == wanted {
