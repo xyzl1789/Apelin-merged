@@ -1,4 +1,4 @@
-"NSFaceIDUsageDescription" = "Xác nhận đó là bạn trước khi tác nhân chạy một lệnh với quyền root.";
+"NSFaceIDUsageDescription" = "Xác nhận danh tính trước khi xem khóa API hoặc cho phép tác nhân chạy lệnh với quyền root.";
 "NSCameraUsageDescription" = "Chụp ảnh để đính kèm vào cuộc trò chuyện.";
 "NSPhotoLibraryAddUsageDescription" = "Lưu thẻ bạn tạo vào Ảnh.";
 "Apelin Toolchain" = "Chuỗi công cụ Apelin";

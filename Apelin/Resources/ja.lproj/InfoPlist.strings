@@ -1,4 +1,4 @@
-"NSFaceIDUsageDescription" = "エージェントがコマンドを root として実行する前に本人であることを確認します。";
+"NSFaceIDUsageDescription" = "API キーを表示する前や、エージェントに root 権限でのコマンド実行を許可する前に、本人確認を行います。";
 "NSCameraUsageDescription" = "写真を撮ってチャットに添付します。";
 "NSPhotoLibraryAddUsageDescription" = "作成したカードを写真に保存します。";
 "Apelin Toolchain" = "Apelinツールチェーン";

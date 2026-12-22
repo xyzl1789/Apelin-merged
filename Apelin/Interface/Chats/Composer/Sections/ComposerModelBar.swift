@@ -339,8 +339,9 @@ final class ComposerModelBar: ComposerSectionView {
             height: sendSize,
         )
         sendButton.frame = directionalFrame(sendFrame)
+        let addX = sendFrame.minX - spacing - sendSize
         addButton.frame = directionalFrame(CGRect(
-            x: sendFrame.minX - spacing - sendSize,
+            x: addX,
             y: sendFrame.minY,
             width: sendSize,
             height: sendSize,
@@ -396,17 +397,18 @@ final class ComposerModelBar: ComposerSectionView {
         ))
         x += ringSize + spacing
 
-        // The balance pill sits after the context ring, always laid out now
-        // that it shows a "--" placeholder while nothing has been read yet.
-        let width = balanceButton.preferredWidth()
+        // 先计入朝加号方向的 4pt 偏移，再留出至少 8pt；最后统一镜像。
+        x += 4
+        let availableWidth = max(0, addX - 8 - x)
+        let width = min(balanceButton.preferredWidth(), 72, availableWidth)
         balanceButton.frame = directionalFrame(CGRect(
             x: x,
             y: rowMid - ProviderBalanceButton.height / 2,
             width: width,
             height: ProviderBalanceButton.height,
-        )).offsetBy(dx: 3, dy: 0) // 相对固定的压缩按钮向右微调。
-        x += width + spacing + 3
-        let maxRight = addButton.frame.minX - spacing
+        ))
+        x += width + spacing
+        let maxRight = addX - spacing
         for btn in pluginSlotButtons {
             let size = btn.preferredSize
             let available = max(0, maxRight - x)

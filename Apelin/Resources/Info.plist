@@ -7,7 +7,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save cards you make to Photos.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Confirm it is you before the agent runs a command as root.</string>
+	<string>Confirm your identity before viewing an API key or allowing the agent to run a command as root.</string>
 	<!--
 	Merged with the keys Xcode generates (GENERATE_INFOPLIST_FILE). Only what
 	the INFOPLIST_KEY_ settings cannot say lives here: the three transfer file

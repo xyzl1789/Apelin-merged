@@ -54,19 +54,25 @@ final class ProviderBalanceButton: UIControl {
     /// 一个数字位的最小宽度，与上下文圆环的视觉重量相近。
     static var minimumWidth: CGFloat { 30 }
 
-    /// 按当前金额文字算出的胶囊宽度，布局时用。
+    @objc private dynamic var figure = "--"
+
     func preferredWidth() -> CGFloat {
-        guard let balance else { return Self.minimumWidth }
-        let text = Self.amountText(balance) as NSString
-        let size = text.size(withAttributes: [.font: label.font as Any])
+        let size = (figure as NSString).size(withAttributes: [.font: label.font as Any])
         return max(Self.minimumWidth, ceil(size.width) + Self.padding * 2)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // 仅让背景左右各内收2pt，文字、控件中心与点击区域保持不变。
-        background.frame = bounds.insetBy(dx: 2, dy: 0)
-        label.frame = bounds.insetBy(dx: Self.padding, dy: 0)
+        clipsToBounds = true
+        background.frame = bounds.insetBy(dx: min(2, bounds.width / 2), dy: 0)
+        let textWidth = preferredWidth() - Self.padding * 2
+        let inset = min(Self.padding, max(0, (bounds.width - textWidth) / 2))
+        label.frame = bounds.insetBy(dx: inset, dy: 0)
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.75
+        // 极窄时提供可点的占位，避免截掉单位或负号造成误读。
+        let display = textWidth * label.minimumScaleFactor <= label.bounds.width ? figure : "•••"
+        if label.text != display { label.text = display }
     }
 
     func set(_ balance: ProviderBalance?) {
@@ -74,31 +80,44 @@ final class ProviderBalanceButton: UIControl {
         // 常显：只要控件在布局里就显示，查询不到时显示灰色的「--」，
         // 不再整块消失。
         isHidden = false
+        figure = balance.map(Self.amountText) ?? "--"
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
         guard let balance else {
             tintColor = .tertiaryLabel
             label.textColor = .tertiaryLabel
-            label.text = "--"
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
             accessibilityValue = String(localized: "Balance unavailable")
             return
         }
         let color: UIColor = balance.stale ? .systemOrange : .secondaryLabel
         label.textColor = color
         tintColor = color
-        label.text = Self.amountText(balance)
-        invalidateIntrinsicContentSize()
-        setNeedsLayout()
         accessibilityValue = Self.spoken(balance)
     }
 
-    /// 货币与积分显示两位小数且不带单位；tokens压缩显示，百分比保留百分号，其他原始单位保留标记。
+    /// 只缩写胶囊中的金额、积分，详情与辅助朗读保留原数值。
     static func amountText(_ balance: ProviderBalance) -> String {
         if balance.currency == "tokens" { return shortTokens(balance.amount) }
         if balance.currency == "%" { return balance.displayedAmount + "%" }
-        if isCreditUnit(balance.currency) { return twoDecimalAmount(balance.amount) }
-        if balance.isMonetary { return balance.displayedAmount }
-        return balance.displayedAmount + " " + balance.currency
+        let credit = isCreditUnit(balance.currency)
+        guard credit || balance.isMonetary else { return balance.displayedAmount + " " + balance.currency }
+        guard let value = QuotaDecimalCoding.parse(balance.amount) else { return balance.amount }
+        let magnitude = abs(value)
+        let language = Bundle.main.preferredLocalizations.first ?? "en"
+        if language.hasPrefix("zh") {
+            let traditional = language.hasPrefix("zh-Hant")
+            if magnitude >= 99_999_950 {
+                return twoDecimalAmount(value / 100_000_000) + (traditional ? "億" : "亿")
+            }
+            if magnitude >= 10_000 {
+                return twoDecimalAmount(value / 10_000) + (traditional ? "萬" : "万")
+            }
+        } else if magnitude >= 10_000 {
+            if magnitude >= 1_000_000_000 { return twoDecimalAmount(value / 1_000_000_000) + "B" }
+            if magnitude >= 1_000_000 { return twoDecimalAmount(value / 1_000_000) + "M" }
+            return twoDecimalAmount(value / 1_000) + "K"
+        }
+        return twoDecimalAmount(value)
     }
 
     /// WorkBuddy、Trae、Qoder 等积分类余额的单位写法。
@@ -107,11 +126,7 @@ final class ProviderBalanceButton: UIControl {
         return normalized.contains("积分") || ["point", "points", "credit", "credits", "pts"].contains(normalized)
     }
 
-    /// 积分胶囊统一保留两位小数；非数值文本（如“不限额”）原样保留。
-    private static func twoDecimalAmount(_ text: String) -> String {
-        guard let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN else {
-            return text
-        }
+    private static func twoDecimalAmount(_ value: Decimal) -> String {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal
@@ -119,7 +134,7 @@ final class ProviderBalanceButton: UIControl {
         formatter.minimumFractionDigits = 2
         formatter.maximumFractionDigits = 2
         formatter.roundingMode = .halfUp
-        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? text
+        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? QuotaDecimalCoding.encode(value)
     }
 
     /// 把 token 数压成紧凑显示：1034 → 1.0K，80852458 → 80.9M，
@@ -139,8 +154,8 @@ final class ProviderBalanceButton: UIControl {
     }
 
     private static func spoken(_ balance: ProviderBalance) -> String {
-        let figure = amountText(balance)
-        let value = isCreditUnit(balance.currency) ? "\(figure) \(balance.currency)" : figure
+        let figure = balance.displayedAmount
+        let value = balance.isMonetary ? figure : "\(figure) \(balance.currency)"
         return balance.stale ? "\(value)，\(balance.problem ?? String(localized: "Balance unavailable"))" : value
     }
 

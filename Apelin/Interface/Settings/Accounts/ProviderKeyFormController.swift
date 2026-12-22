@@ -1,4 +1,5 @@
 import ApelinProtocol
+import LocalAuthentication
 import UIKit
 
 /// The editable part of an API-key sign-in. The parent owns the sign-in
@@ -102,7 +103,11 @@ final class ProviderKeyFormController: TableController {
             field.addAction(UIAction { [weak self] _ in self?.updateSubmit() }, for: .editingChanged)
             field.addAction(UIAction { [weak self] _ in self?.advance(from: key.field) }, for: .editingDidEndOnExit)
             fields[key.field] = field
-            cells[key.field] = cell(containing: field)
+            if key.field == .apiKey, key.secure {
+                cells[key.field] = cell(containing: keyEditor(field))
+            } else {
+                cells[key.field] = cell(containing: field)
+            }
         }
         // Options are drawn as a menu row: the row itself is the field.
         for key in keys where key.options != nil {
@@ -167,6 +172,124 @@ final class ProviderKeyFormController: TableController {
             sections.append((.methods, alternatives.map(Row.method)))
         }
         dataSource.update(sections)
+    }
+
+    private let visibilityButton = UIButton(type: .system)
+    private let clearKeyButton = UIButton(type: .system)
+    @objc private dynamic var keyAuthentication: LAContext?
+    @objc private dynamic var revealPending = false
+    private var hideTask: Task<Void, Never>?
+
+    @objc private dynamic func keyEditor(_ field: UITextField) -> UIView {
+        field.clearButtonMode = .never
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        visibilityButton.addTarget(self, action: #selector(toggleKeyVisibility), for: .touchUpInside)
+        clearKeyButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
+        clearKeyButton.tintColor = .tertiaryLabel
+        clearKeyButton.accessibilityLabel = String(localized: "Clear API Key", table: "AccountLogin")
+        clearKeyButton.addAction(UIAction { [weak self, weak field] _ in
+            guard let self, let field, !isSubmitting else { return }
+            hideKey()
+            field.text = ""
+            field.sendActions(for: .editingChanged)
+            field.becomeFirstResponder()
+        }, for: .touchUpInside)
+        field.addTarget(self, action: #selector(refreshKeyButtons), for: [.editingDidBegin, .editingDidEnd])
+        let row = UIStackView(arrangedSubviews: [field, visibilityButton, clearKeyButton])
+        for button in [visibilityButton, clearKeyButton] {
+            // 折叠清除键时允许栈把宽度收为零。
+            let width = button.widthAnchor.constraint(equalToConstant: 40)
+            width.priority = .init(999)
+            width.isActive = true
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(maskVisibleKey), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(revealIfActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.protectedDataWillBecomeUnavailableNotification] {
+            center.addObserver(self, selector: #selector(hideKey), name: name, object: nil)
+        }
+        refreshKeyButtons()
+        return row
+    }
+
+    @objc private dynamic func refreshKeyButtons() {
+        guard let field = fields[.apiKey] else { return }
+        let masked = field.isSecureTextEntry
+        visibilityButton.setImage(masked ? UIImage(systemName: "eye") : UIImage(systemName: "eye.slash"), for: .normal)
+        visibilityButton.accessibilityLabel = masked
+            ? String(localized: "Show API Key", table: "AccountLogin")
+            : String(localized: "Hide API Key", table: "AccountLogin")
+        let hasKey = !(field.text ?? "").isEmpty
+        visibilityButton.isEnabled = hasKey && !isSubmitting && keyAuthentication == nil
+        clearKeyButton.isEnabled = !isSubmitting && keyAuthentication == nil
+        clearKeyButton.isHidden = !hasKey || !field.isEditing
+    }
+
+    @objc private dynamic func toggleKeyVisibility() {
+        guard let field = fields[.apiKey], !isSubmitting, keyAuthentication == nil,
+              !(field.text ?? "").isEmpty else { return }
+        guard field.isSecureTextEntry else { hideKey(); return }
+        // 每次新建会话；未设置设备密码时不能沿用审批流程的免验证规则。
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+            let alert = UIAlertController(title: String(localized: "Device authentication is required to view the API key.", table: "AccountLogin"), message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+            present(alert, animated: true)
+            return
+        }
+        keyAuthentication = context
+        refreshKeyButtons()
+        Task { @MainActor [weak self] in
+            let reason = String(localized: "Authenticate to view the API key.", table: "AccountLogin")
+            let verified = try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            guard let self, keyAuthentication === context else { return }
+            guard verified == true else { hideKey(); return }
+            revealPending = true
+            hideTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                self?.hideKey()
+            }
+            revealIfActive()
+        }
+    }
+
+    // 系统验证窗口本身也可能令应用短暂失活。只在恢复前台后显示，后台则作废。
+    @objc private dynamic func revealIfActive() {
+        guard revealPending, UIApplication.shared.applicationState == .active else { return }
+        guard let field = fields[.apiKey], field.window != nil, !isSubmitting,
+              !(field.text ?? "").isEmpty else { hideKey(); return }
+        revealPending = false
+        keyAuthentication = nil
+        field.isSecureTextEntry = false
+        refreshKeyButtons()
+    }
+
+    @objc private dynamic func maskVisibleKey() {
+        if fields[.apiKey]?.isSecureTextEntry == false { hideKey() }
+    }
+
+    @objc private dynamic func hideKey() {
+        keyAuthentication?.invalidate()
+        keyAuthentication = nil
+        revealPending = false
+        hideTask?.cancel()
+        hideTask = nil
+        if let field = fields[.apiKey], !field.isSecureTextEntry {
+            field.isSecureTextEntry = true
+            field.resignFirstResponder()
+        }
+        refreshKeyButtons()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        hideKey()
+        super.viewWillDisappear(animated)
+    }
+
+    override func willMove(toParent parent: UIViewController?) {
+        if parent == nil { hideKey() }
+        super.willMove(toParent: parent)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -320,6 +443,11 @@ final class ProviderKeyFormController: TableController {
     }
 
     @objc private dynamic func updateSubmit() {
+        if isSubmitting || (fields[.apiKey]?.text == "" && fields[.apiKey]?.isSecureTextEntry == false) {
+            hideKey()
+        } else {
+            refreshKeyButtons()
+        }
         submitItem.isEnabled = isReady && !isSubmitting
         fields.values.forEach { $0.isEnabled = !isSubmitting }
         toggles.values.forEach { $0.isEnabled = !isSubmitting }
@@ -347,6 +475,7 @@ final class ProviderKeyFormController: TableController {
 
     @objc private dynamic func submit() {
         guard isReady, !isSubmitting else { return }
+        hideKey()
         view.endEditing(true)
         // 表单里直接填的备注随提交保存到本机；左滑入口继续可用。
         if let noteProvider {

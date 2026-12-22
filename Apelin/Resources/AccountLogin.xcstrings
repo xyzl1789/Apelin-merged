@@ -19,6 +19,96 @@
         "zh-Hant": {"stringUnit": {"state": "translated", "value": "無法啟動獨立登入工作階段，請重試。為避免誤用既有帳號，本次不會改用共用瀏覽器。"}}
       }
     },
+    "Show API Key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit":{"state":"translated","value":"Show API Key"}},
+        "ar": {"stringUnit":{"state":"translated","value":"إظهار مفتاح API"}},
+        "de": {"stringUnit":{"state":"translated","value":"API-Schlüssel anzeigen"}},
+        "es": {"stringUnit":{"state":"translated","value":"Mostrar clave de API"}},
+        "fr": {"stringUnit":{"state":"translated","value":"Afficher la clé API"}},
+        "it": {"stringUnit":{"state":"translated","value":"Mostra chiave API"}},
+        "ja": {"stringUnit":{"state":"translated","value":"API キーを表示"}},
+        "ko": {"stringUnit":{"state":"translated","value":"API 키 보기"}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"Mostrar chave de API"}},
+        "ru": {"stringUnit":{"state":"translated","value":"Показать ключ API"}},
+        "vi": {"stringUnit":{"state":"translated","value":"Hiện khóa API"}},
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"查看 API 密钥"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"顯示 API 金鑰"}}
+      }
+    },
+    "Hide API Key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit":{"state":"translated","value":"Hide API Key"}},
+        "ar": {"stringUnit":{"state":"translated","value":"إخفاء مفتاح API"}},
+        "de": {"stringUnit":{"state":"translated","value":"API-Schlüssel ausblenden"}},
+        "es": {"stringUnit":{"state":"translated","value":"Ocultar clave de API"}},
+        "fr": {"stringUnit":{"state":"translated","value":"Masquer la clé API"}},
+        "it": {"stringUnit":{"state":"translated","value":"Nascondi chiave API"}},
+        "ja": {"stringUnit":{"state":"translated","value":"API キーを非表示"}},
+        "ko": {"stringUnit":{"state":"translated","value":"API 키 가리기"}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"Ocultar chave de API"}},
+        "ru": {"stringUnit":{"state":"translated","value":"Скрыть ключ API"}},
+        "vi": {"stringUnit":{"state":"translated","value":"Ẩn khóa API"}},
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"隐藏 API 密钥"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"隱藏 API 金鑰"}}
+      }
+    },
+    "Clear API Key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit":{"state":"translated","value":"Clear API Key"}},
+        "ar": {"stringUnit":{"state":"translated","value":"مسح مفتاح API"}},
+        "de": {"stringUnit":{"state":"translated","value":"API-Schlüsselfeld leeren"}},
+        "es": {"stringUnit":{"state":"translated","value":"Borrar clave de API"}},
+        "fr": {"stringUnit":{"state":"translated","value":"Effacer la clé API"}},
+        "it": {"stringUnit":{"state":"translated","value":"Cancella chiave API"}},
+        "ja": {"stringUnit":{"state":"translated","value":"API キーを消去"}},
+        "ko": {"stringUnit":{"state":"translated","value":"API 키 지우기"}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"Limpar chave de API"}},
+        "ru": {"stringUnit":{"state":"translated","value":"Очистить поле ключа API"}},
+        "vi": {"stringUnit":{"state":"translated","value":"Xóa nội dung trường khóa API"}},
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"清空 API 密钥"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"清除 API 金鑰"}}
+      }
+    },
+    "Authenticate to view the API key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit":{"state":"translated","value":"Authenticate to view the API key."}},
+        "ar": {"stringUnit":{"state":"translated","value":"أكّد هويتك لعرض مفتاح API."}},
+        "de": {"stringUnit":{"state":"translated","value":"Bestätige deine Identität, um den API-Schlüssel anzuzeigen."}},
+        "es": {"stringUnit":{"state":"translated","value":"Verifica tu identidad para ver la clave de API."}},
+        "fr": {"stringUnit":{"state":"translated","value":"Authentifiez-vous pour afficher la clé API."}},
+        "it": {"stringUnit":{"state":"translated","value":"Autenticati per visualizzare la chiave API."}},
+        "ja": {"stringUnit":{"state":"translated","value":"API キーを表示するには本人認証を行ってください。"}},
+        "ko": {"stringUnit":{"state":"translated","value":"API 키를 보려면 본인 인증을 진행하세요."}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"Confirme sua identidade para ver a chave de API."}},
+        "ru": {"stringUnit":{"state":"translated","value":"Подтвердите личность для просмотра ключа API."}},
+        "vi": {"stringUnit":{"state":"translated","value":"Xác thực để xem khóa API."}},
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"请验证身份以查看 API 密钥。"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"請驗證身分以檢視 API 金鑰。"}}
+      }
+    },
+    "Device authentication is required to view the API key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit":{"state":"translated","value":"Device authentication is required to view the API key."}},
+        "ar": {"stringUnit":{"state":"translated","value":"يتطلب عرض مفتاح API المصادقة على الجهاز."}},
+        "de": {"stringUnit":{"state":"translated","value":"Zum Anzeigen des API-Schlüssels ist eine Geräteauthentifizierung erforderlich."}},
+        "es": {"stringUnit":{"state":"translated","value":"Se requiere la autenticación del dispositivo para ver la clave de API."}},
+        "fr": {"stringUnit":{"state":"translated","value":"L’authentification sur l’appareil est requise pour afficher la clé API."}},
+        "it": {"stringUnit":{"state":"translated","value":"Per visualizzare la chiave API è richiesta l’autenticazione sul dispositivo."}},
+        "ja": {"stringUnit":{"state":"translated","value":"API キーを表示するにはデバイスでの本人認証が必要です。"}},
+        "ko": {"stringUnit":{"state":"translated","value":"API 키를 보려면 기기 인증이 필요합니다."}},
+        "pt-BR": {"stringUnit":{"state":"translated","value":"É necessário autenticar-se no dispositivo para ver a chave de API."}},
+        "ru": {"stringUnit":{"state":"translated","value":"Для просмотра ключа API требуется аутентификация на устройстве."}},
+        "vi": {"stringUnit":{"state":"translated","value":"Cần xác thực trên thiết bị để xem khóa API."}},
+        "zh-Hans": {"stringUnit":{"state":"translated","value":"需要通过设备身份验证才能查看 API 密钥。"}},
+        "zh-Hant": {"stringUnit":{"state":"translated","value":"需要通過裝置身分驗證才能檢視 API 金鑰。"}}
+      }
+    },
     "Claude Code Compatibility": {
       "extractionState": "manual",
       "localizations": {

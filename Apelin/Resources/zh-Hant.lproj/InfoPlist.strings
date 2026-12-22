@@ -1,4 +1,4 @@
-"NSFaceIDUsageDescription" = "在代理程式以 root 身分執行指令前確認是你本人。";
+"NSFaceIDUsageDescription" = "在檢視 API 金鑰或允許代理程式以 root 身分執行指令前驗證你的身分。";
 "NSCameraUsageDescription" = "拍攝照片並附加到聊天中。";
 "NSPhotoLibraryAddUsageDescription" = "將你製作的卡片儲存到照片。";
 "Apelin Toolchain" = "Apelin 工具鏈";

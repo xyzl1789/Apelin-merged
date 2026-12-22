@@ -1,4 +1,4 @@
-"NSFaceIDUsageDescription" = "Conferma la tua identità prima che l’agente esegua un comando come root.";
+"NSFaceIDUsageDescription" = "Conferma la tua identità prima di visualizzare una chiave API o autorizzare l’agente a eseguire un comando come root.";
 "NSCameraUsageDescription" = "Scatta foto da allegare alla chat.";
 "NSPhotoLibraryAddUsageDescription" = "Salva in Foto le schede che crei.";
 "Apelin Toolchain" = "Toolchain Apelin";
