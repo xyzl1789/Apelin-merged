@@ -234,7 +234,7 @@ final class ProviderKeyFormController: TableController {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
             let alert = UIAlertController(title: String(localized: "Device authentication is required to view the API key.", table: "AccountLogin"), message: nil, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+            alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
             present(alert, animated: true)
             return
         }
