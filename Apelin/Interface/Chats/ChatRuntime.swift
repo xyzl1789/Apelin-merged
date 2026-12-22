@@ -942,10 +942,10 @@ final class ChatRuntime {
         }
         // A chat with a history is never untouched, whether its events are in
         // memory or still on disk: the count is known before the events load.
-        return (eventCounts[record.summary.id] ?? record.events.count) == 0
-            && record.sessionID == nil && record.task == nil && opening[record.summary.id] == nil
-            && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
-            && !record.summary.isPinned && record.summary.isNamedByReader != true
+        return (eventCounts[record.summary.id] ?? record.events.count) == 0 &&
+            record.sessionID == nil && record.task == nil && opening[record.summary.id] == nil &&
+            record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty &&
+            !record.summary.isPinned && record.summary.isNamedByReader != true
     }
 
     func saveDraft(_ draft: ComposerDraft, for id: UUID) {
