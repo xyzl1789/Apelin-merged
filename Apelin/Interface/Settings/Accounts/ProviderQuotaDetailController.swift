@@ -84,7 +84,9 @@ final class ProviderQuotaDetailController: TableController {
     }
 
     @objc private func quotaChanged() {
-        snapshot = QuotaFormatting.snapshot(for: account, in: ProviderBalanceStore.shared.quotas)
+        let latest = QuotaFormatting.snapshot(for: account, in: ProviderBalanceStore.shared.quotas)
+        guard latest != snapshot else { return }
+        snapshot = latest
         if let snapshot, [AgentQuotaStatus.available, .exhausted].contains(snapshot.status) { lastError = nil }
         rebuildSections()
     }
@@ -133,6 +135,7 @@ final class ProviderQuotaDetailController: TableController {
                 }
             } catch {
                 guard !Task.isCancelled, generation == token else { return }
+                if error is CancellationError { return }
                 lastError = error.readableMessage
             }
         }
@@ -271,7 +274,7 @@ final class ProviderQuotaDetailController: TableController {
         onAccountsChanged()
         Task { [weak self] in
             guard let self else { return }
-            if let accounts = try? await ApelinService.app.agentAccountList().accounts,
+            if let accounts = try? await ProviderAccountSnapshotStore.shared.refresh(),
                let latest = accounts.first(where: {
                    $0.provider == account.provider && $0.signedIn
                        && ($0.storeID ?? $0.provider.rawValue) == (account.storeID ?? account.provider.rawValue)

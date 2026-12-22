@@ -16,8 +16,14 @@ private actor QuotaDisplayTransport: ApelinTransport {
     var failing = false
     var paused = false
     var quotaCalls = 0
+    var accountRequests: [AgentAccountListRequest] = []
     var quotaTargets: [AgentProviderQuotaRequest] = []
     var pending: [CheckedContinuation<Void, Never>] = []
+    var peakPending = 0
+
+    func resumeOne() {
+        pending.removeFirst().resume()
+    }
 
     func configure(accounts: [AgentAccount], quotas: [AgentQuotaSnapshot], failing: Bool = false, paused: Bool = false) {
         self.accounts = accounts
@@ -35,13 +41,23 @@ private actor QuotaDisplayTransport: ApelinTransport {
     func call(_ request: WireRequest, descriptors: [OwnedDescriptor]) async throws -> (WireReply, [OwnedDescriptor]) {
         switch request.operation {
         case .agentAccountList:
-            return (.success(request.requestID, AgentAccountListResponse(accounts: accounts)), [])
+            let query = try request.decode(AgentAccountListRequest.self)
+            accountRequests.append(query)
+            let answer = accounts.filter { query.bindingIDs?.contains($0.storeID ?? $0.provider.rawValue) ?? true }
+            return (.success(request.requestID, AgentAccountListResponse(accounts: answer)), [])
         case .agentProviderQuota:
             quotaCalls += 1
-            quotaTargets.append(try request.decode(AgentProviderQuotaRequest.self))
-            let captured = quotas
+            let target = try request.decode(AgentProviderQuotaRequest.self)
+            quotaTargets.append(target)
+            let pools = Set(accounts.filter { $0.storeID == target.accountID }.compactMap(\.poolID))
+            let captured = quotas.filter { target.accountID == nil || pools.contains($0.poolID) }
             let fail = failing
-            if paused { await withCheckedContinuation { pending.append($0) } }
+            if paused {
+                await withCheckedContinuation {
+                    pending.append($0)
+                    peakPending = max(peakPending, pending.count)
+                }
+            }
             if fail { throw CocoaError(.fileReadUnknown) }
             return (.success(request.requestID, AgentProviderQuotaResponse(quotas: captured)), [])
         default:
@@ -153,6 +169,54 @@ struct ProviderBalanceStoreCheck {
         await store.refreshAfterCheckIn([CheckInResult(platform: .traeCN, outcome: .failed)])
         let afterFailure = await transport.quotaCalls
         precondition(afterFailure == beforeFailure, "失败签到不作废其它账号额度")
+
+        // 六个池、七个账号：先放行一个，其他慢请求不得挡住它的展示与落盘。
+        let many = (1...6).map { account($0 == 1 ? "deepseek" : "deepseek#\($0)", pool: "batch:\($0)") }
+            + [account("deepseek#7", pool: "batch:1")]
+        let figures = (1...6).map { snapshot("batch:\($0)", amount: Decimal($0), date: date) }
+        let isolated = QuotaDisplayTransport()
+        let client = ApelinService(transport: isolated)
+        let progressive = ProviderBalanceStore(folder: folder, service: client)
+        await isolated.configure(accounts: many, quotas: figures, paused: true)
+        let edit = progressive.beginEditingLoad()
+        let otherEdit = progressive.beginEditingLoad()
+        let batch = Task { try await progressive.loadQuotas() }
+        progressive.endEditingLoad(edit)
+        progressive.endEditingLoad(edit)
+        for _ in 0..<20 { await Task.yield() }
+        let duringEditing = await isolated.accountRequests
+        precondition(duringEditing.isEmpty, "多个编辑窗口必须分别释放，重复释放不能越过另一个窗口")
+        progressive.endEditingLoad(otherEdit)
+        await waitForCall(after: 3, transport: isolated)
+        let joined = Task { try await progressive.loadQuotas() }
+        await isolated.resumeOne()
+        await waitForCall(after: 4, transport: isolated)
+        precondition((1...2).contains(progressive.balances.count), "单池完成即展示，共享池同步两个账号")
+        for _ in 0..<200 {
+            if ProviderBalanceStore(folder: folder, service: client).balances == progressive.balances { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        precondition(ProviderBalanceStore(folder: folder, service: client).balances == progressive.balances, "慢池未完成也应按批写回")
+        await isolated.configure(accounts: many, quotas: figures)
+        await isolated.resume()
+        _ = try await batch.value
+        _ = try await joined.value
+        let peak = await isolated.peakPending
+        let sent = await isolated.quotaTargets
+        let reads = await isolated.accountRequests
+        precondition(peak == 4 && sent.count == 6, "最多四池并发；同池和并发进入的批次只查一次")
+        precondition(sent.allSatisfy { $0.accountID != nil && $0.provider == .deepSeek })
+        precondition(reads.allSatisfy { $0.onlyExtraModels == true } && reads.filter { $0.bindingIDs == nil }.count == 1)
+        precondition(progressive.balances.count == 7)
+        _ = try await progressive.loadQuotas(provider: .deepSeek, accountID: "deepseek#7")
+        let scopes = await isolated.accountRequests.dropFirst(reads.count).compactMap(\.bindingIDs)
+        precondition(scopes == [["deepseek#7"], ["deepseek", "deepseek#7"]], "定向刷新只核对目标和同池绑定")
+        precondition(progressive.balances.count == 7, "局部校验不应清理其它池")
+        let beforeReuse = await isolated.accountRequests.count
+        progressive.reconcile(accounts: many)
+        _ = try await progressive.loadQuotas(manual: true)
+        let afterReuse = await isolated.accountRequests.dropFirst(beforeReuse)
+        precondition(afterReuse.count == 6 && afterReuse.allSatisfy { $0.bindingIDs != nil }, "同一轮列表和额度共用一次账号枚举，仍逐池验回包")
 
         // 单条损坏保留原始槽位，其余账号仍恢复、写回；整文件损坏另存不覆盖。
         let file = root.appendingPathComponent("QuotaDisplay.json")

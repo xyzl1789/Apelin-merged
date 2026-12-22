@@ -262,7 +262,10 @@ public enum AgentWorker {
             }
         case .agentAccountList:
             await WorkerMain.serve(AgentAccountListRequest.self, request) { list in
-                await accounts.list(
+                if let ids = list.bindingIDs {
+                    return try await accounts.quotaBindings(for: Set(ids))
+                }
+                return await accounts.list(
                     extraModels: list.extraModels ?? [:],
                     onlyExtraModels: list.onlyExtraModels ?? false,
                 )

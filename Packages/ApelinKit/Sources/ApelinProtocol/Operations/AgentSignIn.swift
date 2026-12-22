@@ -334,9 +334,12 @@ public struct AgentAccountListRequest: OperationRequest {
     /// absent from bundled catalogs.
     /// Absent keeps the whole list, with `extraModels` added to it.
     public var onlyExtraModels: Bool?
-    public init(extraModels: [String: [String]]? = nil, onlyExtraModels: Bool? = nil) {
+    /// 额度校验只需要指定账号的轻量绑定；缺省仍按原顺序列举全部账号。
+    public var bindingIDs: [String]?
+    public init(extraModels: [String: [String]]? = nil, onlyExtraModels: Bool? = nil, bindingIDs: [String]? = nil) {
         self.extraModels = extraModels
         self.onlyExtraModels = onlyExtraModels
+        self.bindingIDs = bindingIDs
     }
 }
 
@@ -512,8 +515,9 @@ public extension ApelinService {
     func agentAccountList(
         extraModels: [String: [String]]? = nil,
         onlyExtraModels: Bool? = nil,
+        bindingIDs: [String]? = nil,
     ) async throws -> AgentAccountListResponse {
-        try await send(AgentAccountListRequest(extraModels: extraModels, onlyExtraModels: onlyExtraModels))
+        try await send(AgentAccountListRequest(extraModels: extraModels, onlyExtraModels: onlyExtraModels, bindingIDs: bindingIDs))
 
     }
 

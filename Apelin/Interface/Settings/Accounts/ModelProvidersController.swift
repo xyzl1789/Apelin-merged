@@ -205,7 +205,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
 
     @objc private func accountSnapshotChanged() {
         let store = ProviderAccountSnapshotStore.shared
-        if let snapshot = store.accounts {
+        if !refreshingAccounts, let snapshot = store.accounts, !loaded || failure != nil || snapshot != accounts {
             accounts = snapshot
             loaded = true
             failure = nil
@@ -229,6 +229,14 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // 首屏已在 viewDidLoad 读取快照，返回详情时也持续接收变更通知。
+        // 只有自动进入受复用窗口限制，手动刷新和配置变更始终走 load。
+        let store = ProviderAccountSnapshotStore.shared
+        guard !refreshingAccounts else { return }
+        if loaded, store.recentlyRefreshed {
+            if ProviderBalanceStore.shared.stale() { loadQuotas(manual: false) }
+            return
+        }
         load()
     }
 
@@ -238,14 +246,16 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
 
     private func load(manualQuotas: Bool) {
         loader?.cancel()
-        if let snapshot = ProviderAccountSnapshotStore.shared.accounts {
-            accounts = snapshot
-            loaded = true
-            failure = nil
-            quotas = ProviderBalanceStore.shared.quotas
-            regroup()
-        } else {
-            dataSource.beginLoad()
+        if !loaded || failure != nil {
+            if let snapshot = ProviderAccountSnapshotStore.shared.accounts {
+                accounts = snapshot
+                loaded = true
+                failure = nil
+                quotas = ProviderBalanceStore.shared.quotas
+                regroup()
+            } else {
+                dataSource.beginLoad()
+            }
         }
         refreshingAccounts = true
         updateRefreshIndicator()
@@ -301,11 +311,12 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
                 refreshControl?.endRefreshing()
             }
             do {
-                quotas = try await ProviderBalanceStore.shared.loadQuotas(manual: manual)
-                guard !Task.isCancelled else { return }
+                let result = try await ProviderBalanceStore.shared.loadQuotas(manual: manual)
+                guard !Task.isCancelled, quotas != result else { return }
+                quotas = result
                 regroup()
             } catch {
-                guard !Task.isCancelled, manual else { return }
+                guard !Task.isCancelled, !(error is CancellationError), manual else { return }
                 presentNotice(title: String.LocalizationValue(stringLiteral: String(localized: "无法查询用量", table: "Quota")), message: error.readableMessage)
             }
         }

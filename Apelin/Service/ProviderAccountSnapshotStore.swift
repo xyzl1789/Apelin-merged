@@ -22,6 +22,12 @@ final class ProviderAccountSnapshotStore {
     private var writable = true
     private var cachedAccounts: [AgentAccount]?
     private var cachedAt: Date?
+    // 仅复用本次运行中成功刷新的快照。磁盘数据负责首屏，不阻止启动后第一次校验。
+    private var lastRefresh: ContinuousClock.Instant?
+    var recentlyRefreshed: Bool {
+        guard let lastRefresh else { return false }
+        return lastRefresh.duration(to: .now) < .seconds(60)
+    }
     private var generation = UUID()
     private var pendingID: UUID?
     private var pending: Task<[AgentAccount], Error>?
@@ -88,6 +94,7 @@ final class ProviderAccountSnapshotStore {
                 if generation == token {
                     cachedAccounts = fresh
                     cachedAt = Date()
+                    lastRefresh = .now
                     persist()
                 }
                 pendingID = nil
@@ -118,6 +125,7 @@ final class ProviderAccountSnapshotStore {
     }
 
     private func discardPendingRequest() {
+        lastRefresh = nil
         generation = UUID()
         pending?.cancel()
         pending = nil

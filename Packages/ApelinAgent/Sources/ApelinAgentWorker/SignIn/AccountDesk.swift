@@ -133,6 +133,32 @@ public actor AccountDesk {
         Int((DispatchTime.now().uptimeNanoseconds &- start) / 1_000_000)
     }
 
+    /// 只读取已知服务商下的规范账号，跳过模型目录、占位行和全量钥匙串枚举。
+    /// 不存在与读取错误分开处理：后者不能作为清理缓存的依据。
+    public func quotaBindings(for ids: Set<String>) async throws -> AgentAccountListResponse {
+        var accounts: [AgentAccount] = []
+        let generations = accountGenerations
+        for listed in AgentProvider.signInOrder {
+            for provider in Self.listed(listed, stored: ids) {
+                for id in Self.accountIDs(of: provider, stored: ids) {
+                    guard let credentials = try await store.credentials(for: id) else { continue }
+                    let pool = QuotaPoolIdentity.poolID(
+                        provider: provider, storeID: id, credentials: credentials,
+                        usesAPIKey: ProviderModels.usesAPIKey(provider, credentials: credentials),
+                    )
+                    var account = AgentAccount(provider: provider, method: provider.signInMethod,
+                                               signedIn: true, poolID: pool, storeID: id)
+                    account.account = Self.accountLabel(provider, credentials)
+                    accounts.append(account)
+                }
+            }
+        }
+        guard ids.allSatisfy({ isCurrent($0, generation: generations[$0, default: 0]) }) else {
+            throw CancellationError()
+        }
+        return AgentAccountListResponse(accounts: accounts)
+    }
+
     /// Every provider, in kwwk's order.
     ///
     /// `onlyExtraModels` is a narrower list for a picker: each signed-in
@@ -726,16 +752,19 @@ public actor AccountDesk {
         }
         let generations = accountGenerations
         await forgetRetiredSignIns()
-        let stored = Set(await store.providerIds())
         var targets: [(provider: AgentProvider, accountID: String)] = []
         if let selected {
-            if stored.contains(selected.accountID) { targets = [selected] }
-        } else if let provider = request.provider {
-            targets = Self.accountIDs(of: provider, stored: stored).map { (provider, $0) }
+            // 已校验归属，后面直接读指定账号；不存在时不会构建查询对象。
+            targets = [selected]
         } else {
-            for listed in AgentProvider.signInOrder {
-                for provider in Self.listed(listed, stored: stored) {
-                    targets += Self.accountIDs(of: provider, stored: stored).map { (provider, $0) }
+            let stored = Set(await store.providerIds())
+            if let provider = request.provider {
+                targets = Self.accountIDs(of: provider, stored: stored).map { (provider, $0) }
+            } else {
+                for listed in AgentProvider.signInOrder {
+                    for provider in Self.listed(listed, stored: stored) {
+                        targets += Self.accountIDs(of: provider, stored: stored).map { (provider, $0) }
+                    }
                 }
             }
         }

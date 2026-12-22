@@ -81,7 +81,9 @@ struct ProviderAccountSnapshotStoreCheck {
         let restored = ProviderAccountSnapshotStore(folder: folder) {
             try await service.agentAccountsWithKnownModels()
         }
+        precondition(store.recentlyRefreshed, "本次运行刚成功的快照可复用")
         precondition(restored.accounts == [original], "重启后应立即读取上次成功快照")
+        precondition(!restored.recentlyRefreshed, "磁盘快照不能跳过启动后第一次校验")
 
         let fresh = account("new-model")
         await transport.configure([fresh])
@@ -119,6 +121,7 @@ struct ProviderAccountSnapshotStoreCheck {
         let stale = Task { try await restored.refresh() }
         await waitForRequests(beforeInvalidation + 1, in: transport)
         restored.invalidateInFlight()
+        precondition(!restored.recentlyRefreshed, "重登或编辑后不能复用旧快照的时效")
         await transport.resume()
         do {
             _ = try await stale.value

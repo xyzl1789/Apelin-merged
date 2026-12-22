@@ -51,6 +51,11 @@ final class ProviderLoginController: UIViewController {
     private var handle: TaskHandle?
     private var progress = SignInProgress()
     private var follower: Task<Void, Never>?
+    @objc private dynamic var editingLoadID: UUID? {
+        didSet {
+            if let oldValue { ProviderBalanceStore.shared.endEditingLoad(oldValue) }
+        }
+    }
     @objc private dynamic var submitting = false
     /// The page opened by itself: once per sign-in.
     @objc private dynamic var openedPage: URL?
@@ -172,6 +177,9 @@ final class ProviderLoginController: UIViewController {
 
     deinit {
         follower?.cancel()
+        if let id = editingLoadID {
+            Task { @MainActor in ProviderBalanceStore.shared.endEditingLoad(id) }
+        }
     }
 
     override func viewDidLoad() {
@@ -234,6 +242,7 @@ final class ProviderLoginController: UIViewController {
     }
 
     @objc private dynamic func abandon() {
+        editingLoadID = nil
         browser.close()
         guard !progress.isFinished else { return }
         follower?.cancel()
@@ -265,7 +274,13 @@ final class ProviderLoginController: UIViewController {
         render()
         let method = method == methods.first ? nil : method
         let editing = isEditingConfiguration && method != .browser && method != .deviceCode
-        follower = Task { [weak self, provider, accountID] in
+        let loadID = editing ? ProviderBalanceStore.shared.beginEditingLoad() : nil
+        editingLoadID = loadID
+        follower = Task(priority: editing ? .userInitiated : nil) { [weak self, provider, accountID] in
+            defer {
+                if let loadID { ProviderBalanceStore.shared.endEditingLoad(loadID) }
+            }
+            guard !Task.isCancelled else { return }
             let handle: TaskHandle
             do {
                 if editing {
@@ -291,6 +306,7 @@ final class ProviderLoginController: UIViewController {
             while !Task.isCancelled {
                 do {
                     for try await event in ApelinService.app.events(of: handle, afterSeq: cursor) {
+                        guard !Task.isCancelled else { return }
                         cursor = event.seq
                         self?.receive(event)
                     }
@@ -299,6 +315,8 @@ final class ProviderLoginController: UIViewController {
                     if Task.isCancelled {
                         return
                     }
+                    // 事件流重连沿用原节奏，但不让断线持续阻塞其他页面的余额。
+                    self?.editingLoadID = nil
                     if let error = error as? ApelinError, error.code.endsTaskFollowing {
                         self?.lose(error)
                         return
@@ -312,6 +330,7 @@ final class ProviderLoginController: UIViewController {
     private func receive(_ event: TaskEvent) {
         let wasFinished = progress.isFinished
         progress.apply(event)
+        if progress.step != .starting, editingLoadID != nil { editingLoadID = nil }
         guard !submitting else { return }
         if progress.isFinished, !wasFinished {
             finished()
@@ -370,7 +389,7 @@ final class ProviderLoginController: UIViewController {
             guard let self else { return }
             defer { submitting = false; updatePrimary() }
             do {
-                var accounts = try await ApelinService.app.agentAccountList().accounts
+                var accounts = try await ProviderAccountSnapshotStore.shared.refresh()
                 // A custom endpoint's own roster: fetched here so the page
                 // opens with the models the node serves, not only the
                 // bundled catalog and the default model. A node that does
