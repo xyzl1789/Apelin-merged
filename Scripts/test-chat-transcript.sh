@@ -28,8 +28,6 @@ sources=(
     "$root/Apelin/Interface/Chats/ChatUnread.swift"
     "$root/Apelin/Interface/Chats/Composer/ComposerDraft.swift"
     "$root/Apelin/Interface/Chats/Composer/ComposerVideo.swift"
-    "$root/Apelin/Interface/Chats/Composer/BranchMenuTree.swift"
-    "$root/Tests/ChatTranscript/BranchPickerTests.swift"
     "$root/Apelin/Interface/Chats/Composer/ComposerMode.swift"
     "$root/Apelin/Interface/Chats/Messages/ChatMessage.swift"
     "$root/Apelin/Interface/Chats/Messages/ApprovalCardText.swift"

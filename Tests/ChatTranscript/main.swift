@@ -2,8 +2,6 @@ import ApelinCore
 import ApelinProtocol
 import Foundation
 
-runBranchMenuTreeTests()
-
 func event(_ seq: UInt64, _ kind: String, _ values: [String: JSONValue] = [:]) -> TaskEvent {
     TaskEvent(seq: EventSeq(seq), kind: kind, time: Date(timeIntervalSince1970: Double(seq)), payload: .object(values))
 }

@@ -226,14 +226,6 @@ final class ChatController: UIViewController {
     private static let modelLogger = Logger(subsystem: "wiki.qaq.apelin", category: "ModelPicker")
     private var selectionCheck: Task<Void, Never>?
     private var attachmentImport: ComposerAttachmentImport?
-    private lazy var branchPicker = ChatBranchPicker(bar: composer.modelBar, page: self) { [weak self] project in
-        self?.runtime.records.values.contains { $0.summary.projectName == project && ($0.summary.isWorking || $0.isSending) } ?? true
-    }
-
-    @objc private func projectBranchChanged(_ note: Notification) {
-        guard let project = note.object as? String, chat?.projectName == project else { return }
-        branchPicker.refresh()
-    }
     private var importingShareIDs = Set<UUID>()
     private var skillsLoaded = false
     private var skillsLoading = false
@@ -345,7 +337,6 @@ final class ChatController: UIViewController {
             guard let self, let chat else { return }
             askForOwnAnswer(to: request, chosen: chosen, in: chat.id)
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(projectBranchChanged(_:)), name: .chatBranchDidChange, object: nil)
         composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortSheet() }
         composer.modelBar.onTierTapped = { [weak self] in self?.presentTierSheet() }
         composer.modelBar.onBalanceTapped = { [weak self] in self?.presentBalanceSheet() }
@@ -783,7 +774,6 @@ final class ChatController: UIViewController {
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self
         withdrawNotifications()
-        branchPicker.refresh()
         if typesOnAppear {
             typesOnAppear = false
             composer.beginEditing()
@@ -1199,7 +1189,6 @@ final class ChatController: UIViewController {
         timing.mark("状态与历史任务")
         updateModelSelection()
         ensureModelSelection()
-        branchPicker.show(chat.projectName, isOpening: true)
         timing.mark("模型选择")
         // The pill is the one control said to carry a setting of its own: the
         // page it now belongs to hands it this conversation's mode, so a chat
@@ -1442,7 +1431,6 @@ final class ChatController: UIViewController {
         do {
             let isBusy = summary.isWorking || (runtime.records[chat.id]?.isSending == true)
             self.chat = summary
-            branchPicker.show(summary.projectName)
             updateLiveActivityPinButton()
             if title != summary.displayTitle {
                 // a rename, or the agent's title: the back button's too
