@@ -8,7 +8,7 @@ final class TurnTimelineController: UIViewController {
     private let glyph = UIImageView()
     private let position = UILabel()
     private let previous = UIButton(type: .system)
-    private let next = UIButton(type: .system)
+    private let nextButton = UIButton(type: .system)
 
     init(_ timeline: TurnTimeline) {
         track = TurnScrubber(timeline)
@@ -39,12 +39,12 @@ final class TurnTimelineController: UIViewController {
         previous.setImage(UIImage(systemName: "chevron.backward"), for: .normal)
         previous.accessibilityLabel = String(localized: "Previous Step")
         previous.addAction(UIAction { [weak self] _ in self?.track.step(-1) }, for: .touchUpInside)
-        next.setImage(UIImage(systemName: "chevron.forward"), for: .normal)
-        next.accessibilityLabel = String(localized: "Next")
-        next.addAction(UIAction { [weak self] _ in self?.track.step(1) }, for: .touchUpInside)
+        nextButton.setImage(UIImage(systemName: "chevron.forward"), for: .normal)
+        nextButton.accessibilityLabel = String(localized: "Next")
+        nextButton.addAction(UIAction { [weak self] _ in self?.track.step(1) }, for: .touchUpInside)
         let heading = UIStackView(arrangedSubviews: [glyph, phase])
         heading.spacing = 10
-        let buttons = UIStackView(arrangedSubviews: [previous, position, next])
+        let buttons = UIStackView(arrangedSubviews: [previous, position, nextButton])
         buttons.distribution = .fillEqually
         let stack = UIStackView(arrangedSubviews: [heading, interval, track, buttons])
         stack.axis = .vertical
@@ -75,7 +75,7 @@ final class TurnTimelineController: UIViewController {
         position.text = "\(track.index + 1) / \(steps.count)"
         track.accessibilityValue = [position.text, phase.text, interval.text].compactMap { $0 }.joined(separator: ", ")
         previous.isEnabled = track.index > 0
-        next.isEnabled = track.index + 1 < steps.count
+        nextButton.isEnabled = track.index + 1 < steps.count
     }
 }
 
