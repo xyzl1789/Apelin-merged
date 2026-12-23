@@ -29,6 +29,8 @@ final class RootInterfaceController: UIViewController {
         chatRuntime
     }
     @objc private dynamic var restoredChat = false
+    /// 恢复中断、目标消失或目录不完整时，等读者选择，不由布局或附件代选。
+    private var awaitingChatSelection = false
     private var pendingFiles: [URL] = []
     private var pendingInbox: [ShareInbox.Item] = []
     private var receivingShare = false
@@ -112,16 +114,18 @@ final class RootInterfaceController: UIViewController {
         restoreChatIfReady()
     }
 
-    private func deliverPendingFiles() {
-        guard restoredChat, !pendingFiles.isEmpty || !pendingInbox.isEmpty else { return }
+    private func deliverPendingFiles(alreadyOpened: Bool = false) {
+        guard restoredChat, !awaitingChatSelection, !pendingFiles.isEmpty || !pendingInbox.isEmpty else { return }
         let urls = pendingFiles
         let items = pendingInbox
         pendingInbox.removeAll()
         pendingFiles.removeAll()
-        if let current = chatController.chat, chatRuntime.summary(current.id) != nil {
-            open(current, picked: true)
-        } else {
-            sidebar.startNewChat()
+        if !alreadyOpened {
+            if let current = chatController.chat, chatRuntime.summary(current.id) != nil {
+                open(current, picked: true)
+            } else {
+                sidebar.startNewChat()
+            }
         }
         if !urls.isEmpty { chatController.attachFiles(urls) }
         if !items.isEmpty { chatController.attachInbox(items) }
@@ -276,22 +280,37 @@ final class RootInterfaceController: UIViewController {
         guard !restoredChat else { return }
         if let interrupted = previousOpeningInterrupted {
             guard sidebar.hasLoadedProjects else { return }
-            restoredChat = true
             ChatOpeningRecovery.finish(interrupted)
             // 留在原项目列表，让读者选择重试，不删除历史也不重建空会话。
-            if isDrawer { setDrawerOpen(true) }
+            waitForChatSelection()
             return
         }
-        // What the reader chose in Settings ▸ Chat decides between the
-        // conversation they were last in and a new one.
-        if Preferences.launch == .newChat, pendingFiles.isEmpty, pendingInbox.isEmpty {
+        // 读者未点选工作区时，才由启动偏好决定是否创建聊天。
+        let launchPick = sidebar.takeLaunchPick()
+        if Preferences.launch == .newChat, launchPick == .none, chatRuntime.isChatListComplete,
+           pendingFiles.isEmpty, pendingInbox.isEmpty {
             guard sidebar.hasLoadedProjects else { return }
             restoredChat = true
             sidebar.startNewChat(picked: false)
             return
         }
+        // 打开空工作区可能同步触发 onChange，必须先标记已恢复。
+        switch launchPick {
+        case .restore:
+            restoredChat = true
+            open(sidebar.preferredChat, picked: false)
+            return
+        case .unavailable:
+            waitForChatSelection()
+            return
+        case .none:
+            break
+        }
         if let saved = Self.savedChatID, let summary = chatRuntime.summary(saved) {
             restore(summary)
+        } else if !chatRuntime.isChatListComplete {
+            // 全局记录可能只是暂时不可读；按最近交互回退会覆盖它和工作区的记忆。
+            waitForChatSelection()
         } else if sidebar.hasLoadedProjects {
             // 全局选中项已失效：先按上次工作区的独立记忆恢复。
             // 该工作区也没有会话时，才沿用原来的全局最近项回退。
@@ -304,6 +323,12 @@ final class RootInterfaceController: UIViewController {
                 }
             }
         }
+    }
+
+    private func waitForChatSelection() {
+        restoredChat = true
+        awaitingChatSelection = true
+        if isDrawer { setDrawerOpen(true) }
     }
 
     /// The conversation at launch: `open` puts it on the page and moves the
@@ -490,7 +515,12 @@ final class RootInterfaceController: UIViewController {
                 // the restore's own showing of it. So the icon is checked
                 // again once the page is in (issue #38).
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, isDrawer, navigator.viewControllers.first is NothingSelectedController else { return }
+                    guard let self, isDrawer, chatRuntime.isLoaded,
+                          navigator.viewControllers.first is NothingSelectedController else { return }
+                    guard !awaitingChatSelection, chatRuntime.isChatListComplete else {
+                        setDrawerOpen(true)
+                        return
+                    }
                     sidebar.startNewChat(picked: false)
                 }
             }
@@ -655,10 +685,17 @@ final class RootInterfaceController: UIViewController {
             timing.finish()
         }
         guard let chat else {
-            if isDrawer {
+            guard chatRuntime.isLoaded else { return }
+            if isDrawer, chatRuntime.isChatListComplete {
+                // newChat 会同步触发 onChange；附件要等实际打开后再投递。
+                awaitingChatSelection = true
                 sidebar.startNewChat(picked: picked)
-            } else if !(navigator.viewControllers.first is NothingSelectedController) {
-                navigator.show(NothingSelectedController())
+            } else {
+                awaitingChatSelection = !chatRuntime.isChatListComplete
+                if !(navigator.viewControllers.first is NothingSelectedController) {
+                    navigator.show(NothingSelectedController())
+                }
+                if isDrawer { setDrawerOpen(true) }
             }
             return
         }
@@ -675,6 +712,10 @@ final class RootInterfaceController: UIViewController {
         }
         if picked, drawerProgress > 0 {
             setDrawerOpen(false)
+        }
+        if awaitingChatSelection {
+            awaitingChatSelection = false
+            deliverPendingFiles(alreadyOpened: true)
         }
         timing.mark("导航和抽屉")
     }

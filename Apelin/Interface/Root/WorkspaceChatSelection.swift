@@ -1,5 +1,23 @@
 import Foundation
 
+/// 只在一次冷启动内暂存点选。普通聊天的项目名是 nil，和没有点选不同。
+struct PendingWorkspacePick {
+    enum Resolution: Equatable { case none, restore, unavailable }
+
+    private var target: (name: String?, projectID: String?)?
+
+    mutating func record(name: String?, projectID: String?) {
+        target = (name, projectID)
+    }
+
+    /// 项目已删除或同名重建时，不将原来的点选交给新项目。
+    mutating func take(ready: Bool, name: String?, projectID: String?) -> Resolution {
+        guard ready, let target else { return .none }
+        self.target = nil
+        return target.name == name && target.projectID == projectID ? .restore : .unavailable
+    }
+}
+
 /// 每个工作区独立记住实际打开的会话，不修改发消息时间或列表顺序。
 /// 每个项目单独一个偏好键，避免一次解码失败或整表写回影响其他项目。
 struct WorkspaceChatSelection {
@@ -27,7 +45,7 @@ struct WorkspaceChatSelection {
 
     /// 仅在会话目录加载完成后调用。保存的 UUID 必须仍属于目标工作区。
     /// 失效或从未保存时，才使用原来的最近交互规则。
-    func preferred(in chats: [ChatSummary], projectName: String?, projectID: String?) -> ChatSummary? {
+    func preferred(in chats: [ChatSummary], projectName: String?, projectID: String?, listComplete: Bool = true) -> ChatSummary? {
         let candidates = chats.filter { $0.projectName == projectName }
         let primary = key(projectName: projectName, projectID: projectID)
         var keys = [primary]
@@ -42,6 +60,8 @@ struct WorkspaceChatSelection {
                 if savedKey != primary { remember(chat, projectID: projectID) }
                 return chat
             }
+            // 目录只读到一部分时不能判定记忆已失效，也不拿其它会话覆盖它。
+            guard listComplete else { return nil }
             // 只移除当前工作区失效的选中项，不能清空其他项目的记录。
             defaults.removeObject(forKey: savedKey)
         }

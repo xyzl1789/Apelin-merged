@@ -39,8 +39,33 @@ final class SidebarController: UIViewController {
     var onOpenSettings: (() -> Void)?
     private(set) var hasLoadedProjects = false
 
+    private var workspacePreview: ChatWorkspaceActivity?
     var runtime: ChatRuntime! {
-        didSet { sessions.runtime = runtime }
+        didSet {
+            sessions.runtime = runtime
+            runtime.onWorkspacePreview = { [weak self] activity in
+                guard let self, !runtime.isLoaded else { return }
+                workspacePreview = activity
+                refreshWorkspaces()
+            }
+        }
+    }
+
+    private func refreshWorkspaces() {
+        guard hasLoadedProjects, let runtime else { return }
+        let activity: ChatWorkspaceActivity
+        if runtime.isLoaded {
+            workspacePreview = nil
+            var current = ChatWorkspaceActivity(runtime.summaries)
+            // 目录已读完也不等于宿主已对账；首次对账后再显示运行数。
+            if !runtime.isReconciled { current.running.removeAll() }
+            activity = current
+        } else if let workspacePreview {
+            activity = workspacePreview
+        } else {
+            return
+        }
+        workspacesPage.update(projects: projects, current: project, activity: activity)
     }
 
     private let workspacesPage = SidebarWorkspacesController()
@@ -66,12 +91,12 @@ final class SidebarController: UIViewController {
         didSet {
             UserDefaults.standard.set(project?.name, forKey: "chat.selectedProject")
             guard oldValue?.name != project?.name else {
-                workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+                refreshWorkspaces()
                 filesPage.update(project: project)
                 return
             }
             sessions.switchProject(to: project?.name)
-            workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+            refreshWorkspaces()
             filesPage.update(project: project)
         }
     }
@@ -96,6 +121,7 @@ final class SidebarController: UIViewController {
             in: runtime.summaries,
             projectName: project?.name,
             projectID: project?.projectID,
+            listComplete: runtime.isChatListComplete,
         )
     }
 
@@ -259,7 +285,7 @@ final class SidebarController: UIViewController {
         }
         if page == .files { filesPage.reload() }
         if page == .workspaces {
-            workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+            refreshWorkspaces()
         }
     }
 
@@ -276,6 +302,7 @@ final class SidebarController: UIViewController {
     /// scrolled under the tap that picked it — but the conversations are still
     /// the page, since that is where the page went.
     func highlight(_ summary: ChatSummary) {
+        pendingPick = PendingWorkspacePick()
         page = .sessions
         guard selectedID != summary.id || project?.name != summary.projectName else { return }
         if project?.name != summary.projectName {
@@ -311,7 +338,7 @@ final class SidebarController: UIViewController {
 
     func refresh() {
         sessions.refresh()
-        workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+        refreshWorkspaces()
         if page == .files { filesPage.reload() }
     }
 
@@ -330,7 +357,7 @@ final class SidebarController: UIViewController {
         }
         if currentSummaryChanged { sessions.refresh() }
         if anySummaryChanged, page == .workspaces {
-            workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+            refreshWorkspaces()
         }
         if currentFilesChanged, page == .files { filesPage.reload() }
     }
@@ -380,8 +407,41 @@ final class SidebarController: UIViewController {
 
     // MARK: - The workspaces
 
+    private var pendingPick = PendingWorkspacePick()
+
+    /// 只由启动恢复消费，深链和上次打开中断的保护先处理。
+    func takeLaunchPick() -> PendingWorkspacePick.Resolution {
+        let current = projects.first { $0.name == project?.name }
+        let resolution = pendingPick.take(
+            ready: hasLoadedProjects && runtime.isLoaded,
+            name: current?.name,
+            projectID: current?.projectID,
+        )
+        if resolution == .unavailable {
+            project = nil
+            page = .workspaces
+        }
+        return resolution
+    }
+
+    /// 删除通知不是点选普通聊天。加载中只清除当前项目，保留原点选供恢复时校验。
+    private func leaveDeletedWorkspace() {
+        if runtime.isLoaded {
+            switchWorkspace(to: nil)
+        } else {
+            project = nil
+        }
+    }
+
     private func switchWorkspace(to summary: ProjectSummary?) {
-        guard summary?.name != project?.name else { return }
+        // 先判断就绪状态，点回原项目也必须覆盖上一次点选。不能把未加载的 nil 交给抽屉。
+        guard runtime.isLoaded else {
+            pendingPick.record(name: summary?.name, projectID: summary?.projectID)
+            project = summary
+            return
+        }
+        pendingPick = PendingWorkspacePick()
+        guard summary?.name != project?.name || selectedID == nil else { return }
         project = summary
         // 优先恢复这个工作区最后打开的会话，只有记忆失效才取最近交互项。
         let next = preferredChat
@@ -452,7 +512,7 @@ final class SidebarController: UIViewController {
                 chatSelection.removeProject(named: name, projectID: identity)
             }
             if let name = project?.name, deleted.contains(name) {
-                switchWorkspace(to: nil)
+                leaveDeletedWorkspace()
             } else if let name = project?.name, let resolved = projects.first(where: { $0.name == name }),
                       resolved != project
             {
@@ -462,13 +522,15 @@ final class SidebarController: UIViewController {
             {
                 project = saved
             }
-            workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+            let firstLoad = !hasLoadedProjects
+            hasLoadedProjects = true
+            refreshWorkspaces()
             filesPage.update(project: project)
-            if !hasLoadedProjects {
-                hasLoadedProjects = true
-                onProjectsLoaded?()
-            }
-        } catch { presentNotice(title: "Projects Unavailable", message: error.readableMessage) }
+            if firstLoad { onProjectsLoaded?() }
+        } catch {
+            if !hasLoadedProjects { workspacesPage.showProjectsUnavailable() }
+            presentNotice(title: "Projects Unavailable", message: error.readableMessage)
+        }
     }
 
     private func openNewProject() {
@@ -493,8 +555,8 @@ final class SidebarController: UIViewController {
                     try await runtime.deleteProject(summary.name)
                     chatSelection.removeProject(named: summary.name, projectID: summary.projectID)
                     projects.removeAll { $0.name == summary.name }
-                    if project?.name == summary.name { switchWorkspace(to: nil) }
-                    workspacesPage.update(projects: projects, current: project, chats: runtime?.summaries ?? [])
+                    if project?.name == summary.name { leaveDeletedWorkspace() }
+                    refreshWorkspaces()
                     NotificationCenter.default.post(name: .apelinProjectsChanged, object: nil)
                 } catch {
                     presentNotice(title: "Unable to Delete Workspace", message: error.readableMessage)

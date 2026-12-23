@@ -40,6 +40,9 @@ final class ChatRuntime {
     /// conversation had not read before (`CompletedBuilds`).
     @objc dynamic var onBuildsCompleted: ((Int) -> Void)?
     @objc dynamic private(set) var isLoaded = false
+    /// 索引预览只供工作区排序；列表选择、发布与恢复仍等到 isLoaded。
+    var onWorkspacePreview: ((ChatWorkspaceActivity) -> Void)?
+    private(set) var isChatListComplete = false
     /// The saved conversations have been checked against the host's live
     /// sessions once: what says working is working.
     @objc dynamic private(set) var isReconciled = false
@@ -402,7 +405,13 @@ final class ChatRuntime {
     /// (issue #33).
     func load(keeping selected: UUID?) async {
         do {
-            let loaded = try await store.loadForLaunch(selected: selected)
+            let loaded = try await store.loadForLaunch(
+                selected: selected,
+                keeping: WorkspaceChatSelection().rememberedIDs,
+            ) { [weak self] activity in
+                self?.onWorkspacePreview?(activity)
+            }
+            isChatListComplete = loaded.unreadable.isEmpty && !loaded.skippedRecord
             loaded.unreadable.forEach(ConversationJournal.unreadable)
             deferredIDs = loaded.deferredIDs
             indexEntries = loaded.indexEntries

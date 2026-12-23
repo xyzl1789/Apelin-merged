@@ -74,18 +74,20 @@ final class SidebarWorkspacesController: UIViewController {
 
         tableView.delegate = self
         dataSource.defaultRowAnimation = .fade
-        // One section, and no heading for it: the tabs above already say
-        // which page this is.
-        var snapshot = dataSource.snapshot()
-        snapshot.appendSections([0])
-        dataSource.applyFirst(snapshot, to: tableView)
+        // 项目和排序依据分别到达。等第一份可靠的列表再填表，不能用空数组抢占首屏。
+        tableView.backgroundView = LoadingView(text: String(localized: "Loading…"))
     }
 
-    /// The three things the page draws, as the sidebar works them out.
-    func update(projects: [ProjectSummary], current: ProjectSummary?, chats: [ChatSummary]) {
+    func showProjectsUnavailable() {
+        tableView.backgroundView = EmptyStateView(
+            symbolName: "folder.badge.questionmark",
+            text: String(localized: "Projects Unavailable"),
+        )
+    }
+
+    func update(projects: [ProjectSummary], current: ProjectSummary?, activity nextActivity: ChatWorkspaceActivity) {
         let changedProjects = self.projects != projects
         let changedRows = changedProjects ? Self.changedRows(from: self.projects, to: projects) : []
-        let nextActivity = ChatWorkspaceActivity(chats)
         if isViewLoaded, !changedProjects, self.activity == nextActivity,
            !dataSource.snapshot().itemIdentifiers.isEmpty {
             // 只变更选中项目时更新高亮，不重新排序和重载所有项目行。
@@ -130,8 +132,15 @@ final class SidebarWorkspacesController: UIViewController {
                 return names.contains(name) && existing.contains(row)
             })
         }
-        dataSource.applyChange(snapshot, to: tableView, animated: false) { [weak self] in
-            self?.selectCurrent()
+        if !tableView.isFilled {
+            dataSource.applyFirst(snapshot, to: tableView) { [weak self] in
+                self?.tableView.backgroundView = nil
+                self?.selectCurrent()
+            }
+        } else {
+            dataSource.applyChange(snapshot, to: tableView, animated: false) { [weak self] in
+                self?.selectCurrent()
+            }
         }
     }
 
@@ -221,7 +230,14 @@ final class SidebarWorkspacesController: UIViewController {
 
 extension SidebarWorkspacesController: UITableViewDelegate {
     func tableView(_: UITableView, didSelectRowAt indexPath: IndexPath) {
-        onPick?(dataSource.itemIdentifier(for: indexPath).flatMap(project(for:)))
+        guard let row = dataSource.itemIdentifier(for: indexPath) else { return }
+        switch row {
+        case .general:
+            onPick?(nil)
+        case .project:
+            guard let summary = project(for: row) else { return }
+            onPick?(summary)
+        }
     }
 
     /// A workspace's folder is its identity; a swipe can only take the whole

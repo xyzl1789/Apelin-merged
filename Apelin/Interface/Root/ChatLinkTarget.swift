@@ -77,7 +77,9 @@ enum ChatLinkTarget {
             in: runtime.summaries,
             projectName: project.name,
             projectID: project.projectID,
+            listComplete: runtime.isChatListComplete,
         )
+        guard preferred != nil || runtime.isChatListComplete else { return nil }
         return preferred.map(Destination.chat) ?? .newChat(project: project.name)
     }
 

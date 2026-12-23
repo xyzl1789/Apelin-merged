@@ -84,6 +84,97 @@ class WorkspaceSelectionContract(unittest.TestCase):
         self.assertNotIn('SidebarOrder.newest', project)
         self.assertIn('preferred.map(Destination.chat) ?? .newChat(project: project.name)', project)
 
+    def test_preview_requires_every_head_and_event_stamp(self):
+        store = read('Apelin/Interface/Chats/ChatStore.swift')
+        launch = store.split('func loadForLaunch(', 1)[1].split('func loadRecord(', 1)[0]
+        for field in ('mtime', 'size', 'eventsMtime', 'eventsSize'):
+            self.assertIn(f'cached.{field} == item.{field}', launch)
+        self.assertIn('cached.summary.id == item.id', launch)
+        self.assertIn('result.skippedRecord ? nil : ChatWorkspaceActivity([])', launch)
+        self.assertIn('preview = nil', launch)
+        self.assertIn('!cached.isUntouched || item.id == selected || remembered.contains(item.id)', launch)
+        self.assertIn('if item.id != selected, !cached.hasSending', launch)
+        self.assertLess(launch.index('let epochBefore = mutationEpoch'), launch.index('await workspacePreview(preview)'))
+        self.assertLess(launch.index('await workspacePreview(preview)'), launch.index('await Self.decodeConcurrently'))
+        self.assertIn('if mutationEpoch != epochBefore', launch)
+        summary = read('Apelin/Interface/Chats/ChatSummary.swift')
+        interaction = summary.split('func includeInteraction(', 1)[1].split('init(_ chats:', 1)[0]
+        self.assertIn('chat.lastInteraction', interaction)
+        self.assertNotIn('running', interaction)
+
+    def test_preview_is_not_a_published_chat_list(self):
+        runtime = read('Apelin/Interface/Chats/ChatRuntime.swift')
+        callback = runtime.split('keeping: WorkspaceChatSelection().rememberedIDs,', 1)[1].split('activity in', 1)[1].split('}', 1)[0]
+        self.assertEqual(callback.strip(), 'self?.onWorkspacePreview?(activity)')
+        sidebar = read('Apelin/Interface/Root/SidebarController.swift')
+        refreshing = sidebar.split('private func refreshWorkspaces()', 1)[1].split('private let workspacesPage', 1)[0]
+        self.assertIn('guard hasLoadedProjects', refreshing)
+        self.assertIn('if runtime.isLoaded', refreshing)
+        self.assertIn('if !runtime.isReconciled { current.running.removeAll() }', refreshing)
+        self.assertIn('else if let workspacePreview', refreshing)
+        self.assertNotIn('runtime?.summaries ?? []', sidebar)
+        self.assertNotIn('Data(contentsOf:', refreshing)
+        self.assertNotIn('UserDefaults', refreshing)
+        page = read('Apelin/Interface/Root/SidebarWorkspacesController.swift')
+        initial = page.split('override func viewDidLoad()', 1)[1].split('func showProjectsUnavailable()', 1)[0]
+        self.assertIn('LoadingView(', initial)
+        self.assertNotIn('applyFirst(', initial)
+        self.assertIn('dataSource.applyFirst(snapshot, to: tableView)', page)
+        self.assertIn('if leftTime != rightTime { return leftTime > rightTime }', page)
+        self.assertIn('guard let row = dataSource.itemIdentifier(for: indexPath)', page)
+
+    def test_early_taps_wait_for_the_real_directory(self):
+        sidebar = read('Apelin/Interface/Root/SidebarController.swift')
+        switching = sidebar.split('private func switchWorkspace(', 1)[1].split('@objc private func projectsChanged', 1)[0]
+        early = switching.split('guard runtime.isLoaded else {', 1)[1].split('}', 1)[0]
+        self.assertIn('pendingPick.record(', early)
+        self.assertIn('return', early)
+        self.assertNotIn('onSelect?', early)
+        self.assertNotIn('startNewChat', early)
+        self.assertLess(switching.index('pendingPick.record('), switching.index('guard summary?.name'))
+        self.assertIn('ready: hasLoadedProjects && runtime.isLoaded', sidebar)
+        self.assertEqual(sidebar.count('switchWorkspace(to: nil)'), 1)
+        self.assertEqual(sidebar.count('leaveDeletedWorkspace()'), 3)
+        root = read('Apelin/Interface/Root/RootInterfaceController.swift')
+        restoration = root.split('func restoreChatIfReady()', 1)[1].split('private func restore(', 1)[0]
+        take = restoration.index('let launchPick = sidebar.takeLaunchPick()')
+        self.assertLess(restoration.index('if let link = pendingLink'), take)
+        self.assertLess(restoration.index('if let interrupted = previousOpeningInterrupted'), take)
+        self.assertIn('Preferences.launch == .newChat, launchPick == .none', restoration)
+        self.assertLess(restoration.index('switch launchPick'), restoration.index('if let saved = Self.savedChatID'))
+        picked = restoration.split('case .restore:', 1)[1].split('case .unavailable:', 1)[0]
+        self.assertLess(picked.index('restoredChat = true'), picked.index('open(sidebar.preferredChat'))
+        self.assertNotIn('SidebarOrder.newest', picked)
+
+    def test_partial_listing_cannot_reset_memory_or_create_a_chat(self):
+        selection = read('Apelin/Interface/Root/WorkspaceChatSelection.swift')
+        self.assertLess(selection.index('guard listComplete else { return nil }'), selection.index('defaults.removeObject(forKey: savedKey)'))
+        runtime = read('Apelin/Interface/Chats/ChatRuntime.swift')
+        self.assertIn('isChatListComplete = loaded.unreadable.isEmpty && !loaded.skippedRecord', runtime)
+        links = read('Apelin/Interface/Root/ChatLinkTarget.swift')
+        self.assertIn('guard preferred != nil || runtime.isChatListComplete else { return nil }', links)
+        root = read('Apelin/Interface/Root/RootInterfaceController.swift')
+        restoration = root.split('func restoreChatIfReady()', 1)[1].split('private func restore(', 1)[0]
+        self.assertLess(restoration.index('else if !chatRuntime.isChatListComplete'), restoration.index('SidebarOrder.newest'))
+        opening = root.split('private func open(_ chat: ChatSummary?, picked: Bool)', 1)[1].split('sidebar.highlight(chat)', 1)[0]
+        self.assertIn('guard chatRuntime.isLoaded else { return }', opening)
+        self.assertIn('if isDrawer, chatRuntime.isChatListComplete', opening)
+        sessions = read('Apelin/Interface/Root/SidebarSessionsController.swift')
+        self.assertIn('guard runtime?.isLoaded == true', sessions)
+        self.assertIn('newChatButton.isEnabled = false', sessions)
+        self.assertIn('newChatButton.isEnabled = true', sessions)
+        self.assertIn('Unable to Load Chats', sessions)
+
+    def test_wait_for_manual_selection_also_guards_layout_and_imports(self):
+        root = read('Apelin/Interface/Root/RootInterfaceController.swift')
+        layout = root.split('override func viewDidLayoutSubviews()', 1)[1].split('private dynamic func layoutColumns()', 1)[0]
+        self.assertLess(layout.index('guard !awaitingChatSelection, chatRuntime.isChatListComplete'), layout.index('sidebar.startNewChat'))
+        delivery = root.split('private func deliverPendingFiles(', 1)[1].split('private let previousOpeningInterrupted', 1)[0]
+        self.assertLess(delivery.index('!awaitingChatSelection'), delivery.index('pendingInbox.removeAll()'))
+        self.assertLess(delivery.index('!awaitingChatSelection'), delivery.index('pendingFiles.removeAll()'))
+        opened = root.split('private func open(_ chat: ChatSummary?, picked: Bool)', 1)[1].split('private func leaveGoneChat()', 1)[0]
+        self.assertLess(opened.index('chatController.use(chat)'), opened.index('deliverPendingFiles(alreadyOpened: true)'))
+
     def test_swift_regression_is_wired_and_uses_isolated_defaults(self):
         tests = read('Tests/ChatTranscript/WorkspaceChatSelectionCheck.swift')
         self.assertIn('UserDefaults(suiteName: suite)', tests)

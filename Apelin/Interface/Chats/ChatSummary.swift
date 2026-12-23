@@ -171,15 +171,19 @@ extension ChatSummary {
 }
 
 /// 项目页只依赖最近交互时间和运行数量；标题、已读状态不触发项目页重载。
-struct ChatWorkspaceActivity: Equatable {
+struct ChatWorkspaceActivity: Equatable, Sendable {
     var latest: [String: Date] = [:]
     var running: [String?: Int] = [:]
 
+    /// 启动索引只提供排序依据，不能把上次退出时的运行数当成当前状态。
+    mutating func includeInteraction(_ chat: ChatSummary) {
+        guard let name = chat.projectName else { return }
+        latest[name] = max(latest[name] ?? .distantPast, chat.lastInteraction)
+    }
+
     init(_ chats: [ChatSummary]) {
         for chat in chats {
-            if let name = chat.projectName {
-                latest[name] = max(latest[name] ?? .distantPast, chat.lastInteraction)
-            }
+            includeInteraction(chat)
             if chat.isWorking { running[chat.projectName, default: 0] += 1 }
         }
     }

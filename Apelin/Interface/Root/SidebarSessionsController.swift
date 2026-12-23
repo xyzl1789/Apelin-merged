@@ -103,12 +103,8 @@ final class SidebarSessionsController: UIViewController {
         // picks: in a primary column the selection would otherwise follow
         // a keyboard's focus.
         $0.selectionFollowsFocus = false
-        // the symbol alone; the words are for VoiceOver
-        $0.backgroundView = EmptyStateView(
-            symbolName: "bubble.left.and.bubble.right.fill",
-            text: String(localized: "No chats yet. Tap “New Chat” to start one."),
-            showsText: false,
-        )
+        // 展示真空态要等会话恢复结束，不能把还未读出的目录当作没有聊天。
+        $0.backgroundView = LoadingView(text: String(localized: "Loading…"))
     }
 
     /// Conversations and their nonempty relationship categories have separate IDs.
@@ -241,6 +237,10 @@ final class SidebarSessionsController: UIViewController {
 
     func refresh() {
         guard isViewLoaded else { return }
+        if tableView.backgroundView is LoadingView {
+            if runtime?.isLoaded == true { reload() }
+            return
+        }
         let previous = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
         let next = listedChats
         let nextByID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
@@ -415,6 +415,21 @@ final class SidebarSessionsController: UIViewController {
         animateMove: Bool = false,
         completion: (() -> Void)? = nil,
     ) {
+        guard runtime?.isLoaded == true else {
+            newChatButton.isEnabled = false
+            completion?()
+            return
+        }
+        if tableView.backgroundView is LoadingView {
+            newChatButton.isEnabled = true
+            tableView.backgroundView = runtime.isChatListComplete
+                ? EmptyStateView(
+                    symbolName: "bubble.left.and.bubble.right.fill",
+                    text: String(localized: "No chats yet. Tap “New Chat” to start one."),
+                    showsText: false,
+                )
+                : EmptyStateView(symbolName: "exclamationmark.bubble", text: String(localized: "Unable to Load Chats"))
+        }
         var snapshot = NSDiffableDataSourceSnapshot<Section, SidebarTree.Item>()
         tree = makeTree()
         let shown = tree.roots(query: query)

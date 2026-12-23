@@ -1,5 +1,11 @@
 import Foundation
 
+/// 启动回调在主线程执行，测试也只在同一隔离域记录和读取预览。
+@MainActor
+private final class WorkspacePreviewLog {
+    var values: [ChatWorkspaceActivity] = []
+}
+
 /// A conversation's storage: the record without its events, the events beside
 /// it, the one-time move out of a record that still carries them, and what a
 /// launch cut off between the two reads. Run by `Scripts/test-chat-store.sh
@@ -14,6 +20,67 @@ func checkChatStore(_ scratch: URL, check: (Bool, String) -> Void) async throws 
     func eventsURL(_ id: UUID) -> URL { chats.appendingPathComponent(id.uuidString + ".events.jsonl") }
     func event(_ number: UInt64, _ kind: String = "prompt") -> TaskEvent {
         TaskEvent(seq: EventSeq(number), kind: kind, payload: .object(["text": .string("e\(number)")]))
+    }
+
+    // 独立目录中走真实的存储、索引校验和启动读取，不使用应用数据或人为构造索引。
+    do {
+        let temporary = scratch.appendingPathComponent("workspace-preview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+        guard let path = CanonicalPath.resolve(temporary.path) else { throw CocoaError(.fileReadNoSuchFile) }
+        let isolated = DataFolder(root: URL(fileURLWithPath: path, isDirectory: true))
+        let directory = isolated.root.appendingPathComponent("Chats")
+        let writer = ChatStore(folder: isolated)
+        func chat(_ name: String?, _ time: TimeInterval) -> ChatRecord {
+            ChatRecord(summary: .untitled(lastInteraction: Date(timeIntervalSince1970: time), projectName: name))
+        }
+        let selected = chat("Selected", 10)
+        let remembered = chat("Notes", 20)
+        let discard = chat("Notes", 90)
+        var running = chat("Clock", 30)
+        running.summary.isWorking = true
+        running.events = [event(1)]
+        var sending = chat(nil, 100)
+        sending.sending = [ComposerDraft(text: "待发送")]
+        for row in [selected, remembered, discard, running, sending] {
+            try await writer.save(row, revision: 1)
+        }
+        let previews = await MainActor.run { WorkspacePreviewLog() }
+        let observe: @MainActor @Sendable (ChatWorkspaceActivity) -> Void = { previews.values.append($0) }
+        let launch = try await ChatStore(folder: isolated).loadForLaunch(
+            selected: selected.summary.id, keeping: [remembered.summary.id], workspacePreview: observe,
+        )
+        let received = await previews.values
+        let expected = ChatWorkspaceActivity([selected.summary, remembered.summary, running.summary, sending.summary])
+        check(received.count == 1 && received.first?.latest == expected.latest, "预览按每项目最近交互排序，过滤待清理的空会话和普通聊天")
+        check(received.first?.running.isEmpty == true && expected.running["Clock"] == 1, "索引预览不恢复旧运行数")
+        check(launch.records.count == 5 && !launch.skippedRecord && launch.unreadable.isEmpty, "预览不删除记录或改变完整读取结果")
+        check(launch.deferredIDs == Set([remembered.summary.id, discard.summary.id, running.summary.id]), "仅选中项和待发送项立即读取会话头")
+        check(launch.eventCounts[running.summary.id] == 1 && launch.records.allSatisfy { $0.events.isEmpty }, "历史仍按需加载")
+        check(launch.records.first { $0.summary.id == sending.summary.id }?.sending?.first?.text == "待发送", "待发送草稿不被摘要替代")
+
+        // 追加合法空白改变大小，即使文件系统时间戳精度低也能稳定触发失效。
+        let head = directory.appendingPathComponent(selected.summary.id.uuidString + ".json")
+        var data = try Data(contentsOf: head)
+        data.append(0x20)
+        try data.write(to: head, options: .atomic)
+        let staleHead = try await ChatStore(folder: isolated).loadForLaunch(selected: selected.summary.id, workspacePreview: observe)
+        check(staleHead.records.count == 5 && staleHead.unreadable.isEmpty, "选中项的头已变化时仍可走完整读取")
+        try ChatEventsFile.append([event(2)], for: running.summary.id, in: directory)
+        let staleEvents = try await ChatStore(folder: isolated).loadForLaunch(selected: nil, workspacePreview: observe)
+        check(!staleEvents.deferredIDs.contains(running.summary.id) && staleEvents.deferredIDs.contains(remembered.summary.id),
+              "单项事件变动只让该项退出懒加载")
+        let mismatched = directory.appendingPathComponent(UUID().uuidString + ".json")
+        try data.write(to: mismatched, options: .atomic)
+        let wrongID = try await ChatStore(folder: isolated).loadForLaunch(selected: nil, workspacePreview: observe)
+        check(wrongID.skippedRecord && wrongID.records.count == 5, "会话头与文件名不一致时不产生重复条目")
+        check(try Data(contentsOf: mismatched) == data, "身份不符的源文件保留原样")
+        try FileManager.default.removeItem(at: mismatched)
+        let skipped = directory.appendingPathComponent(UUID().uuidString + ".json")
+        try FileManager.default.createDirectory(at: skipped, withIntermediateDirectories: false)
+        let partial = try await ChatStore(folder: isolated).loadForLaunch(selected: nil, workspacePreview: observe)
+        check(partial.skippedRecord && partial.records.count == 5, "无法读取的记录不影响其它会话，但目录不算完整")
+        let finalCount = await previews.values.count
+        check(finalCount == 1, "头过期、事件过期或目录不完整时均不交付部分排序")
     }
 
     // A record from before the split is moved out once, and reads back whole.

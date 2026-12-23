@@ -17,6 +17,28 @@ func checkWorkspaceChatSelection() {
         selection.preferred(in: all, projectName: "Clock", projectID: clockID)
     }
 
+    // 工作区预览先于完整会话列表到达，普通聊天的 nil 是一次实际点选。
+    var pending = PendingWorkspacePick()
+    precondition(pending.take(ready: true, name: nil, projectID: nil) == .none)
+    pending.record(name: "Notes", projectID: notesID)
+    precondition(pending.take(ready: false, name: nil, projectID: nil) == .none)
+    precondition(pending.take(ready: true, name: "Notes", projectID: notesID) == .restore, "目录未就绪不能提前消费")
+    precondition(pending.take(ready: true, name: "Notes", projectID: notesID) == .none, "同一次点选只能恢复一次")
+    pending.record(name: "Clock", projectID: clockID)
+    pending.record(name: "Notes", projectID: notesID)
+    pending.record(name: "Clock", projectID: clockID)
+    precondition(pending.take(ready: true, name: "Clock", projectID: clockID) == .restore, "连续切换以最后点回的项目为准")
+    pending.record(name: "Clock", projectID: clockID)
+    pending.record(name: nil, projectID: nil)
+    precondition(pending.take(ready: true, name: nil, projectID: nil) == .restore, "普通聊天可覆盖上次点选")
+    pending.record(name: "Clock", projectID: clockID)
+    precondition(pending.take(ready: true, name: "Clock", projectID: UUID().uuidString) == .unavailable, "同名重建不能接收旧点选")
+    pending.record(name: "Clock", projectID: clockID)
+    precondition(pending.take(ready: true, name: nil, projectID: nil) == .unavailable, "删除不等于点选普通聊天")
+    pending.record(name: "Empty", projectID: "empty")
+    precondition(pending.take(ready: true, name: "Empty", projectID: "empty") == .restore)
+    precondition(selection.preferred(in: all, projectName: "Empty", projectID: "empty") == nil, "空项目不回退到其它项目")
+
     precondition(clock()?.id == recent.id, "无记忆才按最近交互回退")
     selection.remember(old, projectID: clockID)
     selection.remember(other, projectID: notesID)
@@ -25,6 +47,11 @@ func checkWorkspaceChatSelection() {
     precondition(selection.rememberedIDs == Set([old.id, other.id, general.id]), "启动清理保留所有工作区最后打开的空会话")
     precondition(selection.preferred(in: all, projectName: "Notes", projectID: notesID)?.id == other.id)
     precondition(selection.preferred(in: all, projectName: nil, projectID: nil)?.id == general.id)
+    precondition(selection.preferred(in: [recent, other], projectName: "Clock", projectID: clockID, listComplete: false) == nil,
+                 "只读到部分目录时，不把另一条会话误认成原来的选中项")
+    precondition(selection.rememberedIDs.contains(old.id) && clock()?.id == old.id, "恢复读取后仍能打开旧记忆")
+    precondition(selection.preferred(in: all, projectName: "Notes", projectID: notesID, listComplete: false)?.id == other.id,
+                 "部分读取不影响其它项目已确认的会话")
     precondition(clock()?.lastInteraction == old.lastInteraction, "打开不修改列表时间")
     precondition(SidebarOrder.newest(all.filter { $0.projectName == "Clock" })?.id == recent.id)
 
