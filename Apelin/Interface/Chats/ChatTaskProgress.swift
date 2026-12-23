@@ -4,7 +4,7 @@ import Foundation
 
 /// 只在转录接收新事件时更新。既不持有正文、工具参数或附件，也不依赖可见的行。
 struct ChatTaskProgress {
-    enum Phase: Equatable {
+    enum Phase: Hashable {
         case working, sending, queued, waiting, thinking, replying, preparingTool
         case tool(String), parallel(Int), next, error
         case approval, rootApproval, question, submitting
@@ -19,6 +19,15 @@ struct ChatTaskProgress {
         }
 
         var needsInput: Bool { self == .approval || self == .rootApproval || self == .question }
+    }
+
+    static func finishPhase(_ reason: String?) -> Phase {
+        switch reason {
+        case "completed": return .completed
+        case "aborted": return .stopped
+        case "failed": return .failed
+        default: return .interrupted
+        }
     }
 
     private(set) var phase: Phase = .working
@@ -49,7 +58,7 @@ struct ChatTaskProgress {
         case "prompt", "steer":
             if event.kind == "prompt" || stopped || phase.terminal {
                 self = Self()
-                turn = ChatTranscript.userMessageID(of: event)
+                turn = ChatTranscript.userMessageID(of: event) ?? ChatTranscript.rowID(forEventAt: offset)
             }
             phase = toolPhase ?? .waiting
         case "messageStarted":
@@ -102,14 +111,12 @@ struct ChatTaskProgress {
             stopped = true
             phase = .stopped
         case "finished":
-            switch data?["reason"]?.stringValue {
-            case "aborted": phase = .stopped
-            case _ where recoveryBoundary:
+            let outcome = Self.finishPhase(data?["reason"]?.stringValue)
+            if recoveryBoundary, outcome != .stopped {
                 continuing = true
                 phase = .retrying
-            case "completed": phase = .completed
-            case "failed": phase = .failed
-            default: phase = .interrupted
+            } else {
+                phase = outcome
             }
             recoveryBoundary = false
         case TaskEvent.stateKind:
@@ -153,12 +160,18 @@ struct ChatTaskProgress {
 /// 显示边界独立于聊天忙碌标记：审批可以早于 prompt，发送也可以早于宿主回显。
 struct ChatTaskDisplay {
     typealias Phase = ChatTaskProgress.Phase
-    struct Snapshot: Equatable {
+    struct Snapshot: Hashable {
         let phase: Phase
         let started: Date
         let latest: Date
         let turn: UUID?
-        let expires: Date?
+
+        func elapsedSeconds(at now: Date) -> Int {
+            let interval = (phase.terminal ? latest : now).timeIntervalSince(started)
+            guard interval.isFinite else { return 0 }
+            let seconds = phase.terminal ? interval.rounded() : interval
+            return Int(max(0, min(86_399_999, seconds)))
+        }
 
         func quietSeconds(at now: Date) -> Int? {
             guard !phase.terminal, !phase.needsInput, phase != .offline else { return nil }
@@ -210,7 +223,10 @@ struct ChatTaskDisplay {
             } else if previous != nil && ended {
                 phase = .interrupted
             } else {
-                if snapshot?.expires.map({ now < $0 }) != true { snapshot = nil }
+                // 有回执的结果由转录复原；本地发送失败等无回执结果保留到下一次操作。
+                if snapshot?.phase.terminal != true || (snapshot?.turn != nil && snapshot?.turn != progress.turn) {
+                    snapshot = nil
+                }
                 return
             }
         }
@@ -227,7 +243,6 @@ struct ChatTaskDisplay {
             updated = (useEvent ? progress.latest : nil) ?? (prior?.phase == phase ? prior?.latest : nil) ?? now
         }
         snapshot = Snapshot(phase: phase, started: began, latest: updated,
-                            turn: useEvent ? progress.turn : prior?.turn,
-                            expires: phase.terminal ? now.addingTimeInterval(2) : nil)
+                            turn: useEvent ? progress.turn : prior?.turn)
     }
 }

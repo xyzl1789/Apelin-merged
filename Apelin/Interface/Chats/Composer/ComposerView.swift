@@ -49,7 +49,6 @@ class ComposerView: ComposerSectionView {
     let rewriteBar = ComposerRewriteBar()
     /// The conversation's todo list, read from the store the agent writes.
     let todoPanel = ComposerTodoPanel()
-    let taskBar = ComposerTaskBar(frame: .zero)
     private var currentDraft = ComposerDraft()
     private var panelHost = ComposerPanelHost()
 
@@ -190,7 +189,6 @@ class ComposerView: ComposerSectionView {
 
         addSubview(rewriteBar)
         rewriteBar.isHidden = true
-        addSubview(taskBar)
 
         // Last, so it sees touches that no control above it took.
         installFocusTap()
@@ -216,8 +214,7 @@ class ComposerView: ComposerSectionView {
             band.accessibilityElementsHidden = presentingRequest
         }
 
-        // 面板和状态卡都在输入框上方。附件预览是输入框的一部分，不能与编辑器分开排，
-        // 否则两者合并的输入背景还会把中间的状态卡一起包住。
+        // 面板和菜单排在附件与编辑器上方，任务状态跟随对话列表滚动。
         var bandsTop = placePanel(todoPanel, at: spacing)
         bandsTop = placePanel(queuePanel, at: bandsTop)
         if !rewriteBar.isHidden {
@@ -233,14 +230,6 @@ class ComposerView: ComposerSectionView {
         bandsTop = placePanel(contextPanel, at: bandsTop)
         bandsTop = placeMenu(commandMenu, at: bandsTop)
         bandsTop = placeMenu(mentionMenu, at: bandsTop)
-        // 面板已经在末尾加过 spacing；只替换紧邻状态卡的这一处间距。
-        if !taskBar.isHidden {
-            let gap: CGFloat = 2
-            let top = bandsTop - spacing + gap
-            taskBar.frame = CGRect(x: spacing, y: top, width: max(0, bounds.width - 2 * spacing),
-                                   height: ComposerTaskBar.height)
-            bandsTop = taskBar.frame.maxY + gap
-        }
         let editorTop = place(attachmentsBar, at: bandsTop)
         place(inputEditor, at: editorTop)
         var inputFrame = attachmentsBar.heightPublisher.value > 0

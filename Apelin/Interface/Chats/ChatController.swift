@@ -68,8 +68,9 @@ final class ChatController: UIViewController {
         didSet {
             runtime?.onComposerTransition = { [weak self] id, result in
                 guard let self, chat?.id == id else { return }
-                self.refreshTaskBar(for: id, transcript: self.runtime.transcript(id),
-                                    request: self.runtime.pendingApproval(in: id), localResult: result)
+                self.refreshTaskStatus(for: id, transcript: self.runtime.transcript(id),
+                                       request: self.runtime.pendingApproval(in: id), localResult: result)
+                self.refreshStatusOnly()
             }
             runtime?.onDisplayFilesChanged = { [weak self] id in
                 guard let self, chat?.id == id else { return }
@@ -93,6 +94,12 @@ final class ChatController: UIViewController {
     @objc dynamic private var openingQueueEditor = false
     private let composer = ComposerView()
     private var taskDisplay = ChatTaskDisplay()
+    private var projectedTask: ChatTaskDisplay.Snapshot?
+    private var visibleTask: ChatTaskDisplay.Snapshot? {
+        guard historyPreviewRows.isEmpty else { return nil }
+        if let historyWindow, historyWindow.upperBound != displayedTail?.upperBound { return nil }
+        return taskDisplay.snapshot
+    }
     private weak var displayedManualJob: ManualCompaction?
     private let topBlur = ChatTopBlurView()
     private let pluginBannerView = PluginGlobalBannerView()
@@ -318,7 +325,6 @@ final class ChatController: UIViewController {
         view.addSubview(topBlur)
 
         composer.delegate = self
-        composer.taskBar.card.addTarget(self, action: #selector(openTaskDetails), for: .touchUpInside)
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
@@ -594,6 +600,11 @@ final class ChatController: UIViewController {
             scheduleLatestMessageHold()
         }
         messageList.rows {
+            ListRow(ChatTaskStatusRow.self)
+                .estimatedHeight(ChatTaskStatusRow.height)
+                .when { $0.role == .taskStatus }
+                .height { _, _ in ChatTaskStatusRow.height }
+                .configure { row, message, _ in row.show(message.taskSummary) }
             ListRow(ChatTurnHeaderRow.self)
                 .estimatedHeight(44)
                 .when { message in
@@ -1126,7 +1137,7 @@ final class ChatController: UIViewController {
         if previous?.id != chat.id {
             taskDisplay = ChatTaskDisplay()
             displayedManualJob = nil
-            refreshTaskBar(for: chat.id, transcript: nil, request: nil)
+            refreshTaskStatus(for: chat.id, transcript: nil, request: nil)
             refreshTodoPanel(for: runtime.records[chat.id]?.sessionID)
         }
         if previous?.id != chat.id, composer.contextPanel.isExpanded {
@@ -1299,7 +1310,7 @@ final class ChatController: UIViewController {
             }
             autoCompacting.remove(id)
             if let result, chat?.id == id, taskDisplay.snapshot?.phase == .compacting {
-                refreshTaskBar(for: id, transcript: runtime.transcript(id),
+                refreshTaskStatus(for: id, transcript: runtime.transcript(id),
                                request: runtime.pendingApproval(in: id), localResult: result)
             }
             refreshRuntime()
@@ -1355,25 +1366,13 @@ final class ChatController: UIViewController {
         }
     }
 
-    @objc dynamic private func openTaskDetails() {
-        guard let chat, !composer.taskBar.isHidden, presentedViewController == nil else { return }
-        // 点击时再次检查，避免撤回、重放或切换会话后打开上一次的记录。
-        guard var row = ChatActivityContent.taskTrace(in: runtime.transcript(chat.id), turn: taskDisplay.snapshot?.turn) else { return }
-        row.trace = ChatActivityContent.steps(row)
-        guard !row.trace.isEmpty else { return }
-        let page = TraceController(message: row)
-        tracePage = page
-        presentPageAsFormSheet(page)
-    }
-
-    /// 状态只读当前会话的真实事件与本地在途操作，翻看历史时也不跟着旧行走。
-    private func refreshTaskBar(
+    /// 只同步状态；消息批次会连同新状态一起投影，不多做一次整页差分。
+    private func refreshTaskStatus(
         for id: UUID, transcript: ChatTranscript?, request: ChatMessage?, localResult: ChatTaskProgress.Phase? = nil
     ) {
         guard let record = runtime.records[id] else {
             taskDisplay = ChatTaskDisplay()
             displayedManualJob = nil
-            composer.taskBar.show(nil)
             return
         }
         let local = runtime.composerTransitions[id]?.phase
@@ -1415,8 +1414,13 @@ final class ChatController: UIViewController {
             queued: ready && record.run == .running && record.replay == nil && transcript?.hasReadyPendingMessage == true,
             override: priority, result: result, now: Date()
         )
-        let trace = ChatActivityContent.taskTrace(in: transcript, turn: taskDisplay.snapshot?.turn)
-        composer.taskBar.show(taskDisplay.snapshot, hasDetails: trace != nil)
+    }
+
+    /// 审批、连接和本地操作可能只改了任务状态，没有增删消息。
+    @objc dynamic private func refreshStatusOnly() {
+        guard isViewLoaded, projectedTask != visibleTask else { return }
+        showTranscript(messages, animated: false)
+        updateLatestMessageButton()
     }
 
     func refreshRuntime() {
@@ -1425,7 +1429,8 @@ final class ChatController: UIViewController {
         ConversationNotices.shared.refreshViewedConversation()
         guard let chat, let summary = runtime.summary(chat.id) else {
             taskDisplay = ChatTaskDisplay()
-            composer.taskBar.show(nil)
+            displayedManualJob = nil
+            refreshStatusOnly()
             return
         }
         do {
@@ -1441,7 +1446,7 @@ final class ChatController: UIViewController {
             let awaitingHistory = !historyPreviewRows.isEmpty && !runtime.historyIsReady(chat.id)
             timing.mark("历史就绪检查")
             if awaitingHistory {
-                refreshTaskBar(for: chat.id, transcript: nil, request: nil)
+                refreshTaskStatus(for: chat.id, transcript: nil, request: nil)
                 updateMessages(historyPreviewRows)
                 composer.setBusy(isBusy)
                 logComposerWorkingState(
@@ -1455,9 +1460,12 @@ final class ChatController: UIViewController {
             let transcript = runtime.displayTranscript(chat.id)
             timing.mark("显示转录计算")
             if searchBarTopShown { refreshSearchIfNeeded(in: chat.id) }
+            let request = runtime.pendingApproval(in: chat.id)
+            refreshTaskStatus(for: chat.id, transcript: transcript, request: request)
             let deferRows = readerIsMoving && (needsFileRefresh || !historyPreviewRows.isEmpty)
             if !deferRows, !messageRuler.isScrubbing {
                 refreshReadingRows(in: chat.id, live: transcript.messages)
+                refreshStatusOnly()
             }
             timing.mark("消息行更新")
             composer.setBusy(isBusy)
@@ -1508,9 +1516,7 @@ final class ChatController: UIViewController {
             )
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
             // 任务状态可以改变而消息行不变，批准面板每次刷新都重新核对。
-            let request = runtime.pendingApproval(in: chat.id)
             showApproval(request)
-            refreshTaskBar(for: chat.id, transcript: transcript, request: request)
             if summary.isWorking != chat.isWorking {
                 // 一轮刚结束：这次用掉的额度已经发生，等 5 分钟的自动间隔太慢。
                 if !summary.isWorking {
@@ -1912,7 +1918,8 @@ final class ChatController: UIViewController {
         if let page = tracePage, let message = items.first(where: { $0.id == page.messageID }) {
             page.show(message)
         }
-        var visible = ChatProcessPresentation.rows(items) {
+        projectedTask = visibleTask
+        var visible = ChatProcessPresentation.rows(items, live: projectedTask) {
             ChatTraceExpansion.isExpanded(turn: $0)
         }
         if searchBarTopShown, historyPreviewRows.isEmpty, let results = inlineSearch.results {
@@ -2511,7 +2518,7 @@ final class ChatController: UIViewController {
         case .assistant: String(localized: "Assistant")
         case .compaction: String(localized: "Summary")
         case .approval: String(localized: "Approval")
-        case .turn, .thinking, .tool: String(localized: "Activity")
+        case .turn, .taskStatus, .thinking, .tool: String(localized: "Activity")
         }
     }
 

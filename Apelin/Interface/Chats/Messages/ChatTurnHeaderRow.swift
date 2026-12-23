@@ -70,7 +70,7 @@ final class ChatTurnHeaderRow: ListRowView {
         let isSameMessage = shownID == message.id
         shownID = message.id
         turnID = message.turnMessageID ?? message.id
-        let title = running ? String(localized: "Running") : String(localized: "Completed")
+        let title = running ? String(localized: "Running") : (message.taskSummary?.phase.presentation.title ?? String(localized: "Completed"))
         state.animationIdentity = message.id
         state.font = Style.stateFont
         state.text = title
@@ -195,7 +195,7 @@ final class ChatTurnHeaderRow: ListRowView {
         let insets = ChatMessageRow.insets(for: width)
         sizingState.font = Style.stateFont
         sizingState.numberOfLines = 1
-        sizingState.text = "Completed"
+        sizingState.text = message.taskSummary?.phase.presentation.title ?? String(localized: "Completed")
         var line = ceil(sizingState.sizeThatFits(
             CGSize(width: max(1, width - insets.left - insets.right), height: .greatestFiniteMagnitude),
         ).height)

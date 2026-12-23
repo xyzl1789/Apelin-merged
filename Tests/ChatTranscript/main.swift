@@ -46,9 +46,10 @@ do {
     update(51, false)
     precondition(display.snapshot?.phase == .completed)
     update(52, false)
-    precondition(display.snapshot?.expires == Date(timeIntervalSince1970: 53))
+    precondition(display.snapshot?.elapsedSeconds(at: Date(timeIntervalSince1970: 52)) == 50)
     update(53, false)
-    precondition(display.snapshot == nil)
+    precondition(display.snapshot?.phase == .completed)
+    precondition(display.snapshot?.elapsedSeconds(at: Date(timeIntervalSince1970: 5000)) == 50)
     events += [event(54, "prompt"), event(55, "finished", ["reason": .string("failed")])]
     update(55, false)
     precondition(display.snapshot?.phase == .failed)
@@ -67,29 +68,66 @@ do {
     precondition(display.snapshot?.phase == .working)
 }
 
-// 空白思考和新消息占位不提供详情；本轮有过执行记录时仍可回看，不能串到上一轮。
+// 折叠、展开、撤回、跨轮、重新打开：同一状态行始终位于该轮输出之后。
 do {
-    let turn = UUID(), next = UUID()
-    var transcript = ChatTranscript(events: [
-        event(1, "prompt", ["id": .string(turn.uuidString)]),
-        event(2, "messageStarted"), event(3, "thinking", ["text": .string(" \n")])
-    ]) { _ in nil }
-    func trace(_ id: UUID?) -> ChatMessage? { ChatActivityContent.taskTrace(in: transcript, turn: id) }
-    precondition(trace(turn) == nil)
-    transcript.append([event(4, "thinking", ["text": .string("有内容")])]) { _ in nil }
-    precondition(trace(turn) != nil && trace(nil) == nil && trace(next) == nil)
-    transcript.append([event(5, "messageDiscarded")]) { _ in nil }
-    precondition(trace(turn) == nil)
-    transcript.append([
-        event(6, "messageStarted"),
-        event(7, "toolCall", ["tool": .string("file_read"), "id": .string("file")]),
-        event(8, "toolResult", ["id": .string("file"), "output": .string("内容")]),
-        event(9, "text", ["text": .string("回复")]), event(10, "messageStarted")
-    ]) { _ in nil }
-    precondition(trace(turn)?.trace.contains(where: { $0.role == .tool }) == true)
-    transcript.append([event(11, "finished", ["reason": .string("completed")]),
-                       event(12, "prompt", ["id": .string(next.uuidString)])]) { _ in nil }
-    precondition(trace(turn) == nil && trace(next) == nil)
+    let turn = UUID(), next = UUID(), chat = UUID()
+    var log = [event(1, "prompt", ["id": .string(turn.uuidString)]), event(2, "messageStarted"),
+               event(3, "thinking", ["text": .string(" \n")])]
+    var transcript = ChatTranscript(events: log) { _ in nil }
+    var display = ChatTaskDisplay()
+    func append(_ extra: [TaskEvent]) {
+        log += extra
+        transcript.append(extra) { _ in nil }
+        precondition(transcript.messages == ChatTranscript(events: log) { _ in nil }.messages)
+    }
+    func visible(_ open: Bool) -> [ChatMessage] {
+        display.update(chat: chat, progress: transcript.taskProgress, count: transcript.endEvent,
+                       busy: transcript.isWorking, sending: false, stopped: false, ended: false,
+                       now: Date(timeIntervalSince1970: 1000))
+        return ChatProcessPresentation.rows(transcript.messages, live: display.snapshot) { _ in open }
+    }
+    let status = ChatTranscript.rowID(forTask: turn)
+    precondition(visible(false).last?.id == status)
+    append([event(4, "thinking", ["text": .string("有内容")])])
+    precondition(visible(true).last?.id == status && visible(false).last?.id == status)
+    append([event(5, "messageDiscarded")])
+    precondition(visible(true).last?.taskSummary?.phase == .reconnecting)
+    append([event(6, "messageStarted"),
+            event(7, "toolCall", ["tool": .string("file_read"), "id": .string("file")]),
+            event(8, "toolResult", ["id": .string("file"), "output": .string("内容")]),
+            event(9, "text", ["text": .string("回复")]), event(10, "messageStarted")])
+    precondition(visible(true).contains { $0.trace.contains { $0.role == .tool } })
+    for open in [false, true] { precondition(visible(open).last?.id == status) }
+    append([event(11, "finished", ["reason": .string("completed")])])
+    for open in [false, true] {
+        let rows = visible(open)
+        precondition(rows.filter { $0.role == .taskStatus }.map(\.id) == [status])
+        precondition(rows.last?.taskSummary?.phase == .completed)
+        precondition(rows.last?.taskSummary?.elapsedSeconds(at: Date()) == 10)
+        precondition(rows == ChatProcessPresentation.rows(transcript.messages) { _ in open })
+        precondition(!rows.contains { $0.turnStats?.seconds != nil })
+    }
+    append([event(12, "prompt", ["id": .string(next.uuidString)])])
+    let rows = visible(false)
+    precondition(rows.last?.turnMessageID == next && rows.last?.role == .taskStatus)
+    precondition(rows.firstIndex(where: { $0.id == status })! + 1 == rows.firstIndex(where: { $0.id == next })!)
+    append([event(13, "turnStopAccepted"), event(14, "finished", ["reason": .string("completed")])])
+    let stoppedRows = ChatProcessPresentation.rows(transcript.messages) { _ in false }
+    precondition(stoppedRows.last?.taskSummary?.phase == .stopped)
+    precondition(stoppedRows.last?.taskSummary?.elapsedSeconds(at: Date()) == 1)
+    append([event(15, "prompt", ["id": .string(UUID().uuidString)]),
+            event(16, "finished", ["reason": .string("failed")])])
+    let failedRows = ChatProcessPresentation.rows(transcript.messages) { _ in false }
+    precondition(failedRows.last?.taskSummary?.phase == .failed)
+    precondition(failedRows.filter { $0.role == .taskStatus }.count == 3)
+
+    var queued = ChatMessage(role: .user, text: "排队消息")
+    queued.isQueued = true
+    let queuedAt = Date(timeIntervalSince1970: 20)
+    let queuedSnapshot = ChatTaskDisplay.Snapshot(phase: .queued, started: queuedAt, latest: queuedAt, turn: nil)
+    let queuedRows = ChatProcessPresentation.rows([queued], live: queuedSnapshot) { _ in false }
+    precondition(queuedRows.first?.isQueued == true && queuedRows.last?.role == .taskStatus,
+                 "排队消息之后才显示等待状态")
 }
 
 // 本地操作与回执交错时，不能把新一轮的时间或结束状态归到旧消息。
@@ -113,7 +151,8 @@ do {
     show(102)
     precondition(display.snapshot?.phase == .completed)
     show(104)
-    precondition(display.snapshot == nil)
+    precondition(display.snapshot?.phase == .completed && display.snapshot?.turn == turn)
+    precondition(display.snapshot?.elapsedSeconds(at: Date(timeIntervalSince1970: 999)) == 100)
     show(105, sending: true)
     precondition(display.snapshot?.phase == .sending)
     show(106, result: .sendFailed)
@@ -609,7 +648,11 @@ do {
     precondition(files[0].text.contains("hide-last") && files[0].text.contains("less.deb") && !files[0].text.contains("hide-old"), "报告之间同目标去重，双目标均保留")
     precondition(rows.filter { $0.role == .user }.count == 3, "团队报告本身不被删除")
     precondition(rows.filter { $0.role == .user && $0.isCooperating }.count == 2, "保留团队报告的协作来源标识")
-    precondition(ChatProcessPresentation.rows(rows, isExpanded: { _ in false }).last?.isGeneratedFiles == true, "文件卡片通过列表投影")
+    for expanded in [false, true] {
+        let presented = ChatProcessPresentation.rows(rows) { _ in expanded }
+        precondition(presented.last?.role == .taskStatus && presented.dropLast().last?.isGeneratedFiles == true,
+                     "折叠和展开时都先交付文件，最后显示这一轮的用时")
+    }
     let start = ChatHistory.start(of: events, keeping: 1)
     precondition(start == 0, "分页不能从团队报告中途截断安装包")
     let paged = ChatTranscript(events: Array(events[start...]), firstEvent: start) { _ in nil }

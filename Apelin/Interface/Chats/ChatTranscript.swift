@@ -298,6 +298,7 @@ struct ChatTranscript {
                         receivedTokens = nil
                         let named = payload?["from"]?.stringValue == nil ? Self.userMessageID(of: event) : nil
                         message.turnMessageID = named
+                        message.startsOutput = true
                         let automaticReport = ChatHistory.isAutomaticReport(event)
                         let continuesDelivery = automaticReport && turns.last?.ended == nil && !turns.isEmpty
                         let reportedSessions: Set<String>
@@ -554,12 +555,17 @@ struct ChatTranscript {
                     runMode = mode
                     runModeChangedAt = event.time
                 }
+            case "turnStopAccepted":
+                endTurn(at: event.time, result: .stopped)
             case "finished":
                 finishThinking(at: event.time)
                 assistant = nil
                 processingSource = nil
                 receivedTokens = nil
-                endTurn(at: event.time)
+                // 自动重试中间的 finished 不是本轮终点；历史事件不进入实时进度机。
+                if !taskProgress.continuing || ChatFork.isHistorical(event) {
+                    endTurn(at: event.time, result: ChatTaskProgress.finishPhase(payload?["reason"]?.stringValue))
+                }
             case "usage":
                 let count = { (key: String) in payload?[key]?.doubleValue.map { Int($0) } ?? 0 }
                 if !turns.isEmpty {
@@ -592,7 +598,9 @@ struct ChatTranscript {
                 if payload?["outcome"]?.stringValue == AgentCompactionResult.Outcome.compacted.rawValue {
                     // text after it is a reply of its own, under it
                     assistant = nil
-                    add(ChatMessage(id: id, role: .compaction, text: payload?["summary"]?.stringValue ?? ""))
+                    var summary = ChatMessage(id: id, role: .compaction, text: payload?["summary"]?.stringValue ?? "")
+                    summary.startsOutput = turns.isEmpty || turns.last?.ended != nil
+                    add(summary)
                     // The agent's own compaction comes inside its turn,
                     // which goes on under it at once.
                     if isWorking {
@@ -603,16 +611,20 @@ struct ChatTranscript {
                 finishThinking(at: event.time)
                 processingSource = nil
                 receivedTokens = nil
-                endTurn(at: event.time)
+                let state = payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue:))
+                let outcome: ChatTaskProgress.Phase = state == .cancelled ? .stopped : (state == .failed ? .failed : .interrupted)
+                endTurn(at: event.time, result: outcome)
             default: break
             }
         }
         eventCount += events.count
         if runEnded {
-            // 宿主确认任务终止后不再有任何压缩；单独清运行标记会留下永久转圈。
-            let wasWorking = isWorking
+            // 未收到结束回执时，只以最后一次已知活动为界，不把重进页面的时间算入用时。
+            let wasWorking = isWorking || taskProgress.continuing
             activity.endTask()
-            if wasWorking { endTurn(at: now ?? lastEventTime ?? Date()) }
+            if wasWorking, let lastEventTime {
+                endTurn(at: lastEventTime, result: taskProgress.phase == .error ? .failed : .interrupted)
+            }
         }
         show(sending: sending, now: now)
     }
@@ -818,10 +830,14 @@ struct ChatTranscript {
         return result
     }
 
-    /// Ends the turn still open, at `date`.
-    private mutating func endTurn(at date: Date) {
+    /// 结果保存在提问行上而非末条回复：折叠、重排交付文件或删除回复都不会丢失它。
+    private mutating func endTurn(at date: Date, result: ChatTaskProgress.Phase? = nil) {
         guard let last = turns.indices.last, turns[last].ended == nil else { return }
         turns[last].ended = date
+        let turn = turns[last]
+        guard let result, rows.indices.contains(turn.start) else { return }
+        let prompt = rows[turn.start].id
+        rows[turn.start].taskSummary = .init(phase: result, started: turn.began, latest: date, turn: prompt)
     }
 
     /// The last reply shown in the turn of message `id`, deleted ones left out.
@@ -924,6 +940,10 @@ struct ChatTranscript {
             ids.insert(id)
         }
         return ids
+    }
+
+    static func rowID(forTask turn: UUID) -> UUID {
+        rowID("task-status:\(turn.uuidString)")
     }
 
     /// The row a folded turn draws its process in: one row for the whole turn,
@@ -1062,7 +1082,7 @@ struct ChatTranscript {
                 if message.role.needsApproval {
                     combined.append(message)
                 }
-            case .turn:
+            case .turn, .taskStatus:
                 // A turn's header is made after the fold, from the turn
                 // itself; one that arrives here only passes through.
                 combined.append(message)

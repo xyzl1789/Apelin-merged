@@ -29,19 +29,6 @@ enum ChatActivityContent {
         return TraceStep.messages(of: message).filter(isVisibleStep)
     }
 
-    /// 只在当前轮内找最近一条有内容的摘要。刷新时短路判断，不构造整个步骤列表。
-    static func taskTrace(in transcript: ChatTranscript?, turn: UUID?) -> ChatMessage? {
-        guard let turn, let transcript, transcript.taskProgress.turn == turn else { return nil }
-        for row in transcript.messages.reversed() {
-            if row.role == .user, !row.isQueued, row.turnMessageID != nil { break }
-            guard row.turnMessageID == turn, row.role.isActivity, !row.foldsProcessSteps else { continue }
-            if row.trace.isEmpty ? isVisibleStep(row) : row.trace.contains(where: isVisibleStep) {
-                return row
-            }
-        }
-        return nil
-    }
-
     /// 正在写入的思考取最新文本，已结束的思考不作为当前步骤。
     static func preview(_ message: ChatMessage) -> String? {
         guard message.role.isThinking else { return nil }
@@ -81,7 +68,10 @@ enum ChatActivityContent {
 /// Folded process rows belong beside their turn header, not at the position
 /// of the newest model segment. Assistant text and attachments never move.
 enum ChatProcessPresentation {
-    static func rows(_ items: [ChatMessage], isExpanded: (UUID) -> Bool) -> [ChatMessage] {
+    private static let localTaskID = UUID()
+
+    static func rows(_ items: [ChatMessage], live: ChatTaskDisplay.Snapshot? = nil,
+                     isExpanded: (UUID) -> Bool) -> [ChatMessage] {
         var newest: [UUID: ChatMessage] = [:]
         var lastContent: [UUID: ChatMessage] = [:]
         var headed = Set<UUID>()
@@ -123,10 +113,43 @@ enum ChatProcessPresentation {
             }
             visible.append(row)
         }
+        // 历史结果在下一轮之前落位，未回显的操作和进行中的任务只属于当前尾页。
+        // 先处理每个回合的边界，再过滤折叠的行；即使最后一条思考被隐藏也保留状态。
+        var result: ChatTaskDisplay.Snapshot?
+        var current = live
+        var foundTurn = live?.turn == nil
+        func appendStatus(_ value: ChatTaskDisplay.Snapshot) {
+            var row = ChatMessage(id: ChatTranscript.rowID(forTask: value.turn ?? localTaskID), role: .taskStatus, text: "")
+            row.taskSummary = value
+            row.turnMessageID = value.turn
+            visible.append(row)
+        }
+        func finishOutput(includeLive: Bool) {
+            if let result { appendStatus(result) }
+            result = nil
+            if includeLive, let value = current, foundTurn {
+                appendStatus(value)
+                current = nil
+            }
+        }
         for item in items {
+            if item.isQueued {
+                // 队列消息本身先落位，当前等待状态在所有队列消息之后显示。
+                finishOutput(includeLive: false)
+            } else if item.startsOutput || (item.role == .user && (item.taskSummary != nil || item.turnMessageID != nil || item.id == live?.turn)) {
+                finishOutput(includeLive: false)
+                result = item.taskSummary
+                if let turn = current?.turn { foundTurn = turn == item.id }
+                if let result, let value = current,
+                   value.turn == item.id || (value.turn == nil && value.phase.terminal && value.started == result.started) {
+                    // 迟到的本地状态和历史回执不能各画一次。
+                    current = nil
+                }
+            }
             guard !item.role.isApproval else { continue }
             if case let .turn(running, _) = item.role, let turn = item.turnMessageID {
                 var header = item
+                if !running, result?.turn == turn { header.taskSummary = result }
                 // Legacy callers may still carry the count on a summary.
                 // Current transcripts put it directly on this stable header.
                 if running, header.headerReceivedTokens == nil, let summary = newest[turn] {
@@ -145,8 +168,17 @@ enum ChatProcessPresentation {
             {
                 continue
             }
-            append(item)
+            // 只在可见投影里收起旧秒表，原始用量、操作和统计数据不变。
+            if result != nil, var stats = item.turnStats, stats.seconds != nil {
+                var reply = item
+                stats.seconds = nil
+                reply.turnStats = stats.hasTokens ? stats : nil
+                append(reply)
+            } else {
+                append(item)
+            }
         }
+        finishOutput(includeLive: true)
         return visible
     }
 }

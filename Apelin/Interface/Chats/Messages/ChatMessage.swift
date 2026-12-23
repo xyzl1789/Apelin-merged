@@ -17,6 +17,8 @@ struct ChatMessage: Identifiable, Hashable {
         /// once for the whole turn rather than by each stretch inside it.
         /// `seconds` is how long the turn took, once it has ended.
         case turn(running: Bool, seconds: Int?)
+        /// 仅在列表投影时生成，不属于回复、搜索或可操作的过程步骤。
+        case taskStatus
 
         var isActivity: Bool {
             switch self {
@@ -146,6 +148,10 @@ struct ChatMessage: Identifiable, Hashable {
     var hasCheckpoint = false
     /// On a turn's last reply: what the turn cost and how long it took.
     var turnStats: ChatTurnStats?
+    /// 真正的提问和回合外的压缩分开输出；引导补充、审批和其他会话的插话不是边界。
+    var startsOutput = false
+    /// 转录时只挂在本轮提问上；绘制时交给折叠范围以外的独立状态行。
+    var taskSummary: ChatTaskDisplay.Snapshot?
     /// The conversation's newest reply, while no run goes: Copy and More
     /// under it.
     var offersActions = false

@@ -1,9 +1,9 @@
+import ListViewKit
 import UIKit
 
-/// 独立于可折叠面板，只有显隐变化会请求输入栏重新计算高度。
-final class ComposerTaskBar: UIView {
+/// 和正文一起滚动的单行状态。历史行只画一次，只有上屏的进行中任务需要时钟。
+final class ChatTaskStatusRow: ListRowView {
     static let height: CGFloat = 20
-    let card = UIControl()
     private let icon = UIImageView()
     private let stage = UILabel()
     private let idle = UILabel()
@@ -14,143 +14,143 @@ final class ComposerTaskBar: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        isHidden = true
-        card.layer.cornerRadius = 8
-        card.layer.cornerCurve = .continuous
-        card.clipsToBounds = true
-        card.isAccessibilityElement = true
-        card.isUserInteractionEnabled = false
-        card.accessibilityTraits = [.staticText, .updatesFrequently]
-        addSubview(card)
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        clipsToBounds = true
         icon.contentMode = .scaleAspectFit
-        icon.preferredSymbolConfiguration = .init(pointSize: 11, weight: .medium)
+        icon.preferredSymbolConfiguration = .init(pointSize: 12, weight: .medium)
         stage.font = .systemFont(ofSize: 12, weight: .medium)
-        stage.textColor = .label
+        stage.textColor = .secondaryLabel
         stage.lineBreakMode = .byTruncatingTail
+        stage.minimumScaleFactor = 0.85
         clock.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         clock.textColor = .secondaryLabel
         idle.font = clock.font
         idle.textColor = .systemOrange
         for view in [icon as UIView, stage, idle, clock] {
             view.isUserInteractionEnabled = false
-            card.addSubview(view)
+            addSubview(view)
         }
         let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(resumeClock), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(pauseClock), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(updateMotion), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let inset: CGFloat = 6
-        let iconWidth: CGFloat = 14
-        let textStart = inset + iconWidth + 4
-        let room = max(0, bounds.width - textStart - inset)
-        let clockWidth = min(room, ceil(clock.intrinsicContentSize.width))
-        let available = max(0, room - clockWidth - 8)
-        let titleWidth = ceil(stage.intrinsicContentSize.width) + 1
-        // 文字从行首开始，不随秒数左右移动。空间不足时先缩短提醒，再截断超长工具名。
-        var idleWidth: CGFloat = 0
-        if let quietSeconds {
-            let full = String(localized: "No progress for \(quietSeconds) s")
-            idle.text = "· " + full
-            idleWidth = ceil(idle.intrinsicContentSize.width) + 1
-            if titleWidth + 5 + idleWidth > available {
-                idle.text = "· " + Duration.seconds(quietSeconds).formatted(.units(allowed: [.seconds], width: .narrow))
-                idleWidth = ceil(idle.intrinsicContentSize.width) + 1
-                // 至少留出十个全角字的空间，连简写也放不下时只保留提醒颜色和完整朗读。
-                let reserved = min(titleWidth, stage.font.pointSize * 10)
-                if reserved + 5 + idleWidth > available { idleWidth = 0 }
-            }
-        }
-        idle.isHidden = idleWidth == 0
-        let reminder = idleWidth > 0 ? idleWidth + 5 : 0
-        let stageWidth = min(titleWidth, max(0, available - reminder))
-        let clockStart = textStart + stageWidth + reminder + 8
-        let width = min(bounds.width, clockStart + clockWidth + inset)
-        card.frame = CGRect(x: rtl ? bounds.width - width : 0, y: 0, width: width, height: bounds.height)
-        func box(_ x: CGFloat, _ length: CGFloat) -> CGRect {
-            CGRect(x: rtl ? width - x - length : x, y: 0, width: length, height: bounds.height)
-        }
-        icon.frame = box(inset, iconWidth)
-        stage.frame = box(textStart, stageWidth)
-        idle.frame = box(textStart + stageWidth + 5, idleWidth)
-        clock.frame = box(clockStart, clockWidth)
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        show(nil)
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { pause() } else { resume() }
+        if window == nil { pauseClock() } else { resumeClock() }
     }
 
-    func show(_ next: ChatTaskDisplay.Snapshot?, hasDetails: Bool = false) {
-        // 可查看的记录可能与上次刷新状态相同，先同步点击和朗读语义再比较快照。
-        let actionable = next != nil && hasDetails
-        if card.isUserInteractionEnabled != actionable {
-            card.isUserInteractionEnabled = actionable
-            card.accessibilityTraits = actionable ? [.button, .updatesFrequently] : [.staticText, .updatesFrequently]
-            card.accessibilityHint = actionable ? String(localized: "Details") : nil
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let inset = ChatMessageRow.insets(for: bounds.width).left
+        let width = max(0, bounds.width - 2 * inset)
+        func box(_ x: CGFloat, _ length: CGFloat) -> CGRect {
+            CGRect(x: inset + (rtl ? width - x - length : x), y: 0, width: length, height: bounds.height)
         }
+        icon.frame = box(0, 15)
+        let start: CGFloat = 20
+        let room = max(0, width - start)
+        let clockWidth = clock.isHidden ? 0 : min(room, ceil(clock.intrinsicContentSize.width) + 1)
+        let available = max(0, room - clockWidth - (clock.isHidden ? 0 : 8))
+        clock.frame = box(width - clockWidth, clockWidth)
+        // 倒计时和静默提醒都不参与状态文案的排版。长工具名优先让位给总用时。
+        let titleWidth = ceil(stage.intrinsicContentSize.width) + 1
+        var idleWidth: CGFloat = 0
+        if let quietSeconds {
+            idle.text = "· " + String(localized: "No progress for \(quietSeconds) s")
+            idleWidth = ceil(idle.intrinsicContentSize.width) + 1
+            if titleWidth + 5 + idleWidth > available {
+                idle.text = "· " + Duration.seconds(quietSeconds).formatted(.units(allowed: [.seconds], width: .narrow))
+                idleWidth = ceil(idle.intrinsicContentSize.width) + 1
+                if titleWidth + 5 + idleWidth > available { idleWidth = 0 }
+            }
+        }
+        idle.isHidden = idleWidth == 0
+        let stageWidth = idleWidth > 0 ? titleWidth : available
+        stage.frame = box(start, stageWidth)
+        idle.frame = box(start + stageWidth + 5, idleWidth)
+    }
+
+    func show(_ next: ChatTaskDisplay.Snapshot?) {
         guard snapshot != next else { return }
         let previous = snapshot
         snapshot = next
-        if isHidden != (next == nil) {
-            isHidden = next == nil
-            superview?.setNeedsLayout()
-        }
+        // 流式片段只改变最近活动时间，不能反复重启计时和动效。
+        if let next, !next.phase.terminal, previous?.phase == next.phase,
+           previous?.started == next.started, previous?.turn == next.turn, quietSeconds == nil { return }
+        pauseClock()
+        quietSeconds = nil
+        accessibilityValue = nil
+        idle.isHidden = true
+        idle.text = nil
+        clock.text = nil
+        clock.isHidden = true
         guard let next else {
-            pause()
-            quietSeconds = nil
             stage.text = nil
-            idle.text = nil
-            clock.text = nil
-            card.accessibilityLabel = nil
-            card.accessibilityValue = nil
+            icon.image = nil
+            accessibilityLabel = nil
             return
         }
-        // 同一阶段的流式片段只更新最近活动时间，不能重启计时器或动效。
-        if previous?.phase != next.phase {
-            quietSeconds = nil
-            let info = next.phase.presentation
+        let info = next.phase.presentation
+        icon.image = UIImage(systemName: info.symbol) ?? UIImage(systemName: "ellipsis.circle")
+        icon.tintColor = info.color
+        stage.textColor = .secondaryLabel
+        stage.adjustsFontSizeToFitWidth = next.phase.terminal
+        if next.phase.terminal {
+            let duration = Self.duration(next.elapsedSeconds(at: next.latest))
+            stage.text = String(localized: "\(info.title), took \(duration)")
+            accessibilityTraits = .staticText
+        } else {
             stage.text = info.title
-            card.accessibilityLabel = info.title
-            icon.image = UIImage(systemName: info.symbol) ?? UIImage(systemName: "ellipsis.circle")
-            icon.tintColor = info.color
-            card.backgroundColor = info.color.withAlphaComponent(0.10)
-            setNeedsLayout()
+            accessibilityTraits = [.staticText, .updatesFrequently]
+            clock.isHidden = false
+            resumeClock()
         }
-        if previous?.phase != next.phase || previous?.started != next.started || quietSeconds != nil || previous?.expires != next.expires {
-            resume()
-        }
+        accessibilityLabel = stage.text
+        setNeedsLayout()
     }
 
-    @objc dynamic private func pause() {
+    /// 总时长不折成时刻；整分钟也显示两位秒数。
+    @objc dynamic private static func duration(_ seconds: Int) -> String {
+        if seconds < 60 {
+            return String(localized: "\(String(seconds)) s")
+        }
+        let rest = String(format: "%02d", seconds % 60)
+        if seconds < 3600 {
+            return String(localized: "\(String(seconds / 60)) min \(rest) s")
+        }
+        let minutes = String(format: "%02d", seconds / 60 % 60)
+        return String(localized: "\(String(seconds / 3600)) h \(minutes) min \(rest) s")
+    }
+
+    @objc dynamic private func pauseClock() {
         ticker?.cancel()
         ticker = nil
         icon.layer.removeAnimation(forKey: "taskPulse")
     }
 
-    @objc dynamic private func resume() {
-        pause()
-        guard window != nil, snapshot != nil, UIApplication.shared.applicationState == .active else { return }
+    @objc dynamic private func resumeClock() {
+        guard snapshot?.phase.terminal == false, window != nil, UIApplication.shared.applicationState == .active else { return }
+        pauseClock()
         tick()
         updateMotion()
     }
 
     @objc dynamic private func tick() {
-        guard let value = snapshot else { return }
+        guard let value = snapshot, !value.phase.terminal, window != nil else { return }
         let now = Date()
-        if let expires = value.expires, expires <= now {
-            show(nil)
-            return
-        }
-        let interval = (value.phase.terminal ? value.latest : now).timeIntervalSince(value.started)
-        let seconds = interval.isFinite ? Int(max(0, min(86_399_999, interval))) : 0
+        let seconds = value.elapsedSeconds(at: now)
         let time = seconds < 3600
             ? String(format: "%02d:%02d", seconds / 60, seconds % 60)
             : String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
@@ -159,17 +159,16 @@ final class ComposerTaskBar: UIView {
         let resize = quietSeconds != quiet || clock.text?.count != time.count
         quietSeconds = quiet
         if changed {
-            let tint: UIColor = quiet == nil ? value.phase.presentation.color : .systemOrange
+            let tint = quiet == nil ? value.phase.presentation.color : UIColor.systemOrange
             icon.tintColor = tint
-            card.backgroundColor = tint.withAlphaComponent(0.10)
+            stage.textColor = quiet == nil ? .secondaryLabel : .systemOrange
             updateMotion()
         }
         clock.text = time
-        card.accessibilityValue = quiet.map { String(localized: "No progress for \($0) s") + " · " + time } ?? time
+        accessibilityValue = quiet.map { String(localized: "No progress for \($0) s") + " · " + time } ?? time
         if resize { setNeedsLayout() }
-        let delay = value.expires.map { max(0.01, $0.timeIntervalSince(now)) } ?? 1
         ticker = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: UInt64(min(2, delay) * 1_000_000_000)) } catch { return }
+            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             guard !Task.isCancelled else { return }
             self?.tick()
         }
@@ -190,7 +189,7 @@ final class ComposerTaskBar: UIView {
     }
 }
 
-private extension ChatTaskProgress.Phase {
+extension ChatTaskProgress.Phase {
     @MainActor var presentation: (title: String, symbol: String, color: UIColor) {
         switch self {
         case .working: return (String(localized: "Working"), "ellipsis.circle", .systemBlue)
