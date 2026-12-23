@@ -1078,6 +1078,11 @@ actor EventRelay {
             return [("compactionStarted", nil)]
         case let .compactionFinished(result):
             return [("compactionFinished", (try? ApelinCore.JSONValue(encoding: result)) ?? .null)]
+        case let .performance(output, generationSeconds):
+            return [("performance", .object([
+                "output": .number(Double(output)),
+                "generationSeconds": .number(generationSeconds),
+            ]))]
         case let .usage(input, output, cacheRead, cacheWrite):
             return [("usage", .object([
                 "input": .number(Double(input)),

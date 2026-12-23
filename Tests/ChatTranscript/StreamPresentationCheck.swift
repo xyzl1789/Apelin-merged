@@ -93,6 +93,8 @@ func checkStreamPresentation() {
         rateEvent(2, "messageStarted"),
         rateEvent(10, "text", ["text": .string("第一段")]),
         rateEvent(12, "text", ["text": .string("第二段")]),
+        rateEvent(13, "performance", ["output": .number(10), "generationSeconds": .number(2)]),
+        rateEvent(14, "usage", ["output": .number(10)]),
         rateEvent(15, "toolCall", ["id": .string("tool"), "tool": .string("file_read")]),
         rateEvent(50, "toolResult", ["id": .string("tool"), "output": .string("结果")]),
         rateEvent(55, "approvalRequested", ["approvalID": .string("approval")]),
@@ -101,7 +103,8 @@ func checkStreamPresentation() {
         rateEvent(102, "text", ["text": .string("第三段")]),
         rateEvent(103, "text", ["text": .string("第四段")]),
         rateEvent(104, "finished", ["reason": .string("completed")]),
-        rateEvent(105, "usage", ["output": .number(30)]),
+        rateEvent(105, "performance", ["output": .number(20), "generationSeconds": .number(1)]),
+        rateEvent(106, "usage", ["output": .number(20)]),
     ]
     let rateTranscript = ChatTranscript(events: rateEvents) { _ in nil }
     let rateStats = rateTranscript.messages.compactMap(\.turnStats).last
@@ -109,5 +112,10 @@ func checkStreamPresentation() {
     precondition(abs((rateStats?.generationSeconds ?? 0) - 3) < 0.001, "工具和审批等待不进入生成时长")
     precondition(abs((rateStats?.tokensPerSecond ?? 0) - 10) < 0.001, "t/s 使用输出 token 除以模型输出时长")
 
-    print("ok: stream snapshots, retained banners, turn counts, retries, replay, exact cache shapes and terminal spacing")
+    let noPerformanceEvents = rateEvents.filter { $0.kind != "performance" }
+    let noPerformanceTranscript = ChatTranscript(events: noPerformanceEvents) { _ in nil }
+    let noPerformanceStats = noPerformanceTranscript.messages.compactMap(\.turnStats).last
+    precondition(noPerformanceStats?.tokensPerSecond == nil, "没有 provider/runtime performance 时不显示 t/s")
+
+    print("ok: stream snapshots, retained banners, turn counts, retries, replay, provider performance and terminal spacing")
 }

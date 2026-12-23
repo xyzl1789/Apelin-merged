@@ -87,6 +87,9 @@ public enum AgentSessionEvent: Sendable, Hashable, Codable {
     case compactionStarted
     /// The compaction ended; a message sent meanwhile starts its run now.
     case compactionFinished(AgentCompactionResult)
+    /// Provider/runtime measured model generation performance. The duration is
+    /// captured before session-log timestamps are rounded to whole seconds.
+    case performance(output: Int, generationSeconds: Double)
     /// What one reply of the model's cost, as the provider counted it:
     /// `input` is what it read fresh, `cacheRead` and `cacheWrite` what it
     /// read from its prompt cache and wrote to it. Recorded as the reply ends.

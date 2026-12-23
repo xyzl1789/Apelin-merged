@@ -164,10 +164,6 @@ struct ChatTranscript {
         var reportedSessions: Set<String> = []
         var delegatedSessions: Set<String> = []
         var stats = ChatTurnStats()
-        var generationSeconds: TimeInterval = 0
-        var generationStarted: Date?
-        var generationLatest: Date?
-        var generationOpen = false
     }
     /// Where the message streaming now began among `rows`, and the row it
     /// answered then, from its `messageStarted` until anything but its
@@ -185,14 +181,6 @@ struct ChatTranscript {
     ]
     /// What ends `reconnecting`: the request answered, or the run moved on.
     private static let endsReconnecting = endsAttempt.union(["messageStarted", "thinking", "toolCallPreparing", "text"])
-    /// 任何非文本生成事件都结束当前生成区间；received 和 usage 只更新统计，不打断输出。
-    private static let endsGeneration: Set<String> = [
-        "prompt", "steer", "messageStarted", "messageDiscarded", "thinking",
-        "toolCallPreparing", "toolCall", "toolResult", "approvalRequested", "approvalResolved",
-        "waitingForNetwork", "reconnecting", "error", "finished", "turnStopAccepted",
-        "compactionStarted", "compactionFinished", TaskEvent.stateKind,
-    ]
-
     /// 先折叠行。UI 在后台读取文件后，单独补齐可见窗口，不必重放整页事件。
     private static func fileRow(id: UUID, role: ChatMessage.Role, text: String, files: [AgentAttachment],
                                 attachment: (AgentAttachment) -> ComposerAttachment?) -> ChatMessage {
@@ -288,9 +276,6 @@ struct ChatTranscript {
             }
             if Self.endsReconnecting.contains(event.kind) {
                 reconnecting = false
-            }
-            if Self.endsGeneration.contains(event.kind) {
-                finishGeneration(at: event.time)
             }
             activity.apply(event)
             taskProgress.apply(event, offset: eventOffset, inTurn: activity.isWorking)
@@ -392,7 +377,6 @@ struct ChatTranscript {
             case "text", "message":
                 finishThinking(at: event.time)
                 guard !text.isEmpty else { break }
-                beginGeneration(at: event.time)
                 unanswered = nil
                 if assistant == nil {
                     assistant = rows.count
@@ -580,6 +564,12 @@ struct ChatTranscript {
                 // 自动重试中间的 finished 不是本轮终点；历史事件不进入实时进度机。
                 if !taskProgress.continuing || ChatFork.isHistorical(event) {
                     endTurn(at: event.time, result: ChatTaskProgress.finishPhase(payload?["reason"]?.stringValue))
+                }
+            case "performance":
+                if let index = turns.indices.last,
+                   let seconds = payload?["generationSeconds"]?.doubleValue,
+                   seconds.isFinite, seconds > 0 {
+                    turns[index].stats.generationSeconds = (turns[index].stats.generationSeconds ?? 0) + seconds
                 }
             case "usage":
                 let count = { (key: String) in payload?[key]?.doubleValue.map { Int($0) } ?? 0 }
@@ -845,31 +835,8 @@ struct ChatTranscript {
         return result
     }
 
-    private mutating func beginGeneration(at date: Date) {
-        guard let index = turns.indices.last, turns[index].ended == nil else { return }
-        if turns[index].generationOpen {
-            turns[index].generationLatest = max(turns[index].generationLatest ?? date, date)
-        } else {
-            turns[index].generationStarted = date
-            turns[index].generationLatest = date
-            turns[index].generationOpen = true
-        }
-    }
-
-    private mutating func finishGeneration(at date: Date) {
-        guard let index = turns.indices.last, turns[index].generationOpen else { return }
-        if let started = turns[index].generationStarted {
-            let latest = max(turns[index].generationLatest ?? date, date)
-            turns[index].generationSeconds += max(0, latest.timeIntervalSince(started))
-        }
-        turns[index].generationStarted = nil
-        turns[index].generationLatest = nil
-        turns[index].generationOpen = false
-    }
-
     /// 结果保存在提问行上而非末条回复：折叠、重排交付文件或删除回复都不会丢失它。
     private mutating func endTurn(at date: Date, result: ChatTaskProgress.Phase? = nil) {
-        finishGeneration(at: date)
         guard let last = turns.indices.last, turns[last].ended == nil else { return }
         turns[last].ended = date
         let turn = turns[last]
@@ -929,7 +896,6 @@ struct ChatTranscript {
             }
             var stats = turn.stats
             stats.seconds = turn.ended.map { max(0, Int($0.timeIntervalSince(turn.began).rounded())) }
-            stats.generationSeconds = turn.generationSeconds > 0 ? turn.generationSeconds : nil
             if stats.hasTokens || stats.seconds != nil || stats.generationSeconds != nil {
                 shown[reply].turnStats = stats
             }

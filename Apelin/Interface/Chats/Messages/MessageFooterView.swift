@@ -234,8 +234,8 @@ final class MessageFooterView: UIView {
     /// The items shown, in reading order.
     private var items: [UIView] {
         [
-            timeLabel, tokensLabel, cacheIcon, cacheLabel, durationIcon, durationLabel,
-            rateIcon, rateLabel, copyButton, rewindButton, moreButton,
+            timeLabel, tokensLabel, rateIcon, rateLabel, cacheIcon, cacheLabel, durationIcon, durationLabel,
+            copyButton, rewindButton, moreButton,
         ].filter { !$0.isHidden }
     }
 

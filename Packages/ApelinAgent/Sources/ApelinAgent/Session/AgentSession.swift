@@ -205,6 +205,9 @@ public actor AgentSession {
     private var ownCalls: [String: (tool: AgentToolName, arguments: KWWKAI.JSONValue)] = [:]
     /// What the current run has received, for the app's counter.
     private var output = OutputTally()
+    /// 高精度记录当前模型输出区间；事件日志本身会把时间戳取整，所以不能用日志时间反推 t/s。
+    private var modelOutputStartedAt: Date?
+    private var modelOutputLatestAt: Date?
     /// Why the current run's last failure happened, as its `error` said.
     private var runFailure: ApelinError.Reason?
     /// HTTP/category details from a thrown provider stream creation, which
@@ -2113,6 +2116,8 @@ public actor AgentSession {
             switch message {
             case .assistant:
                 output.startMessage()
+                modelOutputStartedAt = nil
+                modelOutputLatestAt = nil
                 await record(.messageStarted)
             case let .user(user) where !queued.isEmpty && user.source != .runtime:
                 // the loop took a queued message: it is in the conversation now
@@ -2152,15 +2157,19 @@ public actor AgentSession {
         case let .messageUpdate(_, update):
             switch update {
             case let .textDelta(_, delta, _):
+                markModelOutput()
                 await record(.textDelta(delta))
                 await count(delta)
             case let .thinkingDelta(_, delta, _):
+                markModelOutput()
                 await record(.thinkingDelta(delta))
                 await count(delta)
             case .toolCallStart:
+                markModelOutput()
                 await record(.toolCallPreparing)
             case let .toolCallDelta(_, delta, _):
                 // only counted: the call comes whole in `toolCallStarted`
+                markModelOutput()
                 await count(delta)
             default:
                 break
@@ -2171,8 +2180,11 @@ public actor AgentSession {
             }
             output.endMessage(reported: assistant.usage.output)
             await recordOutput(messageEnded: true)
-            await record(.messageFinished(text: Self.text(of: assistant.content)))
             let usage = assistant.usage
+            await record(.messageFinished(text: Self.text(of: assistant.content)))
+            if let generationSeconds = finishModelOutputTiming(output: usage.output) {
+                await record(.performance(output: usage.output, generationSeconds: generationSeconds))
+            }
             if usage.input > 0 || usage.output > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0 {
                 await record(.usage(
                     input: usage.input,
@@ -2497,6 +2509,23 @@ public actor AgentSession {
     private func count(_ delta: String) async {
         output.add(delta)
         await recordOutput()
+    }
+
+    private func markModelOutput() {
+        let now = Date()
+        modelOutputStartedAt = modelOutputStartedAt ?? now
+        modelOutputLatestAt = now
+    }
+
+    private func finishModelOutputTiming(output: Int) -> Double? {
+        defer {
+            modelOutputStartedAt = nil
+            modelOutputLatestAt = nil
+        }
+        guard output > 0, let started = modelOutputStartedAt, let latest = modelOutputLatestAt else { return nil }
+        let seconds = latest.timeIntervalSince(started)
+        guard seconds.isFinite, seconds > 0 else { return nil }
+        return seconds
     }
 
     /// The run's total so far, when `OutputTally` says it is time.
