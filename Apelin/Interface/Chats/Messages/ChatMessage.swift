@@ -346,8 +346,13 @@ struct ChatTurnStats: Hashable {
     var cacheWriteTokens = 0
     /// From the message to the turn's end; nil while it has not ended.
     var seconds: Int?
+    /// 模型连续输出文本的累计时长；工具、审批和重连间隔不计入。
+    var generationSeconds: Double?
 
-    /// Everything the model read: fresh, from the cache and into it.
+    var tokensPerSecond: Double? {
+        guard let generationSeconds, generationSeconds > 0, outputTokens > 0 else { return nil }
+        return Double(outputTokens) / generationSeconds
+    }
     var promptTokens: Int {
         inputTokens + cacheReadTokens + cacheWriteTokens
     }

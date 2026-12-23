@@ -105,7 +105,7 @@ do {
         precondition(rows.last?.taskSummary?.phase == .completed)
         precondition(rows.last?.taskSummary?.elapsedSeconds(at: Date()) == 10)
         precondition(rows == ChatProcessPresentation.rows(transcript.messages) { _ in open })
-        precondition(!rows.contains { $0.turnStats?.seconds != nil })
+        precondition(rows.contains { $0.turnStats?.seconds == 10 }, "原回复页脚保留整轮完成时长")
     }
     append([event(12, "prompt", ["id": .string(next.uuidString)])])
     let rows = visible(false)

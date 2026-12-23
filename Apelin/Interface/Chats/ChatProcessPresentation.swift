@@ -168,15 +168,7 @@ enum ChatProcessPresentation {
             {
                 continue
             }
-            // 只在可见投影里收起旧秒表，原始用量、操作和统计数据不变。
-            if result != nil, var stats = item.turnStats, stats.seconds != nil {
-                var reply = item
-                stats.seconds = nil
-                reply.turnStats = stats.hasTokens ? stats : nil
-                append(reply)
-            } else {
-                append(item)
-            }
+            append(item)
         }
         finishOutput(includeLive: true)
         return visible

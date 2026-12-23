@@ -35,6 +35,8 @@ final class MessageFooterView: UIView {
     private let cacheLabel = UILabel()
     private let durationIcon = MessageFooterView.icon("clock")
     private let durationLabel = UILabel()
+    private let rateIcon = MessageFooterView.icon("speedometer")
+    private let rateLabel = UILabel()
     private let copyButton = HitExpandedButton(type: .system)
     private let rewindButton = HitExpandedButton(type: .system)
     private let moreButton = HitExpandedButton(type: .system)
@@ -44,14 +46,14 @@ final class MessageFooterView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for label in [timeLabel, tokensLabel, cacheLabel, durationLabel] {
+        for label in [timeLabel, tokensLabel, cacheLabel, durationLabel, rateLabel] {
             label.font = Self.font
             label.adjustsFontForContentSizeCategory = true
             label.textColor = .secondaryLabel
             label.isHidden = true
             addSubview(label)
         }
-        for icon in [cacheIcon, durationIcon] {
+        for icon in [cacheIcon, durationIcon, rateIcon] {
             icon.isHidden = true
             addSubview(icon)
         }
@@ -152,6 +154,16 @@ final class MessageFooterView: UIView {
         }
         durationLabel.isHidden = stats?.seconds == nil
         durationIcon.isHidden = durationLabel.isHidden
+        if let rate = stats?.tokensPerSecond {
+            let value = Self.rate(rate)
+            rateLabel.text = String(localized: "\(value) t/s")
+            rateLabel.accessibilityLabel = String(localized: "\(value) tokens per second")
+        } else {
+            rateLabel.text = nil
+            rateLabel.accessibilityLabel = nil
+        }
+        rateLabel.isHidden = stats?.tokensPerSecond == nil
+        rateIcon.isHidden = rateLabel.isHidden
 
         let acts = user ? message.turnMessageID != nil : message.offersActions
         copyButton.isHidden = !(hasText && (user || message.offersActions))
@@ -205,6 +217,10 @@ final class MessageFooterView: UIView {
         return "\(rest)s"
     }
 
+    private static func rate(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(1)))
+    }
+
     /// The same time as VoiceOver says it, "2 minutes, 5 seconds", in the
     /// reader's language: "2:05" read aloud is a time of day.
     private static func spokenDuration(_ seconds: Int) -> String? {
@@ -219,7 +235,7 @@ final class MessageFooterView: UIView {
     private var items: [UIView] {
         [
             timeLabel, tokensLabel, cacheIcon, cacheLabel, durationIcon, durationLabel,
-            copyButton, rewindButton, moreButton,
+            rateIcon, rateLabel, copyButton, rewindButton, moreButton,
         ].filter { !$0.isHidden }
     }
 

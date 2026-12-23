@@ -84,5 +84,30 @@ func checkStreamPresentation() {
     emptyReply.turnStats = ChatTurnStats()
     let retainedStats = ChatProcessPresentation.rows([prompt, completedHeader, emptyReply]) { _ in false }
     precondition(retainedStats.last?.turnStats != nil, "metadata-bearing empty rows remain visible")
+    let rateTurn = UUID()
+    func rateEvent(_ time: Double, _ kind: String, _ values: [String: JSONValue] = [:]) -> TaskEvent {
+        TaskEvent(seq: EventSeq(UInt64(time)), kind: kind, time: Date(timeIntervalSince1970: time), payload: .object(values))
+    }
+    let rateEvents = [
+        rateEvent(1, "prompt", ["id": .string(rateTurn.uuidString)]),
+        rateEvent(2, "messageStarted"),
+        rateEvent(10, "text", ["text": .string("第一段")]),
+        rateEvent(12, "text", ["text": .string("第二段")]),
+        rateEvent(15, "toolCall", ["id": .string("tool"), "tool": .string("file_read")]),
+        rateEvent(50, "toolResult", ["id": .string("tool"), "output": .string("结果")]),
+        rateEvent(55, "approvalRequested", ["approvalID": .string("approval")]),
+        rateEvent(100, "approvalResolved", ["approvalID": .string("approval")]),
+        rateEvent(101, "messageStarted"),
+        rateEvent(102, "text", ["text": .string("第三段")]),
+        rateEvent(103, "text", ["text": .string("第四段")]),
+        rateEvent(104, "finished", ["reason": .string("completed")]),
+        rateEvent(105, "usage", ["output": .number(30)]),
+    ]
+    let rateTranscript = ChatTranscript(events: rateEvents) { _ in nil }
+    let rateStats = rateTranscript.messages.compactMap(\.turnStats).last
+    precondition(rateStats?.seconds == 103, "页脚继续保留整轮完成时长")
+    precondition(abs((rateStats?.generationSeconds ?? 0) - 3) < 0.001, "工具和审批等待不进入生成时长")
+    precondition(abs((rateStats?.tokensPerSecond ?? 0) - 10) < 0.001, "t/s 使用输出 token 除以模型输出时长")
+
     print("ok: stream snapshots, retained banners, turn counts, retries, replay, exact cache shapes and terminal spacing")
 }
