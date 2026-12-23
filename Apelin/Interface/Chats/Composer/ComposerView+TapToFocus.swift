@@ -44,7 +44,7 @@ extension ComposerView: UIGestureRecognizerDelegate {
             // The bars and panels above the card are read, not typed in — and
             // the import panel is a grid of its own controls, so the whole band
             // is left alone rather than each button in it.
-            if current === attachmentsBar || current === rewriteBar
+            if current === attachmentsBar || current === rewriteBar || current === taskBar
                 || current === controlPanel || current === contextPanel
                 || current === queuePanel || current === todoPanel
                 || current === commandMenu || current === mentionMenu

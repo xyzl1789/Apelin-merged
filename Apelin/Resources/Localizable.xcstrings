@@ -2978,13 +2978,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已 %lld 秒未收到新进展"
+            "value" : "%lld 秒无新进展"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已 %lld 秒未收到新進度"
+            "value" : "%lld 秒無新進度"
           }
         }
       }

@@ -216,12 +216,9 @@ class ComposerView: ComposerSectionView {
             band.accessibilityElementsHidden = presentingRequest
         }
 
-        let inputTop = place(attachmentsBar, at: spacing)
-        // The panels and the two draft menus sit above the card, in the bands'
-        // own column, and push it down rather than covering what is typed. That
-        // is as true of the card a request turns into: it starts under them,
-        // never at the top of the composer, where they would be drawn over it.
-        var bandsTop = placePanel(todoPanel, at: presentingRequest ? spacing : inputTop)
+        // 面板和状态卡都在输入框上方。附件预览是输入框的一部分，不能与编辑器分开排，
+        // 否则两者合并的输入背景还会把中间的状态卡一起包住。
+        var bandsTop = placePanel(todoPanel, at: spacing)
         bandsTop = placePanel(queuePanel, at: bandsTop)
         if !rewriteBar.isHidden {
             let height = max(20, UIFont.preferredFont(forTextStyle: .caption1).lineHeight)
@@ -236,14 +233,16 @@ class ComposerView: ComposerSectionView {
         bandsTop = placePanel(contextPanel, at: bandsTop)
         bandsTop = placeMenu(commandMenu, at: bandsTop)
         bandsTop = placeMenu(mentionMenu, at: bandsTop)
-        // 所有可展开区域都在此行上方。不给它附加面板间距，空闲时不留缝。
+        // 面板已经在末尾加过 spacing；只替换紧邻状态卡的这一处间距。
         if !taskBar.isHidden {
-            taskBar.frame = CGRect(x: spacing, y: bandsTop, width: max(0, bounds.width - 2 * spacing),
+            let gap: CGFloat = 2
+            let top = bandsTop - spacing + gap
+            taskBar.frame = CGRect(x: spacing, y: top, width: max(0, bounds.width - 2 * spacing),
                                    height: ComposerTaskBar.height)
-            bandsTop = taskBar.frame.maxY
+            bandsTop = taskBar.frame.maxY + gap
         }
-        place(inputEditor, at: bandsTop)
-        // the attachments bar, once it is here, shares the input's ground
+        let editorTop = place(attachmentsBar, at: bandsTop)
+        place(inputEditor, at: editorTop)
         var inputFrame = attachmentsBar.heightPublisher.value > 0
             ? attachmentsBar.frame.union(inputEditor.frame) : inputEditor.frame
         // The model row is on the input's ground, not below it: the model,

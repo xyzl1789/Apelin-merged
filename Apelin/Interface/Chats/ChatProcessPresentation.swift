@@ -17,14 +17,29 @@ enum ChatActivityContent {
         message.foldsProcessSteps || message.role.isThinking ? message.banner : nil
     }
 
+    private static func isVisibleStep(_ step: ChatMessage) -> Bool {
+        if case .thinking = step.role {
+            return step.text.contains(where: { !$0.isWhitespace })
+        }
+        return true
+    }
+
     static func steps(_ message: ChatMessage) -> [ChatMessage] {
         guard !message.foldsProcessSteps else { return [] }
-        return TraceStep.messages(of: message).filter { step in
-            if case .thinking = step.role {
-                return step.text.contains(where: { !$0.isWhitespace })
+        return TraceStep.messages(of: message).filter(isVisibleStep)
+    }
+
+    /// 只在当前轮内找最近一条有内容的摘要。刷新时短路判断，不构造整个步骤列表。
+    static func taskTrace(in transcript: ChatTranscript?, turn: UUID?) -> ChatMessage? {
+        guard let turn, let transcript, transcript.taskProgress.turn == turn else { return nil }
+        for row in transcript.messages.reversed() {
+            if row.role == .user, !row.isQueued, row.turnMessageID != nil { break }
+            guard row.turnMessageID == turn, row.role.isActivity, !row.foldsProcessSteps else { continue }
+            if row.trace.isEmpty ? isVisibleStep(row) : row.trace.contains(where: isVisibleStep) {
+                return row
             }
-            return true
         }
+        return nil
     }
 
     /// 正在写入的思考取最新文本，已结束的思考不作为当前步骤。

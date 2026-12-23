@@ -326,7 +326,7 @@ final class ChatController: UIViewController {
         view.addSubview(topBlur)
 
         composer.delegate = self
-        composer.taskBar.addTarget(self, action: #selector(openTaskDetails), for: .touchUpInside)
+        composer.taskBar.card.addTarget(self, action: #selector(openTaskDetails), for: .touchUpInside)
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
@@ -1368,15 +1368,13 @@ final class ChatController: UIViewController {
 
     @objc dynamic private func openTaskDetails() {
         guard let chat, !composer.taskBar.isHidden, presentedViewController == nil else { return }
-        // 只在点击时定位本轮步骤，不受屏幕正在浏览的历史窗口影响。
-        if let turn = taskDisplay.snapshot?.turn,
-           let row = runtime.transcript(chat.id).messages.last(where: { $0.turnMessageID == turn && $0.role.isActivity }) {
-            let page = TraceController(message: row)
-            tracePage = page
-            presentPageAsFormSheet(page)
-        } else {
-            presentNotice(title: "Activity", message: composer.taskBar.details)
-        }
+        // 点击时再次检查，避免撤回、重放或切换会话后打开上一次的记录。
+        guard var row = ChatActivityContent.taskTrace(in: runtime.transcript(chat.id), turn: taskDisplay.snapshot?.turn) else { return }
+        row.trace = ChatActivityContent.steps(row)
+        guard !row.trace.isEmpty else { return }
+        let page = TraceController(message: row)
+        tracePage = page
+        presentPageAsFormSheet(page)
     }
 
     /// 状态只读当前会话的真实事件与本地在途操作，翻看历史时也不跟着旧行走。
@@ -1428,7 +1426,8 @@ final class ChatController: UIViewController {
             queued: ready && record.run == .running && record.replay == nil && transcript?.hasReadyPendingMessage == true,
             override: priority, result: result, now: Date()
         )
-        composer.taskBar.show(taskDisplay.snapshot)
+        let trace = ChatActivityContent.taskTrace(in: transcript, turn: taskDisplay.snapshot?.turn)
+        composer.taskBar.show(taskDisplay.snapshot, hasDetails: trace != nil)
     }
 
     func refreshRuntime() {

@@ -69,6 +69,31 @@ do {
     precondition(display.snapshot?.phase == .working)
 }
 
+// 空白思考和新消息占位不提供详情；本轮有过执行记录时仍可回看，不能串到上一轮。
+do {
+    let turn = UUID(), next = UUID()
+    var transcript = ChatTranscript(events: [
+        event(1, "prompt", ["id": .string(turn.uuidString)]),
+        event(2, "messageStarted"), event(3, "thinking", ["text": .string(" \n")])
+    ]) { _ in nil }
+    func trace(_ id: UUID?) -> ChatMessage? { ChatActivityContent.taskTrace(in: transcript, turn: id) }
+    precondition(trace(turn) == nil)
+    transcript.append([event(4, "thinking", ["text": .string("有内容")])]) { _ in nil }
+    precondition(trace(turn) != nil && trace(nil) == nil && trace(next) == nil)
+    transcript.append([event(5, "messageDiscarded")]) { _ in nil }
+    precondition(trace(turn) == nil)
+    transcript.append([
+        event(6, "messageStarted"),
+        event(7, "toolCall", ["tool": .string("file_read"), "id": .string("file")]),
+        event(8, "toolResult", ["id": .string("file"), "output": .string("内容")]),
+        event(9, "text", ["text": .string("回复")]), event(10, "messageStarted")
+    ]) { _ in nil }
+    precondition(trace(turn)?.trace.contains(where: { $0.role == .tool }) == true)
+    transcript.append([event(11, "finished", ["reason": .string("completed")]),
+                       event(12, "prompt", ["id": .string(next.uuidString)])]) { _ in nil }
+    precondition(trace(turn) == nil && trace(next) == nil)
+}
+
 // 本地操作与回执交错时，不能把新一轮的时间或结束状态归到旧消息。
 do {
     let chat = UUID(), turn = UUID()
