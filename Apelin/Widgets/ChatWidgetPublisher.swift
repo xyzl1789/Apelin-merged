@@ -69,7 +69,7 @@ final class ChatWidgetPublisher {
         let isPinned = pinnedChatID == id
         let activity = runtime?.widgetState(for: id) ?? (hasActivity: !record.events.isEmpty || record.sending != nil,
                                                          failed: false, waitingTool: nil)
-        if runtime?.isDeferred(id) == true || runtime?.historyIsReady(id) == false {
+        if runtime?.historyIsReady(id) == false {
             let status: ChatWidgetSnapshot.Chat.Status = record.summary.isWorking
                 ? (activity.waitingTool == nil ? .working : .waiting)
                 : (activity.failed ? .failed : .done)
@@ -212,6 +212,40 @@ final class ChatWidgetPublisher {
         }
     }
 
+    private typealias SnapshotRow = (chat: ChatWidgetSnapshot.Chat, updated: Date, listed: Bool)
+
+    private func snapshotRows(for runtime: ChatRuntime) -> [SnapshotRow] {
+        runtime.records.values.compactMap { record -> SnapshotRow? in
+            let activity = runtime.widgetState(for: record.summary.id)
+            guard activity.hasActivity || record.summary.isWorking else { return nil }
+            let project = record.summary.projectName.map { projectNames[$0] ?? $0 }
+            return (
+                chat: chatRow(record, projectName: project),
+                updated: record.summary.lastInteraction,
+                listed: activity.hasActivity,
+            )
+        }
+    }
+
+    /// 后台派生数据补齐只刷新桌面，不推动实时活动的生命周期。
+    func refreshHomePreviews(for source: ChatRuntime) {
+        guard runtime === source, source.isReconciled, !Self.isClosedForQuit else { return }
+        publishHome(snapshotRows(for: source))
+    }
+
+    private func publishHome(_ listed: [SnapshotRow]) {
+        let widgetChats = listed.filter { $0.listed }.map { row -> (chat: ChatWidgetSnapshot.Chat, updated: Date) in
+            var chat = row.chat
+            chat.isPinned = false
+            return (chat: chat, updated: row.updated)
+        }
+        let snapshot = ChatWidgetSnapshot(chats: widgetChats)
+        if snapshot != written {
+            written = snapshot
+            write(snapshot)
+        }
+    }
+
     /// Nothing is said until the saved conversations are read and checked
     /// against the host's live sessions: an empty list at launch would end
     /// a Live Activity the last run left showing, and a row saved working
@@ -223,26 +257,8 @@ final class ChatWidgetPublisher {
         let sessionTitles = records.reduce(into: [String: String]()) { titles, record in
             if let session = record.sessionID { titles[session] = record.summary.displayTitle }
         }
-        let listed = records.compactMap { record -> (chat: ChatWidgetSnapshot.Chat, updated: Date, listed: Bool)? in
-            let activity = runtime.widgetState(for: record.summary.id)
-            guard activity.hasActivity || record.summary.isWorking else { return nil }
-            let project = record.summary.projectName.map { projectNames[$0] ?? $0 }
-            return (
-                chat: chatRow(record, projectName: project),
-                updated: record.summary.lastInteraction,
-                listed: activity.hasActivity,
-            )
-        }
-        let widgetChats = listed.filter { $0.listed }.map { row -> (chat: ChatWidgetSnapshot.Chat, updated: Date) in
-            var chat = row.chat
-            chat.isPinned = false
-            return (chat: chat, updated: row.updated)
-        }
-        let snapshot = ChatWidgetSnapshot(chats: widgetChats)
-        if snapshot != written {
-            written = snapshot
-            write(snapshot)
-        }
+        let listed = snapshotRows(for: runtime)
+        publishHome(listed)
         let running = listed.filter { $0.chat.isInProgress }
         let runningIDs = Set(running.map { $0.chat.id })
         hiddenPinnedCompletions.subtract(runningIDs)

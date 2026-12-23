@@ -175,7 +175,7 @@ struct ChatWorkspaceActivity: Equatable, Sendable {
     var latest: [String: Date] = [:]
     var running: [String?: Int] = [:]
 
-    /// 启动索引只提供排序依据，不能把上次退出时的运行数当成当前状态。
+    /// 最近交互时间只取会话头，与历史是否加载、索引是否存在无关。
     mutating func includeInteraction(_ chat: ChatSummary) {
         guard let name = chat.projectName else { return }
         latest[name] = max(latest[name] ?? .distantPast, chat.lastInteraction)

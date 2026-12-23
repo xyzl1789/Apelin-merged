@@ -174,7 +174,6 @@ final class ChatController: UIViewController {
     private var needsFileRefresh = false
     private var historyLoadGeneration = UUID()
     private var pendingOpeningChat: UUID?
-    private var awaitingHydration: UUID?
     private var openingPresentationReady = false
     /// While `use(_:)` swaps another conversation in: nothing animates, and
     /// the list's opening scroll waits for its rows.
@@ -1148,7 +1147,6 @@ final class ChatController: UIViewController {
         let generation = UUID()
         historyLoadGeneration = generation
         pendingOpeningChat = chat.id
-        awaitingHydration = runtime.isDeferred(chat.id) ? chat.id : nil
         openingPresentationReady = false
         ChatOpeningRecovery.begin(chat.id)
         if ForegroundBackground.isActuallyVisible {
@@ -1168,12 +1166,6 @@ final class ChatController: UIViewController {
                 try await fullHistory
                 try Task.checkCancellation()
                 guard self.chat?.id == chat.id, self.historyLoadGeneration == generation else { return }
-                if self.awaitingHydration == chat.id {
-                    self.awaitingHydration = nil
-                    if let draft = runtime.records[chat.id]?.draft {
-                        self.composer.restore(draft: draft)
-                    }
-                }
                 self.refreshRuntime()
                 self.openingPresentationReady = true
                 self.view.setNeedsLayout()
@@ -2958,7 +2950,6 @@ extension ChatController: ComposerView.Delegate {
 
     func onComposerUpdateDraft(_ draft: ComposerDraft) {
         guard let chat else { return }
-        awaitingHydration = nil
         let previous = runtime.records[chat.id]?.draft ?? ComposerDraft()
         let wasEmpty = previous.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && previous.attachments.isEmpty

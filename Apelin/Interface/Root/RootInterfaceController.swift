@@ -205,18 +205,24 @@ final class RootInterfaceController: UIViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
+        chatRuntime.prefetchHeads()
         sidebar.runtime = chatRuntime
         sidebar.onSelect = { [weak self] chat, picked in self?.open(chat, picked: picked) }
         sidebar.onProjectsLoaded = { [weak self] in self?.restoreChatIfReady() }
         // startNewChat has just put that conversation on the page
         sidebar.onSendPrompt = { [weak self] text in self?.chatController.sendPrompt(text) }
         sidebar.onOpenSettings = { [weak self] in self?.openSettings() }
+        chatRuntime.onSearchIndexReady = { [weak self] in
+            guard let self else { return }
+            ChatWidgetPublisher.shared.refreshHomePreviews(for: self.chatRuntime)
+        }
         chatRuntime.onChange = { [weak self] in
             guard let self else { return }
             eventRefresh.cancel()
             ChatWidgetPublisher.shared.chatsChanged()
             sidebar.refresh()
             restoreChatIfReady()
+            if hasAppeared { chatRuntime.startSearchIndexIfNeeded() }
             chatController.refreshRuntime()
             // after everything above has read the new state: the page leaves a
             // conversation the runtime no longer has
@@ -421,8 +427,12 @@ final class RootInterfaceController: UIViewController {
         })
     }
 
+    private var hasAppeared = false
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        hasAppeared = true
+        chatRuntime.startSearchIndexIfNeeded()
         // 冷启动不会收到 willEnterForeground；自动签到这里补一次（当天已跑过则不动）。
         CheckInStore.shared.automaticRunIfNeeded()
         guard WelcomeFlow.shouldPresent else {

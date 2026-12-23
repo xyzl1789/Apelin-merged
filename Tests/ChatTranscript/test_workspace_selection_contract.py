@@ -84,41 +84,80 @@ class WorkspaceSelectionContract(unittest.TestCase):
         self.assertNotIn('SidebarOrder.newest', project)
         self.assertIn('preferred.map(Destination.chat) ?? .newChat(project: project.name)', project)
 
-    def test_preview_requires_every_head_and_event_stamp(self):
+    def test_launch_is_one_real_head_pass_and_never_needs_the_index(self):
         store = read('Apelin/Interface/Chats/ChatStore.swift')
-        launch = store.split('func loadForLaunch(', 1)[1].split('func loadRecord(', 1)[0]
-        for field in ('mtime', 'size', 'eventsMtime', 'eventsSize'):
-            self.assertIn(f'cached.{field} == item.{field}', launch)
-        self.assertIn('cached.summary.id == item.id', launch)
-        self.assertIn('result.skippedRecord ? nil : ChatWorkspaceActivity([])', launch)
-        self.assertIn('preview = nil', launch)
-        self.assertIn('!cached.isUntouched || item.id == selected || remembered.contains(item.id)', launch)
-        self.assertIn('if item.id != selected, !cached.hasSending', launch)
-        self.assertLess(launch.index('let epochBefore = mutationEpoch'), launch.index('await workspacePreview(preview)'))
-        self.assertLess(launch.index('await workspacePreview(preview)'), launch.index('await Self.decodeConcurrently'))
-        self.assertIn('if mutationEpoch != epochBefore', launch)
+        runtime = read('Apelin/Interface/Chats/ChatRuntime.swift')
+        root = read('Apelin/Interface/Root/RootInterfaceController.swift')
+        self.assertLess(root.index('chatRuntime.prefetchHeads()'), root.index('await chatRuntime.load(keeping:'))
+        self.assertIn('if let launchHeads { return launchHeads }', runtime)
+        self.assertEqual(runtime.count('store.load(readingEvents: false, sweepAttachments: false)'), 1)
+        self.assertIn('let loaded = try await prefetchHeads().value', runtime)
+        self.assertNotIn('deferredIDs', runtime + store)
+        self.assertNotIn('awaitingHydration', read('Apelin/Interface/Chats/ChatController.swift'))
+        loading = store.split('func load(readingEvents:', 1)[1].split('private func read(', 1)[0]
+        for operation in ('readIndex(', 'persistIndex(', 'ChatEventsFile.read', 'makePreview('):
+            self.assertNotIn(operation, loading)
+        self.assertIn('catch RecordError.wrongIdentity', loading)
+        decode = store.split('private func read(', 1)[1].split('private func migrate(', 1)[0]
+        self.assertLess(decode.index('guard head.summary.id == id'), decode.index('if !readingEvents'))
+        self.assertLess(decode.index('return (head.record(events: []), head.eventCount)'), decode.index('ChatEventsFile.read('))
+        self.assertLess(decode.index('guard record.summary.id == id'), decode.index('try migrate('))
+
+    def test_search_index_runs_after_presentation_and_does_not_publish_selection(self):
+        root = read('Apelin/Interface/Root/RootInterfaceController.swift')
+        self.assertLess(root.index('sidebar.refresh()'), root.index('if hasAppeared { chatRuntime.startSearchIndexIfNeeded() }'))
+        appeared = root.split('override func viewDidAppear(', 1)[1].split('private dynamic func enteredForeground', 1)[0]
+        self.assertIn('chatRuntime.startSearchIndexIfNeeded()', appeared)
+        runtime = read('Apelin/Interface/Chats/ChatRuntime.swift')
+        launch = runtime.split('func startSearchIndexIfNeeded()', 1)[1].split('func searchPreview(', 1)[0]
+        self.assertIn('guard isLoaded, !startedSearchIndex', launch)
+        self.assertIn('self.records[id] != nil && self.unloadedEvents.contains(id)', launch)
+        self.assertNotIn('onChange?', launch)
+        for page in ('ChatHistorySheetController', 'SidebarSessionsController'):
+            source = read(f'Apelin/Interface/Root/{page}.swift')
+            self.assertIn('ChatRuntime.searchPreviewsChanged', source)
+            self.assertIn('source === runtime, !query.isEmpty', source)
+        publisher = read('Apelin/Widgets/ChatWidgetPublisher.swift')
+        home = publisher.split('func refreshHomePreviews(', 1)[1].split('private dynamic func publish()', 1)[0]
+        self.assertIn('publishHome(', home)
+        self.assertNotIn('chatsChanged()', home)
+        self.assertNotIn('showActivity(', home)
+
+    def test_background_index_never_overwrites_new_events_or_resurrects_deletions(self):
+        store = read('Apelin/Interface/Chats/ChatStore.swift')
+        self.assertEqual(store.count('readIndex(in:'), 1)
+        refresh = store.split('func refreshSearchIndex(', 1)[1].split('private static func fileStamp(', 1)[0]
+        for token in ('Task.detached(priority: .utility)', 'Self.readIndex(in: directory)',
+                      'entry.id == id', 'entry.eventsMtime == stamp.mtime', 'entry.eventsSize == stamp.size',
+                      'current == stamp', 'revisions[id] != Int.max', '!changedWhileIndexing.contains(id)'):
+            self.assertIn(token, refresh)
+        self.assertLess(refresh.index('await receive(hits)'), refresh.index('Self.makePreview('))
+        self.assertNotIn('written[id]', refresh)
+        save = store.split('func save(\n', 1)[1].split('func note(eventsOnDisk', 1)[0]
+        self.assertLess(save.index('guard writesEvents else'), save.index('changedWhileIndexing.insert(id)'))
+        self.assertNotIn('readIndex(', save)
+        self.assertIn('revisions[id] = Int.max', store)
+
+    def test_first_paint_uses_real_activity_not_a_placeholder(self):
+        sidebar = read('Apelin/Interface/Root/SidebarController.swift')
+        refreshing = sidebar.split('private func refreshWorkspaces()', 1)[1].split('private let workspacesPage', 1)[0]
+        self.assertIn('guard hasLoadedProjects, let runtime, runtime.isLoaded', refreshing)
+        self.assertIn(r'ChatWorkspaceActivity(runtime.records.values.map(\.summary))', refreshing)
+        self.assertIn('if !runtime.isReconciled { current.running.removeAll() }', refreshing)
+        self.assertNotIn('workspacePreview', sidebar)
+        self.assertNotIn('runtime?.summaries ?? []', sidebar)
+        self.assertNotIn('Data(contentsOf:', refreshing)
+        self.assertNotIn('UserDefaults', refreshing)
         summary = read('Apelin/Interface/Chats/ChatSummary.swift')
         interaction = summary.split('func includeInteraction(', 1)[1].split('init(_ chats:', 1)[0]
         self.assertIn('chat.lastInteraction', interaction)
         self.assertNotIn('running', interaction)
-
-    def test_preview_is_not_a_published_chat_list(self):
-        runtime = read('Apelin/Interface/Chats/ChatRuntime.swift')
-        callback = runtime.split('keeping: WorkspaceChatSelection().rememberedIDs,', 1)[1].split('activity in', 1)[1].split('}', 1)[0]
-        self.assertEqual(callback.strip(), 'self?.onWorkspacePreview?(activity)')
-        sidebar = read('Apelin/Interface/Root/SidebarController.swift')
-        refreshing = sidebar.split('private func refreshWorkspaces()', 1)[1].split('private let workspacesPage', 1)[0]
-        self.assertIn('guard hasLoadedProjects', refreshing)
-        self.assertIn('if runtime.isLoaded', refreshing)
-        self.assertIn('if !runtime.isReconciled { current.running.removeAll() }', refreshing)
-        self.assertIn('else if let workspacePreview', refreshing)
-        self.assertNotIn('runtime?.summaries ?? []', sidebar)
-        self.assertNotIn('Data(contentsOf:', refreshing)
-        self.assertNotIn('UserDefaults', refreshing)
         page = read('Apelin/Interface/Root/SidebarWorkspacesController.swift')
+        sessions = read('Apelin/Interface/Root/SidebarSessionsController.swift')
         initial = page.split('override func viewDidLoad()', 1)[1].split('func showProjectsUnavailable()', 1)[0]
-        self.assertIn('LoadingView(', initial)
+        self.assertNotIn('LoadingView', page + sessions)
         self.assertNotIn('applyFirst(', initial)
+        self.assertIn('dataSource.applyFirst(snapshot, to: tableView)', sessions)
         self.assertIn('dataSource.applyFirst(snapshot, to: tableView)', page)
         self.assertIn('if leftTime != rightTime { return leftTime > rightTime }', page)
         self.assertIn('guard let row = dataSource.itemIdentifier(for: indexPath)', page)

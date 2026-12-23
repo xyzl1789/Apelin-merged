@@ -103,8 +103,6 @@ final class SidebarSessionsController: UIViewController {
         // picks: in a primary column the selection would otherwise follow
         // a keyboard's focus.
         $0.selectionFollowsFocus = false
-        // 展示真空态要等会话恢复结束，不能把还未读出的目录当作没有聊天。
-        $0.backgroundView = LoadingView(text: String(localized: "Loading…"))
     }
 
     /// Conversations and their nonempty relationship categories have separate IDs.
@@ -135,6 +133,9 @@ final class SidebarSessionsController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(previewsChanged(_:)), name: ChatRuntime.searchPreviewsChanged, object: nil,
+        )
         view.backgroundColor = .clear
         let center = NotificationCenter.default
         for name in [
@@ -178,6 +179,11 @@ final class SidebarSessionsController: UIViewController {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func previewsChanged(_ note: Notification) {
+        guard let source = note.object as? ChatRuntime, source === runtime, !query.isEmpty else { return }
+        refresh()
     }
 
     private var listedChats: [ChatSummary] {
@@ -237,7 +243,7 @@ final class SidebarSessionsController: UIViewController {
 
     func refresh() {
         guard isViewLoaded else { return }
-        if tableView.backgroundView is LoadingView {
+        if !tableView.isFilled {
             if runtime?.isLoaded == true { reload() }
             return
         }
@@ -420,7 +426,7 @@ final class SidebarSessionsController: UIViewController {
             completion?()
             return
         }
-        if tableView.backgroundView is LoadingView {
+        if tableView.backgroundView == nil {
             newChatButton.isEnabled = true
             tableView.backgroundView = runtime.isChatListComplete
                 ? EmptyStateView(

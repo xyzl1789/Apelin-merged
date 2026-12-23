@@ -1,9 +1,15 @@
 import Foundation
 
-/// 启动回调在主线程执行，测试也只在同一隔离域记录和读取预览。
+/// 用主线程隔离的记录器检查后台生成的每批预览。
 @MainActor
-private final class WorkspacePreviewLog {
-    var values: [ChatWorkspaceActivity] = []
+private final class SearchPreviewLog {
+    var values: [UUID: ChatIndexEntry] = [:]
+    var deliveries = 0
+
+    func record(_ entries: [UUID: ChatIndexEntry]) {
+        deliveries += 1
+        values.merge(entries) { _, next in next }
+    }
 }
 
 /// A conversation's storage: the record without its events, the events beside
@@ -44,43 +50,67 @@ func checkChatStore(_ scratch: URL, check: (Bool, String) -> Void) async throws 
         for row in [selected, remembered, discard, running, sending] {
             try await writer.save(row, revision: 1)
         }
-        let previews = await MainActor.run { WorkspacePreviewLog() }
-        let observe: @MainActor @Sendable (ChatWorkspaceActivity) -> Void = { previews.values.append($0) }
-        let launch = try await ChatStore(folder: isolated).loadForLaunch(
-            selected: selected.summary.id, keeping: [remembered.summary.id], workspacePreview: observe,
-        )
-        let received = await previews.values
-        let expected = ChatWorkspaceActivity([selected.summary, remembered.summary, running.summary, sending.summary])
-        check(received.count == 1 && received.first?.latest == expected.latest, "预览按每项目最近交互排序，过滤待清理的空会话和普通聊天")
-        check(received.first?.running.isEmpty == true && expected.running["Clock"] == 1, "索引预览不恢复旧运行数")
-        check(launch.records.count == 5 && !launch.skippedRecord && launch.unreadable.isEmpty, "预览不删除记录或改变完整读取结果")
-        check(launch.deferredIDs == Set([remembered.summary.id, discard.summary.id, running.summary.id]), "仅选中项和待发送项立即读取会话头")
+        let index = directory.appendingPathComponent("index.json")
+        let broken = Data("{broken".utf8)
+        try broken.write(to: index, options: .atomic)
+        let reader = ChatStore(folder: isolated)
+        let launch = try await reader.load(readingEvents: false, sweepAttachments: false)
+        let ids = launch.records.map(\.summary.id)
+        check(launch.records.count == 5 && !launch.skippedRecord && launch.unreadable.isEmpty, "损坏的派生索引不影响读头")
+        check(try Data(contentsOf: index) == broken, "首屏不修复也不覆盖索引")
         check(launch.eventCounts[running.summary.id] == 1 && launch.records.allSatisfy { $0.events.isEmpty }, "历史仍按需加载")
         check(launch.records.first { $0.summary.id == sending.summary.id }?.sending?.first?.text == "待发送", "待发送草稿不被摘要替代")
+        let activity = ChatWorkspaceActivity(launch.records.map(\.summary))
+        check(activity.latest["Notes"] == discard.summary.lastInteraction && activity.latest["Clock"] == running.summary.lastInteraction,
+              "读头后就有每个项目按最近交互排序所需的真实时间")
+        let previews = await MainActor.run { SearchPreviewLog() }
+        let observe: @MainActor @Sendable ([UUID: ChatIndexEntry]) -> Void = { previews.record($0) }
+        await reader.refreshSearchIndex(for: ids, receive: observe)
+        let first = await previews.values
+        check(first[running.summary.id]?.previewText == "e1", "首屏结束后补建消息预览")
+        await reader.refreshSearchIndex(for: ids, receive: observe)
+        let deliveries = await previews.deliveries
+        check(deliveries == 1, "同一个存储实例不会重复索引")
 
-        // 追加合法空白改变大小，即使文件系统时间戳精度低也能稳定触发失效。
+        // 只改草稿不会改动消息预览；重开时未选中的会话也应立即拿到真实草稿。
+        let priorIndex = try Data(contentsOf: index)
+        var edited = remembered
+        edited.draft = ComposerDraft(text: "新草稿")
+        try await reader.save(edited, revision: 1, writesEvents: false, eventCount: 0)
+        check(try Data(contentsOf: index) == priorIndex, "只改会话头不重写搜索索引")
         let head = directory.appendingPathComponent(selected.summary.id.uuidString + ".json")
-        var data = try Data(contentsOf: head)
-        data.append(0x20)
-        try data.write(to: head, options: .atomic)
-        let staleHead = try await ChatStore(folder: isolated).loadForLaunch(selected: selected.summary.id, workspacePreview: observe)
-        check(staleHead.records.count == 5 && staleHead.unreadable.isEmpty, "选中项的头已变化时仍可走完整读取")
+        let data = try Data(contentsOf: head)
         try ChatEventsFile.append([event(2)], for: running.summary.id, in: directory)
-        let staleEvents = try await ChatStore(folder: isolated).loadForLaunch(selected: nil, workspacePreview: observe)
-        check(!staleEvents.deferredIDs.contains(running.summary.id) && staleEvents.deferredIDs.contains(remembered.summary.id),
-              "单项事件变动只让该项退出懒加载")
+        let next = ChatStore(folder: isolated)
+        let staleEvents = try await next.load(readingEvents: false, sweepAttachments: false)
+        check(staleEvents.records.first { $0.summary.id == remembered.summary.id }?.draft.text == "新草稿", "不必等正文就能恢复最新草稿")
+        check(staleEvents.eventCounts[running.summary.id] == 1, "预览不会提前改写历史计数")
+        await next.refreshSearchIndex(for: ids, receive: observe)
+        let second = await previews.values
+        check(second[running.summary.id]?.previewText == "e1 e2", "正文变化后后台刷新预览")
+
+        // 新存储实例在后台刷新之前已写入新消息并删掉旧会话。即使传入旧 ID 集也不应复活旧内容。
+        let concurrent = ChatStore(folder: isolated)
+        _ = try await concurrent.load(readingEvents: false, sweepAttachments: false)
+        var replacement = selected
+        replacement.events = [event(9)]
+        try await concurrent.save(replacement, revision: 1)
+        try await concurrent.remove(running.summary.id)
+        await concurrent.refreshSearchIndex(for: ids, receive: observe)
+        let verified = await MainActor.run { SearchPreviewLog() }
+        await ChatStore(folder: isolated).refreshSearchIndex(for: ids) { verified.record($0) }
+        let persisted = await verified.values
+        check(persisted[running.summary.id] == nil && persisted[selected.summary.id]?.previewText == "e9", "重建不覆盖新增正文或复活删除项")
         let mismatched = directory.appendingPathComponent(UUID().uuidString + ".json")
         try data.write(to: mismatched, options: .atomic)
-        let wrongID = try await ChatStore(folder: isolated).loadForLaunch(selected: nil, workspacePreview: observe)
-        check(wrongID.skippedRecord && wrongID.records.count == 5, "会话头与文件名不一致时不产生重复条目")
+        let wrongID = try await ChatStore(folder: isolated).load(readingEvents: false)
+        check(wrongID.skippedRecord && wrongID.records.count == 4, "会话头与文件名不一致时不产生重复条目")
         check(try Data(contentsOf: mismatched) == data, "身份不符的源文件保留原样")
         try FileManager.default.removeItem(at: mismatched)
         let skipped = directory.appendingPathComponent(UUID().uuidString + ".json")
         try FileManager.default.createDirectory(at: skipped, withIntermediateDirectories: false)
-        let partial = try await ChatStore(folder: isolated).loadForLaunch(selected: nil, workspacePreview: observe)
-        check(partial.skippedRecord && partial.records.count == 5, "无法读取的记录不影响其它会话，但目录不算完整")
-        let finalCount = await previews.values.count
-        check(finalCount == 1, "头过期、事件过期或目录不完整时均不交付部分排序")
+        let partial = try await ChatStore(folder: isolated).load(readingEvents: false)
+        check(partial.skippedRecord && partial.records.count == 4, "无法读取的记录不影响其它会话，但目录不算完整")
     }
 
     // A record from before the split is moved out once, and reads back whole.

@@ -39,33 +39,16 @@ final class SidebarController: UIViewController {
     var onOpenSettings: (() -> Void)?
     private(set) var hasLoadedProjects = false
 
-    private var workspacePreview: ChatWorkspaceActivity?
     var runtime: ChatRuntime! {
-        didSet {
-            sessions.runtime = runtime
-            runtime.onWorkspacePreview = { [weak self] activity in
-                guard let self, !runtime.isLoaded else { return }
-                workspacePreview = activity
-                refreshWorkspaces()
-            }
-        }
+        didSet { sessions.runtime = runtime }
     }
 
     private func refreshWorkspaces() {
-        guard hasLoadedProjects, let runtime else { return }
-        let activity: ChatWorkspaceActivity
-        if runtime.isLoaded {
-            workspacePreview = nil
-            var current = ChatWorkspaceActivity(runtime.summaries)
-            // 目录已读完也不等于宿主已对账；首次对账后再显示运行数。
-            if !runtime.isReconciled { current.running.removeAll() }
-            activity = current
-        } else if let workspacePreview {
-            activity = workspacePreview
-        } else {
-            return
-        }
-        workspacesPage.update(projects: projects, current: project, activity: activity)
+        // 两个目录并行读取，第一张表就用真实会话头排序，不依赖消息预览或宿主对账。
+        guard hasLoadedProjects, let runtime, runtime.isLoaded else { return }
+        var current = ChatWorkspaceActivity(runtime.records.values.map(\.summary))
+        if !runtime.isReconciled { current.running.removeAll() }
+        workspacesPage.update(projects: projects, current: project, activity: current)
     }
 
     private let workspacesPage = SidebarWorkspacesController()

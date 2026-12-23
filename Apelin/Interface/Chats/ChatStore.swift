@@ -130,47 +130,26 @@ enum ChatRunState: String, Codable, Sendable {
     case ended
 }
 
-/// Lightweight metadata cached in `Chats/index.json` so launch can skip decoding unchanged conversation heads.
+/// 只缓存由历史正文派生的展示信息；标题、草稿、活动时间、历史条数只信会话头。
 struct ChatIndexEntry: Codable, Sendable, Equatable {
-    static let currentVersion = 1
+    static let currentVersion = 2
     static let maximumPreviewCharacters = 600
 
-    var mtime: TimeInterval
-    var size: Int64
-    var eventsMtime: TimeInterval
-    var eventsSize: Int64
-    var summary: ChatSummary
-    var sessionID: String?
-    var eventCount: Int
-    var hasSending: Bool
-    var isUntouched: Bool
-    var previewText: String
-    var widgetFailed: Bool
-    var widgetWaitingTool: String?
+    let id: UUID
+    let eventsMtime: TimeInterval
+    let eventsSize: Int64
+    let previewText: String
+    let widgetFailed: Bool
+    let widgetWaitingTool: String?
 
-    static func make(from record: ChatRecord, eventCount: Int, mtime: TimeInterval, size: Int64,
-                     eventsMtime: TimeInterval, eventsSize: Int64, summaryEvents: [TaskEvent]? = nil,
-                     preserving old: ChatIndexEntry? = nil) -> ChatIndexEntry {
-        let untouched = eventCount == 0 && record.sessionID == nil && record.task == nil
-            && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
-            && !record.summary.isPinned && record.summary.isNamedByReader != true
-        let presentationEvents = summaryEvents ?? record.events
-        let hasLoadedEvents = !record.events.isEmpty || eventCount == 0 || summaryEvents != nil
-        let widget = hasLoadedEvents ? widgetSummary(of: presentationEvents) : nil
-        return ChatIndexEntry(
-            mtime: mtime,
-            size: size,
-            eventsMtime: eventsMtime,
-            eventsSize: eventsSize,
-            summary: record.summary,
-            sessionID: record.sessionID,
-            eventCount: eventCount,
-            hasSending: !(record.sending ?? []).isEmpty,
-            isUntouched: untouched,
-            previewText: hasLoadedEvents ? previewText(of: presentationEvents) : (old?.previewText ?? ""),
-            widgetFailed: widget?.failed ?? old?.widgetFailed ?? false,
-            widgetWaitingTool: widget?.waitingTool ?? old?.widgetWaitingTool,
-        )
+    init(id: UUID, stamp: (mtime: TimeInterval, size: Int64), events: [TaskEvent]) {
+        self.id = id
+        eventsMtime = stamp.mtime
+        eventsSize = stamp.size
+        previewText = Self.previewText(of: events)
+        let widget = Self.widgetSummary(of: events)
+        widgetFailed = widget.failed
+        widgetWaitingTool = widget.waitingTool
     }
 
     static func previewText(of record: ChatRecord) -> String {
@@ -594,28 +573,15 @@ actor ChatStore {
         var entries: [String: ChatIndexEntry]
     }
 
-    private struct Candidate: Sendable {
-        let id: UUID
-        let url: URL
-        let path: String
-        let mtime: TimeInterval
-        let size: Int64
-        let eventsMtime: TimeInterval
-        let eventsSize: Int64
-    }
-
-    private enum DecodedFile: Sendable {
-        case record(UUID, ChatRecord, Int, Candidate, Bool, [TaskEvent]?)
-        case unreadable(UUID, URL, any Error)
-        case skipped(UUID)
-    }
+    // 文件名与记录身份不符时原样保留，不迁移、不覆盖也不当作空工作区。
+    private enum RecordError: Error { case wrongIdentity }
 
     private let folder: DataFolder
     private var revisions: [UUID: Int] = [:]
-    private var mutationEpoch: UInt64 = 0
     private var indexCache: [String: ChatIndexEntry] = [:]
     private var indexLoaded = false
-    private static let decodeConcurrency = 6
+    // 包括首屏提交前的待发送恢复。仅改头不改变正文版本，不必丢弃正在生成的预览。
+    private var changedWhileIndexing: Set<UUID> = []
 
     init(folder: DataFolder) {
         self.folder = folder
@@ -625,29 +591,20 @@ actor ChatStore {
         folder.root.appendingPathComponent("Chats", isDirectory: true)
     }
 
-    private var indexURL: URL {
-        chatsDirectory.appendingPathComponent("index.json")
-    }
+    /// 只在首屏之后读入或重建，不据此推断会话是否存在。
+    private var indexStarted = false
 
     /// What `load` read, and the files that did not decode: each one moved
     /// into `Chats/Unreadable/` with why, so one file that does not decode — cut
     /// short, or written by another version — never takes every other
     /// conversation with it on each launch (issue #33), and is kept rather
     /// than overwritten.
-    struct Loaded {
+    struct Loaded: Sendable {
         var records: [ChatRecord] = []
         /// How many events each conversation's file holds. A launch takes
         /// this and reads no events, so the sidebar and the pruning rules
         /// know a chat has a history without its megabytes.
         var eventCounts: [UUID: Int] = [:]
-        var unreadable: [(name: String, error: any Error)] = []
-    }
-
-    struct LaunchLoaded {
-        var records: [ChatRecord] = []
-        var eventCounts: [UUID: Int] = [:]
-        var deferredIDs: Set<UUID> = []
-        var indexEntries: [UUID: ChatIndexEntry] = [:]
         var skippedRecord = false
         var unreadable: [(name: String, error: any Error)] = []
     }
@@ -709,190 +666,80 @@ actor ChatStore {
     /// How many events of each conversation are on disk, as `save` left them.
     private var written: [UUID: Int] = [:]
 
-    /// Fast launch loader: cached summaries stand in for unchanged heads until a chat is opened.
-    func loadForLaunch(
-        selected: UUID?,
-        keeping remembered: Set<UUID> = [],
-        workspacePreview: (@MainActor @Sendable (ChatWorkspaceActivity) -> Void)? = nil,
-    ) async throws -> LaunchLoaded {
+    // 启动只走下方 load(readingEvents: false)。搜索索引不能替代会话头、提供排序或决定是否清理草稿。
+    // 把已验证的缓存先交给正在搜索的页面，失效的条目再逐批读正文。所有文件读取在存储 actor 外，
+    // 不占用前台保存或删除的队列。重建期间产生的正文保存和删除始终优先于后台结果。
+    func refreshSearchIndex(
+        for ids: [UUID],
+        receive: @MainActor @Sendable ([UUID: ChatIndexEntry]) -> Void,
+    ) async {
+        guard !indexStarted else { return }
+        indexStarted = true
         let directory = chatsDirectory
-        try folder.makeLevels(to: directory)
-        guard let directoryPath = CanonicalPath.resolve(directory.path) else {
-            throw CocoaError(.fileReadNoSuchFile)
-        }
-        restoreReadable(in: directory)
-        let existingIndex = readIndex()
-        indexCache = existingIndex
-        indexLoaded = true
-        var result = LaunchLoaded()
-        let candidates = try candidateFiles(in: directory, directoryPath: directoryPath, skippedRecord: &result.skippedRecord)
-        var toDecode: [Candidate] = []
-        var nextIndex: [String: ChatIndexEntry] = [:]
-        var preview: ChatWorkspaceActivity? = result.skippedRecord ? nil : ChatWorkspaceActivity([])
-        for item in candidates {
-            let key = item.id.uuidString
-            guard let cached = existingIndex[key], cached.summary.id == item.id,
-                  cached.mtime == item.mtime, cached.size == item.size,
-                  cached.eventsMtime == item.eventsMtime, cached.eventsSize == item.eventsSize
-            else {
-                // 一条缺失或过期就不能保证整体顺序，等真实目录，不发半份排序。
-                preview = nil
-                toDecode.append(item)
-                continue
-            }
-            // 跳过即将清理的空会话。选中项和待发送项仍按原路径读完整记录。
-            if !cached.isUntouched || item.id == selected || remembered.contains(item.id) {
-                preview?.includeInteraction(cached.summary)
-            }
-            if item.id != selected, !cached.hasSending {
-                result.records.append(ChatRecord(summary: cached.summary, sessionID: cached.sessionID))
-                result.eventCounts[item.id] = cached.eventCount
-                result.deferredIDs.insert(item.id)
-                result.indexEntries[item.id] = cached
-                nextIndex[key] = cached
-            } else {
-                toDecode.append(item)
-            }
-        }
-
-        let revisionsBefore = revisions
-        let epochBefore = mutationEpoch
-        var indexDirty = nextIndex != existingIndex
-        // 首次让出存储 actor 之前已记下版本；预览期间的存删也受下方版本检查保护。
-        if let preview, let workspacePreview { await workspacePreview(preview) }
-        let decoded = await Self.decodeConcurrently(toDecode)
-        for outcome in decoded {
-            switch outcome {
-            case let .record(id, record, count, item, legacy, summaryEvents):
-                guard revisions[id] != Int.max else { continue }
-                guard record.summary.id == id else {
-                    // 保留原文件，不能把另一会话的正文、索引或记忆挂到这个文件名下。
-                    result.skippedRecord = true
-                    continue
-                }
-                let key = id.uuidString
-                if revisions[id] != revisionsBefore[id], let current = indexCache[key] {
-                    nextIndex[key] = current
-                    result.indexEntries[id] = current
-                    continue
-                }
-                var record = record
-                var currentItem = item
-                if legacy {
-                    do {
-                        try migrate(record, into: directory)
-                        written[id] = count
-                        currentItem = Candidate(
-                            id: id,
-                            url: item.url,
-                            path: item.path,
-                            mtime: item.mtime,
-                            size: item.size,
-                            eventsMtime: Self.fileStamp(at: ChatEventsFile.url(for: id, in: directory).path)?.mtime ?? 0,
-                            eventsSize: Self.fileStamp(at: ChatEventsFile.url(for: id, in: directory).path)?.size ?? 0,
-                        )
-                    } catch {
-                        result.unreadable.append((item.url.lastPathComponent, error))
-                        setAside(item.url, in: directory)
-                        indexDirty = true
-                        continue
-                    }
+        let cached = await Task.detached(priority: .utility) {
+            Self.readIndex(in: directory)
+        }.value
+        let matches = await Task.detached(priority: .utility) {
+            var valid: [UUID: ChatIndexEntry] = [:]
+            var missing: [UUID] = []
+            for id in ids {
+                guard let stamp = Self.eventStamp(id, in: directory) else { continue }
+                if let entry = cached[id.uuidString], entry.id == id,
+                   entry.eventsMtime == stamp.mtime, entry.eventsSize == stamp.size {
+                    valid[id] = entry
                 } else {
-                    written[id] = count
+                    missing.append(id)
                 }
-                let entry = ChatIndexEntry.make(
-                    from: record,
-                    eventCount: count,
-                    mtime: currentItem.mtime,
-                    size: currentItem.size,
-                    eventsMtime: currentItem.eventsMtime,
-                    eventsSize: currentItem.eventsSize,
-                    summaryEvents: summaryEvents,
-                    preserving: existingIndex[key],
-                )
-                record.events = []
-                result.records.append(record)
-                result.eventCounts[id] = count
-                result.indexEntries[id] = entry
-                nextIndex[key] = entry
-                if existingIndex[key] != entry { indexDirty = true }
-            case let .unreadable(id, url, error):
-                guard revisions[id] != Int.max, revisions[id] == revisionsBefore[id] else { continue }
-                result.unreadable.append((url.lastPathComponent, error))
-                setAside(url, in: directory)
-                indexDirty = true
-            case .skipped:
-                result.skippedRecord = true
             }
+            return (valid, missing)
+        }.value
+        let hits = mergePreviews(matches.0)
+        if !hits.isEmpty { await receive(hits) }
+        let missing = matches.1
+        let batchSize = 12
+        for start in stride(from: 0, to: missing.count, by: batchSize) {
+            let batch = missing[start ..< min(start + batchSize, missing.count)]
+            let generated = await Task.detached(priority: .utility) {
+                var entries: [UUID: ChatIndexEntry] = [:]
+                for id in batch {
+                    entries[id] = Self.makePreview(id, in: directory)
+                }
+                return entries
+            }.value
+            let accepted = mergePreviews(generated)
+            if !accepted.isEmpty { await receive(accepted) }
         }
-
-        if mutationEpoch != epochBefore {
-            for (id, revision) in revisions where revision != revisionsBefore[id] {
-                let key = id.uuidString
-                if revision == Int.max {
-                    if nextIndex.removeValue(forKey: key) != nil { indexDirty = true }
-                    result.records.removeAll { $0.summary.id == id }
-                    result.deferredIDs.remove(id)
-                    result.eventCounts.removeValue(forKey: id)
-                    result.indexEntries.removeValue(forKey: id)
-                } else if let current = indexCache[key] {
-                    if nextIndex[key] != current { nextIndex[key] = current; indexDirty = true }
-                    if result.indexEntries[id] != nil { result.indexEntries[id] = current }
-                }
-            }
-            let changedIDs = Set(revisions.keys).subtracting(revisionsBefore.keys)
-            for id in changedIDs where revisions[id] != Int.max {
-                if let current = indexCache[id.uuidString] {
-                    nextIndex[id.uuidString] = current
-                    indexDirty = true
-                }
-            }
-        }
-        if nextIndex != existingIndex { indexDirty = true }
-        indexCache = nextIndex
         indexLoaded = true
-        if indexDirty { persistIndex() }
-        return result
+        changedWhileIndexing.removeAll()
+        if indexCache != cached { persistIndex() }
     }
 
-    /// Loads one head after a cached launch row is selected; its event file remains lazy.
-    func loadRecord(_ id: UUID) throws -> ChatRecord? {
-        let directory = chatsDirectory
-        guard let directoryPath = CanonicalPath.resolve(directory.path) else { return nil }
-        let url = directory.appendingPathComponent(id.uuidString + ".json")
-        guard let path = CanonicalPath.resolve(url.path),
-              CanonicalPath.isCanonical(path, inside: directoryPath),
-              let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
-        let (record, _) = try read(id: id, data: data, in: directory, readingEvents: false)
-        ShareInbox.acknowledge(record.draft.attachments + (record.sending ?? []).flatMap(\.attachments))
-        for batch in record.receivedShares ?? [] { ShareInbox.acknowledgeBatch(batch) }
-        return record
+    private func mergePreviews(_ entries: [UUID: ChatIndexEntry]) -> [UUID: ChatIndexEntry] {
+        var accepted: [UUID: ChatIndexEntry] = [:]
+        for (id, entry) in entries where revisions[id] != Int.max && !changedWhileIndexing.contains(id) {
+            indexCache[id.uuidString] = entry
+            accepted[id] = entry
+        }
+        return accepted
     }
 
-    private func candidateFiles(in directory: URL, directoryPath: String, skippedRecord: inout Bool) throws -> [Candidate] {
-        let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        return urls.compactMap { url in
-            guard url.pathExtension == "json",
-                  let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return nil }
-            // 非会话文件不参与统计；已识别的会话暂不可读时不能把缺项当作空项目。
-            guard let path = CanonicalPath.resolve(url.path),
-                  CanonicalPath.isCanonical(path, inside: directoryPath),
-                  let stamp = Self.fileStamp(at: path) else {
-                skippedRecord = true
-                return nil
-            }
-            let eventURL = ChatEventsFile.url(for: id, in: directory)
-            let eventStamp = Self.fileStamp(at: eventURL.path)
-            return Candidate(
-                id: id,
-                url: url,
-                path: path,
-                mtime: stamp.mtime,
-                size: stamp.size,
-                eventsMtime: eventStamp?.mtime ?? 0,
-                eventsSize: eventStamp?.size ?? 0,
-            )
-        }.sorted { $0.id.uuidString < $1.id.uuidString }
+    private static func eventStamp(_ id: UUID, in directory: URL) -> (mtime: TimeInterval, size: Int64)? {
+        let url = ChatEventsFile.url(for: id, in: directory)
+        guard let path = CanonicalPath.resolve(url.path), path == url.path,
+              let stamp = fileStamp(at: path), stamp.size > 0 else { return nil }
+        return stamp
+    }
+
+    private static func makePreview(_ id: UUID, in directory: URL) -> ChatIndexEntry? {
+        guard let stamp = eventStamp(id, in: directory) else { return nil }
+        let sample: [TaskEvent]?
+        if stamp.size <= 2 * 1024 * 1024 {
+            sample = try? ChatEventsFile.read(id, in: directory, parallelism: 1)
+        } else {
+            sample = try? ChatEventsFile.readPreview(id, in: directory)
+        }
+        guard let sample, let current = eventStamp(id, in: directory), current == stamp else { return nil }
+        return ChatIndexEntry(id: id, stamp: stamp, events: sample)
     }
 
     private static func fileStamp(at path: String) -> (mtime: TimeInterval, size: Int64)? {
@@ -902,58 +749,11 @@ actor ChatStore {
         return (mtime, Int64(info.st_size))
     }
 
-    private static func decodeConcurrently(_ items: [Candidate]) async -> [DecodedFile] {
-        guard items.count > 1 else { return items.map(decodeOne) }
-        return await withTaskGroup(of: DecodedFile.self) { group in
-            var results: [DecodedFile] = []
-            results.reserveCapacity(items.count)
-            var next = 0
-            let limit = min(decodeConcurrency, items.count)
-            while next < limit {
-                let item = items[next]
-                next += 1
-                group.addTask { decodeOne(item) }
-            }
-            while let result = await group.next() {
-                results.append(result)
-                if next < items.count {
-                    let item = items[next]
-                    next += 1
-                    group.addTask { decodeOne(item) }
-                }
-            }
-            return results
-        }
-    }
-
-    private static func decodeOne(_ item: Candidate) -> DecodedFile {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: item.path)) else { return .skipped(item.id) }
-        let decoder = JSONDecoder()
-        if let head = try? decoder.decode(Head.self, from: data) {
-            let sample = summaryEvents(for: item)
-            return .record(item.id, head.record(events: []), head.eventCount, item, false, sample)
-        }
-        do {
-            let record = try decoder.decode(ChatRecord.self, from: data)
-            return .record(item.id, record, record.events.count, item, true, record.events)
-        } catch {
-            return .unreadable(item.id, item.url, error)
-        }
-    }
-
-    private static func summaryEvents(for item: Candidate) -> [TaskEvent]? {
-        guard item.eventsSize > 0 else { return [] }
-        let directory = item.url.deletingLastPathComponent()
-        if item.eventsSize <= 2 * 1024 * 1024 {
-            return try? ChatEventsFile.read(item.id, in: directory)
-        }
-        return try? ChatEventsFile.readPreview(item.id, in: directory)
-    }
-
-    private func readIndex() -> [String: ChatIndexEntry] {
-        // persisted-read: 该索引只是由会话头与事件文件派生的可丢弃元数据，解码失败后可从源文件重建。
-        guard let directory = CanonicalPath.resolve(chatsDirectory.path),
-              directory == chatsDirectory.path,
+    private static func readIndex(in folder: URL) -> [String: ChatIndexEntry] {
+        let indexURL = folder.appendingPathComponent("index.json")
+        // persisted-read: 缓存损坏只重建搜索预览，不接触真实会话或历史。
+        guard let directory = CanonicalPath.resolve(folder.path),
+              directory == folder.path,
               let path = CanonicalPath.resolve(indexURL.path),
               path == directory + "/index.json",
               let stamp = Self.fileStamp(at: path), stamp.size <= 32 * 1024 * 1024,
@@ -976,27 +776,30 @@ actor ChatStore {
     /// head and how many events sit beside it, and no event at all. The
     /// conversation's events are read later, when it is opened or followed,
     /// with `events(_:in:)`.
-    func load(readingEvents: Bool = true) throws -> Loaded {
+    func load(readingEvents: Bool = true, sweepAttachments: Bool = true) throws -> Loaded {
         let directory = folder.root.appendingPathComponent("Chats")
         try folder.makeLevels(to: directory)
         guard let directoryPath = CanonicalPath.resolve(directory.path) else { throw CocoaError(.fileReadNoSuchFile) }
         restoreReadable(in: directory)
         var loaded = Loaded()
-        var allHeadsReadable = true
         for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             where url.pathExtension == "json"
         {
-            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
-                  let path = CanonicalPath.resolve(url.path),
-                  CanonicalPath.isCanonical(path, inside: directoryPath)
-            else { continue }
-            // A file that cannot be opened now (before the first unlock, say)
-            // is only skipped: it is read again next launch, never moved.
-            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { allHeadsReadable = false; continue }
+            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { continue }
+            // 非会话 JSON 不影响完整性；已识别但暂不可读的会话保留原件，禁止误建、误清理。
+            guard let path = CanonicalPath.resolve(url.path), path == directoryPath + "/" + url.lastPathComponent,
+                  Self.fileStamp(at: path) != nil, loaded.eventCounts[id] == nil,
+                  let data = try? Data(contentsOf: URL(fileURLWithPath: path))
+            else {
+                loaded.skippedRecord = true
+                continue
+            }
             do {
                 let (record, count) = try read(id: id, data: data, in: directory, readingEvents: readingEvents)
                 loaded.records.append(record)
                 loaded.eventCounts[id] = count
+            } catch RecordError.wrongIdentity {
+                loaded.skippedRecord = true
             } catch {
                 loaded.unreadable.append((url.lastPathComponent, error))
                 setAside(url, in: directory)
@@ -1004,7 +807,7 @@ actor ChatStore {
         }
         // 所有会话头都能读时，回收没有被任何草稿引用的附件副本：中断的
         // 复制会在数据文件夹留下一个没有索引的 UUID。
-        if allHeadsReadable, loaded.unreadable.isEmpty {
+        if sweepAttachments, !loaded.skippedRecord, loaded.unreadable.isEmpty {
             let aside = directory.appendingPathComponent("Unreadable")
             var metadata = stat()
             if lstat(aside.path, &metadata) != 0, errno == ENOENT {
@@ -1021,7 +824,8 @@ actor ChatStore {
         }
         // 会话头是回执：一旦草稿入档，就把分享收件箱里的原文件清掉。
         for record in loaded.records {
-            ShareInbox.acknowledge(([record.draft] + (record.sending ?? [])).flatMap(\.attachments))
+            let attachments = ([record.draft] + (record.sending ?? [])).flatMap(\.attachments)
+            if attachments.contains(where: { $0.shareBatch != nil }) { ShareInbox.acknowledge(attachments) }
             for batch in record.receivedShares ?? [] { ShareInbox.acknowledgeBatch(batch) }
         }
         return loaded
@@ -1039,6 +843,7 @@ actor ChatStore {
     ) throws -> (record: ChatRecord, count: Int) {
         let decoder = JSONDecoder()
         if let head = try? decoder.decode(Head.self, from: data) {
+            guard head.summary.id == id else { throw RecordError.wrongIdentity }
             if !readingEvents {
                 written[id] = head.eventCount
                 return (head.record(events: []), head.eventCount)
@@ -1055,6 +860,7 @@ actor ChatStore {
         }
         // No `version`: a record from before the split, events included.
         let record = try decoder.decode(ChatRecord.self, from: data)
+        guard record.summary.id == id else { throw RecordError.wrongIdentity }
         try migrate(record, into: directory)
         written[id] = record.events.count
         guard readingEvents else {
@@ -1156,28 +962,16 @@ actor ChatStore {
         for batch in record.receivedShares ?? [] { ShareInbox.acknowledgeBatch(batch) }
         if writesEvents { written[id] = record.events.count }
         revisions[id] = revision
-        mutationEpoch &+= 1
-        if !indexLoaded {
-            indexCache = readIndex()
-            indexLoaded = true
-        }
+        // 改草稿、标题、已读状态只涉及会话头；不能拿空正文覆盖预览。
+        guard writesEvents else { return }
+        if !indexLoaded { changedWhileIndexing.insert(id) }
         let key = id.uuidString
-        let count = writesEvents ? record.events.count : (eventCount ?? indexCache[key]?.eventCount ?? record.events.count)
-        let headURL = directory.appendingPathComponent(key + ".json")
-        let eventsURL = ChatEventsFile.url(for: id, in: directory)
-        if let headStamp = Self.fileStamp(at: headURL.path) {
-            let eventStamp = Self.fileStamp(at: eventsURL.path)
-            indexCache[key] = ChatIndexEntry.make(
-                from: record,
-                eventCount: count,
-                mtime: headStamp.mtime,
-                size: headStamp.size,
-                eventsMtime: eventStamp?.mtime ?? 0,
-                eventsSize: eventStamp?.size ?? 0,
-                preserving: indexCache[key],
-            )
-            persistIndex()
+        let next: ChatIndexEntry? = Self.eventStamp(id, in: directory).map { stamp in
+            ChatIndexEntry(id: id, stamp: stamp, events: record.events)
         }
+        guard indexCache[key] != next else { return }
+        indexCache[key] = next
+        if indexLoaded { persistIndex() }
     }
 
     /// What a read of a conversation's events found on disk, after a launch
@@ -1204,12 +998,7 @@ actor ChatStore {
         ChatEventsFile.remove(id, in: directory)
         written[id] = 0
         revisions[id] = Int.max
-        mutationEpoch &+= 1
-        if !indexLoaded {
-            indexCache = readIndex()
-            indexLoaded = true
-        }
-        if indexCache.removeValue(forKey: id.uuidString) != nil {
+        if indexCache.removeValue(forKey: id.uuidString) != nil, indexLoaded {
             persistIndex()
         }
     }

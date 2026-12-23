@@ -40,19 +40,16 @@ final class ChatRuntime {
     /// conversation had not read before (`CompletedBuilds`).
     @objc dynamic var onBuildsCompleted: ((Int) -> Void)?
     @objc dynamic private(set) var isLoaded = false
-    /// 索引预览只供工作区排序；列表选择、发布与恢复仍等到 isLoaded。
-    var onWorkspacePreview: ((ChatWorkspaceActivity) -> Void)?
     private(set) var isChatListComplete = false
+    /// 仅用于搜索和小组件；列表、选择与草稿一律来自真实会话头。
+    static let searchPreviewsChanged = Notification.Name("wiki.qaq.apelin.searchPreviewsChanged")
     /// The saved conversations have been checked against the host's live
     /// sessions once: what says working is working.
     @objc dynamic private(set) var isReconciled = false
     private(set) var records: [UUID: ChatRecord] = [:]
     private let store = ChatStore(folder: .app)
     @objc dynamic private var revision = 0
-    private var deferredIDs: Set<UUID> = []
-    private var dirtyDraftIDs: Set<UUID> = []
     private var indexEntries: [UUID: ChatIndexEntry] = [:]
-    private var hydrating: [UUID: Task<Bool, Never>] = [:]
     private var previewCache: [UUID: (eventCount: Int, text: String)] = [:]
     private var widgetCache: [UUID: (eventCount: Int, failed: Bool, waitingTool: String?)] = [:]
     private var readers: [UUID: Task<Void, Never>] = [:]
@@ -311,59 +308,32 @@ final class ChatRuntime {
         await task.value
     }
 
-    func isDeferred(_ id: UUID) -> Bool {
-        deferredIDs.contains(id)
+    private var startedSearchIndex = false
+
+    /// 根界面已经出现且首份会话列表已提交，才开始派生索引。任何页面都不等待它。
+    func startSearchIndexIfNeeded() {
+        guard isLoaded, !startedSearchIndex else { return }
+        startedSearchIndex = true
+        let ids = Array(records.keys)
+        Task(priority: .utility) { [weak self, store] in
+            await store.refreshSearchIndex(for: ids) { [weak self] entries in
+                guard let self else { return }
+                var changed = false
+                for (id, entry) in entries where self.records[id] != nil && self.unloadedEvents.contains(id) {
+                    self.indexEntries[id] = entry
+                    changed = true
+                }
+                if changed { NotificationCenter.default.post(name: Self.searchPreviewsChanged, object: self) }
+            }
+            guard let self, !self.indexEntries.isEmpty else { return }
+            self.onSearchIndexReady?()
+        }
     }
 
-    /// Loads one cached head when the reader selects or changes that conversation.
-    @discardableResult
-    func ensureLoaded(_ id: UUID) async -> Bool {
-        guard deferredIDs.contains(id) else { return records[id] != nil }
-        if let existing = hydrating[id] { return await existing.value }
-        let task = Task<Bool, Never> { @MainActor [weak self] in
-            guard let self else { return false }
-            defer { hydrating[id] = nil }
-            guard deferredIDs.contains(id) else { return records[id] != nil }
-            guard let diskRecord = try? await store.loadRecord(id) else { return false }
-            guard let current = records[id] else {
-                deferredIDs.remove(id)
-                indexEntries.removeValue(forKey: id)
-                eventCounts.removeValue(forKey: id)
-                return false
-            }
-            var loaded = diskRecord
-            let unsent = loaded.sending != nil
-            loaded.reclaimUnsent(folder: .app)
-            loaded.summary = current.summary
-            loaded.sessionID = current.sessionID ?? loaded.sessionID
-            loaded.task = current.task ?? loaded.task
-            loaded.run = current.run ?? loaded.run
-            if let pending = current.sending, !pending.isEmpty {
-                let existingIDs = Set((loaded.sending ?? []).map(\.id))
-                loaded.sending = (loaded.sending ?? []) + pending.filter { !existingIDs.contains($0.id) }
-            }
-            if dirtyDraftIDs.remove(id) != nil {
-                loaded.draft = current.draft
-            } else if loaded.draft.text.isEmpty, loaded.draft.attachments.isEmpty,
-                      !current.draft.text.isEmpty || !current.draft.attachments.isEmpty
-            {
-                loaded.draft = current.draft
-            }
-            records[id] = loaded
-            deferredIDs.remove(id)
-            previewCache.removeValue(forKey: id)
-            widgetCache.removeValue(forKey: id)
-            transcripts.remove(id)
-            if unsent { persist(id, urgent: true) }
-            onChange?()
-            return true
-        }
-        hydrating[id] = task
-        return await task.value
-    }
+    var onSearchIndexReady: (() -> Void)?
 
     func searchPreview(for id: UUID) -> String {
-        if deferredIDs.contains(id) { return indexEntries[id]?.previewText ?? "" }
+        if unloadedEvents.contains(id) { return indexEntries[id]?.previewText ?? "" }
         guard let record = records[id] else { return "" }
         if let cached = previewCache[id], cached.eventCount == record.events.count { return cached.text }
         let text = ChatIndexEntry.previewText(of: record)
@@ -372,12 +342,13 @@ final class ChatRuntime {
     }
 
     func widgetState(for id: UUID) -> (hasActivity: Bool, failed: Bool, waitingTool: String?) {
-        if let entry = indexEntries[id], deferredIDs.contains(id) || unloadedEvents.contains(id) {
-            return (entry.eventCount > 0 || entry.hasSending, entry.widgetFailed, entry.widgetWaitingTool)
-        }
         guard let record = records[id] else { return (false, false, nil) }
         let hasActivity = (eventCounts[id] ?? record.events.count) > 0 || record.sending != nil
         guard hasActivity else { return (false, false, nil) }
+        if unloadedEvents.contains(id) {
+            let preview = indexEntries[id]
+            return (true, preview?.widgetFailed ?? false, preview?.widgetWaitingTool)
+        }
         if let cached = widgetCache[id], cached.eventCount == record.events.count {
             return (true, cached.failed, cached.waitingTool)
         }
@@ -388,7 +359,7 @@ final class ChatRuntime {
 
     func widgetFocus(for id: UUID) -> ChatActivityFocus? {
         guard let record = records[id], record.summary.isWorking else { return nil }
-        if deferredIDs.contains(id) || unloadedEvents.contains(id) {
+        if unloadedEvents.contains(id) {
             return ChatActivityFocus(
                 id: id,
                 lastInteraction: record.summary.lastInteraction,
@@ -399,22 +370,27 @@ final class ChatRuntime {
         return record.widgetFocus
     }
 
+    // 视图和工具栏仍在构造时就开始唯一一次读头。只预读数据，不提前恢复选择或启动会话。
+    private var launchHeads: Task<ChatStore.Loaded, Error>?
+
+    @discardableResult
+    func prefetchHeads() -> Task<ChatStore.Loaded, Error> {
+        if let launchHeads { return launchHeads }
+        let task = Task.detached(priority: .userInitiated) { [store] in
+            try await store.load(readingEvents: false, sweepAttachments: false)
+        }
+        launchHeads = task
+        return task
+    }
+
     /// 读取已保存的会话。未触碰的空会话只保留全局选中项和各项目最后打开项。
-    /// A folder that cannot be read leaves no saved conversation, says
-    /// so, and still lets the reader start one: the list is loaded, empty
-    /// (issue #33).
+    /// 目录异常时仍允许用户主动新建，但绝不自动补建（#33）。
     func load(keeping selected: UUID?) async {
         do {
-            let loaded = try await store.loadForLaunch(
-                selected: selected,
-                keeping: WorkspaceChatSelection().rememberedIDs,
-            ) { [weak self] activity in
-                self?.onWorkspacePreview?(activity)
-            }
+            defer { launchHeads = nil }
+            let loaded = try await prefetchHeads().value
             isChatListComplete = loaded.unreadable.isEmpty && !loaded.skippedRecord
             loaded.unreadable.forEach(ConversationJournal.unreadable)
-            deferredIDs = loaded.deferredIDs
-            indexEntries = loaded.indexEntries
             for record in loaded.records {
                 let id = record.summary.id
                 eventCounts[id] = loaded.eventCounts[id] ?? record.events.count
@@ -964,9 +940,6 @@ final class ChatRuntime {
     /// Nothing sent, typed or attached, no session opening, not pinned and
     /// not named: a row that holds nothing but its place.
     private func isUntouched(_ record: ChatRecord) -> Bool {
-        if deferredIDs.contains(record.summary.id), let entry = indexEntries[record.summary.id] {
-            return entry.isUntouched && opening[record.summary.id] == nil
-        }
         // A chat with a history is never untouched, whether its events are in
         // memory or still on disk: the count is known before the events load.
         return (eventCounts[record.summary.id] ?? record.events.count) == 0 &&
@@ -977,7 +950,6 @@ final class ChatRuntime {
 
     func saveDraft(_ draft: ComposerDraft, for id: UUID) {
         records[id]?.draft = draft
-        if deferredIDs.contains(id) { dirtyDraftIDs.insert(id) }
         persist(id)
     }
 
@@ -1141,9 +1113,8 @@ final class ChatRuntime {
         noticeTitlesConfirmed[id] = nil
         savesDeferred.removeValue(forKey: id)?.cancel()
         savedAt[id] = nil
-        hydrating.removeValue(forKey: id)?.cancel()
-        deferredIDs.remove(id)
-        dirtyDraftIDs.remove(id)
+        unloadedEvents.remove(id)
+        eventCounts.removeValue(forKey: id)
         indexEntries.removeValue(forKey: id)
         previewCache.removeValue(forKey: id)
         widgetCache.removeValue(forKey: id)
@@ -1179,8 +1150,8 @@ final class ChatRuntime {
     private var eventLoads: [UUID: EventLoad] = [:]
 
     private func prepareEvents(_ id: UUID, priority: EventLoadPriority = .interactive) async throws {
-        guard await ensureLoaded(id) else { throw CocoaError(.fileReadNoSuchFile) }
-        guard unloadedEvents.contains(id), records[id] != nil else { return }
+        guard records[id] != nil else { throw CocoaError(.fileReadNoSuchFile) }
+        guard unloadedEvents.contains(id) else { return }
         let load: EventLoad
         if let existing = eventLoads[id] {
             if priority == .background || existing.priority == .interactive {
@@ -2787,11 +2758,6 @@ final class ChatRuntime {
         let revision = revision
         Task { [store, weak self] in
             guard let self else { return }
-            if deferredIDs.contains(id), !(await ensureLoaded(id)) {
-                unsaved.insert(id)
-                saveEnded(id)
-                return
-            }
             guard let record = records[id] else {
                 saving.remove(id)
                 drainSaves()

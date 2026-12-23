@@ -58,6 +58,14 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(previewsChanged(_:)), name: ChatRuntime.searchPreviewsChanged, object: nil,
+        )
+        reload()
+    }
+
+    @objc private func previewsChanged(_ note: Notification) {
+        guard let source = note.object as? ChatRuntime, source === runtime, !query.isEmpty else { return }
         reload()
     }
 

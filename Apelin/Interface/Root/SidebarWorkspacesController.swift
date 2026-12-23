@@ -74,8 +74,7 @@ final class SidebarWorkspacesController: UIViewController {
 
         tableView.delegate = self
         dataSource.defaultRowAnimation = .fade
-        // 项目和排序依据分别到达。等第一份可靠的列表再填表，不能用空数组抢占首屏。
-        tableView.backgroundView = LoadingView(text: String(localized: "Loading…"))
+        // 只有项目目录和真实排序时间到齐才填入首批行；不先铺空表或默认顺序。
     }
 
     func showProjectsUnavailable() {
