@@ -66,6 +66,11 @@ final class ChatController: UIViewController {
 
     var runtime: ChatRuntime! {
         didSet {
+            runtime?.onComposerTransition = { [weak self] id, result in
+                guard let self, chat?.id == id else { return }
+                self.refreshTaskBar(for: id, transcript: self.runtime.transcript(id),
+                                    request: self.runtime.pendingApproval(in: id), localResult: result)
+            }
             runtime?.onDisplayFilesChanged = { [weak self] id in
                 guard let self, chat?.id == id else { return }
                 needsFileRefresh = true
@@ -87,6 +92,8 @@ final class ChatController: UIViewController {
     private var messageList = ChatMessageList(frame: .zero)
     @objc dynamic private var openingQueueEditor = false
     private let composer = ComposerView()
+    private var taskDisplay = ChatTaskDisplay()
+    private weak var displayedManualJob: ManualCompaction?
     private let topBlur = ChatTopBlurView()
     private let pluginBannerView = PluginGlobalBannerView()
     private let liveActivityPinButton = UIBarButtonItem(
@@ -311,6 +318,7 @@ final class ChatController: UIViewController {
         view.addSubview(topBlur)
 
         composer.delegate = self
+        composer.taskBar.addTarget(self, action: #selector(openTaskDetails), for: .touchUpInside)
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
@@ -1114,6 +1122,9 @@ final class ChatController: UIViewController {
         if previous?.id != chat.id { historyPreviewRows = [] }
         self.chat = chat
         if previous?.id != chat.id {
+            taskDisplay = ChatTaskDisplay()
+            displayedManualJob = nil
+            refreshTaskBar(for: chat.id, transcript: nil, request: nil)
             refreshTodoPanel(for: runtime.records[chat.id]?.sessionID)
         }
         if previous?.id != chat.id, composer.contextPanel.isExpanded {
@@ -1276,8 +1287,19 @@ final class ChatController: UIViewController {
         autoCompactAttempt[id] = turn
         autoCompacting.insert(id)
         Task { @MainActor in
-            _ = try? await runtime.compactAutomatically(id, usage: usage)
+            var result: ChatTaskProgress.Phase?
+            do {
+                try await runtime.compactAutomatically(id, usage: usage)
+            } catch is CancellationError {
+                result = .stopped
+            } catch {
+                result = .failed
+            }
             autoCompacting.remove(id)
+            if let result, chat?.id == id, taskDisplay.snapshot?.phase == .compacting {
+                refreshTaskBar(for: id, transcript: runtime.transcript(id),
+                               request: runtime.pendingApproval(in: id), localResult: result)
+            }
             refreshRuntime()
         }
     }
@@ -1331,12 +1353,81 @@ final class ChatController: UIViewController {
         }
     }
 
+    @objc dynamic private func openTaskDetails() {
+        guard let chat, !composer.taskBar.isHidden, presentedViewController == nil else { return }
+        // 只在点击时定位本轮步骤，不受屏幕正在浏览的历史窗口影响。
+        if let turn = taskDisplay.snapshot?.turn,
+           let row = runtime.transcript(chat.id).messages.last(where: { $0.turnMessageID == turn && $0.role.isActivity }) {
+            let page = TraceController(message: row)
+            tracePage = page
+            presentPageAsFormSheet(page)
+        } else {
+            presentNotice(title: "Activity", message: composer.taskBar.details)
+        }
+    }
+
+    /// 状态只读当前会话的真实事件与本地在途操作，翻看历史时也不跟着旧行走。
+    private func refreshTaskBar(
+        for id: UUID, transcript: ChatTranscript?, request: ChatMessage?, localResult: ChatTaskProgress.Phase? = nil
+    ) {
+        guard let record = runtime.records[id] else {
+            taskDisplay = ChatTaskDisplay()
+            displayedManualJob = nil
+            composer.taskBar.show(nil)
+            return
+        }
+        let local = runtime.composerTransitions[id]?.phase
+        let job = runtime.manualCompactions[id]
+        let manual = job?.status
+        let progress = transcript?.taskProgress ?? ChatTaskProgress()
+        var priority: ChatTaskProgress.Phase?
+        var result = localResult
+        if local == .stopping || manual == .cancelling {
+            priority = .stopping
+        } else if local == .submitting {
+            priority = .submitting
+        } else if let request {
+            priority = request.question != nil ? .question : (request.runsAsRoot ? .rootApproval : .approval)
+        } else if manual == .switching {
+            priority = .switching
+        } else if manual == .running || autoCompacting.contains(id) || (record.summary.isWorking && transcript?.isCompacting == true) {
+            priority = .compacting
+        } else if let local {
+            priority = local
+        } else if record.replay != nil && record.summary.isWorking {
+            priority = .reconnecting
+        }
+        // 面板可保留旧结果。只消费亲眼见过运行的同一个作业，且只消费一次。
+        if let job, displayedManualJob === job {
+            switch job.status {
+            case .failed: result = .failed
+            case .finished: result = progress.phase == .unnecessary ? .unnecessary : .compacted
+            default: break
+            }
+        }
+        displayedManualJob = manual == .running || manual == .switching || manual == .cancelling ? job : nil
+        let ready = transcript != nil && runtime.historyIsReady(id)
+        let hasTurn = transcript?.isWorking == true || transcript?.isCompacting == true
+        taskDisplay.update(
+            chat: id, progress: progress, count: ready ? transcript?.endEvent : nil,
+            busy: record.summary.isWorking && (!record.isSending || hasTurn), sending: record.isSending,
+            stopped: record.run == .stopping, ended: record.run == .ended,
+            queued: ready && record.run == .running && record.replay == nil && transcript?.hasReadyPendingMessage == true,
+            override: priority, result: result, now: Date()
+        )
+        composer.taskBar.show(taskDisplay.snapshot)
+    }
+
     func refreshRuntime() {
         var timing = ChatRefreshTiming("会话实时刷新")
         defer { timing.finish(count: messages.count) }
         ConversationNotices.shared.refreshViewedConversation()
-        guard let chat else { return }
-        if let summary = runtime.summary(chat.id) {
+        guard let chat, let summary = runtime.summary(chat.id) else {
+            taskDisplay = ChatTaskDisplay()
+            composer.taskBar.show(nil)
+            return
+        }
+        do {
             let isBusy = summary.isWorking || (runtime.records[chat.id]?.isSending == true)
             self.chat = summary
             updateLiveActivityPinButton()
@@ -1349,6 +1440,7 @@ final class ChatController: UIViewController {
             let awaitingHistory = !historyPreviewRows.isEmpty && !runtime.historyIsReady(chat.id)
             timing.mark("历史就绪检查")
             if awaitingHistory {
+                refreshTaskBar(for: chat.id, transcript: nil, request: nil)
                 updateMessages(historyPreviewRows)
                 composer.setBusy(isBusy)
                 logComposerWorkingState(
@@ -1415,7 +1507,9 @@ final class ChatController: UIViewController {
             )
             quietWatch.wake(at: transcript.quietDeadline) { [weak self] in self?.refreshRuntime() }
             // 任务状态可以改变而消息行不变，批准面板每次刷新都重新核对。
-            showApproval(runtime.pendingApproval(in: chat.id))
+            let request = runtime.pendingApproval(in: chat.id)
+            showApproval(request)
+            refreshTaskBar(for: chat.id, transcript: transcript, request: request)
             if summary.isWorking != chat.isWorking {
                 // 一轮刚结束：这次用掉的额度已经发生，等 5 分钟的自动间隔太慢。
                 if !summary.isWorking {

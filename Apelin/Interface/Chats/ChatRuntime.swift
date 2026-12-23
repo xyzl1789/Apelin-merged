@@ -99,6 +99,24 @@ final class ChatRuntime {
     private var prewarming: Set<UUID> = []
     /// A newer Stop or Rewind supersedes an earlier Stop's queue continuation.
     @objc dynamic private var stopContinuations: [UUID: UUID] = [:]
+
+    /// 只向输入栏交付宿主事件之间的本地状态；不修改摘要、活动发布或请求流程。
+    var onComposerTransition: ((UUID, ChatTaskProgress.Phase?) -> Void)?
+    private(set) var composerTransitions: [UUID: (token: UUID, phase: ChatTaskProgress.Phase)] = [:]
+
+    @discardableResult
+    private func showTransition(
+        _ phase: ChatTaskProgress.Phase?, in id: UUID, token: UUID = UUID(), result: ChatTaskProgress.Phase? = nil
+    ) -> UUID {
+        if let phase {
+            composerTransitions[id] = (token, phase)
+        } else {
+            guard composerTransitions[id]?.token == token else { return token }
+            composerTransitions[id] = nil
+        }
+        onComposerTransition?(id, result)
+        return token
+    }
     /// 本轮消息已经自动恢复过的会话。一次 submit 到下一次 submit 之间，
     /// 一个会话只自动切换模型或重试一次：重发后再次失败、或同一批里多个
     /// error，都不会把它变成循环（用集合是为了只关心“本轮是否恢复过”）。
@@ -1108,6 +1126,7 @@ final class ChatRuntime {
         readerTokens[id] = nil
         readers.removeValue(forKey: id)?.cancel()
         manualCompactions.removeValue(forKey: id)?.task?.cancel()
+        composerTransitions[id] = nil
         endCompaction(id, with: .failure(CancellationError()))
         noticeTitleUpdates.removeValue(forKey: id)?.cancel()
         noticeTitlesConfirmed[id] = nil
@@ -1618,6 +1637,7 @@ final class ChatRuntime {
     func submit(_ draft: ComposerDraft, to id: UUID) -> Task<Void, Error> {
         guard records[id] != nil else { return Task {} }
         // 新的一轮消息：允许这个会话再次自动恢复。
+        if composerTransitions[id]?.phase != .stopping { composerTransitions[id] = nil }
         autoRecovered.remove(id)
         autoSwitchAttempts[id] = nil
         autoRetriesBeforeSwitch[id] = nil
@@ -1654,10 +1674,14 @@ final class ChatRuntime {
                 pending.end(.success(()))
             } catch {
                 if !pending.isWithdrawn {
+                    let awaitingEcho = records[id]?.sending?.contains { $0.id == draft.id } == true
                     takeBack(draft, from: id)
                     // 发送本身失败（连不上、被拒、额度不足）：草稿已经退回输入框，
                     // 但仍然值得换一个模型再试一次，否则这条判据等于不存在。
                     recoverFromFailure(of: draft, in: id, error: error, selection: deliveryModel)
+                    if awaitingEcho, composerTransitions[id] == nil {
+                        onComposerTransition?(id, error is CancellationError ? .stopped : .sendFailed)
+                    }
                 }
                 pending.end(.failure(error))
             }
@@ -1687,8 +1711,13 @@ final class ChatRuntime {
         let shouldRetry = canRetry && reason == .timeout
         guard shouldSwitch || shouldRetry else { return }
         let ids: Set<UUID> = [draft.id]
+        let transition = showTransition(.retrying, in: id)
         Task { [weak self] in
             guard let self else { return }
+            defer {
+                let unsent = self.records[id]?.draft.id == draft.id
+                self.showTransition(nil, in: id, token: transition, result: unsent ? .sendFailed : nil)
+            }
             if shouldSwitch {
                 // 失败后先用当前模型立即重试 N 次；0 次表示立即切换。
                 let wanted = AutoAssistantPolicy.current(for: id).retriesBeforeSwitch
@@ -1707,7 +1736,13 @@ final class ChatRuntime {
                     self.autoSwitchTried[id, default: []].insert(Self.candidateKey(next))
                     ComposerModelSelection.choose(next, for: id)
                     ComposerModelSelection.rememberSelection(next)
+                    if self.composerTransitions[id]?.token == transition {
+                        self.showTransition(.switching, in: id, token: transition)
+                    }
                     _ = await self.configureModel(id, selection: next)
+                    if self.composerTransitions[id]?.token == transition {
+                        self.showTransition(.retrying, in: id, token: transition)
+                    }
                     // 草稿已经回到输入框，不在 sending 里：按 id 取回来重发。
                     await self.resendFromComposer(ids, in: id, selection: next)
                     return
@@ -1766,6 +1801,8 @@ final class ChatRuntime {
                   let waiting = self.records[id]?.sending, waiting.contains(where: { $0.id == draft.id })
             else { return }
             let ids = Set(waiting.map(\.id))
+            let transition = self.showTransition(.retrying, in: id)
+            defer { self.showTransition(nil, in: id, token: transition) }
             if canSwitch {
                 let wanted = AutoAssistantPolicy.current(for: id).retriesBeforeSwitch
                 let used = self.autoRetriesBeforeSwitch[id, default: 0]
@@ -1781,7 +1818,13 @@ final class ChatRuntime {
                     self.autoSwitchTried[id, default: []].insert(Self.candidateKey(next))
                     ComposerModelSelection.choose(next, for: id)
                     ComposerModelSelection.rememberSelection(next)
+                    if self.composerTransitions[id]?.token == transition {
+                        self.showTransition(.switching, in: id, token: transition)
+                    }
                     _ = await self.configureModel(id, selection: next)
+                    if self.composerTransitions[id]?.token == transition {
+                        self.showTransition(.retrying, in: id, token: transition)
+                    }
                     await self.resend(ids, in: id, selection: next)
                     return
                 }
@@ -1949,6 +1992,8 @@ final class ChatRuntime {
         guard let sessionID = records[id]?.sessionID,
               let approvalID = transcript(id).approvalIDs[messageID]
         else { return }
+        let transition = showTransition(.submitting, in: id)
+        defer { showTransition(nil, in: id, token: transition) }
         try await ApelinService.app.agentApprove(
             sessionID: sessionID,
             approvalID: approvalID,
@@ -1965,6 +2010,8 @@ final class ChatRuntime {
             cancelManualCompaction(id)
             return
         }
+        let transition = showTransition(.stopping, in: id)
+        defer { showTransition(nil, in: id, token: transition) }
         // 读者主动停止：这不是失败，不能过了一会儿又自动重发。
         stallWatchdogs[id]?.cancel()
         stallWatchdogs[id] = nil
@@ -2465,6 +2512,7 @@ final class ChatRuntime {
                         // the new turn is recorded, that continuation no longer
                         // owns the row or the live activity.
                         stopContinuations[id] = nil
+                        composerTransitions[id] = nil
                         records[id]?.run = .running
                     }
                     // 有事件到达就说明模型还在动：看门狗重新计时。
@@ -2846,8 +2894,10 @@ final class ChatRuntime {
         let shouldRetry = canRetry && reason == .timeout
         guard shouldSwitch || shouldRetry else { return }
 
+        let transition = showTransition(.retrying, in: id)
         Task { [weak self] in
             guard let self else { return }
+            defer { self.showTransition(nil, in: id, token: transition) }
             if shouldSwitch {
                 // 事件路径同样先即时重试当前模型，次数用尽后才切换模型。
                 let wanted = AutoAssistantPolicy.current(for: id).retriesBeforeSwitch
@@ -2872,7 +2922,13 @@ final class ChatRuntime {
                     self.autoSwitchTried[id, default: []].insert(Self.candidateKey(next))
                     ComposerModelSelection.choose(next, for: id)
                     ComposerModelSelection.rememberSelection(next)
+                    if self.composerTransitions[id]?.token == transition {
+                        self.showTransition(.switching, in: id, token: transition)
+                    }
                     _ = await self.configureModel(id, selection: next)
+                    if self.composerTransitions[id]?.token == transition {
+                        self.showTransition(.retrying, in: id, token: transition)
+                    }
                     if let midRunDraft {
                         // 消息已被主机收下，不能走 resend；保留原 id 重新
                         // prompt，主机对同一条消息再答一遍，不会重复入列。

@@ -49,6 +49,7 @@ class ComposerView: ComposerSectionView {
     let rewriteBar = ComposerRewriteBar()
     /// The conversation's todo list, read from the store the agent writes.
     let todoPanel = ComposerTodoPanel()
+    let taskBar = ComposerTaskBar(frame: .zero)
     private var currentDraft = ComposerDraft()
     private var panelHost = ComposerPanelHost()
 
@@ -189,6 +190,7 @@ class ComposerView: ComposerSectionView {
 
         addSubview(rewriteBar)
         rewriteBar.isHidden = true
+        addSubview(taskBar)
 
         // Last, so it sees touches that no control above it took.
         installFocusTap()
@@ -234,6 +236,12 @@ class ComposerView: ComposerSectionView {
         bandsTop = placePanel(contextPanel, at: bandsTop)
         bandsTop = placeMenu(commandMenu, at: bandsTop)
         bandsTop = placeMenu(mentionMenu, at: bandsTop)
+        // 所有可展开区域都在此行上方。不给它附加面板间距，空闲时不留缝。
+        if !taskBar.isHidden {
+            taskBar.frame = CGRect(x: spacing, y: bandsTop, width: max(0, bounds.width - 2 * spacing),
+                                   height: ComposerTaskBar.height)
+            bandsTop = taskBar.frame.maxY
+        }
         place(inputEditor, at: bandsTop)
         // the attachments bar, once it is here, shares the input's ground
         var inputFrame = attachmentsBar.heightPublisher.value > 0

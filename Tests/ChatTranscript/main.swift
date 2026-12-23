@@ -6,6 +6,110 @@ func event(_ seq: UInt64, _ kind: String, _ values: [String: JSONValue] = [:]) -
     TaskEvent(seq: EventSeq(seq), kind: kind, time: Date(timeIntervalSince1970: Double(seq)), payload: .object(values))
 }
 
+// 任务条只跟随本轮新事件，不读取可见行，也不受排队、分叉或其它会话影响。
+do {
+    let chat = UUID()
+    var display = ChatTaskDisplay()
+    var events = [event(1, "prompt"), event(2, "thinking"), event(3, "text", ["text": .string("回复")])]
+    func progress() -> ChatTaskProgress { ChatTranscript(events: events) { _ in nil }.taskProgress }
+    func update(_ time: Double, _ busy: Bool = true, _ override: ChatTaskProgress.Phase? = nil) {
+        display.update(chat: chat, progress: progress(), count: events.count, busy: busy, sending: false,
+                       stopped: false, ended: false, override: override, now: Date(timeIntervalSince1970: time))
+    }
+    update(4)
+    precondition(display.snapshot?.phase == .replying)
+    precondition(display.snapshot?.started == Date(timeIntervalSince1970: 1))
+    events += [event(4, "received"), event(5, "pendingQueue"), event(6, "title"), event(7, "futureEvent")]
+    update(34)
+    precondition(display.snapshot?.quietSeconds(at: Date(timeIntervalSince1970: 33)) == nil)
+    precondition(display.snapshot?.quietSeconds(at: Date(timeIntervalSince1970: 34)) == 30)
+    update(36, true, .question)
+    precondition(display.snapshot?.quietSeconds(at: Date(timeIntervalSince1970: 95)) == nil)
+    events += [event(37, "toolCallPreparing"), event(38, "message", ["text": .string("")])]
+    precondition(progress().phase == .preparingTool)
+    events += [event(39, "toolCall", ["tool": .string("file_read"), "id": .string("a")]),
+               event(40, "toolCall", ["tool": .string("external"), "id": .string("b")])]
+    precondition(progress().phase == .parallel(2))
+    events.append(event(41, "toolResult", ["id": .string("a"), "isError": .bool(true)]))
+    precondition(progress().phase == .tool("external"))
+    events.append(event(42, "toolResult", ["id": .string("b")]))
+    precondition(progress().phase == .next)
+    events += [event(43, "waitingForNetwork"), event(44, "text", ["historical": .bool(true), "text": .string("历史")])]
+    precondition(progress().phase == .offline)
+    events += [event(45, "reconnecting"), event(46, "compactionStarted")]
+    precondition(progress().phase == .compacting)
+    events += [event(47, "compactionFinished", ["outcome": .string("compacted")]),
+               event(48, "recoveryContinues"), event(49, "finished", ["reason": .string("failed")])]
+    update(49, false)
+    precondition(display.snapshot?.phase == .retrying)
+    events += [event(50, "messageStarted"), event(51, "finished", ["reason": .string("completed")])]
+    update(51, false)
+    precondition(display.snapshot?.phase == .completed)
+    update(52, false)
+    precondition(display.snapshot?.expires == Date(timeIntervalSince1970: 53))
+    update(53, false)
+    precondition(display.snapshot == nil)
+    events += [event(54, "prompt"), event(55, "finished", ["reason": .string("failed")])]
+    update(55, false)
+    precondition(display.snapshot?.phase == .failed)
+    display.update(chat: UUID(), progress: progress(), count: events.count, busy: false, sending: false,
+                   stopped: false, ended: false, now: Date(timeIntervalSince1970: 56))
+    precondition(display.snapshot == nil)
+    update(57, false, .approval)
+    precondition(display.snapshot?.phase == .approval)
+    events += [event(58, "prompt"), event(59, "turnStopAccepted"), event(60, "thinking")]
+    update(60, false)
+    precondition(display.snapshot?.phase == .stopped)
+    events += [event(61, "prompt"), event(62, TaskEvent.stateKind, ["state": .string("interrupted")])]
+    precondition(progress().phase == .interrupted)
+    display.update(chat: UUID(), progress: ChatTaskProgress(), count: nil, busy: true, sending: false,
+                   stopped: false, ended: false, now: Date())
+    precondition(display.snapshot?.phase == .working)
+}
+
+// 本地操作与回执交错时，不能把新一轮的时间或结束状态归到旧消息。
+do {
+    let chat = UUID(), turn = UUID()
+    var display = ChatTaskDisplay()
+    var transcript = ChatTranscript(events: [event(1, "prompt", ["id": .string(turn.uuidString)])]) { _ in nil }
+    func show(_ time: Double, busy: Bool = false, sending: Bool = false, queued: Bool = false,
+              overlay: ChatTaskProgress.Phase? = nil, result: ChatTaskProgress.Phase? = nil) {
+        display.update(chat: chat, progress: transcript.taskProgress, count: transcript.endEvent,
+                       busy: busy, sending: sending, stopped: false, ended: false,
+                       queued: queued, override: overlay, result: result, now: Date(timeIntervalSince1970: time))
+    }
+    show(2, busy: true, overlay: .rootApproval)
+    precondition(display.snapshot?.turn == turn)
+    show(100, busy: true, overlay: .submitting)
+    precondition(display.snapshot?.quietSeconds(at: Date(timeIntervalSince1970: 101)) == nil)
+    transcript.append([event(101, "finished", ["reason": .string("completed")])]) { _ in nil }
+    show(101, overlay: .submitting)
+    precondition(display.snapshot?.phase == .submitting)
+    show(102)
+    precondition(display.snapshot?.phase == .completed)
+    show(104)
+    precondition(display.snapshot == nil)
+    show(105, sending: true)
+    precondition(display.snapshot?.phase == .sending)
+    show(106, result: .sendFailed)
+    precondition(display.snapshot?.phase == .sendFailed)
+    show(109, queued: true)
+    precondition(display.snapshot?.phase == .queued && display.snapshot?.turn == nil)
+    show(110)
+    precondition(display.snapshot == nil)
+    transcript.append([event(111, "prompt"), event(112, "thinking")]) { _ in nil }
+    show(112, busy: true, queued: true)
+    precondition(display.snapshot?.phase == .thinking)
+    transcript.append([event(113, "finished", ["reason": .string("aborted")])]) { _ in nil }
+    show(113, overlay: .stopping)
+    show(114)
+    precondition(display.snapshot?.phase == .stopped)
+    transcript.append([event(115, "compactionStarted"), event(116, "compactionFinished", ["outcome": .string("tooShort")])]) { _ in nil }
+    show(116, overlay: .compacting)
+    show(117)
+    precondition(display.snapshot?.phase == .unnecessary)
+}
+
 checkStreamPresentation()
 checkPendingQueuePresentation()
 try checkPetHUDMirror()

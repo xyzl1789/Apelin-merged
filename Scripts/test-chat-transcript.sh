@@ -37,6 +37,7 @@ sources=(
     "$root/Apelin/Interface/Chats/Messages/ChatStreamPacing.swift"
     "$root/Apelin/Interface/Chats/Messages/ChatRowHeights.swift"
     "$root/Apelin/Interface/Chats/ChatTranscript.swift"
+    "$root/Apelin/Interface/Chats/ChatTaskProgress.swift"
     "$root/Apelin/Interface/Chats/Messages/ChatInlineFiles.swift"
     "$root/Apelin/Interface/Chats/ChatHistory.swift"
     "$root/Apelin/Interface/Chats/ChatEventsFile.swift"

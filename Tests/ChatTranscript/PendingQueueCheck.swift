@@ -26,6 +26,9 @@ func checkPendingQueuePresentation() {
     var events = [start, count, first]
     var incremental = ChatTranscript(events: events) { _ in file }
     precondition(incremental.pendingMessages.map(\.id) == [a, b])
+    precondition(incremental.hasReadyPendingMessage)
+    let held = ChatTranscript(events: [snapshot(4, [item(a, "A", held: true), item(b, "B")])]) { _ in nil }
+    precondition(!held.hasReadyPendingMessage)
     precondition(incremental.pendingMessages.first?.attachments == [file])
     precondition(!incremental.messages.contains { $0.id == a || $0.id == b })
     let header = incremental.messages.first { if case .turn = $0.role { return true }; return false }
@@ -42,6 +45,7 @@ func checkPendingQueuePresentation() {
         precondition(incremental.pendingMessages == replay.pendingMessages)
         precondition(incremental.pendingPaused == replay.pendingPaused)
         precondition(incremental.pendingHeld == replay.pendingHeld)
+        precondition(incremental.hasReadyPendingMessage == (update.seq == EventSeq(4)))
         precondition(incremental.messages == replay.messages)
         if update.seq == EventSeq(4) {
             precondition(incremental.pendingMessages.map(\.id) == [b, a])

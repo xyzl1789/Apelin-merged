@@ -85,7 +85,13 @@ struct ChatTranscript {
     var pendingMessages: [ChatMessage] = []
     var pendingPaused = false
     var pendingHeld: Set<UUID> = []
+    /// 暂停或首条正在编辑时，队列面板仍显示，但没有即将投递的任务。
+    var hasReadyPendingMessage: Bool {
+        guard !pendingPaused, let first = pendingMessages.first else { return false }
+        return !pendingHeld.contains(first.id)
+    }
     private var activity = ChatRunActivity()
+    private(set) var taskProgress = ChatTaskProgress()
     var isWorking: Bool { activity.isWorking }
     var isCompacting: Bool { activity.isCompacting }
     /// How full the conversation's context is, from the last `contextUsage`
@@ -267,6 +273,7 @@ struct ChatTranscript {
                 reconnecting = false
             }
             activity.apply(event)
+            taskProgress.apply(event, offset: eventOffset, inTurn: activity.isWorking)
             switch event.kind {
             case "prompt", "steer":
                 finishThinking(at: event.time)
