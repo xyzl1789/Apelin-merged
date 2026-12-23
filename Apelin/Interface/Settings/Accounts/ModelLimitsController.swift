@@ -1,10 +1,7 @@
 import ApelinProtocol
 import UIKit
 
-/// One model's context window and largest reply, for an API-key account
-/// (#68). A field left empty is automatic, and shows the value the model
-/// resolves with where apelin-agent could read it. Saved per model, on the
-/// device, only when the user taps Save.
+/// 两个设置入口共用单模型参数，只有通过校验并确认后才写入。
 final class ModelLimitsController: TableController {
     @objc dynamic var onSave: (() -> Void)?
 
@@ -14,20 +11,25 @@ final class ModelLimitsController: TableController {
     private let automatic: AgentModelLimits?
     /// 模型目录是否报告这个模型会思考；开关默认跟随它。
     private let catalogSupportsReasoning: Bool
-    @objc private dynamic var reasoningEnabled: Bool
+    private let automaticImages: Bool?
+    private let imageSwitch = UISwitch()
+    private var editedImages = false
+    private var editedReasoning = false
     private let reasoningSwitch = UISwitch()
     private let windowField = UITextField()
     private let outputField = UITextField()
     private lazy var cells: [Section: UITableViewCell] = [
         .window: cell(containing: windowField),
         .output: cell(containing: outputField),
-        .thinking: switchCell(),
+        .thinking: switchCell(reasoningSwitch, title: Self.title(.thinking)),
+        .images: switchCell(imageSwitch, title: Self.title(.images)),
     ]
 
     private enum Section: Hashable {
         case window
         case output
         case thinking
+        case images
     }
 
     private lazy var dataSource = TableDataSource<Section, Section, Section>(
@@ -38,14 +40,13 @@ final class ModelLimitsController: TableController {
     }
 
     init(provider: AgentProvider, storeID: String? = nil, model: String, automatic: AgentModelLimits?,
-         catalogSupportsReasoning: Bool = false) {
+         catalogSupportsReasoning: Bool = false, automaticImages: Bool? = nil) {
         self.provider = provider
         self.storeID = storeID
         self.model = model
         self.automatic = automatic
         self.catalogSupportsReasoning = catalogSupportsReasoning
-        reasoningEnabled = ModelParameters.values(for: provider, storeID: storeID, model: model).reasoning
-            ?? catalogSupportsReasoning
+        self.automaticImages = automaticImages
         super.init(style: .insetGrouped)
     }
 
@@ -72,11 +73,11 @@ final class ModelLimitsController: TableController {
         windowField.addAction(UIAction { [weak self] _ in self?.updateOutputPlaceholder() }, for: .editingChanged)
         updateOutputPlaceholder()
         dataSource.headerTitle = { Self.title($0) }
-        reasoningSwitch.isOn = reasoningEnabled
-        reasoningSwitch.accessibilityLabel = String(localized: "Thinking Levels")
-        reasoningSwitch.addAction(UIAction { [weak self] _ in
-            self?.reasoningEnabled = self?.reasoningSwitch.isOn ?? false
-        }, for: .valueChanged)
+        let values = ModelParameters.values(for: provider, storeID: storeID, model: model)
+        reasoningSwitch.isOn = values.reasoning ?? catalogSupportsReasoning
+        reasoningSwitch.addAction(UIAction { [weak self] _ in self?.editedReasoning = true }, for: .valueChanged)
+        imageSwitch.isOn = values.acceptsImages ?? automaticImages ?? true
+        imageSwitch.addAction(UIAction { [weak self] _ in self?.editedImages = true }, for: .valueChanged)
         dataSource.footerTitle = { section in
             switch section {
             case .window:
@@ -84,11 +85,15 @@ final class ModelLimitsController: TableController {
                 return String(localized: "The total tokens a model can process at once. Apelin compacts the chat when the context reaches \(share) of this window.")
             case .output:
                 return String(localized: "The maximum tokens one reply can use, including the model’s thinking. Leave a field empty to use the automatic value. A custom value cannot exceed what the server allows.")
+            case .images:
+                return String(localized: "Sends images to this model. When this is off, the model is told that an image was left out.")
             case .thinking:
                 return String(localized: "Shows the thinking level selector for this model in chat. Turn this on only for models that support reasoning effort.")
             }
         }
-        dataSource.update([(.window, [.window]), (.output, [.output]), (.thinking, [.thinking])])
+        var sections: [(Section, [Section])] = [(.window, [.window]), (.output, [.output]), (.thinking, [.thinking])]
+        if provider != .trae && provider != .traeIntl { sections.append((.images, [.images])) }
+        dataSource.update(sections)
     }
 
     private static func title(_ section: Section) -> String {
@@ -96,6 +101,7 @@ final class ModelLimitsController: TableController {
         case .window: String(localized: "Context Window")
         case .output: String(localized: "Maximum Output")
         case .thinking: String(localized: "Thinking Levels")
+        case .images: String(localized: "Image Input")
         }
     }
 
@@ -142,15 +148,15 @@ final class ModelLimitsController: TableController {
         return cell
     }
 
-    /// 一行「思考档位」：标题在左，开关在右；开关自己带 on/off，不再加说明。
-    private func switchCell() -> UITableViewCell {
+    private func switchCell(_ toggle: UISwitch, title: String) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.selectionStyle = .none
         var content = cell.defaultContentConfiguration()
-        content.text = String(localized: "Thinking Levels")
+        content.text = title
         cell.contentConfiguration = content
-        reasoningSwitch.onTintColor = .tintColor
-        cell.accessoryView = reasoningSwitch
+        toggle.accessibilityLabel = title
+        toggle.onTintColor = .tintColor
+        cell.accessoryView = toggle
         return cell
     }
 
@@ -160,8 +166,11 @@ final class ModelLimitsController: TableController {
         case .window: windowField.becomeFirstResponder()
         case .output: outputField.becomeFirstResponder()
         case .thinking:
-            reasoningEnabled.toggle()
-            reasoningSwitch.setOn(reasoningEnabled, animated: true)
+            reasoningSwitch.setOn(!reasoningSwitch.isOn, animated: true)
+            editedReasoning = true
+        case .images:
+            imageSwitch.setOn(!imageSwitch.isOn, animated: true)
+            editedImages = true
         case nil: break
         }
     }
@@ -195,13 +204,6 @@ final class ModelLimitsController: TableController {
             return
         }
         let limits = AgentModelLimits(contextWindow: window, maxOutputTokens: output)
-        // 思考开关与「模型参数」页共用同一个值：与目录一致时存 nil，即跟随目录。
-        var values = ModelParameters.values(for: provider, storeID: storeID, model: model)
-        let reasoning: Bool? = reasoningEnabled == catalogSupportsReasoning ? nil : reasoningEnabled
-        if values.reasoning != reasoning {
-            values.reasoning = reasoning
-            ModelParameters.save(values, for: provider, storeID: storeID, model: model)
-        }
         let automaticWindow = automatic?.contextWindow
         if let problem = limits.problems(automaticWindow: automaticWindow).first {
             presentNotice(title: "Invalid Token Limit", message: Self.message(problem))
@@ -227,7 +229,16 @@ final class ModelLimitsController: TableController {
     }
 
     private func commit(_ limits: AgentModelLimits) {
+        let saved = ModelParameters.values(for: provider, storeID: storeID, model: model)
+        var values = saved
+        if editedReasoning {
+            values.reasoning = reasoningSwitch.isOn == catalogSupportsReasoning ? nil : reasoningSwitch.isOn
+        }
+        if editedImages {
+            values.acceptsImages = imageSwitch.isOn == automaticImages ? nil : imageSwitch.isOn
+        }
         ModelLimitsStore.save(limits, for: provider, storeID: storeID, model: model)
+        if values != saved { ModelParameters.save(values, for: provider, storeID: storeID, model: model) }
         onSave?()
         navigationController?.popViewController(animated: true)
     }

@@ -10,6 +10,96 @@ import Testing
 /// compaction with the notes that suggest it.
 @Suite("Context limits and compaction")
 struct ContextLimitsTests {
+    @Test
+    func explicitReasoningRestoresDisabledGates() {
+        let noLevels = Dictionary(uniqueKeysWithValues: ModelThinkingLevel.allCases.map { ($0.rawValue, String?.none) })
+        for api in ["trae", "raccoon"] {
+            let gate = Model(id: "gate-model", api: api, provider: api, reasoning: true, thinkingLevelMap: noLevels)
+            #expect(clampThinkingLevel(gate, .high) == .off)
+            let enabled = ProviderResolver.applying(.init(reasoning: true), to: gate)
+            #expect(clampThinkingLevel(enabled, .high) == .high && clampThinkingLevel(enabled, .low) == .low)
+            #expect(ProviderResolver.applying(.init(contextWindow: 64000), to: gate).thinkingLevelMap == noLevels)
+        }
+        let chat = Model(id: "relay", api: "openai-completions", provider: "openai")
+        #expect(ProviderResolver.applying(.init(reasoning: true), to: chat).compat?.supportsReasoningEffort == true)
+    }
+
+    private actor RecordedImages {
+        var requests: [(images: Int, sees: Bool)] = []
+        func record(_ images: Int, sees: Bool) { requests.append((images, sees)) }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `image input follows the model until it is overridden, for messages and tool results alike`() async throws {
+        let seeing = Model(id: "m", api: "openai-completions", provider: "openai", input: [.text, .image])
+        let blind = Model(id: "m", api: "openai-completions", provider: "openai", input: [.text])
+        #expect(ProviderResolver.applying(.init(acceptsImages: false), to: seeing).input == [.text] && ProviderResolver.applying(.init(acceptsImages: true), to: seeing) == seeing)
+        #expect(ProviderResolver.applying(.init(acceptsImages: true), to: blind).input == [.text, .image] && ProviderResolver.applying(.init(acceptsImages: false), to: blind) == blind)
+        #expect(ProviderResolver.applying(.init(reasoning: true), to: seeing).input == seeing.input)
+
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let faux = await registerFauxProvider()
+        defer { faux.unregister() }
+        let sent = RecordedImages()
+        let step = FauxResponseStep.factory { context, _, _, model in
+            await sent.record(Self.images(in: context.messages), sees: model.input.contains(.image))
+            return fauxAssistantMessage("Done.")
+        }
+        faux.setResponses([step, step, step])
+        var model = faux.getModel()
+        model.input = [.text, .image]
+        let provider = ProviderConfiguration.registered(model), credentials = DeliveredCredentialSource()
+        let session = try await AgentSession(
+            configuration: AgentSessionConfiguration(project: home.project, provider: provider,
+                approval: ApprovalPolicy(mode: .relaxed), dataRoot: home.dataRoot, modelParameters: .init(acceptsImages: false)),
+            backend: MockBackend(), digests: MockDigestLedger(), credentials: credentials,
+        )
+        let png = try #require(Data(base64Encoded: Self.png))
+        try await session.prompt("Look", messageID: UUID(), files: [("dot.png", "image/png", png)])
+        await session.waitForIdle()
+        _ = try await session.configure(provider: provider, thinking: .off, credentials: credentials)
+        try await session.prompt("Look again")
+        await session.waitForIdle()
+        _ = try await session.configure(provider: provider, thinking: .off, modelParameters: AgentModelParameters(acceptsImages: false), credentials: credentials)
+        try await session.prompt("And now")
+        await session.waitForIdle()
+        let requests = await sent.requests
+        #expect(requests.map(\.images) == [0, 1, 0] && requests.map(\.sees) == [false, true, false])
+        await session.close()
+
+        let image = ImageContent(data: Self.png, mimeType: "image/png")
+        let result = ToolResultMessage(toolCallId: "c", toolName: "image_view", content: [.image(image)], isError: false)
+        let relay = NetworkRecovery.stream(path: NetworkPath { true }) { _ in }
+        faux.setResponses([step, step])
+        for input in [[InputModality.text], [.text, .image]] {
+            model.input = input
+            for try await _ in try await relay(model, Context(messages: [.toolResult(result)]), nil) {}
+        }
+        let toolRequests = await sent.requests
+        #expect(toolRequests.suffix(2).map(\.images) == [0, 1])
+    }
+
+    private static let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+
+    private static func images(in messages: [Message]) -> Int {
+        messages.flatMap { message -> [ImageContent] in
+            switch message {
+            case let .user(user):
+                user.content.compactMap { block in
+                    guard case let .image(image) = block else { return nil }
+                    return image
+                }
+            case let .toolResult(result):
+                result.content.compactMap { block in
+                    guard case let .image(image) = block else { return nil }
+                    return image
+                }
+            default: []
+            }
+        }.count
+    }
+
     // MARK: - The limits on the model
 
     @Test

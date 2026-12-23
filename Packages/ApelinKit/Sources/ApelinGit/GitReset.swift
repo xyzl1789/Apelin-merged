@@ -273,7 +273,7 @@ public extension GitRepository {
     /// The files not in the index that a checkout of `commit`'s tree
     /// replaces: one at a path the tree has a file at (every file in a
     /// folder there), and one where the tree has a folder.
-    private func untrackedFilesReplaced(by commit: inout git_oid) throws -> [String] {
+    internal func untrackedFilesReplaced(by commit: inout git_oid) throws -> [String] {
         var index: OpaquePointer?
         try GitError.check(git_repository_index(&index, pointer), "open the index")
         defer { git_index_free(index) }
@@ -307,7 +307,7 @@ public extension GitRepository {
     }
 
     /// The path of every file and link in `commit`'s tree.
-    private func treeFiles(of commit: inout git_oid) throws -> [String] {
+    internal func treeFiles(of commit: inout git_oid) throws -> [String] {
         var object: OpaquePointer?
         try GitError.check(git_commit_lookup(&object, pointer, &commit), "read a commit")
         defer { git_commit_free(object) }

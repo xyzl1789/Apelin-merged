@@ -1035,7 +1035,7 @@ public actor AgentSession {
         _ text: String,
         messageID: UUID? = nil,
         files: [(name: String, mimeType: String, data: Data)] = [],
-        fileDescriptors: [(name: String, mimeType: String, descriptor: OwnedDescriptor)] = [],
+        fileDescriptors: [(name: String, mimeType: String, descriptor: OwnedDescriptor, video: AgentVideoPart?)] = [],
         from sender: ConversationSender? = nil,
         source: String? = nil,
         delivery: AgentMessageDelivery = .queue,
@@ -1080,7 +1080,7 @@ public actor AgentSession {
         for file in fileDescriptors {
             let path = "Attachments/" + UUID().uuidString.lowercased()
             try workspace.resolveForWrite(path).commit(copying: file.descriptor.rawValue, exclusive: true)
-            attachments.append(AgentAttachment(path: path, name: String(file.name.prefix(255)), mimeType: file.mimeType))
+            attachments.append(AgentAttachment(path: path, name: String(file.name.prefix(255)), mimeType: file.mimeType, video: file.video))
         }
         // A fresh reader input supersedes an automatic continuation that has
         // not started yet. The same run owns the waiter until it settles.
@@ -1303,18 +1303,6 @@ public actor AgentSession {
                 await restoreSavedConversation()
             }
             if !steering, snapshotStale { takeSnapshot() }
-            var images = try item.attachments.filter { $0.mimeType.hasPrefix("image/") }.compactMap { attachment -> ImageContent? in
-                let path = try workspace.resolveExisting(attachment.path)
-                // 只读图片字节；失败暂停完整的队列，不写回部分列表。
-                // 大图仍以工作区文件路径提供给模型。
-                let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
-                defer { try? handle.close() }
-                guard try handle.seekToEnd() <= UInt64(Self.maximumAttachmentBytes) else { return nil }
-                try handle.seek(toOffset: 0)
-                let bytes = try handle.read(upToCount: Self.maximumAttachmentBytes + 1) ?? Data()
-                guard bytes.count <= Self.maximumAttachmentBytes else { return nil }
-                return ImageContent(data: bytes.base64EncodedString(), mimeType: attachment.mimeType)
-            }
             let repository = !steering && needsProjectContext
                 ? await runner.repositoryStatus(within: Self.repositoryStatusWait) : nil
             if !steering, !configuration.project.isTemporary,
@@ -1344,7 +1332,7 @@ public actor AgentSession {
                     }
                     journal.startup("prompt provider prepared in \(Self.milliseconds(since: providerStarted))")
                 }
-                if !images.isEmpty, let vision = (item.modelChoice?.defaults ?? modelDefaults).vision {
+                if item.attachments.contains(where: { $0.mimeType.hasPrefix("image/") }), let vision = (item.modelChoice?.defaults ?? modelDefaults).vision {
                     // Optional auxiliary choice; keep the main model if it is unavailable.
                     let visionStarted = Date()
                     resolvedVision = try? await ProviderResolver.resolve(
@@ -1388,6 +1376,20 @@ public actor AgentSession {
             // reader chose them. Without a reading — no vision model, or one
             // that could not be asked — the run falls back to the vision model
             // itself, which is what it did before.
+            let imageTarget = resolvedVision?.model ?? resolvedChoice?.model ?? agent.state.model
+            let shown = PromptImages(item.attachments, limit: PromptImages.limit(for: imageTarget))
+            var images = try shown.selected.compactMap { attachment -> ImageContent? in
+                let path = try workspace.resolveExisting(attachment.path)
+                // 只读图片字节；失败暂停完整的队列，不写回部分列表。
+                // 大图仍以工作区文件路径提供给模型。
+                let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+                defer { try? handle.close() }
+                guard try handle.seekToEnd() <= UInt64(Self.maximumAttachmentBytes) else { return nil }
+                try handle.seek(toOffset: 0)
+                let bytes = try handle.read(upToCount: Self.maximumAttachmentBytes + 1) ?? Data()
+                guard bytes.count <= Self.maximumAttachmentBytes else { return nil }
+                return ImageContent(data: bytes.base64EncodedString(), mimeType: attachment.mimeType)
+            }
             var imageReading: String?
             if !steering, let vision = resolvedVision, !images.isEmpty {
                 let visionReadStarted = Date()
@@ -1422,7 +1424,8 @@ public actor AgentSession {
             facts.changes = now.changes(since: told)
             facts.hostRestarted = restartUntold
             let source = item.sender.map { $0.prefix + "\n" } ?? ""
-            let text = SystemState.make(facts) + source + item.text + suffix
+            let videoNote = shown.note.map { "\n\n" + $0 } ?? ""
+            let text = SystemState.make(facts) + source + item.text + suffix + videoNote
                 + (imageReading.map { "\n\n" + $0 } ?? "") + pluginSuffix
             let opening = steering ? text : withProjectContext(text, repository: repository)
             var message = UserMessage(content: [.text(TextContent(text: opening))] + images.map { .image($0) })

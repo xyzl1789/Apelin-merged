@@ -696,26 +696,45 @@ public struct AgentOpenResponse: Codable, Sendable, Equatable {
 }
 
 /// Input files travel as descriptors; names are display metadata, never paths.
+/// Ties a video the user attached to the frames taken from it, which travel as attachments of their own (issue #121).
+public struct AgentVideoPart: Codable, Sendable, Hashable {
+    public static let maximumFrames = 8
+    /// Shared by the video file and its frames within one message.
+    public var id: String
+    public var name: String
+    public var duration: Double?
+    /// Where this frame sits in the video, in seconds; nil for the video file itself.
+    public var time: Double?
+
+    public init(id: String, name: String, duration: Double? = nil, time: Double? = nil) {
+        self.id = id; self.name = name; self.duration = duration; self.time = time
+    }
+
+    /// Leaves frames out across the whole video instead of cutting off one end.
+    public static func evenly<Item>(_ items: [Item], keeping count: Int) -> [Item] {
+        guard count > 0 else { return [] }
+        guard items.count > count else { return items }
+        return (0 ..< count).map { items[(2 * $0 + 1) * items.count / (2 * count)] }
+    }
+}
+
 public struct AgentInputAttachment: Codable, Sendable, Equatable {
     public var descriptor: DescriptorSlot
     public var name: String
     public var mimeType: String
-    public init(descriptor: DescriptorSlot, name: String, mimeType: String) {
-        self.descriptor = descriptor
-        self.name = name
-        self.mimeType = mimeType
+    public var video: AgentVideoPart?
+    public init(descriptor: DescriptorSlot, name: String, mimeType: String, video: AgentVideoPart? = nil) {
+        self.descriptor = descriptor; self.name = name; self.mimeType = mimeType; self.video = video
     }
 }
 
-/// A saved file relative to the session workspace, usable after replay.
 public struct AgentAttachment: Codable, Sendable, Hashable {
     public var path: String
     public var name: String
     public var mimeType: String
-    public init(path: String, name: String, mimeType: String) {
-        self.path = path
-        self.name = name
-        self.mimeType = mimeType
+    public var video: AgentVideoPart?
+    public init(path: String, name: String, mimeType: String, video: AgentVideoPart? = nil) {
+        self.path = path; self.name = name; self.mimeType = mimeType; self.video = video
     }
 }
 
@@ -841,6 +860,23 @@ public struct AgentPromptRequest: OperationRequest {
         self.source = source
         self.delivery = delivery
         self.reports = reports
+    }
+
+    /// Attachments one message carries, counting a video and its frames once.
+    public static let maximumAttachments = 8
+
+    /// How many attachments the user sees, given the `video` of every file sent.
+    public static func attachmentCount(_ videos: [AgentVideoPart?]) -> Int {
+        videos.filter { $0 == nil }.count + Set(videos.compactMap { $0?.id }).count
+    }
+
+    public var isWithinAttachmentLimits: Bool {
+        let videos = (attachments ?? []).map(\.video)
+        guard videos.count <= WorkerChannel.maximumDescriptors, Self.attachmentCount(videos) <= Self.maximumAttachments else { return false }
+        return Dictionary(grouping: videos.compactMap { $0 }, by: \.id).values.allSatisfy { parts in
+            let files = parts.filter { $0.time == nil }.count
+            return files <= 1 && parts.count - files <= AgentVideoPart.maximumFrames
+        }
     }
 }
 

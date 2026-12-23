@@ -21,6 +21,23 @@ struct ProviderModelsTests {
         #expect(try AgentWorker.provider(.init(provider: provider)) == .stored(storeID: plan.id, model: nil))
     }
 
+    @Test func subscriptionListingUsesOnlyRequestedModelFacts() {
+        let credentials = OAuthCredentials(access: "fixture", refresh: "", expires: .max)
+        let provider = AgentProvider.openAICodex
+        let models = ProviderModels.list(provider, credentials: credentials)
+        let visible = Array(models.prefix(1))
+        let requested = Array(models.prefix(2))
+        #expect(!visible.isEmpty)
+        let result = ProviderModels.signInListing(provider, credentials: credentials, listed: visible,
+                                                  models: requested, storeID: provider.storeID)
+        #expect(result.models == visible)
+        #expect(result.imageInputs?.isEmpty == false)
+        #expect(result.limits?.isEmpty == false)
+        #expect(result.imageInputs?.keys.allSatisfy { requested.contains($0) } == true)
+        #expect(result.reasoningEfforts?.keys.allSatisfy { requested.contains($0) } == true)
+        #expect(result.limits?.keys.allSatisfy { requested.contains($0) } == true)
+    }
+
     /// What Settings shows beside an empty limit field (#68): each model as
     /// a session resolves it, from the stored key, with no request.
     @Test

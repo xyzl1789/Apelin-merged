@@ -411,9 +411,11 @@ extension ChatRecord {
             if let index = sending?.firstIndex(where: { $0.id == id }), let draft = sending?.remove(at: index) {
                 echoed.append((draft, event))
                 let remote = ChatTranscript.attachments(in: event.payload?["attachments"])
-                if remote.count == draft.attachments.count {
+                let sent = ComposerAttachment.wireParts(of: draft.attachments)
+                if remote.count == sent.count {
                     var files = sharedFiles ?? []
-                    for (item, local) in zip(remote, draft.attachments) {
+                    for (item, part) in zip(remote, sent) {
+                        let local = part.file
                         guard local.shareBatch != nil, let key = local.storedFile,
                               !files.contains(where: { $0.path == item.path }) else { continue }
                         files.append(SharedHistoryFile(path: item.path, name: local.name, draftFile: key, summary: summary, folder: folder))

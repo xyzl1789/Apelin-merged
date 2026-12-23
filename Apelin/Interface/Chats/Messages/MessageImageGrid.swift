@@ -6,6 +6,7 @@ private final class AttachmentImageButton: UIButton {
     init(attachment: ComposerAttachment) {
         self.attachment = attachment
         super.init(frame: .zero)
+        guard attachment.video == nil || attachment.byteCount > 0 else { return }
         addInteraction(UIContextMenuInteraction(delegate: self))
         accessibilityCustomActions = [UIAccessibilityCustomAction(name: "分享原文件", actionHandler: { [weak self] _ in
             guard let self else { return false }
@@ -96,8 +97,19 @@ final class MessageImageGrid: UIView {
             imageView.frame = tile.bounds
             imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             tile.addSubview(imageView)
-            tile.accessibilityLabel = attachment.name
-            tile.accessibilityHint = "点按预览，长按分享原文件。"
+            if attachment.video != nil {
+                let mark = VideoPlayMark()
+                imageView.addSubview(mark)
+                mark.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    mark.centerXAnchor.constraint(equalTo: imageView.centerXAnchor),
+                    mark.centerYAnchor.constraint(equalTo: imageView.centerYAnchor),
+                    mark.widthAnchor.constraint(equalToConstant: 36), mark.heightAnchor.constraint(equalTo: mark.widthAnchor),
+                ])
+            }
+            tile.accessibilityLabel = attachment.pictureLabel
+            tile.accessibilityHint = attachment.video != nil && attachment.byteCount == 0
+                ? String(localized: "Opens the attachment preview.") : "点按预览，长按分享原文件。"
             tile.addAction(UIAction { [weak self] _ in self?.onPreview?(attachment) }, for: .touchUpInside)
             content.addSubview(tile)
             tiles.append(tile)

@@ -11,6 +11,26 @@ import Testing
 /// grows only at the end.
 @Suite("Prompt caching")
 struct PromptCacheTests {
+    @Test func branchSwitchIsAnnouncedOnce() throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        func state() -> PromptState {
+            PromptState(instructions: nil, skills: [], memory: [], environment: "", buildSystem: .apelin,
+                        checkedOut: ProjectContext.checkedOut(home.projectURL.path), injected: "")
+        }
+        let none = state()
+        #expect(none.checkedOut == nil)
+        try home.write(".git/HEAD", "ref: refs/heads/main\n")
+        let main = state()
+        #expect(main.checkedOut == "on branch main" && main.changes(since: none).isEmpty)
+        try home.write(".git/HEAD", "ref: refs/heads/feature/login\n")
+        let login = state()
+        #expect(login.changes(since: main) == ["git: the project is on branch feature/login now, no longer on branch main, so its files may differ from what you read before."])
+        #expect(login.changes(since: login).isEmpty)
+        try home.write(".git/HEAD", String(repeating: "a", count: 40) + "\n")
+        #expect(state().checkedOut == "on a detached HEAD")
+    }
+
     /// What the provider was sent, one entry per request.
     private actor Requests {
         struct Request {

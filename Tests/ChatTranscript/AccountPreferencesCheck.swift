@@ -133,6 +133,20 @@ func checkAccountPreferences() {
     precondition(EnabledModels.ids(for: provider, defaults: defaults) == [model])
     precondition(ModelParameters.values(for: endpoint, model: model, defaults: defaults).maxTokens == 456)
     // 使用生产判定：新增首位、附加账号及其重登均隔离，一般首次登录保持原行为。
+    precondition(ComposerModelSelection.catalogEfforts([.minimal, .off]) == [])
+    precondition(ComposerModelSelection.catalogEfforts([.max, .high, .off, .xhigh, .medium, .low, .minimal, .medium]) == [.off, .low, .medium, .high, .xhigh, .max])
+    let live = ComposerModelSelection(provider: .workBuddy, storeID: "workbuddy#2", model: suite,
+                                      supportedEfforts: [.off, .medium, .max], conversationScoped: true)
+    precondition(live.effort == .medium)
+    var images = ModelParameters.Values()
+    images.acceptsImages = false
+    ModelParameters.save(images, for: .workBuddy, storeID: "workbuddy#2", model: model, defaults: defaults)
+    precondition(ModelParameters.values(for: .workBuddy, storeID: "workbuddy#2", model: model, defaults: defaults).wire?.acceptsImages == false)
+    precondition(ModelParameters.values(for: .workBuddy, model: model, defaults: defaults).wire == nil)
+    images.acceptsImages = nil
+    ModelParameters.save(images, for: .workBuddy, storeID: "workbuddy#2", model: model, defaults: defaults)
+    precondition(ModelParameters.values(for: .workBuddy, storeID: "workbuddy#2", model: model, defaults: defaults).wire == nil)
+
     precondition(!SignInSessionPolicy.isolated(accountID: nil, addingAccount: false))
     precondition(!SignInSessionPolicy.isolated(accountID: "workbuddy", addingAccount: false))
     precondition(SignInSessionPolicy.isolated(accountID: "workbuddy", addingAccount: true))

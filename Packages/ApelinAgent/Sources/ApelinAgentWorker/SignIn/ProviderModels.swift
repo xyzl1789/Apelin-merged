@@ -93,11 +93,15 @@ enum ProviderModels {
             if family.serviceTiers != nil { tiers[id] = family.resolvedServiceTiers }
         }
         if let site = WorkBuddySite.site(id: provider.storeID),
-           let live = WorkBuddyModelCache.shared.models(site: site, credentials: credentials, storeID: storeID) {
+           let live = WorkBuddyModelCache.shared.lastKnownModels(site: site, credentials: credentials, storeID: storeID) {
             for model in live where requested.contains(model.id) {
-                efforts[model.id] = supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) }
+                efforts[model.id] = model.reasoning
+                    ? supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) } : []
                 var facts = capabilities[model.id] ?? AgentModelCapabilities()
                 facts.reasoning = model.reasoning
+                facts.acceptsImages = model.input.contains(.image)
+                if model.contextWindow > 0 { facts.contextWindow = model.contextWindow }
+                facts.maxTokens = OutputTokenPolicy.automaticLimit(for: model)
                 capabilities[model.id] = facts
             }
         }
@@ -152,11 +156,53 @@ enum ProviderModels {
         models: [String],
         storeID: String? = nil,
     ) async -> [String: AgentModelLimits] {
+        let result = await keyListing(provider, credentials: credentials, listed: models, models: models, storeID: storeID)
+        return result.limits ?? [:]
+    }
+
+    /// 订阅账号只读列表及缓存，不能为了显示自动值而再次解析登录或刷新令牌。
+    static func signInListing(
+        _ provider: AgentProvider, credentials: OAuthCredentials, listed: [String], models: [String], storeID: String,
+    ) -> AgentModelListResponse {
+        let facts = catalogFacts(provider, credentials: credentials, models: models, storeID: storeID)
+        let requested = Set(models)
+        var limits = facts.capabilities.mapValues { AgentModelLimits(contextWindow: $0.contextWindow, maxOutputTokens: $0.maxTokens) }
+        var images = facts.capabilities.compactMapValues(\.acceptsImages)
+        if let catalog = catalogKey(provider, credentials: credentials) {
+            for row in ModelsCatalog.models(for: catalog) where requested.contains(row.id) {
+                // 在线模型的明确能力优先，内置记录补齐未列出的自动值。
+                if facts.capabilities[row.id]?.source != "live" {
+                    limits[row.id] = AgentModelLimits.automatic(of: row)
+                    images[row.id] = row.input.contains(.image)
+                }
+            }
+        }
+        for row in ProviderModelCache.shared.models(for: storeID) ?? [] where requested.contains(row.id) {
+            limits[row.id] = AgentModelLimits(contextWindow: row.contextWindow > 0 ? row.contextWindow : nil,
+                                             maxOutputTokens: row.maxTokens > 0 ? row.maxTokens : nil)
+            images[row.id] = row.acceptsImages
+        }
+        if let site = WorkBuddySite.site(id: provider.storeID),
+           let live = WorkBuddyModelCache.shared.lastKnownModels(site: site, credentials: credentials, storeID: storeID) {
+            for row in live where requested.contains(row.id) {
+                limits[row.id] = AgentModelLimits.automatic(of: row)
+                images[row.id] = row.input.contains(.image)
+            }
+        }
+        return AgentModelListResponse(models: listed, limits: limits, imageInputs: images,
+                                      reasoningEfforts: facts.reasoningEfforts.filter { requested.contains($0.key) })
+    }
+
+    static func keyListing(
+        _ provider: AgentProvider, credentials: OAuthCredentials, listed: [String], models: [String], storeID: String?,
+    ) async -> AgentModelListResponse {
         let accountID = AccountIDs.resolved(storeID, for: provider)
-        guard AccountIDs.belongs(accountID, to: provider) else { return [:] }
+        guard AccountIDs.belongs(accountID, to: provider) else { return AgentModelListResponse(models: listed) }
         let refreshers = AccountDesk.scoped(KimiIdentity.refreshers(for: provider.storeID), accountID: accountID, provider: provider)
         let manager = OAuthManager(source: DeliveredCredentialSource([accountID: credentials]), providers: refreshers)
         var limits: [String: AgentModelLimits] = [:]
+        var images: [String: Bool] = [:]
+        var levels: [String: [AgentReasoningEffort]] = [:]
         for model in models where limits[model] == nil && !model.isEmpty && model.count <= 256 {
             guard let resolved = try? await ProviderRegistration.resolve(
                 storeID: accountID,
@@ -164,8 +210,11 @@ enum ProviderModels {
                 modelOverride: model,
             ) else { continue }
             limits[model] = AgentModelLimits.automatic(of: resolved.model)
+            images[model] = resolved.model.input.contains(.image)
+            levels[model] = resolved.model.reasoning
+                ? supportedThinkingLevels(resolved.model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) } : []
         }
-        return limits
+        return AgentModelListResponse(models: listed, limits: limits, imageInputs: images, reasoningEfforts: levels)
     }
 
     static func fetchOAuthModels(

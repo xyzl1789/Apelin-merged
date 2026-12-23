@@ -20,6 +20,7 @@ struct PromptState: Equatable {
     var memory: [MemoryRecord]?
     var environment: String
     var buildSystem: ProjectBuildSystem
+    var checkedOut: String? = nil
     /// The reader's standing instructions (Settings ▸ Agent ▸ Prompt
     /// Injection), as the app last sent them; empty while they are off or
     /// nothing is written. Unlike the rest, these are the reader's own switch:
@@ -60,6 +61,7 @@ struct PromptState: Equatable {
             memory: memory?.records,
             environment: EnvironmentPrompt.section(inputs),
             buildSystem: ProjectBuildSystem.read(in: root),
+            checkedOut: ProjectContext.checkedOut(root.path),
             injected: Self.trimmed(injected ?? configuration.promptInjection),
         )
     }
@@ -77,6 +79,7 @@ struct PromptState: Equatable {
     enum Source: String, CaseIterable {
         case buildSystem = "build system"
         case instructions = "project instructions"
+        case git
         case skills
         case memory
         case environment
@@ -85,6 +88,7 @@ struct PromptState: Equatable {
             switch self {
             case .buildSystem: "apelin-project.json says how it builds"
             case .instructions: "read AGENTS.md or CLAUDE.md with file_read"
+            case .git: "git_status has the branch"
             case .skills: "apelin_skill_list answers them"
             case .memory: "apelin_memory_list answers it"
             case .environment: "apelin_toolchain_list and apelin_sdk_list answer it"
@@ -102,6 +106,9 @@ struct PromptState: Equatable {
             changes.append((.buildSystem, buildSystem == .external
                     ? "build system: this project is now a workspace with its own build script (the apelin-external-build skill)."
                     : "build system: this project now builds from its apelin-project.json description."))
+        }
+        if let checkedOut, let before = old.checkedOut, checkedOut != before {
+            changes.append((.git, "git: the project is \(checkedOut) now, no longer \(before), so its files may differ from what you read before."))
         }
         changes += instructionChanges(since: old.instructions).map { (.instructions, $0) }
         changes += skillChanges(since: old.skills).map { (.skills, $0) }

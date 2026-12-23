@@ -80,6 +80,10 @@ public struct GitBranchesResponse: Codable, Sendable, Equatable {
     public var current: String?
     /// HEAD is on no branch.
     public var isDetached: Bool
+    /// 聊天菜单还要展示尚无提交的分支、分离的 HEAD，并按真实远端名分组。
+    public var headBranch: String?
+    public var headCommit: String?
+    public var remoteNames: [String]?
 
     public init(
         local: [GitBranchRow] = [],

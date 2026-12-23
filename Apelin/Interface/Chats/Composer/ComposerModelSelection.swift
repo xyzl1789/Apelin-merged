@@ -2,6 +2,7 @@ import ApelinProtocol
 import Foundation
 
 extension Notification.Name {
+    static let modelListingChanged = Notification.Name("wiki.qaq.apelin.modelListingChanged")
     static let composerModelSelectionChanged = Notification.Name("wiki.qaq.apelin.composerModelSelectionChanged")
 }
 
@@ -37,10 +38,17 @@ struct ComposerModelSelection: Codable, Equatable {
         if let efforts = values.reasoningEfforts, !efforts.isEmpty {
             return AgentReasoningEffort.allCases.filter { efforts.contains($0) }
         }
-        if !supportedEfforts.isEmpty { return supportedEfforts }
+        // 手动选择档位仍按原样保留；自动档位排除目录推测的 minimal。
+        let listed = Self.catalogEfforts(supportedEfforts)
+        if !listed.isEmpty { return listed }
         // 模型目录没有报告任何档位，而用户在模型参数里把思考打开时，给它一套
         // 通用档位：这正是未编目模型和自定义服务商需要的那条路（#91）。
         return values.reasoning == true ? Self.customReasoningEfforts : []
+    }
+
+    static func catalogEfforts(_ listed: [AgentReasoningEffort]) -> [AgentReasoningEffort] {
+        let levels = AgentReasoningEffort.allCases.filter { $0 != .minimal && listed.contains($0) }
+        return levels.contains { $0 != .off } ? levels : []
     }
 
     /// 目录没有档位、思考又被打开时给出的通用档位。
@@ -56,7 +64,7 @@ struct ComposerModelSelection: Codable, Equatable {
         if let chosen, supportedEfforts.contains(chosen) {
             return chosen
         }
-        return supportedEfforts.contains(.high) ? .high : supportedEfforts.last
+        return [AgentReasoningEffort.high, .medium].first(where: supportedEfforts.contains) ?? supportedEfforts.last
     }
 
     /// The tier sent: the reader's where the model offers it, else the

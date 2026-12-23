@@ -1350,16 +1350,18 @@ final class ChatRuntime {
         }
         for (index, row) in rows.enumerated() {
             if !row.historyFiles.isEmpty {
-                let files = row.historyFiles.compactMap { item -> ComposerAttachment? in
+                var loadedParts = 0
+                let files = ComposerAttachment.merging(row.historyFiles) { item -> ComposerAttachment? in
                     let request = FileRequest(item: item, inline: false)
                     requested.insert(request)
                     guard let file = page.files[request] else { return nil }
+                    loadedParts += 1
                     result[index].previewPaths[file.id] = item.path
                     return file
                 }
                 let existing = Set(result[index].attachments.map(\.id))
                 result[index].attachments += files.filter { !existing.contains($0.id) }
-                if files.count == row.historyFiles.count { result[index].historyFiles = [] }
+                if loadedParts == row.historyFiles.count { result[index].historyFiles = [] }
             }
             guard row.isReply, !row.text.isEmpty else { continue }
             links.insert(row.id)
@@ -1404,7 +1406,9 @@ final class ChatRuntime {
                 let item = request.item
                 guard let path = ChatRuntime.verifiedPath(item, root: root) else { continue }
                 let url = URL(fileURLWithPath: path)
-                if request.inline {
+                if item.video?.time != nil {
+                    if let frame = cached[path] ?? ChatRuntime.videoFrame(item, at: url) { loaded[request] = (path, frame) }
+                } else if request.inline {
                     let limit = min(50 * 1024 * 1024, remaining)
                     guard limit > 0, let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
                           values.isRegularFile == true, let size = values.fileSize, size <= limit,
@@ -1568,6 +1572,15 @@ final class ChatRuntime {
         return summary(id)?.displayTitle
     }
 
+    // 只读上限内的 JPEG 帧；视频文件本身沿用文件缓存与硬链接。
+    nonisolated private static func videoFrame(_ item: AgentAttachment, at url: URL) -> ComposerAttachment? {
+        let limit = 4 * 1024 * 1024
+        guard item.mimeType.hasPrefix("image/"), let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit else { return nil }
+        return ComposerAttachment(name: item.name, data: data, isImage: true)
+    }
+
     /// A message's attachment, read from its file once and kept. One that
     /// cannot be read is tried again with the conversation's next change.
     private func attachment(_ item: AgentAttachment, in id: UUID) -> ComposerAttachment? {
@@ -1575,6 +1588,9 @@ final class ChatRuntime {
         if let cached = attachmentCache[path] {
             touchAttachment(path)
             return cached
+        }
+        if item.video?.time != nil {
+            return Self.videoFrame(item, at: URL(fileURLWithPath: path)).map { keepAttachment($0, at: path) }
         }
         guard let file = try? ComposerAttachmentImport.readAttachment(
             at: URL(fileURLWithPath: path),
@@ -1904,10 +1920,11 @@ final class ChatRuntime {
             try DataFolder.app.makeLevels(to: staging)
         }
         defer { try? FileManager.default.removeItem(at: staging) }
-        for file in draft.attachments {
-            guard descriptors.count < 8 else {
-                throw ApelinError(.badRequest, String(localized: "Send up to 8 files at a time."))
-            }
+        guard draft.attachments.count <= AgentPromptRequest.maximumAttachments else {
+            throw ApelinError(.badRequest, String(localized: "Send up to 8 files at a time."))
+        }
+        for part in ComposerAttachment.wireParts(of: draft.attachments) {
+            let file = part.file
             let url = file.fileURL ?? staging.appendingPathComponent(file.id.uuidString)
             if file.fileURL == nil { try file.data.write(to: url, options: .atomic) }
             let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
@@ -1919,6 +1936,7 @@ final class ChatRuntime {
                     ? imageMIME(file.data)
                     : (UTType(filenameExtension: (file.name as NSString).pathExtension)?.preferredMIMEType
                         ?? "application/octet-stream")),
+                video: part.video,
             ))
             descriptors.append(OwnedDescriptor(adopting: fd))
         }
@@ -2656,8 +2674,10 @@ final class ChatRuntime {
         for (draft, event) in echoed {
             // persisted-read: one event's field, nothing written back from it
             let saved = (try? event.payload?["attachments"]?.decode([AgentAttachment].self)) ?? []
-            guard saved.count == draft.attachments.count else { continue }
-            for (item, local) in zip(saved, draft.attachments) {
+            let sent = ComposerAttachment.wireParts(of: draft.attachments)
+            guard saved.count == sent.count else { continue }
+            for (item, part) in zip(saved, sent) {
+                let local = part.file
                 // 分享文件的草稿副本可单独清理，历史预览必须从历史文件读。
                 if local.shareBatch == nil, let path = attachmentPath(item, in: id) {
                     _ = keepAttachment(local, at: path)

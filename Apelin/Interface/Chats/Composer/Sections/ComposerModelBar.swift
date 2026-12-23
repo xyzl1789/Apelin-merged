@@ -30,6 +30,9 @@ final class ComposerModelBar: ComposerSectionView {
     /// How full the context is, tapped to open or fold the panel that says by
     /// how much. The ring is the only control here whose state is a figure.
     let usageButton = ContextUsageButton()
+    let branchButton = UIButton(type: .system)
+    private var branchBelow = false
+    private static let branchHeight: CGFloat = 32
 
     /// 当前模型供应商的实际余额，小胶囊纯文字；查不到余额时整个隐藏，
     /// 与推理强度图标的显隐规则一致。
@@ -84,6 +87,14 @@ final class ComposerModelBar: ComposerSectionView {
         for control in [modePill, modelButton, effortButton, tierButton, usageButton, balanceButton, addButton, sendButton] {
             addSubview(control)
         }
+
+        branchButton.setImage(UIImage(systemName: "arrow.triangle.branch"), for: .normal)
+        branchButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+        branchButton.titleLabel?.lineBreakMode = .byTruncatingMiddle
+        branchButton.accessibilityLabel = String(localized: "Branch")
+        branchButton.showsMenuAsPrimaryAction = true
+        branchButton.isHidden = true
+        addSubview(branchButton)
 
         modePill.onChange = { [weak self] mode in
             self?.onModeChanged?(mode)
@@ -187,6 +198,14 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
+    func setBranch(_ name: String?) {
+        guard branchButton.accessibilityValue != name else { return }
+        branchButton.accessibilityValue = name
+        branchButton.setTitle(name.map { " " + $0 }, for: .normal)
+        branchButton.isHidden = name == nil
+        setNeedsLayout()
+    }
+
     func setEfforts(_ efforts: [AgentReasoningEffort], selected: AgentReasoningEffort?) {
         updateControls { [self] in
             let shown = !efforts.isEmpty
@@ -284,6 +303,10 @@ final class ComposerModelBar: ComposerSectionView {
 
     /// As tall as the tallest thing on the row.
     private var preferredHeight: CGFloat {
+        rowHeight + (branchBelow ? Self.branchHeight : 0)
+    }
+
+    private var rowHeight: CGFloat {
         max(modePill.intrinsicContentSize.height, ComposerMetrics.Send.diameter)
     }
 
@@ -324,7 +347,7 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let height = preferredHeight
+        let height = rowHeight
         let rowMid = height / 2
         let mid = rowMid - height / 2
         let spacing = ComposerMetrics.Spacing.xs
@@ -418,7 +441,7 @@ final class ComposerModelBar: ComposerSectionView {
                 btn.accessibilityElementsHidden = false
                 btn.frame = directionalFrame(CGRect(
                     x: x,
-                    y: (bounds.height - size.height) / 2,
+                    y: (height - size.height) / 2,
                     width: size.width,
                     height: size.height,
                 ))
@@ -428,6 +451,21 @@ final class ComposerModelBar: ComposerSectionView {
                 btn.isUserInteractionEnabled = false
                 btn.accessibilityElementsHidden = true
             }
+        }
+
+        // 保留现有控件的排布，剩余空间不足以辨认分支时单独占一行。
+        let available = max(0, maxRight - x)
+        let ideal = max(44, ceil(branchButton.intrinsicContentSize.width) + 8)
+        let below = !branchButton.isHidden && available < min(ideal, 88)
+        if below != branchBelow {
+            branchBelow = below
+            if isUserInteractionEnabled { heightPublisher.send(preferredHeight) }
+        }
+        if !branchButton.isHidden {
+            branchButton.frame = directionalFrame(CGRect(
+                x: below ? 0 : x, y: below ? height : rowMid - Self.branchHeight / 2,
+                width: min(ideal, below ? bounds.width : available), height: Self.branchHeight,
+            ))
         }
     }
 }

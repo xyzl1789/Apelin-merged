@@ -65,6 +65,51 @@ final class GitSyncTests: XCTestCase {
         return try GitRepository(at: folder)
     }
 
+    // MARK: 聊天分支切换
+
+    func testChatSwitchProtectsChangesAndPaths() throws {
+        let repository = try GitRepository.create(at: scratch())
+        try commit("base", "readme", in: repository, message: "Base")
+        _ = try repository.startBranch("feature/chat")
+        try commit("other", "readme", in: repository, message: "Change")
+        try commit("new", "local/file", in: repository, message: "Add file")
+        _ = try repository.switchBranch(to: "main")
+        func refused(_ path: String) throws {
+            let head = repository.head(), status = try repository.status()
+            XCTAssertThrowsError(try repository.switchBranch(to: "feature/chat")) { error in
+                XCTAssertEqual((error as? GitError)?.kind, .dirtyTree)
+                XCTAssertTrue(String(describing: error).contains(path))
+            }
+            XCTAssertEqual(repository.head(), head)
+            XCTAssertEqual(try repository.status(), status)
+        }
+        try write("mine", "readme", in: repository.workdir)
+        try refused("readme")
+        try repository.stage(["readme"])
+        try write("base", "readme", in: repository.workdir)
+        try refused("readme")
+        try repository.unstage(["readme"])
+        try write("private", "local/file", in: repository.workdir)
+        try refused("local/file")
+        try repository.addExcludes(["/local/"])
+        try refused("local/file")
+        XCTAssertEqual(read("local/file", in: repository.workdir), "private")
+    }
+
+    func testChatSwitchKeepsUnbornAndDetachedWork() throws {
+        let repository = try GitRepository.create(at: scratch())
+        try write("draft", "untracked", in: repository.workdir)
+        XCTAssertEqual(try repository.startBranch("topic").branch, "topic")
+        let tip = try commit("one", "readme", in: repository, message: "First")
+        try write(tip + "\n", ".git/HEAD", in: repository.workdir)
+        let detached = try commit("two", "readme", in: repository, message: "Detached")
+        XCTAssertThrowsError(try repository.switchBranch(to: "topic"))
+        XCTAssertEqual(repository.head().commit, detached)
+        XCTAssertEqual(try repository.startBranch("saved").commit, detached)
+        XCTAssertEqual(try repository.switchBranch(to: "topic").commit, tip)
+        XCTAssertEqual(read("untracked", in: repository.workdir), "draft")
+    }
+
     // MARK: Push
 
     func testPushRecordsTheUpstream() throws {

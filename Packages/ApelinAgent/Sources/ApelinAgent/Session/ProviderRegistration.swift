@@ -89,6 +89,10 @@ public enum ProviderRegistration {
         }
         if let liveModel {
             model = WorkBuddyModelCache.applyingReasoning(from: liveModel, to: model, parameters: parameters)
+            model.input = liveModel.input
+        } else if baseStoreID == "cursor", ProviderModelCache.shared.model(for: storeID, id: model.id) == nil {
+            // 目录的近似匹配不能把 Cursor 的纯文本记录升级为多模态。
+            model.input = resolved.model.input
         }
         if let parameters { model = ProviderResolver.applying(parameters, to: model) }
         model = try await AnthropicClaudeCodeCompatibility.applying(to: model, storeID: storeID, credentials: credentials)

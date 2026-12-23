@@ -8,6 +8,7 @@ final class AttachmentMediaPreviewController: AVPlayerViewController {
     private var statusObservation: NSKeyValueObservation?
 
     static func supports(_ attachment: ComposerAttachment) -> Bool {
+        if attachment.video != nil, attachment.byteCount == 0 { return false }
         let type = attachment.mimeType.flatMap { UTType(mimeType: $0) }
             ?? UTType(filenameExtension: (attachment.name as NSString).pathExtension)
         return type?.conforms(to: .movie) == true || type?.conforms(to: .audio) == true

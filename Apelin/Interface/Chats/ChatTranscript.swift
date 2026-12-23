@@ -185,8 +185,14 @@ struct ChatTranscript {
     /// 先折叠行。UI 在后台读取文件后，单独补齐可见窗口，不必重放整页事件。
     private static func fileRow(id: UUID, role: ChatMessage.Role, text: String, files: [AgentAttachment],
                                 attachment: (AgentAttachment) -> ComposerAttachment?) -> ChatMessage {
-        var row = ChatMessage(id: id, role: role, text: text, attachments: files.compactMap(attachment))
-        if row.attachments.count < files.count { row.historyFiles = files }
+        var count = 0
+        let grouped = ComposerAttachment.merging(files) { item in
+            guard let local = attachment(item) else { return nil }
+            count += 1
+            return local
+        }
+        var row = ChatMessage(id: id, role: role, text: text, attachments: grouped)
+        if count < files.count { row.historyFiles = files }
         return row
     }
 
@@ -898,7 +904,12 @@ struct ChatTranscript {
             guard let path = item["path"]?.stringValue, let name = item["name"]?.stringValue,
                   let mimeType = item["mimeType"]?.stringValue
             else { return [] }
-            files.append(AgentAttachment(path: path, name: name, mimeType: mimeType))
+            var file = AgentAttachment(path: path, name: name, mimeType: mimeType)
+            if let video = item["video"], video != .null {
+                // 历史事件不在这里回写。分组信息损坏时按普通附件预览，保留文件和其他条目。
+                file.video = try? video.decode(AgentVideoPart.self)
+            }
+            files.append(file)
         }
         return files
     }

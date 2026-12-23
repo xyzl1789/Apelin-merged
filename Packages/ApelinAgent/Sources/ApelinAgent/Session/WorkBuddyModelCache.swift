@@ -32,16 +32,25 @@ public final class WorkBuddyModelCache: @unchecked Sendable {
         }
     }
 
-    /// 同账号的并发解析只读一次配置。失败保留目录回退，不缓存一次空响应。
+    /// 旧值只供同账号在刷新失败时回退，不延长有效期。下一次正常读取仍会尝试刷新。
+    public func lastKnownModels(site: WorkBuddySite, credentials: OAuthCredentials, storeID: String? = nil) -> [Model]? {
+        let key = key(site: site, credentials: credentials, storeID: storeID)
+        return lock.withLock { entries[key]?.models }
+    }
+
+    /// 同账号的并发解析只读一次配置。手动刷新仍报告失败，不把旧列表伪装成新结果。
     public func load(site: WorkBuddySite, credentials: OAuthCredentials, storeID: String? = nil, client: any HTTPClient = URLSessionHTTPClient.shared, force: Bool = false) async -> [Model]? {
         if !force, let cached = models(site: site, credentials: credentials, storeID: storeID) { return cached }
         let key = key(site: site, credentials: credentials, storeID: storeID)
         let running = lock.withLock { () -> (id: UUID, task: Task<[Model]?, Never>) in
             if let running = inFlight[key] { return running }
             let task = Task<[Model]?, Never> {
-                guard let listings = try? await WorkBuddyModels.fetch(site: site, credentials: credentials, client: client), !listings.isEmpty else { return nil }
+                let models = try? await Deadline.within(.seconds(5)) {
+                    try await WorkBuddyModels.fetch(site: site, credentials: credentials, client: client).map(\.model)
+                }
+                guard let models, !models.isEmpty else { return nil }
                 var seen: Set<String> = []
-                return listings.map(\.model).filter { seen.insert($0.id).inserted }
+                return models.filter { seen.insert($0.id).inserted }
             }
             let running = (id: UUID(), task: task)
             inFlight[key] = running
@@ -53,7 +62,9 @@ public final class WorkBuddyModelCache: @unchecked Sendable {
             if let result { entries[key] = Entry(models: result, at: clock()) }
             inFlight[key] = nil
         }
-        return result
+        // 自动解析失败时沿用同一登录上次的模型。强制刷新失败仍由调用者决定如何处理。
+        if force { return result }
+        return result ?? lastKnownModels(site: site, credentials: credentials, storeID: storeID)
     }
 
     /// 目录的通用匹配不能覆盖在线配置明确禁用的档位；显式用户开关仍优先。

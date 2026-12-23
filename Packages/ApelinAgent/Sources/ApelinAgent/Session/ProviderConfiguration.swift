@@ -131,8 +131,8 @@ public enum ProviderResolver {
         if let tokens = parameters.maxTokens, tokens > 0 {
             model.maxTokens = tokens
         }
-        if let acceptsImages = parameters.acceptsImages {
-            model.input = acceptsImages ? [.text, .image] : [.text]
+        if let acceptsImages = parameters.acceptsImages, acceptsImages != model.input.contains(.image) {
+            model.input = acceptsImages ? model.input + [.image] : model.input.filter { $0 != .image }
         }
         if let efforts = parameters.reasoningEfforts, !efforts.isEmpty {
             if parameters.reasoning == nil { model.reasoning = efforts.contains { $0 != .off } }
@@ -152,6 +152,17 @@ public enum ProviderResolver {
         }
         if let reasoning = parameters.reasoning {
             model.reasoning = reasoning
+        }
+        // 仅显式开启时解除全部禁用的映射，不能丢掉账号列出的有效映射。
+        if parameters.reasoning == true || (parameters.reasoning == nil && parameters.reasoningEfforts?.contains(where: { $0 != .off }) == true) {
+            if model.api == "openai-completions", model.compat?.supportsReasoningEffort == nil {
+                var compat = model.compat ?? ModelCompat()
+                compat.supportsReasoningEffort = true
+                model.compat = compat
+            }
+            if supportedThinkingLevels(model).allSatisfy({ $0 == .off }) {
+                model.thinkingLevelMap = nil
+            }
         }
         // 协议只在注册时按账号校验，通用参数不能改动已注册的传输方式。
         return model

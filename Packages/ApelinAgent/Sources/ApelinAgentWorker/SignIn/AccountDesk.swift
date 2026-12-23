@@ -1031,18 +1031,17 @@ public actor AccountDesk {
             throw ApelinError(.notFound, "请先登录该供应商。")
         }
         guard isCurrent(accountID, generation: generation) else { throw CancellationError() }
+        let extra = asked.prefix(AgentModelListRequest.maximumLimitsAsked)
         if !ProviderModels.usesAPIKey(provider, credentials: credentials) {
             let ids = try await discoverModels(provider, accountID: accountID, generation: generation, credentials: credentials)
-            return AgentModelListResponse(models: ids)
+            guard let current = try await store.credentials(for: accountID),
+                  isCurrent(accountID, generation: generation) else { throw CancellationError() }
+            return ProviderModels.signInListing(provider, credentials: current, listed: ids, models: ids + extra, storeID: accountID)
         }
         let models = try await ProviderModels.fetch(provider, credentials: credentials, storeID: accountID)
-        let limits = await ProviderModels.automaticLimits(
-            provider,
-            credentials: credentials,
-            models: models + asked.prefix(AgentModelListRequest.maximumLimitsAsked),
-            storeID: accountID,
-        )
-        return AgentModelListResponse(models: models, limits: limits)
+        let result = await ProviderModels.keyListing(provider, credentials: credentials, listed: models, models: models + extra, storeID: accountID)
+        guard isCurrent(accountID, generation: generation) else { throw CancellationError() }
+        return result
     }
 
     public func activateModels(

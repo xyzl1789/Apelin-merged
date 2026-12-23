@@ -406,16 +406,19 @@ public struct AgentModelListRequest: OperationRequest {
 
 public struct AgentModelListResponse: Codable, Sendable {
     public var models: [String]
-    /// For an API-key account, the limits each listed or asked model has
-    /// when the user sets none (`AgentModelLimits`, every field automatic):
-    /// its window, and the largest reply kwwk sends on its own, absent
-    /// where it sends none. A model whose limits could not be read is left
-    /// out; absent for a subscription.
+    /// 目录或实时列表的自动值，缺失表示未能读取，不覆盖账号快照。
     public var limits: [String: AgentModelLimits]?
+    public var imageInputs: [String: Bool]?
+    public var reasoningEfforts: [String: [AgentReasoningEffort]]?
 
-    public init(models: [String], limits: [String: AgentModelLimits]? = nil) {
+    public init(
+        models: [String], limits: [String: AgentModelLimits]? = nil,
+        imageInputs: [String: Bool]? = nil, reasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
+    ) {
         self.models = models
         self.limits = limits
+        self.imageInputs = imageInputs
+        self.reasoningEfforts = reasoningEfforts
     }
 }
 

@@ -110,15 +110,15 @@ public enum AgentWorker {
                         accountID: prompt.accountID,
                     )
                 }
-                guard (prompt.attachments?.count ?? 0) <= 8 else {
+                guard prompt.isWithinAttachmentLimits else {
                     throw ApelinError(.badRequest, "附件描述无效")
                 }
-                let files = try (prompt.attachments ?? []).map { attachment -> (name: String, mimeType: String, descriptor: OwnedDescriptor) in
+                let files = try (prompt.attachments ?? []).map { attachment -> (name: String, mimeType: String, descriptor: OwnedDescriptor, video: AgentVideoPart?) in
                     guard request.descriptors.indices.contains(attachment.descriptor.index) else {
                         throw ApelinError(.badRequest, "附件描述无效")
                     }
                     let descriptor = request.descriptors[attachment.descriptor.index]
-                    return (attachment.name, attachment.mimeType, descriptor)
+                    return (attachment.name, attachment.mimeType, descriptor, attachment.video)
                 }
                 // A queued reader choice owns its auxiliary defaults too;
                 // do not change compression/image settings of the active run.

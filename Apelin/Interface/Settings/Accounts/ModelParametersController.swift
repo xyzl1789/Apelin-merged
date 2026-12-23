@@ -219,7 +219,7 @@ final class ModelParameterFormController: TableController {
         case .follow:
             return switchCell(follow, titled: String(localized: "Apply Catalog Figures"))
         case .images:
-            return switchCell(images, titled: String(localized: "Takes Images"))
+            return switchCell(images, titled: String(localized: "Image Input"))
         case .reasoning:
             return switchCell(reasoning, titled: String(localized: "Reasons Before Answering"))
         case .efforts, .wireProtocol, .serviceTiers:
@@ -294,9 +294,10 @@ final class ModelParameterFormController: TableController {
         follow.addAction(UIAction { [weak self] _ in
             self?.values.followsCatalog = self?.follow.isOn
         }, for: .valueChanged)
-        images.isOn = values.acceptsImages ?? catalog?.acceptsImages ?? false
+        images.isOn = values.acceptsImages ?? catalog?.acceptsImages ?? true
         images.addAction(UIAction { [weak self] _ in
-            self?.values.acceptsImages = self?.images.isOn
+            guard let self else { return }
+            values.acceptsImages = images.isOn == catalog?.acceptsImages ? nil : images.isOn
         }, for: .valueChanged)
         reasoning.isOn = effectiveReasoning
         reasoning.addAction(UIAction { [weak self] _ in
@@ -419,7 +420,7 @@ final class ModelParameterFormController: TableController {
         let name = catalog?.displayName(for: model)
         title = name ?? model
         navigationItem.prompt = name == nil ? nil : model
-        images.isOn = values.acceptsImages ?? catalog?.acceptsImages ?? false
+        images.isOn = values.acceptsImages ?? catalog?.acceptsImages ?? true
         reasoning.isOn = effectiveReasoning
         refreshRows(changedItems: Set(routingRows + [.entry]))
     }
@@ -429,7 +430,7 @@ final class ModelParameterFormController: TableController {
             (.catalog, [.entry, .follow]),
             (.window, [.window]),
             (.output, [.output]),
-            (.model, [.images, .reasoning]),
+            (.model, provider == .trae || provider == .traeIntl ? [.reasoning] : [.images, .reasoning]),
             (.routing, routingRows),
         ], changedItems: changedItems)
     }

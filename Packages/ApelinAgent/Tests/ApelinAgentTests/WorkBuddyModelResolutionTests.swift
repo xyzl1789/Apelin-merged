@@ -52,6 +52,31 @@ struct WorkBuddyModelResolutionTests {
         }
     }
 
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time = Date(timeIntervalSince1970: 100)
+        func now() -> Date { lock.withLock { time } }
+        func expire() { lock.withLock { time.addTimeInterval(601) } }
+    }
+
+    @Test func expiredListingIsOnlyAFallbackForThatSignIn() async throws {
+        let clock = Clock()
+        let cache = WorkBuddyModelCache(clock: { clock.now() })
+        let credentials = OAuthCredentials(access: UUID().uuidString, refresh: "", expires: .max)
+        let available = Client(config: #"{"data":{"agents":[{"name":"cli","models":["cached"]}],"models":[{"id":"cached","supportsReasoning":false}]}}"#)
+        let unavailable = Client(config: "not-json")
+        let models = await cache.load(site: .china, credentials: credentials, client: available)
+        #expect(models?.first?.id == "cached")
+        clock.expire()
+        #expect(cache.models(site: .china, credentials: credentials) == nil)
+        let fallback = await cache.load(site: .china, credentials: credentials, client: unavailable)
+        #expect(fallback?.first?.id == "cached")
+        #expect(cache.models(site: .china, credentials: credentials) == nil)
+        #expect(cache.lastKnownModels(site: .china, credentials: credentials, storeID: "workbuddy#2") == nil)
+        let refresh = await cache.load(site: .china, credentials: credentials, client: unavailable, force: true)
+        #expect(refresh == nil)
+    }
+
     @Test func `在线明确禁用推理覆盖目录而且不同账号不串缓存`() async throws {
         let first = OAuthCredentials(access: UUID().uuidString, refresh: "", expires: .max)
         let second = OAuthCredentials(access: UUID().uuidString, refresh: "", expires: .max)

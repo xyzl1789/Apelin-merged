@@ -15,32 +15,47 @@ public extension GitService {
     func branches(_ request: GitBranchesRequest) throws -> GitBranchesResponse {
         let repository = try open(request.projectID).repository
         let branches = try mapped { try repository.branches() }
-        return GitBranchesResponse(
+        let head = repository.head()
+        var response = GitBranchesResponse(
             local: branches.local.map { Self.row($0) },
             remote: branches.remote.map { Self.row($0) },
             tags: branches.tags.map { GitTagRow(name: $0.name, commit: $0.commit, isAnnotated: $0.isAnnotated) },
             current: branches.current,
             isDetached: branches.isDetached,
         )
+        response.headBranch = head.branch
+        response.headCommit = head.commit
+        response.remoteNames = try mapped { try repository.remotes().map(\.name) }
+        return response
     }
 
     func createBranch(_ request: GitBranchCreateRequest) throws -> GitBranchCreateResponse {
         let repository = try open(request.projectID).repository
         try Self.checkBranchName(request.name)
         let name = try mapped {
-            try repository.createBranch(request.name, startPoint: request.startPoint, checkout: request.checkout)
+            if request.checkout, request.startPoint == nil {
+                _ = try repository.startBranch(request.name)
+                return request.name
+            }
+            return try repository.createBranch(request.name, startPoint: request.startPoint, checkout: request.checkout)
         }
         return GitBranchCreateResponse(name: name)
     }
 
     func checkoutBranch(_ request: GitBranchCheckoutRequest) throws -> GitBranchCheckoutResponse {
-        let repository = try open(request.projectID).repository
+        let (project, repository) = try open(request.projectID)
         try Self.checkBranchName(request.name)
         if let remote = request.remote {
             try Self.checkRemoteName(remote)
         }
-        let branch = try mapped { try repository.checkoutBranch(request.name, remote: request.remote) }
-        return GitBranchCheckoutResponse(branch: branch)
+        let head = try mapped {
+            try repository.switchBranch(to: request.name, remote: request.remote) { plan in
+                // 子目录仓库中的清单不是宿主项目的身份文件。
+                guard !request.projectID.contains("/") else { return [:] }
+                return try [RepositoryManifest.fileName: settledManifest(plan, project: project, repository: repository)]
+            }
+        }
+        return GitBranchCheckoutResponse(branch: head.branch ?? request.name)
     }
 
     func deleteBranch(_ request: GitBranchDeleteRequest) throws -> GitBranchDeleteResponse {

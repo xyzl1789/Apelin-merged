@@ -78,6 +78,38 @@ final class GitResetServiceTests: XCTestCase {
         return try git.reset(git.prepareReset(request), request, reporter: .silent)
     }
 
+    func testChatBranchKeepsIdentityAndRejectsUncommittedChanges() throws {
+        let home = try TemporaryHome(self)
+        let root = try project(home)
+        let git = service(home)
+        let repo = try GitRepository(at: root)
+        let name = "apelin-project.json"
+        let file = root.appendingPathComponent(name)
+        let source = root.appendingPathComponent("Mine.m")
+        let initial = try XCTUnwrap(repo.head().branch)
+        _ = try repo.startBranch("other")
+        try Data(manifest(id: theirID, kind: "app").utf8).write(to: file)
+        try Data("// other\n".utf8).write(to: source)
+        try repo.stageAll()
+        try repo.commit(message: "Other", author: author)
+        _ = try repo.switchBranch(to: initial)
+        let checkout = GitBranchCheckoutRequest(projectID: localID, name: "other")
+        let changed = Data("// changed\n".utf8)
+        try changed.write(to: source)
+        XCTAssertThrowsError(try git.checkoutBranch(checkout)) { error in
+            XCTAssertEqual((error as? ApelinError)?.reason, .dirtyTree)
+        }
+        XCTAssertEqual(try Data(contentsOf: source), changed)
+        XCTAssertEqual(repo.head().branch, initial)
+        try Data("// mine\n".utf8).write(to: source)
+        XCTAssertEqual(try git.checkoutBranch(checkout).branch, "other")
+        XCTAssertEqual(try Data(contentsOf: file), Data(manifest(id: localID, kind: "app").utf8))
+        XCTAssertEqual(try git.branches(GitBranchesRequest(projectID: localID)).headBranch, "other")
+        _ = try git.checkoutBranch(GitBranchCheckoutRequest(projectID: localID, name: initial))
+        XCTAssertEqual(try Data(contentsOf: file), Data(manifest(id: localID).utf8))
+        XCTAssertEqual(try git.status(GitStatusRequest(projectID: localID)).entries, [])
+    }
+
     func testAProjectWithNoRemoteIsMadeTheRemotesWithItsIdentityKept() throws {
         let home = try TemporaryHome(self)
         let (url, seed) = try remote(home, ["apelin-project.json": manifest(id: theirID), "Sources/Tweak.m": "// theirs\n"])

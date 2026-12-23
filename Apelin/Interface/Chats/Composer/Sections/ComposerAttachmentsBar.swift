@@ -102,12 +102,13 @@ final class ComposerAttachmentsBar: ComposerSectionView, UICollectionViewDataSou
         layout _: UICollectionViewLayout,
         sizeForItemAt indexPath: IndexPath,
     ) -> CGSize {
-        CGSize(width: items[indexPath.item].isImage ? itemHeight : min(280, max(160, bounds.width - 24)), height: itemHeight)
+        CGSize(width: items[indexPath.item].hasPicture ? itemHeight : min(280, max(160, bounds.width - 24)), height: itemHeight)
     }
 }
 
 private final class AttachmentCell: UICollectionViewCell {
     private let imageView = UIImageView()
+    private let playMark = VideoPlayMark()
     private let iconView = UIImageView()
     private var currentID: UUID?
     private var showsPhoto = false
@@ -137,7 +138,7 @@ private final class AttachmentCell: UICollectionViewCell {
         nameLabel.lineBreakMode = .byTruncatingMiddle
         textLabel.numberOfLines = 1
         textLabel.lineBreakMode = .byTruncatingMiddle
-        for view in [imageView, iconView, nameLabel, textLabel, deleteButton] {
+        for view in [imageView, playMark, iconView, nameLabel, textLabel, deleteButton] {
             contentView.addSubview(view)
         }
         updateBorder()
@@ -177,7 +178,8 @@ private final class AttachmentCell: UICollectionViewCell {
 
     func show(_ item: ComposerAttachment) {
         currentID = item.id
-        showsPhoto = item.isImage
+        showsPhoto = item.hasPicture
+        playMark.isHidden = item.video == nil || !showsPhoto
         imageView.isHidden = !showsPhoto
         iconView.isHidden = showsPhoto
         imageView.image = showsPhoto ? MessageAttachmentPreviews.shared.image(for: item) : nil
@@ -186,7 +188,7 @@ private final class AttachmentCell: UICollectionViewCell {
         iconView.backgroundColor = UserAttachmentCardStyle.color(for: item).withAlphaComponent(0.10)
         nameLabel.text = showsPhoto ? nil : item.name
         textLabel.text = showsPhoto ? nil : UserAttachmentCardStyle.metadata(for: item)
-        accessibilityLabel = item.name
+        accessibilityLabel = item.pictureLabel
         accessibilityValue = UserAttachmentCardStyle.metadata(for: item)
         accessibilityHint = String(localized: "Opens the attachment preview.")
         accessibilityCustomActions = [UIAccessibilityCustomAction(
@@ -242,6 +244,7 @@ private final class AttachmentCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         imageView.frame = contentView.bounds
+        playMark.place(in: contentView.bounds)
         let inset: CGFloat = 12
         if showsPhoto {
             iconView.frame = .zero

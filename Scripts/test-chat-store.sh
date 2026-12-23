@@ -43,6 +43,7 @@ for package in ("ApelinProtocol", "ApelinCore"):
 files += [
     "Apelin/Interface/Chats/ChatSummary.swift",
     "Apelin/Interface/Chats/Composer/ComposerDraft.swift",
+    "Apelin/Interface/Chats/Composer/ComposerVideo.swift",
     "Apelin/Interface/Chats/ChatStore.swift",
     "Apelin/Application/ShareInbox.swift",
     "Shares/Shared/ShareTransfer.swift",

@@ -8,6 +8,20 @@ import Testing
 @Suite("Chat attachments and temporary workspaces")
 struct ChatAttachmentsTests {
     @Test
+    func videoFramesRespectModelBudget() {
+        let photo = AgentAttachment(path: "a", name: "a", mimeType: "image/jpeg")
+        let frames = (0 ..< 8).map { index in
+            AgentAttachment(path: "f\(index)", name: "frame", mimeType: "image/jpeg",
+                            video: AgentVideoPart(id: "v", name: "x.mov", duration: 8, time: Double(index)))
+        }
+        let limited = PromptImages([photo] + frames, limit: 3)
+        #expect(limited.selected == [photo, frames[2], frames[6]])
+        #expect(limited.note?.contains("2.0 s, 6.0 s") == true)
+        #expect(PromptImages(frames, limit: 0).selected.isEmpty)
+        #expect(PromptImages(frames, limit: 8).selected == frames)
+        #expect(PromptImages([photo], limit: 5).note == nil)
+    }
+    @Test
     func `Attachments persist, replay and deduplicate a retried send`() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }

@@ -97,7 +97,11 @@ enum NetworkRecovery {
         onAbort: @escaping @Sendable (_ cause: String, _ detail: String?) -> Void = { _, _ in },
         onWait: @escaping @Sendable (Wait) async -> Void,
     ) -> StreamFn {
-        { model, context, options in
+        { model, original, options in
+            // 只改本次请求的副本，给纯文本模型留下提示；重试复用同一份，历史仍保留图片。
+            var outgoing = original
+            outgoing.messages = TransformMessages.downgradeUnsupportedImages(original.messages, model: model)
+            let context = outgoing
             onRequest()
             let cancellation = options?.cancellation
             let first: AssistantMessageStream

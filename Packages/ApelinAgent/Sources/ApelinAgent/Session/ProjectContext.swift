@@ -204,8 +204,17 @@ enum ProjectContext {
         return "a repository; git_status has its state."
     }
 
-    /// `apelin-project.json` when it is a regular file inside the project
-    /// that reads as JSON.
+    /// What `.git/HEAD` names, for `PromptState`; nil when the project is not a repository.
+    static func checkedOut(_ root: String) -> String? {
+        var metadata = stat()
+        guard lstat(root + "/.git", &metadata) == 0, metadata.st_mode & S_IFMT == S_IFDIR,
+              let head = read(root + "/.git/HEAD", limit: 4096)?.trimmingCharacters(in: .whitespacesAndNewlines), !head.isEmpty
+        else { return nil }
+        let prefix = "ref: refs/heads/"
+        return head.hasPrefix(prefix) ? "on branch \(ProjectTree.printable(String(head.dropFirst(prefix.count))))" : "on a detached HEAD"
+    }
+
+    /// 项目清单必须是项目内可读取的普通 JSON 文件。
     private static func manifest(in root: ScopedRoot) -> JSONValue? {
         guard let path = try? root.resolveExisting(ProjectBuildSystem.manifestFile),
               let text = read(path, limit: maximumManifestBytes)

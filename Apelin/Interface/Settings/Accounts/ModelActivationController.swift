@@ -14,6 +14,8 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     /// The limits each model has when the user sets none, as apelin-agent
     /// read them with the list: what an empty field shows.
     private var automaticLimits: [String: AgentModelLimits] = [:]
+    private var imageInputs: [String: Bool] = [:]
+    private var listedEfforts: [String: [AgentReasoningEffort]] = [:]
     private var loader: Task<Void, Never>?
     @objc private dynamic var saving = false
     /// 原地显示拉取进度，保留当前模型列表及搜索状态。
@@ -180,8 +182,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     private struct ModelRow: Equatable {
         let id: String
         let selected: Bool
-        /// The user set its context window or largest reply.
-        let limited: Bool
+        let detail: String?
         let testState: ModelBatchTestState?
     }
 
@@ -200,13 +201,27 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             ModelRow(
                 id: model,
                 selected: selected.contains(model),
-                limited: usesAPIKey && ModelLimitsStore.limits(for: account.provider, storeID: account.storeID, model: model) != nil,
+                detail: settingsSummary(for: model),
                 testState: batchSession?.statuses[model],
             )
         }
         dataSource.update([(0, rows)], reconfigure: true)
         if let header = tableView.headerView(forSection: 0) {
             configureHeaderAction(in: header)
+        }
+    }
+
+    private func settingsSummary(for model: String) -> String? {
+        let values = ModelParameters.values(for: account.provider, storeID: account.storeID, model: model)
+        let limits = ModelLimitsStore.limits(for: account.provider, storeID: account.storeID, model: model)
+        switch (limits != nil, values.reasoning, values.acceptsImages) {
+        case (false, nil, nil): return nil
+        case (true, nil, nil): return String(localized: "Custom token limits")
+        case (false, true, nil): return String(localized: "Thinking levels on")
+        case (false, false, nil): return String(localized: "Thinking levels off")
+        case (false, nil, true): return String(localized: "Image input on")
+        case (false, nil, false): return String(localized: "Image input off")
+        default: return String(localized: "Custom model settings")
         }
     }
 
@@ -265,6 +280,14 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                 )
                 guard !Task.isCancelled else { return }
                 automaticLimits = fetched.limits ?? automaticLimits
+                imageInputs = fetched.imageInputs ?? imageInputs
+                if let levels = fetched.reasoningEfforts {
+                    listedEfforts = levels
+                    if !usesAPIKey {
+                        NotificationCenter.default.post(name: .modelListingChanged, object: account.provider,
+                                                        userInfo: ["storeID": account.storeID ?? "", "levels": levels])
+                    }
+                }
                 if !fetched.models.isEmpty {
                     models = Self.merged(fetched.models, custom: custom, selected: selected, hidden: hidden, sort: usesAPIKey)
                 } else {
@@ -349,29 +372,22 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         cell.accessoryType = row.selected ? .checkmark : .none
         cell.accessibilityTraits = row.selected ? [.button, .selected] : [.button]
         cell.accessibilityValue = row.testState.map(Self.testStateLabel)
-        guard usesAPIKey else {
-            cell.contentConfiguration = content
-            cell.accessoryType = row.selected ? .checkmark : .none
-            cell.accessoryView = nil
-            cell.accessibilityCustomActions = nil
-            return cell
-        }
         // As Wi-Fi's list: the check leads, drawn clear on a row not
         // picked so every name starts at one edge, and the trailing button
         // opens the model's limits (#68).
         content.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(weight: .semibold))
         content.imageProperties.tintColor = row.selected ? .tintColor : .clear
-        content.secondaryText = row.limited ? String(localized: "Custom token limits") : nil
+        content.secondaryText = row.detail
         content.secondaryTextProperties.color = .secondaryLabel
         cell.contentConfiguration = content
         cell.accessoryType = .none
         let limits = UIButton(type: .detailDisclosure, primaryAction: UIAction { [weak self] _ in
             self?.showLimits(of: model)
         })
-        limits.accessibilityLabel = String(localized: "Token Limits")
+        limits.accessibilityLabel = String(localized: "Model Settings")
         cell.accessoryView = limits
         cell.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: String(localized: "Token Limits")) { [weak self] _ in
+            UIAccessibilityCustomAction(name: String(localized: "Model Settings")) { [weak self] _ in
                 self?.showLimits(of: model)
                 return true
             },
@@ -408,16 +424,16 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
     /// The page that sets `model`'s context window, largest reply and thinking levels.
     @objc private dynamic func showLimits(of model: String) {
         guard !saving else { return }
-        // 目录报告过推理档位，说明模型会思考；否则开关默认关。
-        let catalogSupportsReasoning = !(account.reasoningEfforts?[model] ?? [])
-            .filter { [.low, .high, .max].contains($0) }
-            .isEmpty
+        let reported = listedEfforts[model] ?? account.reasoningEfforts?[model] ?? []
+        let explicit = ModelParameters.values(for: account.provider, storeID: account.storeID, model: model).reasoningEfforts
+        let catalogSupportsReasoning = explicit?.contains { $0 != .off } ?? !ComposerModelSelection.catalogEfforts(reported).isEmpty
         let page = ModelLimitsController(
             provider: account.provider,
             storeID: account.storeID,
             model: model,
             automatic: automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,
+            automaticImages: imageInputs[model] ?? account.capabilities?[model]?.acceptsImages,
         )
         page.onSave = { [weak self] in self?.updateRows() }
         navigationController?.pushViewController(page, animated: true)

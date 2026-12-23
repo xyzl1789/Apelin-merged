@@ -167,13 +167,13 @@ final class MessageAttachmentsView: UIView {
 
     private static func images(in items: [ComposerAttachment], userAttachment: Bool = false) -> [ComposerAttachment] {
         items.filter {
-            $0.isImage && MessageAttachmentPreviews.shared.image(for: $0) != nil
+            $0.hasPicture && MessageAttachmentPreviews.shared.image(for: $0) != nil
         }
     }
 
     private static func files(in items: [ComposerAttachment], userAttachment: Bool = false) -> [ComposerAttachment] {
         items.filter {
-            !$0.isImage || MessageAttachmentPreviews.shared.image(for: $0) == nil
+            !$0.hasPicture || MessageAttachmentPreviews.shared.image(for: $0) == nil
         }
     }
 }
@@ -249,7 +249,7 @@ private final class MessageDocumentCard: UIControl {
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = item.name
+        accessibilityLabel = item.pictureLabel
         if userAttachment { accessibilityValue = metadata.text }
         accessibilityHint = userAttachment ? "点按预览，长按显示分享菜单。" : String(localized: "Opens the attachment preview.")
         if userAttachment { addInteraction(UIContextMenuInteraction(delegate: self)) }

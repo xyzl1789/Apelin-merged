@@ -226,6 +226,14 @@ final class ChatController: UIViewController {
     private static let modelLogger = Logger(subsystem: "wiki.qaq.apelin", category: "ModelPicker")
     private var selectionCheck: Task<Void, Never>?
     private var attachmentImport: ComposerAttachmentImport?
+    private lazy var branchPicker = ChatBranchPicker(bar: composer.modelBar, page: self) { [weak self] project in
+        self?.runtime.records.values.contains { $0.summary.projectName == project && ($0.summary.isWorking || $0.isSending) } ?? true
+    }
+
+    @objc private func projectBranchChanged(_ note: Notification) {
+        guard let project = note.object as? String, chat?.projectName == project else { return }
+        branchPicker.refresh()
+    }
     private var importingShareIDs = Set<UUID>()
     private var skillsLoaded = false
     private var skillsLoading = false
@@ -337,6 +345,7 @@ final class ChatController: UIViewController {
             guard let self, let chat else { return }
             askForOwnAnswer(to: request, chosen: chosen, in: chat.id)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(projectBranchChanged(_:)), name: .chatBranchDidChange, object: nil)
         composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortSheet() }
         composer.modelBar.onTierTapped = { [weak self] in self?.presentTierSheet() }
         composer.modelBar.onBalanceTapped = { [weak self] in self?.presentBalanceSheet() }
@@ -405,6 +414,7 @@ final class ChatController: UIViewController {
             object: nil,
         )
         NotificationCenter.default.addObserver(self, selector: #selector(accountNamesChanged), name: .modelParametersChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(modelListingChanged(_:)), name: .modelListingChanged, object: nil)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(sayUnsent),
@@ -719,7 +729,8 @@ final class ChatController: UIViewController {
                     row.onMore = { [weak self] in self?.presentMessageMenu(for: message.id) }
                     row.onPreviewImages = { [weak self] images, selectedID in
                         guard let self else { return }
-                        if let selected = images.first(where: { $0.id == selectedID }), AttachmentWebPreviewController.supports(selected) {
+                        if let selected = images.first(where: { $0.id == selectedID }),
+                           selected.video != nil || AttachmentWebPreviewController.supports(selected) {
                             previewAttachment(selected, companions: message.attachments, paths: message.previewPaths)
                             return
                         }
@@ -772,6 +783,7 @@ final class ChatController: UIViewController {
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self
         withdrawNotifications()
+        branchPicker.refresh()
         if typesOnAppear {
             typesOnAppear = false
             composer.beginEditing()
@@ -1187,6 +1199,7 @@ final class ChatController: UIViewController {
         timing.mark("状态与历史任务")
         updateModelSelection()
         ensureModelSelection()
+        branchPicker.show(chat.projectName, isOpening: true)
         timing.mark("模型选择")
         // The pill is the one control said to carry a setting of its own: the
         // page it now belongs to hands it this conversation's mode, so a chat
@@ -1430,6 +1443,7 @@ final class ChatController: UIViewController {
         do {
             let isBusy = summary.isWorking || (runtime.records[chat.id]?.isSending == true)
             self.chat = summary
+            branchPicker.show(summary.projectName)
             updateLiveActivityPinButton()
             if title != summary.displayTitle {
                 // a rename, or the agent's title: the back button's too
@@ -2055,6 +2069,18 @@ final class ChatController: UIViewController {
             presentation.prefersGrabberVisible = true
         }
         sheet.present(navigation, animated: true)
+    }
+
+    // 只更新同一账号当前模型的快照，空列表表示该模型明确没有档位。
+    @objc private func modelListingChanged(_ note: Notification) {
+        guard let id = chat?.id, var selected = ComposerModelSelection.selection(for: id),
+              let provider = note.object as? AgentProvider, provider == selected.provider,
+              let storeID = note.userInfo?["storeID"] as? String,
+              AccountPreferences.storageKey(provider: provider, storeID: storeID) == AccountPreferences.storageKey(provider: provider, storeID: selected.storeID),
+              let levels = note.userInfo?["levels"] as? [String: [AgentReasoningEffort]],
+              let efforts = levels[selected.model], selected.supportedEfforts != efforts else { return }
+        selected.supportedEfforts = efforts
+        ComposerModelSelection.choose(selected, for: id)
     }
 
     @objc private func accountNamesChanged() {

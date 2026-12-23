@@ -46,6 +46,16 @@ extension ComposerInputView {
         }
 
         override func paste(_ sender: Any?) {
+            if UIPasteboard.general.itemProviders.contains(where: ComposerAttachmentImport.isVideo) {
+                var parent: UIView? = superview
+                while let view = parent {
+                    if let editor = view as? ComposerInputView {
+                        editor.delegate?.onComposerInputPasteAsAttachmentTapped()
+                        return
+                    }
+                    parent = view.superview
+                }
+            }
             if let image = UIPasteboard.general.image {
                 onImagePasted(image)
                 return

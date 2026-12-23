@@ -16,8 +16,8 @@ import UniformTypeIdentifiers
 final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate,
     PHPickerViewControllerDelegate, UIDocumentPickerDelegate
 {
-    @objc dynamic private weak var presenter: UIViewController?
-    private let receive: (ComposerAttachment) -> Void
+    @objc dynamic private(set) weak var presenter: UIViewController?
+    let receive: (ComposerAttachment) -> Void
 
     /// 外部入口（分享、打开方式）已备好的附件直接进入草稿，不走选择器回调。
     func accept(_ item: ComposerAttachment) { receive(item) }
@@ -75,43 +75,13 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        for result in results {
-            let provider = result.itemProvider
-            // 先识别视频：部分提供者也能把视频首帧交给 UIImage。
-            if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                importVideo(from: provider)
-            } else if provider.canLoadObject(ofClass: UIImage.self) {
-                provider.loadObject(ofClass: UIImage.self) { [self] reading, _ in
-                    Task { @MainActor in
-                        guard let image = reading as? UIImage else { return }
-                        importImage(image)
-                    }
-                }
-            }
-        }
-    }
-
-    /// 提供者的临时文件只在回调期间有效，先复制进附件存储再交给草稿。
-    private func importVideo(from provider: NSItemProvider) {
-        let suggested = provider.suggestedName ?? String(localized: "Video")
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [self] url, error in
-            let read = Result { () throws -> ComposerAttachment in
-                guard let url else {
-                    throw error ?? ApelinError(.badRequest, String(localized: "The selected file could not be read."))
-                }
-                let extensionName = url.pathExtension
-                let baseName = (suggested as NSString).lastPathComponent
-                let name = extensionName.isEmpty || (baseName as NSString).pathExtension.caseInsensitiveCompare(extensionName) == .orderedSame
-                    ? baseName : baseName + "." + extensionName
-                let type = UTType(filenameExtension: extensionName)
-                let mimeType = type?.conforms(to: .movie) == true ? type?.preferredMIMEType : nil
-                return try Self.readAttachment(at: url, name: name, mimeType: mimeType)
-            }
-            Task { @MainActor in
-                do {
-                    receive(try read.get())
-                } catch {
-                    presenter?.presentNotice(title: "Unable to Import File", message: error.readableMessage)
+        let providers = results.map(\.itemProvider)
+        importVideos(providers.filter(Self.isVideo).map(VideoSource.provider))
+        for provider in providers where !Self.isVideo(provider) && provider.canLoadObject(ofClass: UIImage.self) {
+            provider.loadObject(ofClass: UIImage.self) { [self] reading, _ in
+                Task { @MainActor in
+                    guard let image = reading as? UIImage else { return }
+                    importImage(image)
                 }
             }
         }
@@ -123,8 +93,9 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     /// 系统分享、打开方式与文件选择器共用的入草稿路径。
     func importFiles(_ urls: [URL]) {
+        importVideos(urls.filter(Self.isVideo).map(VideoSource.file))
         Task { @MainActor [self] in
-            for url in urls {
+            for url in urls where !Self.isVideo(url) {
                 do {
                     let name = url.lastPathComponent
                     let attachment = try await SecurityScopedFileReader.coordinateRead(at: url) { local in
@@ -143,7 +114,8 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     /// FlowDown's own import treats one. Bound to the draft that took the
     /// drop, as a picker is.
     @objc dynamic func drop(_ providers: [NSItemProvider]) {
-        for provider in providers {
+        importVideos(providers.filter(Self.isVideo).map(VideoSource.provider))
+        for provider in providers where !Self.isVideo(provider) {
             provider.loadFileRepresentation(forTypeIdentifier: UTType.item.identifier) { [self] url, error in
                 // the system deletes its copy once this returns
                 let read = Result { () throws -> ComposerAttachment in
@@ -240,7 +212,10 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     @objc dynamic func paste() {
         let pasteboard = UIPasteboard.general
-        if let image = pasteboard.image {
+        let videos = pasteboard.itemProviders.filter(Self.isVideo)
+        if !videos.isEmpty {
+            importVideos(videos.map(VideoSource.provider))
+        } else if let image = pasteboard.image {
             importImage(image)
         } else if let text = pasteboard.string {
             importText(text)
@@ -328,6 +303,7 @@ extension ComposerAttachment {
 
     /// 磁盘副本与旧草稿的内联数据都能取图片源。
     func imageSource() -> CGImageSource? {
+        if let frame = video?.frames.first { return CGImageSourceCreateWithData(frame.data as CFData, nil) }
         if let fileURL { return CGImageSourceCreateWithURL(fileURL as CFURL, nil) }
         return CGImageSourceCreateWithData(data as CFData, nil)
     }

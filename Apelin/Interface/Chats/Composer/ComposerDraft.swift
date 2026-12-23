@@ -34,6 +34,7 @@ struct ComposerAttachment: Identifiable, Hashable, Codable, Sendable {
     var storedBytes: Int?
     var mimeType: String?
     var shareBatch: UUID?
+    var video: ComposerVideo?
 
     var byteCount: Int { storedBytes ?? data.count }
 }
