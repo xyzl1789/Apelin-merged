@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // 桌宠独立渲染层；基于固定上游 Luros 的选择性移植。
 #import "LPCharacter.h"
+#import "LPWorkProp.h"
 #import "LPAssets.h"
 #import "LPContextMenu.h"
 #import "LPFont.h"
@@ -161,6 +162,10 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     LPContextMenu *_contextMenu;
     CALayer *_root, *_plane, *_petLayer;
     CALayer *_badgeBg;
+    CALayer *_workProp;
+    BOOL _propReduced, _observingScroll;
+    int _scrollToken;
+    CFTimeInterval _lastScrollCue;
     CATextLayer *_badgeText;
     UIInterfaceOrientation _orientation;
     LPSettings _settings;
@@ -304,6 +309,13 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         dispatch_get_main_queue(), ^(int token) {
             (void)token;
             [weakOwner refreshState];
+        }) == NOTIFY_STATUS_OK;
+
+    _observingScroll = notify_register_dispatch(
+        "com.xyzl.apelin/pet-reader-scroll", &_scrollToken,
+        dispatch_get_main_queue(), ^(int token) {
+            (void)token;
+            [weakOwner glanceAtPage];
         }) == NOTIFY_STATUS_OK;
 
     _observingLock = notify_register_dispatch(
@@ -652,7 +664,58 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 }
 
+- (void)clearWorkProp {
+    [_petLayer removeAnimationForKey:@"pet.pageGlance"];
+    [_workProp removeAllAnimations];
+    [_workProp removeFromSuperlayer];
+    _workProp = nil;
+}
+
+- (void)glanceAtPage {
+    // 无载荷通知只能让正在显示的角色动一下，不能更新状态、发起动作或解除隐藏。
+    CFTimeInterval now = CACurrentMediaTime();
+    if (_closed || !_petLayer || !_snapshot || _snapshot.suppressed || _isLocked || _isBlanked || _needsRebindAfterUnlock ||
+        _settings.edge > 0.5 || _settings.suppressed > 0.5 || _dragging || _touchActive || _contextMenu.visible ||
+        _snapshot.badgeUrgent || _snapshot.pendingApproval || UIAccessibilityIsReduceMotionEnabled() ||
+        now - _lastScrollCue < 1.2) return;
+    _lastScrollCue = now;
+    CAKeyframeAnimation *look = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+    CGFloat lean = _settings.x < 0.5 ? 0.10 : -0.10;
+    look.values = @[@0, @(lean), @(lean), @(-lean * 0.28), @0];
+    look.duration = 0.48;
+    [_petLayer addAnimation:look forKey:@"pet.pageGlance"];
+}
+
+- (void)updateWorkProp:(LPEdge)edge reduceMotion:(BOOL)reduce {
+    // 靠边只保留原有探头动作；不改角色画布、触摸边界、角标或菜单。
+    NSString *name = LPWorkPropName(_snapshot);
+    if (reduce || _dragging || _snapshot.badgeUrgent) [_petLayer removeAnimationForKey:@"pet.pageGlance"];
+    if (!name || edge != LPEdgeFree || _dragging || _contextMenu.visible || _settings.suppressed > 0.5) {
+        if (_workProp) [self clearWorkProp];
+        return;
+    }
+    if (_workProp.superlayer != _petLayer || ![_workProp.name isEqual:name] || _propReduced != reduce) {
+        [self clearWorkProp];
+        CGImageRef image = LPCreateWorkProp(name);
+        if (!image) return;
+        _propReduced = reduce;
+        _workProp = [CALayer layer];
+        _workProp.name = name;
+        _workProp.contents = (__bridge id)image;
+        CGImageRelease(image);
+        _workProp.magnificationFilter = kCAFilterNearest;
+        _workProp.minificationFilter = kCAFilterNearest;
+        [_petLayer addSublayer:_workProp];
+        if (!reduce) [_workProp addAnimation:LPPropMotion(name) forKey:@"pet.workProp"];
+    }
+    CGRect bounds = _petLayer.bounds;
+    CGFloat side = round(MIN(24, MIN(bounds.size.width, bounds.size.height) * 0.32));
+    _workProp.bounds = CGRectMake(0, 0, side, side);
+    _workProp.position = CGPointMake(CGRectGetMaxX(bounds) - side / 2 - 2, CGRectGetMaxY(bounds) - side / 2 - 2);
+}
+
 - (void)hideForPrivacy {
+    [self clearWorkProp];
     _activePluginBubbleText = nil;
     _pluginBubbleDeadline = 0;
     [_contextMenu hide];
@@ -1065,6 +1128,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _lastAnimatedPixels = pixels;
         LPAnimateLayerWithAvatar(_petLayer, avatar, mood, _settings.fps, reduce, edge, [self petsRootPath]);
     }
+    [self updateWorkProp:edge reduceMotion:reduce];
     [CATransaction commit];
 
     unsigned currentID = self.contextID;
@@ -1224,6 +1288,11 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         notify_cancel(_pluginToken);
         _observingPlugin = NO;
     }
+    if (_observingScroll) {
+        notify_cancel(_scrollToken);
+        _observingScroll = NO;
+    }
+    [self clearWorkProp];
     if (_observingLock) {
         notify_cancel(_lockToken);
         _observingLock = NO;

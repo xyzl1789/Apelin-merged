@@ -58,7 +58,7 @@ static BOOL ValidApproval(id approval) {
 }
 static BOOL ValidSession(id session, double observedAt) {
     if (!Keys(session, @[@"sessionID", @"title", @"status", @"working"],
-              @[@"project", @"approval", @"summary", @"runningTools", @"updatedAt", @"completedAt"])) return NO;
+              @[@"project", @"approval", @"summary", @"runningTools", @"updatedAt", @"completedAt", @"prop"])) return NO;
     if (!Identifier(session[@"sessionID"]) || !Text(session[@"title"], 160) || ![session[@"title"] length] ||
         !Text(session[@"status"], 16) || !Status(session[@"status"]) || !LPIsBoolean(session[@"working"])) return NO;
     if (session[@"project"] && !Text(session[@"project"], 120)) return NO;
@@ -68,6 +68,9 @@ static BOOL ValidSession(id session, double observedAt) {
     if (pending && (!working || !ValidApproval(session[@"approval"]) ||
         [session[@"approval"][@"question"] boolValue] != [session[@"status"] isEqualToString:@"question"])) return NO;
     if (session[@"runningTools"] && !Number(session[@"runningTools"], 0, 32, YES)) return NO;
+    if (session[@"prop"] && (!working || ![session[@"status"] isEqual:@"tool"] ||
+        [session[@"runningTools"] unsignedIntegerValue] != 1 || !Text(session[@"prop"], 8) ||
+        ![@[@"book", @"pencil", @"lens", @"hammer", @"terminal", @"parcel", @"branch", @"globe", @"wrench"] containsObject:session[@"prop"]])) return NO;
     if (session[@"updatedAt"] && !Number(session[@"updatedAt"], 0, observedAt, NO)) return NO;
     if (session[@"completedAt"] && (working || ![session[@"status"] isEqualToString:@"idle"] ||
         !Number(session[@"completedAt"], 0, observedAt, NO) || !session[@"updatedAt"])) return NO;
@@ -517,6 +520,8 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
             result.marqueeText = selected[@"summary"] ?: SafeSummary(selected);
             result.mood = [selected[@"working"] boolValue] ? Mood(selected[@"status"]) : (Failed(selected, now) ? LPMoodSad : (Completed(selected, now) ? LPMoodHappy : LPMoodIdle));
             if (result.mood == LPMoodToolUse && [selected[@"runningTools"] unsignedIntegerValue] > 1) result.mood = LPMoodWaitingTool;
+            if (result.mood == LPMoodToolUse) result.workProp = selected[@"prop"] ?: @"wrench";
+            else if (result.mood == LPMoodThinking && [selected[@"status"] isEqual:@"compacting"]) result.workProp = @"compress";
             if (Completed(selected, now)) result.focusCompletedAt = [selected[@"completedAt"] doubleValue];
             NSDictionary *approval = selected[@"approval"];
             if (approval) {

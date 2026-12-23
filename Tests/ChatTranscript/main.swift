@@ -6,6 +6,42 @@ func event(_ seq: UInt64, _ kind: String, _ values: [String: JSONValue] = [:]) -
     TaskEvent(seq: EventSeq(seq), kind: kind, time: Date(timeIntervalSince1970: Double(seq)), payload: .object(values))
 }
 
+// 时间轴只占用经过的墙钟时段，并行工具和等待审批不能重复计算。
+do {
+    let log = [event(1, "prompt", ["id": .string(UUID().uuidString)]), event(2, "messageStarted"),
+               event(3, "thinking"), event(4, "toolCall", ["id": .string("a"), "tool": .string("file_read")]),
+               event(4, "toolCall", ["id": .string("b"), "tool": .string("file_edit")]),
+               event(5, "approvalRequested", ["approvalID": .string("wait")]),
+               event(8, "approvalResolved", ["approvalID": .string("wait")]),
+               event(9, "toolResult", ["id": .string("a")]), event(10, "toolResult", ["id": .string("b")]),
+               event(11, "messageStarted"), event(12, "text", ["text": .string("收到")]),
+               event(14, "finished", ["reason": .string("completed")])]
+    let rows = ChatTranscript(events: log) { _ in nil }.messages
+    let stats = rows.compactMap { $0.turnStats }.first!
+    precondition(stats.toolCalls == 2 && stats.modelStarts == 2 && stats.usageReports == 0)
+    let timeline = stats.timeline!
+    precondition(timeline == rows.compactMap { $0.taskSummary?.timeline }.first)
+    precondition(timeline.steps.contains { $0.phase == .approval && $0.end - $0.start == 3 })
+    precondition(timeline.steps.contains { $0.phase == .parallel(2) })
+    precondition(timeline.steps.contains { $0.phase == .tool("file_read") && $0.end == $0.start })
+    precondition(timeline.steps.reduce(0.0) { $0 + ($1.end - $1.start) } == 13)
+    let edges = timeline.edges
+    precondition(edges.first == 0 && edges.last == 1 && zip(edges, edges.dropFirst()).allSatisfy { $0.0 < $0.1 })
+}
+
+// 断线时工具可能没有结果；恢复和新回复不能继续计入旧工具时长。
+do {
+    let log = [event(1, "prompt", ["id": .string(UUID().uuidString)]),
+               event(2, "toolCall", ["id": .string("pending"), "tool": .string("file_find")]),
+               event(3, "waitingForNetwork"), event(5, "reconnecting"), event(6, "messageStarted"),
+               event(7, "text", ["text": .string("恢复")]), event(8, "turnStopAccepted"),
+               event(9, "finished", ["reason": .string("aborted")]), event(10, "usage", ["output": .number(0)])]
+    let rows = ChatTranscript(events: log) { _ in nil }.messages
+    let timeline = rows.compactMap { $0.taskSummary?.timeline }.first!
+    precondition(timeline.steps.map(\.phase) == [.waiting, .tool("file_find"), .offline, .reconnecting, .waiting, .replying])
+    precondition(timeline.steps.last?.end == 7 && rows.compactMap(\.turnStats).last?.usageReports == 1)
+}
+
 // 任务条只跟随本轮新事件，不读取可见行，也不受排队、分叉或其它会话影响。
 do {
     let chat = UUID()

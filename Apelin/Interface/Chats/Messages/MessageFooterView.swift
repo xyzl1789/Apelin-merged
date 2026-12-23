@@ -28,6 +28,16 @@ final class MessageFooterView: UIView {
     var onCopy: (() -> Void)?
     var onRewind: (() -> Void)?
     var onMore: (() -> Void)?
+    @objc dynamic var onTimeline: (() -> Void)?
+    private let hold = UILongPressGestureRecognizer()
+    private let flip = UITapGestureRecognizer()
+    private let faces = UIView()
+    private let front = UIView()
+    private let back = UILabel()
+    private var resetFace: DispatchWorkItem?
+    private var statsShown: ChatTurnStats?
+    private var fullDetails = ""
+    private var compactDetails = NSAttributedString(string: "")
 
     private let timeLabel = UILabel()
     private let tokensLabel = UILabel()
@@ -46,17 +56,33 @@ final class MessageFooterView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        addSubview(faces)
+        faces.addSubview(front)
+        faces.addSubview(back)
+        back.isHidden = true
+        back.font = Self.font
+        back.textColor = .secondaryLabel
+        back.adjustsFontSizeToFitWidth = true
+        back.minimumScaleFactor = 0.65
+        back.accessibilityTraits = .button
+        back.accessibilityLabel = String(localized: "Turn Statistics")
+        flip.addTarget(self, action: #selector(flipNumbers))
+        faces.addGestureRecognizer(flip)
         for label in [timeLabel, tokensLabel, cacheLabel, durationLabel, rateLabel] {
             label.font = Self.font
             label.adjustsFontForContentSizeCategory = true
             label.textColor = .secondaryLabel
             label.isHidden = true
-            addSubview(label)
+            front.addSubview(label)
         }
         for icon in [cacheIcon, durationIcon, rateIcon] {
             icon.isHidden = true
-            addSubview(icon)
+            front.addSubview(icon)
         }
+        hold.addTarget(self, action: #selector(showJourney))
+        hold.isEnabled = false
+        addGestureRecognizer(hold)
+        flip.require(toFail: hold)
         Self.style(copyButton, symbol: "doc.on.doc")
         copyButton.accessibilityLabel = String(localized: "Copy")
         copyButton.addAction(UIAction { [weak self] _ in self?.onCopy?() }, for: .touchUpInside)
@@ -115,6 +141,7 @@ final class MessageFooterView: UIView {
 
     func show(_ message: ChatMessage) {
         if shownMessage != message.id {
+            resetNumbers()
             shownMessage = message.id
             copiedMessage = nil
             copyReset?.cancel()
@@ -154,6 +181,7 @@ final class MessageFooterView: UIView {
         }
         durationLabel.isHidden = stats?.seconds == nil
         durationIcon.isHidden = durationLabel.isHidden
+        hold.isEnabled = !durationLabel.isHidden && stats?.timeline != nil
         if let rate = stats?.tokensPerSecond {
             let value = Self.rate(rate)
             rateLabel.text = String(localized: "\(value) t/s")
@@ -165,6 +193,12 @@ final class MessageFooterView: UIView {
         rateLabel.isHidden = stats?.tokensPerSecond == nil
         rateIcon.isHidden = rateLabel.isHidden
 
+        if statsShown != stats {
+            resetNumbers()
+            statsShown = stats
+            if let stats { configureDetails(stats) }
+        }
+        faces.isUserInteractionEnabled = stats != nil
         let acts = user ? message.turnMessageID != nil : message.offersActions
         copyButton.isHidden = !(hasText && (user || message.offersActions))
         rewindButton.isHidden = !(user && message.turnMessageID != nil)
@@ -191,7 +225,108 @@ final class MessageFooterView: UIView {
         copyButton.accessibilityLabel = copied ? String(localized: "Copied") : String(localized: "Copy")
     }
 
+    private func configureDetails(_ stats: ChatTurnStats) {
+        let hasUsage = stats.usageReports > 0 || stats.hasTokens
+        let fields: [(String, String, Int?)] = [
+            (String(localized: "Cache Read"), "tray.and.arrow.down", hasUsage ? stats.cacheReadTokens : nil),
+            (String(localized: "Cache Write"), "tray.and.arrow.up", hasUsage ? stats.cacheWriteTokens : nil),
+            (String(localized: "Tools"), "hammer", stats.toolCalls),
+            (String(localized: "Model Requests"), "bubble.left", stats.modelStarts > 0 ? stats.modelStarts : nil),
+        ]
+        let text = NSMutableAttributedString(string: "")
+        var details: [String] = []
+        var spoken: [String] = []
+        for (title, symbol, count) in fields {
+            let amount = count?.formatted(.number.notation(.compactName)) ?? "—"
+            details.append("\(title) \(amount)")
+            spoken.append(title + " " + (count?.formatted() ?? "—"))
+            if text.length > 0 { text.append(NSAttributedString(string: "  ")) }
+            let attachment = NSTextAttachment()
+            attachment.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 11))?.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
+            text.append(NSAttributedString(attachment: attachment))
+            text.append(NSAttributedString(string: " " + amount))
+        }
+        compactDetails = text
+        fullDetails = details.joined(separator: "  ")
+        back.accessibilityValue = spoken.joined(separator: ", ")
+        durationLabel.accessibilityCustomActions = hold.isEnabled ? [
+            UIAccessibilityCustomAction(name: String(localized: "Turn Timeline")) { [weak self] _ in
+                self?.onTimeline?()
+                return true
+            },
+        ] : nil
+        let action = UIAccessibilityCustomAction(name: String(localized: "Turn Statistics")) { [weak self] _ in
+            self?.flipNumbers()
+            return true
+        }
+        if !tokensLabel.isHidden { tokensLabel.accessibilityCustomActions = [action] }
+        else { durationLabel.accessibilityCustomActions = (durationLabel.accessibilityCustomActions ?? []) + [action] }
+        back.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "Summary")) { [weak self] _ in
+            self?.flipNumbers()
+            return true
+        }]
+    }
+
+    @objc dynamic private func flipNumbers() {
+        guard statsShown != nil, window != nil, UIApplication.shared.applicationState == .active else { return }
+        resetFace?.cancel()
+        resetFace = nil
+        let opening = back.isHidden
+        let center = NotificationCenter.default
+        if opening {
+            center.addObserver(self, selector: #selector(restoreSummary), name: UIApplication.willResignActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(restoreSummary), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        } else {
+            stopWatchingFace()
+        }
+        let change = { [self] in
+            front.isHidden = opening
+            back.isHidden = !opening
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            change()
+        } else {
+            let style: UIView.AnimationOptions = opening ? .transitionFlipFromTop : .transitionFlipFromBottom
+            UIView.transition(with: faces, duration: 0.28, options: [style, .beginFromCurrentState], animations: change)
+        }
+        guard opening, !UIAccessibility.isVoiceOverRunning else { return }
+        let reset = DispatchWorkItem { [weak self] in
+            guard let self, !self.back.isHidden, !UIAccessibility.isVoiceOverRunning else { return }
+            self.flipNumbers()
+        }
+        resetFace = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: reset)
+    }
+
+    private func stopWatchingFace() {
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
+        center.removeObserver(self, name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    }
+
+    @objc dynamic private func restoreSummary() {
+        if !back.isHidden || resetFace != nil { stopWatchingFace() }
+        resetFace?.cancel()
+        resetFace = nil
+        faces.layer.removeAllAnimations()
+        front.isHidden = false
+        back.isHidden = true
+    }
+
+    @objc dynamic private func resetNumbers() {
+        restoreSummary()
+        tokensLabel.accessibilityCustomActions = nil
+        durationLabel.accessibilityCustomActions = nil
+        statsShown = nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { restoreSummary() }
+    }
+
     func reset() {
+        resetNumbers()
         copyReset?.cancel()
         copyReset = nil
         copiedMessage = nil
@@ -199,6 +334,21 @@ final class MessageFooterView: UIView {
         onCopy = nil
         onRewind = nil
         onMore = nil
+        onTimeline = nil
+        hold.isEnabled = false
+    }
+
+    @objc dynamic private func showJourney() {
+        if hold.state == .began { onTimeline?() }
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === hold {
+            let point = gestureRecognizer.location(in: front)
+            let area = durationIcon.frame.union(durationLabel.frame).insetBy(dx: -4, dy: -10)
+            return !front.isHidden && !durationLabel.isHidden && area.contains(point)
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
     /// aimini's `formatTaskDuration`: "12s" under a minute, "2:05" under an
@@ -239,38 +389,59 @@ final class MessageFooterView: UIView {
         ].filter { !$0.isHidden }
     }
 
-    /// The width the items take.
-    var contentWidth: CGFloat {
+    private func width(of views: [UIView]) -> CGFloat {
         var width: CGFloat = 0
         var previous: UIView?
-        for item in items {
-            if let previous {
-                width += spacing(between: previous, and: item)
-            }
+        for item in views {
+            if let previous { width += spacing(between: previous, and: item) }
             width += size(of: item).width
             previous = item
         }
         return ceil(width)
     }
 
+    /// 给背面预留紧凑宽度，翻面时不移动复制与更多按钮。
+    var contentWidth: CGFloat {
+        let visible = items
+        let buttons = visible.filter { $0 is UIButton }
+        let numbers = visible.filter { !($0 is UIButton) }
+        let frontWidth = width(of: numbers)
+        let desired = statsShown == nil ? frontWidth : max(frontWidth, 212)
+        return desired + (desired > 0 && !buttons.isEmpty ? Self.labelSpacing : 0) + width(of: buttons)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        var x: CGFloat = 0
-        var previous: UIView?
-        for item in items {
-            if let previous {
-                x += spacing(between: previous, and: item)
-            }
-            let size = size(of: item)
-            item.frame = directionalFrame(CGRect(
-                x: x,
-                y: ((bounds.height - size.height) / 2).rounded(),
-                width: size.width,
-                height: size.height,
-            ))
-            x += size.width
-            previous = item
+        let visible = items
+        let buttons = visible.filter { $0 is UIButton }
+        let numbers = visible.filter { !($0 is UIButton) }
+        let controls = width(of: buttons)
+        let available = max(0, bounds.width - controls - (buttons.isEmpty ? 0 : Self.labelSpacing))
+        faces.frame = directionalFrame(CGRect(x: 0, y: 0, width: available, height: bounds.height))
+        let natural = max(available, width(of: numbers), 1)
+        front.bounds = CGRect(x: 0, y: 0, width: natural, height: bounds.height)
+        front.center = CGPoint(x: faces.bounds.midX, y: faces.bounds.midY)
+        let scale = min(1, available / natural)
+        front.transform = CGAffineTransform(scaleX: scale, y: scale)
+        back.frame = faces.bounds
+        if statsShown != nil {
+            let fullWidth = (fullDetails as NSString).size(withAttributes: [.font: Self.font]).width
+            if fullWidth * 0.8 <= available { back.text = fullDetails }
+            else { back.attributedText = compactDetails }
         }
+        func place(_ views: [UIView], in container: UIView, start: CGFloat) {
+            var x = start
+            var previous: UIView?
+            for item in views {
+                if let previous { x += spacing(between: previous, and: item) }
+                let size = size(of: item)
+                item.frame = container.directionalFrame(CGRect(x: x, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height))
+                x += size.width
+                previous = item
+            }
+        }
+        place(numbers, in: front, start: 0)
+        place(buttons, in: self, start: max(0, bounds.width - controls))
     }
 
     private func size(of item: UIView) -> CGSize {

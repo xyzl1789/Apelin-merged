@@ -41,6 +41,8 @@ struct ChatTaskProgress {
     private var stopped = false
     private var tools: [String: String] = [:]
 
+    var parallelNames: [String] { tools.count > 1 ? tools.values.sorted() : [] }
+
     private var toolPhase: Phase? {
         guard let name = tools.values.first else { return nil }
         return tools.count == 1 ? .tool(name) : .parallel(tools.count)
@@ -165,6 +167,8 @@ struct ChatTaskDisplay {
         let started: Date
         let latest: Date
         let turn: UUID?
+        var parallelNames: [String] = []
+        var timeline: TurnTimeline?
 
         func elapsedSeconds(at now: Date) -> Int {
             let interval = (phase.terminal ? latest : now).timeIntervalSince(started)
@@ -244,5 +248,6 @@ struct ChatTaskDisplay {
         }
         snapshot = Snapshot(phase: phase, started: began, latest: updated,
                             turn: useEvent ? progress.turn : prior?.turn)
+        if case .parallel = phase { snapshot?.parallelNames = progress.parallelNames }
     }
 }

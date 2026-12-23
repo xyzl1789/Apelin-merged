@@ -4,7 +4,7 @@ import UIKit
 final class ContextUsageButton: UIControl {
     static let size: CGFloat = 24
 
-    private let ring = ProgressRing()
+    private let ring = ContextGlowRing()
     private let label = UILabel()
     private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
     private let working = ChatRowStatusView()
@@ -37,6 +37,10 @@ final class ContextUsageButton: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = String(localized: "Context")
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(refreshGlow), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(refreshGlow), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(pauseGlow), name: UIApplication.willResignActiveNotification, object: nil)
         updateIndicator()
         isHidden = true
     }
@@ -67,8 +71,9 @@ final class ContextUsageButton: UIControl {
     private func updateIndicator() {
         // 详情展开时优先显示收起箭头，用量刷新也不能覆盖它。
         chevron.isHidden = !isExpanded
-        label.isHidden = isExpanded || compacting
-        working.show(compacting && !isExpanded ? .working : nil)
+        let needsSpinner = compacting && usage == nil && canMove
+        label.isHidden = isExpanded || needsSpinner
+        working.show(needsSpinner && !isExpanded ? .working : nil)
         var values = [isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed")]
         if compacting {
             values.append(String(localized: "Compressing context"))
@@ -91,17 +96,50 @@ final class ContextUsageButton: UIControl {
         }
     }
 
+    private var canMove: Bool {
+        window != nil && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refreshGlow()
+    }
+
+    @objc dynamic private func pauseGlow() {
+        working.show(nil)
+        label.isHidden = isExpanded
+        label.layer.removeAnimation(forKey: "percent")
+        ring.show(usage?.fraction ?? 0, compacting: compacting, animated: false, settle: false)
+    }
+
+    @objc dynamic private func refreshGlow() {
+        guard canMove else { pauseGlow(); return }
+        updateIndicator()
+        ring.show(usage?.fraction ?? 0, compacting: compacting, animated: true, settle: false)
+    }
+
     func set(_ usage: ChatContextUsage?, compacting: Bool, failed: Bool) {
-        let hadFigure = self.usage != nil
+        let old = self.usage
+        let settled = self.compacting && !compacting && !failed
         self.usage = usage
         self.compacting = compacting
         self.failed = failed
         isHidden = usage == nil && !compacting && !failed
         ring.isHidden = usage == nil && !compacting
-        ring.set(usage.map { .progress($0.fraction) } ?? .waiting, animated: hadFigure && usage != nil)
+        let animate = canMove && !failed && old != nil && old?.window == usage?.window
+        ring.show(usage?.fraction ?? 0, compacting: compacting, animated: animate || (canMove && compacting), settle: settled)
         tintColor = levelColor
         label.textColor = levelColor
-        label.text = usage?.percentText ?? "!"
+        let next = usage?.percentText ?? (compacting ? "…" : "!")
+        if animate, !isExpanded, let old, let usage, label.text != next {
+            let roll = CATransition()
+            roll.type = .push
+            roll.subtype = usage.fraction < old.fraction ? .fromBottom : .fromTop
+            roll.duration = settled ? 0.32 : 0.23
+            roll.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            label.layer.add(roll, forKey: "percent")
+        } else if !animate { label.layer.removeAnimation(forKey: "percent") }
+        label.text = next
         updateIndicator()
     }
 

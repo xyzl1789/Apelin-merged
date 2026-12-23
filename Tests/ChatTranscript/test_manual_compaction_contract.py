@@ -38,8 +38,14 @@ class ManualCompactionContract(unittest.TestCase):
         self.assertIn('UIImage(systemName: "chevron.down")', button)
         self.assertIn('addSubview(chevron)', button)
         self.assertIn('chevron.isHidden = !isExpanded', button)
-        self.assertIn('label.isHidden = isExpanded || compacting', button)
-        self.assertIn('working.show(compacting && !isExpanded ? .working : nil)', button)
+        self.assertIn('let needsSpinner = compacting && usage == nil && canMove', button)
+        self.assertIn('working.show(nil)', button)
+        self.assertIn('UIApplication.willResignActiveNotification', button)
+        self.assertIn('label.isHidden = isExpanded || needsSpinner', button)
+        self.assertIn('working.show(needsSpinner && !isExpanded ? .working : nil)', button)
+        self.assertIn('usage?.percentText', button)
+        self.assertIn('UIAccessibility.isReduceMotionEnabled', button)
+        self.assertIn('ring.show(', button)
         self.assertIn('modelBar.setContextExpanded(contextPanel.isExpanded)', read('Composer/ComposerView'))
 
     def test_actions_and_feedback_are_scoped(self):

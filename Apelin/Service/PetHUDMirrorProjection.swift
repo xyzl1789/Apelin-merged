@@ -10,7 +10,7 @@ struct PetHUDMirrorProjection {
         var phase = "thinking"
         var pending: [PetHUDMirrorSession.Approval] = []
         var resolved: Set<String> = []
-        var tools: Set<String> = []
+        var tools: [PetHUDRunningTool] = []
         var newestEventAt = Date.distantPast
         var changedAt: TimeInterval = 0
         var completedAt: TimeInterval?
@@ -34,9 +34,12 @@ struct PetHUDMirrorProjection {
             case "waitingForNetwork": phase = "network"
             case "toolCall":
                 phase = "tool"
-                if let id = event.payload?["id"]?.stringValue, id.utf8.count <= 128, tools.count < 32 { tools.insert(id) }
+                if let id = event.payload?["id"]?.stringValue, id.utf8.count <= 128, tools.count < 32,
+                   !tools.contains(where: { $0.id == id }) {
+                    tools.append(.init(id: id, prop: .init(tool: event.payload?["tool"]?.stringValue)))
+                }
             case "toolResult":
-                if let id = event.payload?["id"]?.stringValue { tools.remove(id) }
+                if let id = event.payload?["id"]?.stringValue { tools.removeAll { $0.id == id } }
                 phase = tools.isEmpty ? "thinking" : "tool"
             case "compactionStarted":
                 phase = "compacting"; completedAt = nil; endedAt = nil; turnClosed = false
@@ -111,7 +114,8 @@ struct PetHUDMirrorProjection {
                 title: Self.clean(titles[id] ?? record.summary.displayTitle, limit: 80), status: status, working: working,
                 project: record.summary.projectName.map { Self.clean($0, limit: 60) }, approval: approval,
                 summary: PetHUDSafeSummary.text(phase: phase, tools: entry.tools.count), runningTools: entry.tools.count,
-                updatedAt: entry.changedAt, completedAt: entry.completedAt)
+                updatedAt: entry.changedAt, completedAt: entry.completedAt,
+                prop: working && phase == "tool" && entry.tools.count == 1 ? entry.tools.first?.prop : nil)
             let updated = max(record.summary.lastInteraction, entry.newestEventAt)
             let priority = approval != nil ? 0 : (!working && (phase == "failed" || phase == "interrupted") ? 1 : (working ? 2 : 3))
             output.append((priority, updated, item))

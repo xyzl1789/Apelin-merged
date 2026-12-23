@@ -159,6 +159,7 @@
 				PetHUD/LPSettings.h,
 				PetHUD/LPControl.h,
 				PetHUD/LPStateMirror.h,
+				PetHUD/LPWorkProp.h,
 				Application/PetHUDProcessExecutor.h,
 				Service/PetStoreClient.h,
 				PetHUD/LICENSE,

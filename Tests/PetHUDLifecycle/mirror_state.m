@@ -1,6 +1,7 @@
 // 只测试内存镜像和显示属性，不建立生产 socket，不读取真实会话或偏好，不创建窗口。
 #import "LPStateMirror.h"
 #import "LPPetWindow.h"
+#import "LPWorkProp.h"
 #include <unistd.h>
 #include <mach/mach.h>
 
@@ -243,10 +244,60 @@ static void ApprovalChecks(const APProcessSnapshot *own) {
         ![mirror queueApproval:actionID decision:AP_PET_APPROVAL_SESSION optionMask:0] &&
         [mirror queueApproval:actionID decision:AP_PET_APPROVAL_DENY optionMask:0], "root 只能拒绝，放行须到原会话验证");
 }
+static void WorkPropChecks(const APProcessSnapshot *own) {
+    LPStateMirror *mirror = [LPStateMirror new];
+    NSMutableDictionary *tool = [@{@"sessionID": Session, @"title": @"测试", @"working": @YES,
+                                    @"status": @"tool", @"runningTools": @1} mutableCopy];
+    NSUInteger sequence = 1;
+    Require(Accept(mirror, Document(@[tool], sequence++), own), "兼容没有道具字段的旧镜像");
+    Require([LPWorkPropName([mirror snapshotWithPinned:nil focus:nil]) isEqual:@"wrench"], "旧工具默认扳手");
+    NSArray *types = @[@"book", @"pencil", @"lens", @"hammer", @"terminal", @"parcel", @"branch", @"globe", @"wrench"];
+    for (NSString *type in types) {
+        tool[@"prop"] = type;
+        Require(Accept(mirror, Document(@[tool], sequence++), own), "单工具可带预设道具");
+        Require([LPWorkPropName([mirror snapshotWithPinned:nil focus:nil]) isEqual:type], "焦点道具随工具而非心情变化");
+    }
+    for (id bad in @[@"star", @"file_read", @"", @12, NSNull.null]) {
+        tool[@"prop"] = bad;
+        Reject(mirror, Document(@[tool], sequence), own);
+    }
+    tool[@"prop"] = @"book";
+    tool[@"runningTools"] = @2;
+    Reject(mirror, Document(@[tool], sequence), own);
+    [tool removeObjectForKey:@"prop"];
+    Require(Accept(mirror, Document(@[tool], sequence++), own), "并发无需透出工具类别");
+    Require([LPWorkPropName([mirror snapshotWithPinned:nil focus:nil]) isEqual:@"stack"], "并发统一使用文件堆");
+    tool[@"runningTools"] = @1;
+    tool[@"status"] = @"compacting";
+    tool[@"prop"] = @"lens";
+    Reject(mirror, Document(@[tool], sequence), own);
+    [tool removeObjectForKey:@"prop"];
+    Require(Accept(mirror, Document(@[tool], sequence++), own), "接受压缩快照");
+    Require([LPWorkPropName([mirror snapshotWithPinned:nil focus:nil]) isEqual:@"compress"], "压缩不与思考共用道具");
+    Require(Accept(mirror, Document(@[Item()], sequence++), own), "审批接管显示");
+    LPHUDResolvedSnapshot *snapshot = [mirror snapshotWithPinned:nil focus:nil];
+    Require([LPWorkPropName(snapshot) isEqual:@"bell"] && !snapshot.workProp, "审批不残留工作道具");
+    snapshot.suppressed = YES;
+    Require(!LPWorkPropName(snapshot), "隐藏期间不显示道具");
+    NSMutableSet *images = [NSMutableSet new];
+    for (NSString *name in [types arrayByAddingObjectsFromArray:@[@"idea", @"keyboard", @"compress", @"stack", @"bell", @"signal", @"star", @"drop"]]) {
+        CGImageRef image = LPCreateWorkProp(name);
+        Require(image && CGImageGetWidth(image) == 11 && CGImageGetHeight(image) == 11, "道具像素网格");
+        NSData *data = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(image)));
+        Require(data.length && ![images containsObject:data], "道具图案互不相同");
+        [images addObject:data];
+        CGImageRelease(image);
+        CAKeyframeAnimation *motion = LPPropMotion(name);
+        Require(motion.duration > 0 && motion.values.count >= 3 && [motion.values.firstObject isEqual:motion.values.lastObject], "动画闭环");
+    }
+    Require(LPCreateWorkProp(@"unknown") == NULL, "不能从开放字符串生成图案");
+}
+
 int main(void) {
     @autoreleasepool {
         APProcessSnapshot own;
         Require(APProcessSnapshotRead(getpid(), &own), "读取临时程序的真实内核身份");
+        WorkPropChecks(&own);
         LPStateMirror *mirror = [LPStateMirror new];
         Require([mirror snapshotWithPinned:nil focus:nil].pendingApproval == nil, "未连接不假定空闲成功或等待审批");
         NSDictionary *first = Document(@[Item()], 1);

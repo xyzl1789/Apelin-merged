@@ -164,6 +164,7 @@ struct ChatTranscript {
         var reportedSessions: Set<String> = []
         var delegatedSessions: Set<String> = []
         var stats = ChatTurnStats()
+        var journey = TurnTimeline.Builder()
     }
     /// Where the message streaming now began among `rows`, and the row it
     /// answered then, from its `messageStarted` until anything but its
@@ -279,6 +280,15 @@ struct ChatTranscript {
             }
             activity.apply(event)
             taskProgress.apply(event, offset: eventOffset, inTurn: activity.isWorking)
+            if let last = turns.indices.last, turns[last].ended == nil {
+                let began = turns[last].began
+                turns[last].journey.observe(event, since: began)
+                switch event.kind {
+                case "toolCall": turns[last].stats.toolCalls += 1
+                case "messageStarted": turns[last].stats.modelStarts += 1
+                default: break
+                }
+            }
             switch event.kind {
             case "prompt", "steer":
                 finishThinking(at: event.time)
@@ -574,6 +584,7 @@ struct ChatTranscript {
             case "usage":
                 let count = { (key: String) in payload?[key]?.doubleValue.map { Int($0) } ?? 0 }
                 if !turns.isEmpty {
+                    turns[turns.count - 1].stats.usageReports += 1
                     turns[turns.count - 1].stats.inputTokens += count("input")
                     turns[turns.count - 1].stats.outputTokens += count("output")
                     turns[turns.count - 1].stats.cacheReadTokens += count("cacheRead")
@@ -839,10 +850,13 @@ struct ChatTranscript {
     private mutating func endTurn(at date: Date, result: ChatTaskProgress.Phase? = nil) {
         guard let last = turns.indices.last, turns[last].ended == nil else { return }
         turns[last].ended = date
+        let elapsed = date.timeIntervalSince(turns[last].began)
+        let timeline = turns[last].journey.finish(after: elapsed)
+        if !timeline.steps.isEmpty { turns[last].stats.timeline = timeline }
         let turn = turns[last]
         guard let result, rows.indices.contains(turn.start) else { return }
         let prompt = rows[turn.start].id
-        rows[turn.start].taskSummary = .init(phase: result, started: turn.began, latest: date, turn: prompt)
+        rows[turn.start].taskSummary = .init(phase: result, started: turn.began, latest: date, turn: prompt, timeline: turn.stats.timeline)
     }
 
     /// The last reply shown in the turn of message `id`, deleted ones left out.

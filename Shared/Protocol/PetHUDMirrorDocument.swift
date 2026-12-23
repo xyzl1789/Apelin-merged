@@ -76,6 +76,30 @@ struct PetHUDMirrorSession: Encodable, Equatable, Sendable {
     var runningTools: Int? = nil
     var updatedAt: TimeInterval? = nil
     var completedAt: TimeInterval? = nil
+    var prop: PetHUDToolProp? = nil
+}
+
+/// 只把单个工具映射成固定的小道具，不转发工具名、调用 ID 或任何参数。
+enum PetHUDToolProp: String, Encodable, Sendable {
+    case book, pencil, lens, hammer, terminal, parcel, branch, globe, wrench
+
+    init(tool: String?) {
+        switch tool ?? "" {
+        case "file_read", "file_show", "file_list", "apelin_skill_read", "apelin_sdk_read_header": self = .book
+        case "file_write", "file_edit", "file_create", "apelin_todo_write", "apelin_memory_save": self = .pencil
+        case "file_grep", "file_find", "web_search", "apelin_log_read": self = .lens
+        case "apelin_project_build", "apelin_toolchain_setup": self = .hammer
+        case "shell_run": self = .terminal
+        case "file_extract", "apelin_package_install", "apelin_package_publish", "apelin_package_release": self = .parcel
+        case "apelin_web_fetch", "git_push", "git_pull", "git_clone", "git_fetch": self = .globe
+        default: self = tool?.hasPrefix("git_") == true ? .branch : .wrench
+        }
+    }
+}
+
+struct PetHUDRunningTool: Equatable, Sendable {
+    let id: String
+    let prop: PetHUDToolProp
 }
 
 /// 两个投影器共用的闭合文案，任何不可信正文都不能拼进气泡。

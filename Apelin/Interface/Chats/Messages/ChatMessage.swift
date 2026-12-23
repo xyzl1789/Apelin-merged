@@ -343,6 +343,10 @@ struct ChatTurnStats: Hashable {
     var inputTokens = 0
     var outputTokens = 0
     var cacheReadTokens = 0
+    var timeline: TurnTimeline?
+    var toolCalls = 0
+    var modelStarts = 0
+    var usageReports = 0
     var cacheWriteTokens = 0
     /// From the message to the turn's end; nil while it has not ended.
     var seconds: Int?

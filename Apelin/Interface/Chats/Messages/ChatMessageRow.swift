@@ -97,6 +97,11 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         set { footer.onRewind = newValue }
     }
 
+    var onTimeline: (() -> Void)? {
+        get { footer.onTimeline }
+        set { footer.onTimeline = newValue }
+    }
+
     var onMore: (() -> Void)? {
         get { footer.onMore }
         set { footer.onMore = newValue }

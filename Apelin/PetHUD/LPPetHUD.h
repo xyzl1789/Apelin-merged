@@ -132,6 +132,7 @@ typedef struct {
 @property (nonatomic) BOOL celebrationFlash;
 @property (nonatomic) double focusCompletedAt;
 @property (nonatomic, copy, nullable) NSString *focusSessionID;
+@property (nonatomic, copy, nullable) NSString *workProp;
 @property (nonatomic, copy) NSArray<LPHUDMenuSessionItem *> *activeSessions;
 @property (nonatomic, strong, nullable) LPHUDPendingApproval *pendingApproval;
 @property (nonatomic, copy) NSArray<LPHUDPluginAction *> *pluginActions;

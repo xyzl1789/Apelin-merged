@@ -4,6 +4,7 @@ import ListViewKit
 import SnapKit
 import SPIndicator
 import UIKit
+import notify
 import os
 
 /// 同一流式批次安装完毕后再布局一次，保留列表原有的逐行失效机制。
@@ -127,6 +128,16 @@ final class ChatController: UIViewController {
     /// The lightest material: the page must stay readable under it, since the
     /// reader is still looking for the message they are dragging to.
     private let rulerVeil = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+    private func showTimeline(_ timeline: TurnTimeline?) {
+        guard let timeline, !timeline.steps.isEmpty, presentedViewController == nil else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let page = UINavigationController(rootViewController: TurnTimelineController(timeline))
+        page.modalPresentationStyle = .pageSheet
+        page.sheetPresentationController?.detents = [.medium(), .large()]
+        page.sheetPresentationController?.prefersGrabberVisible = true
+        present(page, animated: true)
+    }
+
     private weak var tracePage: TraceController?
     /// Builds the rows again once a running turn has gone quiet.
     private let quietWatch = ChatQuietWatch()
@@ -603,7 +614,10 @@ final class ChatController: UIViewController {
                 .estimatedHeight(ChatTaskStatusRow.height)
                 .when { $0.role == .taskStatus }
                 .height { _, _ in ChatTaskStatusRow.height }
-                .configure { row, message, _ in row.show(message.taskSummary) }
+                .configure { [weak self] row, message, _ in
+                    row.show(message.taskSummary)
+                    row.onTimeline = { [weak self] in self?.showTimeline(message.taskSummary?.timeline) }
+                }
             ListRow(ChatTurnHeaderRow.self)
                 .estimatedHeight(44)
                 .when { message in
@@ -728,6 +742,7 @@ final class ChatController: UIViewController {
                     row.onRetry = { [weak self] in self?.retryFailedTurn(at: message.id) }
                     row.onRewind = { [weak self] in self?.presentRewind(for: message.id) }
                     row.onMore = { [weak self] in self?.presentMessageMenu(for: message.id) }
+                    row.onTimeline = { [weak self] in self?.showTimeline(message.turnStats?.timeline) }
                     row.onPreviewImages = { [weak self] images, selectedID in
                         guard let self else { return }
                         if let selected = images.first(where: { $0.id == selectedID }),
@@ -3087,6 +3102,14 @@ extension ChatController: ComposerView.Delegate {
 
 extension ChatController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_: UIScrollView) {
+        // 仅真实拖动开始时发一次无载荷的装饰提示；流式跟随不触发，不启动桌宠。
+        if !UIAccessibility.isReduceMotionEnabled {
+            let started = CACurrentMediaTime()
+            DispatchQueue.global(qos: .utility).async {
+                guard LPLoadEnabled(), LPLoadShowInApp(), CACurrentMediaTime() - started < 0.2 else { return }
+                notify_post("com.xyzl.apelin/pet-reader-scroll")
+            }
+        }
         if latestScrollDiagnosticStarted != nil {
             finishLatestScrollDiagnostic(outcome: "读者接管滚动")
         }

@@ -11,6 +11,9 @@ final class ChatTaskStatusRow: ListRowView {
     private var snapshot: ChatTaskDisplay.Snapshot?
     private var ticker: Task<Void, Never>?
     private var quietSeconds: Int?
+    @objc dynamic var onTimeline: (() -> Void)?
+    private let hold = UILongPressGestureRecognizer()
+    private var playing: TaskGlyph?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -31,6 +34,9 @@ final class ChatTaskStatusRow: ListRowView {
             view.isUserInteractionEnabled = false
             addSubview(view)
         }
+        hold.addTarget(self, action: #selector(showJourney))
+        hold.isEnabled = false
+        addGestureRecognizer(hold)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(resumeClock), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(pauseClock), name: UIApplication.willResignActiveNotification, object: nil)
@@ -43,6 +49,12 @@ final class ChatTaskStatusRow: ListRowView {
     override func prepareForReuse() {
         super.prepareForReuse()
         show(nil)
+        playing = nil
+        onTimeline = nil
+    }
+
+    @objc dynamic private func showJourney() {
+        if hold.state == .began { onTimeline?() }
     }
 
     override func didMoveToWindow() {
@@ -86,9 +98,17 @@ final class ChatTaskStatusRow: ListRowView {
         guard snapshot != next else { return }
         let previous = snapshot
         snapshot = next
+        hold.isEnabled = next?.timeline != nil && next?.phase.terminal == true
+        accessibilityCustomActions = hold.isEnabled ? [
+            UIAccessibilityCustomAction(name: String(localized: "Turn Timeline")) { [weak self] _ in
+                self?.onTimeline?()
+                return true
+            },
+        ] : nil
         // 流式片段只改变最近活动时间，不能反复重启计时和动效。
         if let next, !next.phase.terminal, previous?.phase == next.phase,
-           previous?.started == next.started, previous?.turn == next.turn, quietSeconds == nil { return }
+           previous?.started == next.started, previous?.turn == next.turn,
+           previous?.parallelNames == next.parallelNames, quietSeconds == nil { return }
         pauseClock()
         quietSeconds = nil
         accessibilityValue = nil
@@ -137,7 +157,7 @@ final class ChatTaskStatusRow: ListRowView {
     @objc dynamic private func pauseClock() {
         ticker?.cancel()
         ticker = nil
-        icon.layer.removeAnimation(forKey: "taskPulse")
+        TaskGlyphMotion.stop(icon)
     }
 
     @objc dynamic private func resumeClock() {
@@ -163,6 +183,9 @@ final class ChatTaskStatusRow: ListRowView {
             icon.tintColor = tint
             stage.textColor = quiet == nil ? .secondaryLabel : .systemOrange
             updateMotion()
+        } else if case .parallel = value.phase, quiet == nil, !UIAccessibility.isReduceMotionEnabled,
+                  playing != TaskGlyphMotion.glyph(for: value, at: now) {
+            updateMotion()
         }
         clock.text = time
         accessibilityValue = quiet.map { String(localized: "No progress for \($0) s") + " · " + time } ?? time
@@ -175,17 +198,12 @@ final class ChatTaskStatusRow: ListRowView {
     }
 
     @objc dynamic private func updateMotion() {
-        icon.layer.removeAnimation(forKey: "taskPulse")
-        guard let phase = snapshot?.phase, !phase.terminal, !phase.needsInput, phase != .offline,
-              quietSeconds == nil, window != nil, UIApplication.shared.applicationState == .active,
-              !UIAccessibility.isReduceMotionEnabled else { return }
-        let pulse = CABasicAnimation(keyPath: "opacity")
-        pulse.fromValue = 1
-        pulse.toValue = 0.42
-        pulse.duration = 0.8
-        pulse.autoreverses = true
-        pulse.repeatCount = .infinity
-        icon.layer.add(pulse, forKey: "taskPulse")
+        guard let value = snapshot, !value.phase.terminal, window != nil,
+              UIApplication.shared.applicationState == .active else { return }
+        let next = TaskGlyphMotion.glyph(for: value, at: Date())
+        let animated = !UIAccessibility.isReduceMotionEnabled && quietSeconds == nil && value.phase != .offline
+        TaskGlyphMotion.play(next, on: icon, animated: animated, transition: playing != nil && playing != next)
+        playing = next
     }
 }
 
