@@ -156,6 +156,7 @@ extension ChatRuntime {
         }
         job.status = .switching
         onEventsChanged?(.init(id: id))
+        ModelGroupStore.select(nil, for: id)
         ComposerModelSelection.choose(target.selection, for: id)
         if ComposerModelSelection.current == job.previousDefault {
             ComposerModelSelection.rememberSelection(target.selection)

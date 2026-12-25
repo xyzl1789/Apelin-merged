@@ -406,7 +406,6 @@ final class ChatController: UIViewController {
         view.addSubview(topBlur)
 
         composer.delegate = self
-        NotificationCenter.default.addObserver(self, selector: #selector(singleModelCommitted), name: .composerSingleModelCommitted, object: nil)
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         titleView.onRadar = { [weak self] in self?.presentRadar() }
         NotificationCenter.default.addObserver(self, selector: #selector(resetRadar), name: ChatMotion.changed, object: nil)
@@ -2128,7 +2127,7 @@ final class ChatController: UIViewController {
 
     @objc private func updateModelSelection() {
         let selection = chat.flatMap { ComposerModelSelection.selection(for: $0.id) }
-        let group = ModelGroupStore.selected
+        let group = chat.flatMap { ModelGroupStore.selected(for: $0.id) }
         composer.modelBar.setModel(selection?.provider, accountName: selection.flatMap {
             AccountNames.customName(for: $0.provider, storeID: $0.storeID)
         }, model: selection?.model, groupName: group?.name)
@@ -2305,11 +2304,6 @@ final class ChatController: UIViewController {
         ComposerChoiceSheet.present(sheet, from: self)
     }
 
-    // 仅在单模型切换成功后退出组；取消压缩确认或刷新目录都不影响当前组。
-    @objc private func singleModelCommitted() {
-        if ModelGroupStore.selected != nil { ModelGroupStore.select(nil) }
-    }
-
     private func configureModelChoice() {
         guard let chat, let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
               let sessionID = record.sessionID, record.task != nil else { return }
@@ -2317,7 +2311,7 @@ final class ChatController: UIViewController {
         guard let provider = choice.provider, let model = choice.model else { return }
         var request = AgentConfigureRequest(sessionID: sessionID, provider: provider, accountID: choice.accountID, model: model,
                                             reasoningEffort: choice.single?.effort, serviceTier: choice.single?.tier)
-        request.modelGroup = choice.group
+        request.modelGroup = ModelGroupStore.snapshot(choice.group)
         // 忙碌或关闭的会话将在下次发送时应用选择。
         Task { _ = try? await ApelinService.app.agentConfigure(request) }
     }
@@ -2439,14 +2433,14 @@ final class ChatController: UIViewController {
     /// One group per signed-in provider, only after the current read answered.
     private func modelGroups(_ accounts: [AgentAccount], for id: UUID) -> [ComposerChoiceSheet.Group] {
         let selected = ComposerModelSelection.selection(for: id)
-        let selectedGroup = ModelGroupStore.selected
+        let selectedGroup = ModelGroupStore.selected(for: id)
         var sections: [ComposerChoiceSheet.Group] = []
         let saved = ModelGroupStore.groups.filter { !$0.members.isEmpty }
         if !saved.isEmpty {
             sections.append(.init(title: String(localized: "Model Groups"), choices: saved.map { group in
                 ComposerChoiceSheet.Choice(title: group.name, subtitle: group.summaryText, isSelected: group.id == selectedGroup?.id) { [weak self] in
                     guard let self, self.chat?.id == id else { return }
-                    ModelGroupStore.select(group)
+                    ModelGroupStore.select(group, for: id)
                     self.configureModelChoice()
                 }
             }))

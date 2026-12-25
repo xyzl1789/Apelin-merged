@@ -5,50 +5,77 @@ import Foundation
 enum ModelGroupStore {
     private static let key = "chat.modelGroups"
     private static let selectedKey = "chat.selectedModelGroup"
+    private static let scopedPrefix = selectedKey + ".conversation."
 
-    private static func read() throws -> PreservedList<AgentModelGroup> {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return PreservedList() }
+    private static func selectionKey(_ id: UUID) -> String { scopedPrefix + id.uuidString }
+
+    private static func read(defaults: UserDefaults = .standard) throws -> PreservedList<AgentModelGroup> {
+        guard let data = defaults.data(forKey: key) else { return PreservedList() }
         return try JSONDecoder().decode(PreservedList<AgentModelGroup>.self, from: data)
     }
 
     static var groups: [AgentModelGroup] { (try? read().items) ?? [] }
 
-    static var selected: AgentModelGroup? {
-        guard let id = UserDefaults.standard.string(forKey: selectedKey) else { return nil }
-        return groups.first { $0.id == id && !$0.members.isEmpty }
+    static func selected(for conversationID: UUID, defaults: UserDefaults = .standard) -> AgentModelGroup? {
+        // 旧键没有会话归属，不把旧的全局选择套用到任何会话。
+        guard let id = defaults.string(forKey: selectionKey(conversationID)), !id.isEmpty else { return nil }
+        return try? read(defaults: defaults).items.first { $0.id == id && !$0.members.isEmpty }
     }
 
-    static func select(_ group: AgentModelGroup?) {
-        UserDefaults.standard.set(group?.id, forKey: selectedKey)
-        NotificationCenter.default.post(name: .composerModelSelectionChanged, object: nil)
+    static func select(_ group: AgentModelGroup?, for conversationID: UUID, defaults: UserDefaults = .standard) {
+        // 空字符串是显式选了单模型，避免迟到的继承覆盖用户选择。
+        defaults.set(group?.id ?? "", forKey: selectionKey(conversationID))
+        NotificationCenter.default.post(name: .composerModelSelectionChanged, object: conversationID)
+    }
+
+    /// 只接收创建时捕获的组 ID，不在接管时重读父会话当前选择。
+    static func seed(_ groupID: String?, for childID: UUID, defaults: UserDefaults = .standard) {
+        let key = selectionKey(childID)
+        guard defaults.object(forKey: key) == nil else { return }
+        defaults.set(groupID ?? "", forKey: key)
+    }
+
+    static func forget(_ id: UUID, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: selectionKey(id))
+    }
+
+    /// 固定消息或打开请求使用的成员和各账号接口参数。
+    static func snapshot(_ group: AgentModelGroup?) -> AgentModelGroup? {
+        group.map { value in
+            var frozen = value
+            frozen.members = value.members.map { model in
+                var member = model
+                member.parameters = ModelParameters.values(for: model.provider, storeID: model.accountID, model: model.model).wire
+                return member
+            }
+            return frozen
+        }
     }
 
     static func change(_ edit: (inout [AgentModelGroup]) -> Void) throws {
         var list = try read()
         edit(&list.items)
         UserDefaults.standard.set(try JSONEncoder().encode(list), forKey: key)
-        if selected == nil { UserDefaults.standard.removeObject(forKey: selectedKey) }
         Task { await WeChatModelList.pushIfChanged() }
         NotificationCenter.default.post(name: .composerModelSelectionChanged, object: nil)
     }
 }
 
-/// 提交前固定本次选择，避免准备附件期间切换模型影响正在发送的请求。
+/// 发送前固定选择，不受随后切换影响。
 struct ChatModelChoice {
     let group: AgentModelGroup?
     let single: ComposerModelSelection?
     var provider: AgentProvider? { group?.members.first?.provider ?? single?.provider }
     var model: String? { group?.members.first?.model ?? single?.model }
-
     var accountID: String? { group == nil ? single?.storeID : group?.members.first?.accountID }
 
     init() {
-        group = ModelGroupStore.selected
-        single = group == nil ? ComposerModelSelection.current : nil
+        group = nil
+        single = ComposerModelSelection.current
     }
 
     init(for id: UUID) {
-        group = ModelGroupStore.selected
+        group = ModelGroupStore.selected(for: id)
         single = group == nil ? ComposerModelSelection.selection(for: id) : nil
     }
 }

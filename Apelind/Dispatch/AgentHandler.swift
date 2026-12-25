@@ -492,7 +492,8 @@ enum AgentHandler: DomainHandler {
                 AgentSessionLineage.Record(
                     parentSessionID: opener.sessionID,
                     depth: opener.depth + 1,
-                    hasDelegationBrief: open.delegationBrief != nil
+                    hasDelegationBrief: open.delegationBrief != nil,
+                    initialModelGroupID: resolved.modelGroup?.id
                 ),
                 session: sessionID,
                 state: host.stateDirectory
@@ -537,6 +538,7 @@ enum AgentHandler: DomainHandler {
                 title: title ?? existing?.title,
                 createdAt: Date(),
                 parentSessionID: resolved.openerSessionID,
+                initialModelGroupID: opener == nil ? (existing?.initialModelGroupID ?? saved?.initialModelGroupID) : resolved.modelGroup?.id,
                 hasDelegationBrief: open.delegationBrief != nil || authority != nil,
                 origin: opener == nil ? resolved.origin : nil,
                 depth: opener.map { $0.depth + 1 } ?? existing?.depth ?? saved?.depth ?? (authority == nil ? 0 : 1)
@@ -597,7 +599,8 @@ enum AgentHandler: DomainHandler {
                     task: handle,
                     title: open.title,
                     prompt: prompt,
-                    project: project
+                    project: project,
+                    initialModelGroupID: resolved.modelGroup?.id
                 )
             )
         }

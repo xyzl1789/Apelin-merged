@@ -729,7 +729,14 @@ do {
         title: "  Docs\nsecond line",
         delegationBrief: brief,
     )
+    var grouped = asked
+    grouped.modelGroup = AgentModelGroup(name: "派生测试", members: [.init(provider: .anthropic, model: "claude-sonnet-5-5")])
+    let groupedChild = try AgentConversationRules.childOpen(grouped, opener: opener, target: project)
+    check(groupedChild.modelGroup == grouped.modelGroup && groupedChild.modelGroup != nil, "宿主保留派生会话的模型组")
+    grouped.modelGroup = nil
+    check(groupedChild.modelGroup != nil, "父会话切换不覆盖已创建的子会话")
     let child = try AgentConversationRules.childOpen(asked, opener: opener, target: project)
+    check(child.modelGroup == nil, "单模型派生不带组")
     check(child.projectID == project.id && child.projectName == project.name, "an opened conversation is in the project the host resolved, not the one the request spelled")
     check(child.temporaryID == nil && child.sessionID == nil && child.closeWhenFinished == nil, "and is new, in no temporary workspace, and not headless")
     check(child.approvalMode == .confirm, "and runs under the opener's mode, never a laxer one it asked for")

@@ -2,7 +2,6 @@ import ApelinProtocol
 import Foundation
 
 extension Notification.Name {
-    static let composerSingleModelCommitted = Notification.Name("wiki.qaq.apelin.composerSingleModelCommitted")
     static let modelListingChanged = Notification.Name("wiki.qaq.apelin.modelListingChanged")
     static let composerModelSelectionChanged = Notification.Name("wiki.qaq.apelin.composerModelSelectionChanged")
 }
@@ -101,7 +100,6 @@ struct ComposerModelSelection: Codable, Equatable {
         stored.preferredEffort = nil
         stored.preferredTier = nil
         current = stored
-        NotificationCenter.default.post(name: .composerSingleModelCommitted, object: nil)
     }
 
     /// Changing models or refreshing the catalog keeps this chat's picks.

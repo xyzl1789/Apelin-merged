@@ -371,6 +371,7 @@ actor AgentSessionTable {
         var runCodeGrants: [RunCodeGrant] = []
         /// The session whose agent opened this one; nil for the app's.
         var parentSessionID: String?
+        var initialModelGroupID: String? = nil
         /// Whether this session was opened with a delegation brief (or a
         /// saved assignment was found on reopen). A plain child conversation
         /// has none and keeps ordinary, unconstrained access; only one that
@@ -627,7 +628,8 @@ actor AgentSessionTable {
                 state: record?.state ?? .interrupted,
                 updatedAt: record?.updatedAt ?? entry.createdAt,
                 parentSessionID: entry.parentSessionID,
-                origin: entry.origin
+                origin: entry.origin,
+                initialModelGroupID: entry.initialModelGroupID
             ))
         }
         return result
@@ -690,7 +692,10 @@ enum AgentSessionLineage {
         /// false：prompt 派生的普通子会话升级后仍按普通会话重开，不被锁住。
         var hasDelegationBrief: Bool
 
-        init(parentSessionID: String, depth: Int, hasDelegationBrief: Bool = false) {
+        var initialModelGroupID: String?
+
+        init(parentSessionID: String, depth: Int, hasDelegationBrief: Bool = false, initialModelGroupID: String? = nil) {
+            self.initialModelGroupID = initialModelGroupID
             self.parentSessionID = parentSessionID
             self.depth = depth
             self.hasDelegationBrief = hasDelegationBrief
@@ -699,6 +704,7 @@ enum AgentSessionLineage {
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             parentSessionID = try container.decode(String.self, forKey: .parentSessionID)
+            initialModelGroupID = try container.decodeIfPresent(String.self, forKey: .initialModelGroupID)
             depth = try container.decode(Int.self, forKey: .depth)
             hasDelegationBrief = try container.decodeIfPresent(Bool.self, forKey: .hasDelegationBrief) ?? false
         }

@@ -57,7 +57,7 @@ enum AgentConversationRules {
             do { try brief.validate() }
             catch { throw ApelinError(.badRequest, error.localizedDescription) }
         }
-        return AgentOpenRequest(
+        var child = AgentOpenRequest(
             projectID: target.id,
             projectName: target.name,
             provider: open.provider,
@@ -76,6 +76,8 @@ enum AgentConversationRules {
             title: title(open.title),
             delegationBrief: brief
         )
+        child.modelGroup = open.modelGroup
+        return child
     }
 
     /// The prompt the host hands the target for an agent's `agentPrompt`:
@@ -204,13 +206,15 @@ enum AgentConversationRules {
         task: TaskHandle,
         title: String?,
         prompt: String,
-        project: ResolvedProject? = nil
+        project: ResolvedProject? = nil,
+        initialModelGroupID: String? = nil
     ) -> JSONValue {
         var payload: [String: JSONValue] = [
             "sessionID": .string(sessionID),
             "task": .object(["taskID": .string(task.taskID.rawValue), "kind": .string(task.kind.rawValue)]),
             "prompt": .string(prompt)
         ]
+        if let initialModelGroupID { payload["initialModelGroupID"] = .string(initialModelGroupID) }
         if let title {
             payload["title"] = .string(title)
         }

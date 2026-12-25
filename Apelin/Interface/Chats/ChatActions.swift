@@ -253,6 +253,7 @@ enum ChatActions {
         to id: UUID,
         runtime: ChatRuntime,
     ) {
+        ModelGroupStore.select(nil, for: id)
         ComposerModelSelection.choose(selection, for: id)
         ComposerModelSelection.rememberSelection(selection)
         Task { await runtime.configureModel(id, selection: selection) }

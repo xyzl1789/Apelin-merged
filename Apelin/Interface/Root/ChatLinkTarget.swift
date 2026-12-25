@@ -63,7 +63,7 @@ enum ChatLinkTarget {
                 ChatAdoption.record(linked: session, projectName: $0.name, records: Array(runtime.records.values))
             }
         }
-        return record.flatMap(runtime.adoptLinked)
+        return record.flatMap { runtime.adoptLinked($0, initialModelGroupID: session.initialModelGroupID) }
     }
 
     /// 通过项目 ID 或固定文件夹名打开：优先恢复最后查看的会话；

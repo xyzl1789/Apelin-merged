@@ -75,6 +75,8 @@ public struct AgentSessionSummary: Codable, Sendable, Equatable {
     /// The session whose agent opened this one (`agentOpen` from an agent);
     /// nil for one the app opened.
     public var parentSessionID: String?
+    /// 仅供新接管会话初始化，不跟随父会话的后续变化。
+    public var initialModelGroupID: String?
     /// What opened it besides the app or an agent: `wechat` for a
     /// conversation a chat channel opened (`AgentOpenRequest.origin`). The
     /// app takes one of these in even though no chat of its own opened it,
@@ -91,7 +93,9 @@ public struct AgentSessionSummary: Codable, Sendable, Equatable {
         updatedAt: Date,
         parentSessionID: String? = nil,
         origin: String? = nil,
+        initialModelGroupID: String? = nil,
     ) {
+        self.initialModelGroupID = initialModelGroupID
         self.sessionID = sessionID
         self.task = task
         self.projectID = projectID

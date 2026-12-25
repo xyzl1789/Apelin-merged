@@ -472,7 +472,7 @@ final class ChatRuntime {
                 guard let record = ChatAdoption.record(session: session, records: Array(records.values))
                     ?? ChatAdoption.record(channel: session, records: Array(records.values))
                 else { return false }
-                adopt(record)
+                adopt(record, initialModelGroupID: session.initialModelGroupID)
                 return true
             }
             if records.count == count { break }
@@ -619,8 +619,9 @@ final class ChatRuntime {
 
     /// Lists and follows a conversation an agent opened, leaving the
     /// selection where it is.
-    private func adopt(_ record: ChatRecord?) {
+    private func adopt(_ record: ChatRecord?, initialModelGroupID: String?) {
         guard let record, let task = record.task else { return }
+        ModelGroupStore.seed(initialModelGroupID, for: record.summary.id)
         records[record.summary.id] = record
         // A delegated chat starts on the model Settings ▸ Default Models
         // gives it, the one its opener's session was opened with; the
@@ -645,9 +646,9 @@ final class ChatRuntime {
 
     /// Lists and follows a session an `apelin://` link named that had no
     /// row (`ChatLinkTarget`), and returns its row.
-    func adoptLinked(_ record: ChatRecord) -> ChatSummary? {
+    func adoptLinked(_ record: ChatRecord, initialModelGroupID: String?) -> ChatSummary? {
         guard !records.values.contains(where: { $0.sessionID == record.sessionID }) else { return nil }
-        adopt(record)
+        adopt(record, initialModelGroupID: initialModelGroupID)
         return records[record.summary.id]?.summary
     }
 
@@ -661,6 +662,7 @@ final class ChatRuntime {
         // A row that was shown and left empty starts as a new chat again: on
         // the model the reader last picked, not the one it was shown with.
         if let reused {
+            ModelGroupStore.forget(reused.summary.id)
             ComposerModelSelection.forget(reused.summary.id)
             AutoAssistantPolicy.forget(reused.summary.id)
         }
@@ -1134,6 +1136,7 @@ final class ChatRuntime {
         previewCache.removeValue(forKey: id)
         widgetCache.removeValue(forKey: id)
         expiredCards[id] = nil
+        ModelGroupStore.forget(id)
         records.removeValue(forKey: id)
         transcripts.remove(id)
         historyIndices[id] = nil
@@ -1674,11 +1677,7 @@ final class ChatRuntime {
             }
             return snapshot
         }
-        let group = workflow == nil ? ModelGroupStore.selected.map { value in
-            var snapshot = value
-            snapshot.members = value.members.map(freeze)
-            return snapshot
-        } : nil
+        let group = workflow == nil ? ModelGroupStore.snapshot(ModelGroupStore.selected(for: id)) : nil
         let routed = workflow != nil || group != nil
         if routed {
             stallWatchdogs.removeValue(forKey: id)?.cancel()
@@ -2213,6 +2212,7 @@ final class ChatRuntime {
     /// is opened when its page is selected; a failed open leaves the same row to retry.
     func fork(_ id: UUID, through messageID: UUID) async throws -> ChatSummary? {
         guard records[id] != nil, canFork(id) else { return nil }
+        let branchGroupID = ModelGroupStore.selected(for: id)?.id
         // The session log is the source of truth for a fork. Its worker
         // replays the sealed model snapshot and marks those events historical;
         // the UI must not copy the source's possibly edited event list.
@@ -2231,6 +2231,7 @@ final class ChatRuntime {
         // A branch goes on with the parent's model, effort and speed: the
         // reader picked them for this conversation, and a branch of it is
         // the same conversation continued, not a new chat with the defaults.
+        ModelGroupStore.seed(branchGroupID, for: newID)
         ComposerModelSelection.inherit(from: id, into: newID)
         // 自动助手也跟着：分支是同一条对话的继续。
         AutoAssistantPolicy.inherit(from: id, into: newID)
@@ -2418,7 +2419,8 @@ final class ChatRuntime {
     }
 
     private func open(_ id: UUID) async throws -> AgentOpenResponse {
-        let result = try await open(id, selection: nil, initialPrompt: nil, sender: nil)
+        let result = try await open(id, selection: nil, initialPrompt: nil, sender: nil,
+                                    group: ModelGroupStore.snapshot(ModelGroupStore.selected(for: id)))
         return result.response
     }
 
@@ -2625,7 +2627,7 @@ final class ChatRuntime {
                                 opened: event.payload,
                                 parent: parent,
                                 records: Array(records.values),
-                            ))
+                            ), initialModelGroupID: event.payload?["initialModelGroupID"]?.stringValue)
                         }
                     }
                     let openedConversation = realtime.contains { $0.kind == AgentConversations.openedEventKind }

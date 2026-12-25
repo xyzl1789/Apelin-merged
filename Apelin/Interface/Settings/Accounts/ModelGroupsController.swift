@@ -51,7 +51,7 @@ final class ModelGroupsController: TableController {
         nameField.addAction(UIAction { [weak self] _ in self?.nameField.resignFirstResponder() }, for: .editingDidEndOnExit)
         nameField.addAction(UIAction { [weak self] _ in self?.finishName() }, for: .editingDidEnd)
         let last = UserDefaults.standard.string(forKey: lastKey)
-        showGroup(groups.first { $0.id == last } ?? ModelGroupStore.selected ?? groups.first ?? group)
+        showGroup(groups.first { $0.id == last } ?? groups.first ?? group)
         loader = Task { [weak self] in
             guard let listed = try? await ApelinService.app.agentAccountsWithKnownModels(), let self, !Task.isCancelled else { return }
             for account in EnabledModels.accounts(from: listed) {
