@@ -1,6 +1,6 @@
 import UIKit
 
-/// 图标只占状态文字前面的空间。槽位按调用匹配，补位和收拢都不重启幸存成员的动画。
+/// 任务行的槽位按调用匹配。空闲提示只调节明暗，不再把整个图标挪走。
 final class TaskGlyphStrip: UIView {
     private struct Member: Equatable {
         let glyph: TaskGlyph
@@ -15,6 +15,8 @@ final class TaskGlyphStrip: UIView {
     private var slots: [Slot] = []
     private let overflow = UILabel()
     @objc dynamic private var moving = false
+    @objc dynamic private var drawnStyle = -1
+    @objc dynamic private var retiring: [UIImageView] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -36,33 +38,66 @@ final class TaskGlyphStrip: UIView {
         return icon
     }
 
-    @objc dynamic func stop() {
-        moving = false
-        for slot in slots {
-            TaskGlyphMotion.stop(slot.icon)
-            if slot.member.glyph.motion == .dots { slot.icon.image = UIImage(systemName: slot.member.glyph.symbol) }
-        }
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        for slot in slots { TaskGlyphMotion.recolor(slot.icon) }
     }
 
-    // 中途只点缀一个成员：先探头，再轻跳。叠加位移不覆盖工具自己的旋转和缩放。
+    @objc dynamic private func clearRetiring() {
+        for icon in retiring {
+            TaskGlyphMotion.stop(icon)
+            icon.removeFromSuperview()
+        }
+        retiring.removeAll()
+    }
+
+    @objc dynamic var needsStyleRefresh: Bool { drawnStyle != ChatMotion.style }
+
+    @objc dynamic func stop() {
+        guard moving || !retiring.isEmpty else { return }
+        clearRetiring()
+        moving = false
+        for slot in slots { TaskGlyphMotion.still(slot.member.glyph, on: slot.icon) }
+    }
+
     @objc dynamic func playIdle(_ beat: Int) {
         guard moving, !slots.isEmpty else { return }
         let slot = slots[beat % slots.count]
-        let direction: CGFloat = slot.member.glyph.motion.rawValue.isMultiple(of: 2) ? 1 : -1
-        let offsets: [(CGFloat, CGFloat)] = beat == 0
-            ? [(0, 0), (1.8, -1), (1.8, -1), (-1.6, 0), (-1.6, 0), (0, 0)]
-            : [(0, 0), (0, 1), (0, -2.4), (0, 0), (0, -1.2), (0, 0)]
-        let peek = CAKeyframeAnimation(keyPath: "position")
-        peek.isAdditive = true
-        peek.values = offsets.map { NSValue(cgPoint: CGPoint(x: $0.0 * direction, y: $0.1)) }
-        peek.duration = beat == 0 ? 0.68 : 0.5
-        peek.calculationMode = .cubic
+        guard slot.member.glyph.motion != .gears else { return }
+        let peek = CAKeyframeAnimation(keyPath: "opacity")
+        peek.values = [1, 0.78, 1]
+        peek.duration = 0.48
         slot.icon.layer.add(peek, forKey: "idleBeat")
+    }
+
+    /// 只有相同位置有新成员接替时才交叉淡入。收窄或重排不能压到文字和幸存成员。
+    @objc dynamic private func coast(_ old: UIImageView, into replacement: UIImageView) -> Bool {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let braking = TaskBuildGears.brake(old)
+        CATransaction.commit()
+        guard braking else { return false }
+        retiring.append(old)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.duration = TaskBuildGears.coast
+        replacement.layer.add(fade, forKey: "taskChange")
+        UIView.animate(withDuration: TaskBuildGears.coast, delay: 0, options: [.curveEaseIn, .allowUserInteraction]) {
+            old.alpha = 0
+        } completion: { [weak self, weak old] _ in
+            guard let self, let old else { return }
+            TaskGlyphMotion.stop(old)
+            old.removeFromSuperview()
+            self.retiring.removeAll { $0 === old }
+        }
+        return true
     }
 
     /// 给总用时和状态文字预留空间后再排图标。总数始终由状态文字和 VoiceOver 提供。
     func render(_ value: ChatTaskDisplay.Snapshot, fitting width: CGFloat, rtl: Bool,
-                quiet: Bool, animated: Bool) -> CGFloat {
+                quiet: Bool, animated: Bool, finishBuild: Bool) -> CGFloat {
         let tint: UIColor = quiet ? .systemOrange : value.phase.presentation.color
         var members = value.squad.map { Member(glyph: .tool($0.name), offset: $0.offset) }
         if members.isEmpty { members = [Member(glyph: TaskGlyphMotion.glyph(for: value.phase), offset: nil)] }
@@ -81,27 +116,35 @@ final class TaskGlyphStrip: UIView {
             span -= 19
         }
         let length = span + extra
+        if !retiring.isEmpty, members != slots.map(\.member) || length != bounds.width { clearRetiring() }
         overflow.isHidden = extra == 0
         overflow.textColor = tint
         overflow.frame = CGRect(x: rtl ? 0 : span + 3, y: 0, width: max(0, extra - 3), height: 20)
         var available = slots
         var updated: [Slot] = []
+        var arrivals: [UIImageView] = []
         for (index, member) in members.enumerated() {
             let match = available.firstIndex { $0.member == member }
             let icon = match.map { available.remove(at: $0).icon } ?? makeIcon()
             let x = CGFloat(index * 19)
             icon.frame = CGRect(x: rtl ? length - x - 15 : x, y: 0, width: 15, height: 20)
+            let changed = icon.tintColor != tint
             icon.tintColor = tint
-            if match == nil || animated != moving {
+            if match == nil || animated != moving || drawnStyle != ChatMotion.style {
                 TaskGlyphMotion.play(member.glyph, on: icon, animated: animated, transition: moving && animated, slot: index)
-            }
+            } else if changed { TaskGlyphMotion.recolor(icon) }
+            if match == nil { arrivals.append(icon) }
             updated.append(Slot(member: member, icon: icon))
         }
         for slot in available {
+            if moving, animated || finishBuild, slot.member.glyph.motion == .gears,
+               let replacement = arrivals.first(where: { $0.frame == slot.icon.frame }),
+               coast(slot.icon, into: replacement) { continue }
             TaskGlyphMotion.stop(slot.icon)
             slot.icon.removeFromSuperview()
         }
         slots = updated
+        drawnStyle = ChatMotion.style
         moving = animated
         return length
     }

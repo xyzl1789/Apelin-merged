@@ -89,7 +89,9 @@ final class ChatTaskStatusRow: ListRowView {
         center.addObserver(self, selector: #selector(resumeClock), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(resumeClock), name: ForegroundBackground.becameVisible, object: nil)
         center.addObserver(self, selector: #selector(pauseClock), name: UIApplication.willResignActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(updateMotion), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        for name in [UIAccessibility.reduceMotionStatusDidChangeNotification, ChatMotion.changed] {
+            center.addObserver(self, selector: #selector(updateMotion), name: name, object: nil)
+        }
     }
 
     @available(*, unavailable)
@@ -123,7 +125,8 @@ final class ChatTaskStatusRow: ListRowView {
         let clockWidth = clock.isHidden ? 0 : min(max(0, width - 20), ceil(clock.intrinsicContentSize.width) + 1)
         let room = max(0, width - clockWidth - (clock.isHidden ? 0 : 8))
         let stripWidth = glyphs.render(snapshot, fitting: max(15, room - 92), rtl: rtl,
-                                       quiet: quietSeconds != nil, animated: motionAllowed)
+                                       quiet: quietSeconds != nil, animated: motionAllowed,
+                                       finishBuild: snapshot.phase.terminal && allowsEffects?() == true && ChatMotion.allows(.tools))
         glyphs.frame = box(0, stripWidth)
         if crown.superview != nil {
             crown.frame = CGRect(x: rtl ? glyphs.frame.maxX + 3 : glyphs.frame.minX - 17,
@@ -165,8 +168,16 @@ final class ChatTaskStatusRow: ListRowView {
         if let next, !next.phase.terminal, previous?.phase == next.phase,
            previous?.started == next.started, previous?.turn == next.turn,
            previous?.squad == next.squad, quietSeconds == nil { return }
-        if previous?.turn != next?.turn || previous?.started != next?.started || next?.phase.terminal != false {
+        if previous?.turn != next?.turn || previous?.started != next?.started || next == nil {
             pauseClock()
+        } else if next?.phase.terminal == true {
+            // 同一轮的可见终态留到下次布局交接，不能在此先拆掉正在减速的齿轮。
+            ticker?.cancel()
+            ticker = nil
+            lastTick = nil
+            motionAllowed = false
+            crown.layer.removeAnimation(forKey: "hundred")
+            stopTurnCelebration()
         }
         quietSeconds = nil
         accessibilityValue = nil
@@ -260,9 +271,13 @@ final class ChatTaskStatusRow: ListRowView {
     }
 
     @objc dynamic private func updateMotion() {
-        let enabled = snapshot?.phase.terminal == false && window != nil && quietSeconds == nil
-            && snapshot?.phase != .offline && allowsEffects?() == true && ChatMotion.allows(.tools)
-        guard motionAllowed != enabled else { return }
+        let permitted = window != nil && allowsEffects?() == true && ChatMotion.allows(.tools)
+        let enabled = snapshot?.phase.terminal == false && snapshot?.phase != .offline
+            && quietSeconds == nil && permitted
+        guard motionAllowed != enabled || (enabled && glyphs.needsStyleRefresh) else {
+            if !permitted { glyphs.stop() }
+            return
+        }
         motionAllowed = enabled
         if !enabled { glyphs.stop() }
         setNeedsLayout()
