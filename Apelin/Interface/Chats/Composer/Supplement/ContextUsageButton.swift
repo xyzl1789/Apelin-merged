@@ -41,6 +41,7 @@ final class ContextUsageButton: UIControl {
         center.addObserver(self, selector: #selector(refreshGlow), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(refreshGlow), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(pauseGlow), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(checkGlowVisibility), name: ForegroundBackground.changed, object: nil)
         updateIndicator()
         isHidden = true
     }
@@ -98,6 +99,13 @@ final class ContextUsageButton: UIControl {
 
     private var canMove: Bool {
         window != nil && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled
+            && ForegroundBackground.isActuallyVisible
+    }
+
+    @objc dynamic private func checkGlowVisibility() {
+        guard window != nil, !isHidden else { return }
+        if !canMove { pauseGlow() }
+        else if compacting { refreshGlow() }
     }
 
     override func didMoveToWindow() {
@@ -120,6 +128,7 @@ final class ContextUsageButton: UIControl {
 
     func set(_ usage: ChatContextUsage?, compacting: Bool, failed: Bool) {
         let old = self.usage
+        let flash = self.compacting && !compacting && failed && canMove
         let settled = self.compacting && !compacting && !failed
         self.usage = usage
         self.compacting = compacting
@@ -129,6 +138,7 @@ final class ContextUsageButton: UIControl {
         let animate = canMove && !failed && old != nil && old?.window == usage?.window
         ring.show(usage?.fraction ?? 0, compacting: compacting, animated: animate || (canMove && compacting), settle: settled)
         tintColor = levelColor
+        if flash { ring.flashFailure() }
         label.textColor = levelColor
         let next = usage?.percentText ?? (compacting ? "…" : "!")
         if animate, !isExpanded, let old, let usage, label.text != next {

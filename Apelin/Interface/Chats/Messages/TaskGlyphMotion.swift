@@ -1,15 +1,12 @@
 import UIKit
 
-/// 只在这一枚 15pt 图标上运行合成器动画，不给每个工具或历史行建时钟。
+/// 每个可见槽独立保留自己的主动作和辅轨，共用任务行的秒钟。
 @MainActor enum TaskGlyphMotion {
-    static func glyph(for value: ChatTaskDisplay.Snapshot, at date: Date) -> TaskGlyph {
-        let phase = value.phase
+    static func glyph(for phase: ChatTaskProgress.Phase) -> TaskGlyph {
         let symbol = phase.presentation.symbol
         switch phase {
         case let .tool(name): return .tool(name)
-        case .parallel:
-            guard !value.parallelNames.isEmpty else { return TaskGlyph(symbol, .unfold) }
-            return .tool(value.parallelNames[value.elapsedSeconds(at: date) % value.parallelNames.count])
+        case .parallel: return TaskGlyph(symbol, .unfold)
         case .thinking, .waiting, .working: return TaskGlyph("ellipsis", .dots)
         case .approval: return TaskGlyph("hourglass", .flip)
         case .rootApproval: return TaskGlyph(symbol, .tap)
@@ -28,10 +25,11 @@ import UIKit
     static func stop(_ icon: UIImageView) {
         icon.layer.removeAnimation(forKey: "taskMotion")
         icon.layer.removeAnimation(forKey: "taskChange")
+        icon.layer.removeAnimation(forKey: "idleBeat")
         icon.layer.sublayers?.filter { $0.name == "taskDot" }.forEach { $0.removeFromSuperlayer() }
     }
 
-    static func play(_ glyph: TaskGlyph, on icon: UIImageView, animated: Bool, transition: Bool) {
+    static func play(_ glyph: TaskGlyph, on icon: UIImageView, animated: Bool, transition: Bool, slot: Int = 0) {
         stop(icon)
         icon.image = UIImage(systemName: glyph.symbol) ?? UIImage(systemName: "wrench.and.screwdriver")
         guard animated else { return }
@@ -131,6 +129,7 @@ import UIKit
         group.duration = period
         group.animations = parts
         group.repeatCount = .infinity
+        group.timeOffset = Double(slot) * 0.17
         icon.layer.add(group, forKey: "taskMotion")
     }
 }

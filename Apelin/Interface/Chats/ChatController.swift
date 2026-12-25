@@ -101,6 +101,55 @@ final class ChatController: UIViewController {
         if let historyWindow, historyWindow.upperBound != displayedTail?.upperBound { return nil }
         return taskDisplay.snapshot
     }
+    /// 装饰动作不能抢读者的滚动，也不能把历史回放当成正在跟随的输出。
+    @objc dynamic private var allowsTaskEffects: Bool {
+        guard let chat, viewIfLoaded?.window != nil, ConversationNotices.shared.visibleChat === self,
+              UIApplication.shared.applicationState == .active, ForegroundBackground.isActuallyVisible,
+              !UIAccessibility.isReduceMotionEnabled, !isSwitchingChat, !isResizingProcess,
+              !isReadingPanel, visiblePausedThought == nil, !readerIsMoving, !messageList.hasActiveReaderScroll,
+              !searchBarTopShown, presentedViewController == nil, historyPreviewRows.isEmpty,
+              runtime.records[chat.id]?.replay == nil, runtime.historyIsReady(chat.id) else { return false }
+        return historyWindow == nil || historyWindow?.upperBound == displayedTail?.upperBound
+    }
+
+    @objc dynamic private var taskEffectsSince = Date()
+    @objc dynamic private weak var finishingTask: ChatTaskStatusRow?
+    @objc dynamic private weak var finishingReply: ChatMessageRow?
+
+    @objc dynamic private func resetTaskEffects() {
+        taskEffectsSince = Date()
+        finishingTask?.stopTurnCelebration()
+        finishingReply?.stopReplyCelebration()
+        finishingTask = nil
+        finishingReply = nil
+        if let turn = projectedTask?.turn, projectedTask?.phase.terminal == false {
+            let id = ChatTranscript.rowID(forTask: turn)
+            (messageList.rowView(for: id) as? ChatTaskStatusRow)?.suspendEffects()
+        }
+    }
+
+    private func finishTaskEffects(_ cue: (turn: UUID, status: UUID, reply: UUID?)) {
+        guard allowsTaskEffects, !needsInitialScroll, historyWindow == nil,
+              holdsLatestMessage || distanceFromLatestMessage <= 2,
+              (messageList.rowView(for: cue.status) as? ChatTaskStatusRow)?.window != nil else { return }
+        let list = messageList
+        let since = taskEffectsSince
+        // 等列表把新帧交给已上屏的行。不请求滚动，也不为未显示的行排队。
+        DispatchQueue.main.async { [weak self, weak list] in
+            guard let self, let list, self.messageList === list, self.taskEffectsSince == since,
+                  self.allowsTaskEffects, self.historyWindow == nil,
+                  let row = list.rowView(for: cue.status) as? ChatTaskStatusRow, row.window != nil,
+                  list.bounds.inset(by: list.adjustedContentInset).intersects(list.rectForRow(with: cue.status)) else { return }
+            self.finishingTask = row
+            row.celebrateTurn(cue.turn)
+            if let id = cue.reply, let reply = list.rowView(for: id) as? ChatMessageRow,
+               list.bounds.inset(by: list.adjustedContentInset).intersects(list.rectForRow(with: id)) {
+                self.finishingReply = reply
+                reply.celebrateReply(id)
+            }
+        }
+    }
+
     private weak var displayedManualJob: ManualCompaction?
     private let topBlur = ChatTopBlurView()
     private let pluginBannerView = PluginGlobalBannerView()
@@ -301,6 +350,10 @@ final class ChatController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification,
+                     ForegroundBackground.becameVisible, UIAccessibility.reduceMotionStatusDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(resetTaskEffects), name: name, object: nil)
+        }
         view.backgroundColor = .pageBackground
         // iOS 26 之前导航栏自己的底色会盖住滚到它下面的消息，形成黑白
         // 不透明的一截。聊天页的 topBlur 就是这里的底，让页面延伸到栏下。
@@ -588,6 +641,8 @@ final class ChatController: UIViewController {
     }
 
     private func replaceMessageList() {
+        resetTaskEffects()
+        projectedTask = nil
         stopLatestMessageMotion()
         // 新列表没有旧投影，不能把首批行当作单行更新。
         shownRows = []
@@ -615,6 +670,7 @@ final class ChatController: UIViewController {
                 .when { $0.role == .taskStatus }
                 .height { _, _ in ChatTaskStatusRow.height }
                 .configure { [weak self] row, message, _ in
+                    row.allowsEffects = { [weak self] in self?.allowsTaskEffects == true }
                     row.show(message.taskSummary)
                     row.onTimeline = { [weak self] in self?.showTimeline(message.taskSummary?.timeline) }
                 }
@@ -795,6 +851,7 @@ final class ChatController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        taskEffectsSince = Date()
         refreshPluginBanners()
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self
@@ -812,6 +869,7 @@ final class ChatController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        resetTaskEffects()
         if latestScrollDiagnosticStarted != nil {
             finishLatestScrollDiagnostic(outcome: "离开聊天页面")
         }
@@ -1925,9 +1983,14 @@ final class ChatController: UIViewController {
         if let page = tracePage, let message = items.first(where: { $0.id == page.messageID }) {
             page.show(message)
         }
+        let previousTask = projectedTask
         projectedTask = visibleTask
         var visible = ChatProcessPresentation.rows(items, live: projectedTask) {
             ChatTraceExpansion.isExpanded(turn: $0)
+        }
+        if let cue = ChatProcessPresentation.completion(from: shownRows, to: visible, live: previousTask,
+                                                        since: max(taskEffectsSince, Date().addingTimeInterval(-2))) {
+            finishTaskEffects(cue)
         }
         if searchBarTopShown, historyPreviewRows.isEmpty, let results = inlineSearch.results {
             let current = inlineSearch.current
@@ -3102,6 +3165,7 @@ extension ChatController: ComposerView.Delegate {
 
 extension ChatController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_: UIScrollView) {
+        resetTaskEffects()
         // 仅真实拖动开始时发一次无载荷的装饰提示；流式跟随不触发，不启动桌宠。
         if !UIAccessibility.isReduceMotionEnabled {
             let started = CACurrentMediaTime()
@@ -3799,6 +3863,7 @@ extension ChatController {
     /// would: whatever it was following, it stops following, and a fling
     /// still moving stops where it is.
     private func beginRulerScrub() {
+        resetTaskEffects()
         cancelRulerJump()
         stopLatestMessageMotion()
         needsInitialScroll = false

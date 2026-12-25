@@ -70,6 +70,23 @@ enum ChatActivityContent {
 enum ChatProcessPresentation {
     private static let localTaskID = UUID()
 
+    /// 只识别屏幕上同一轮从进行中到成功的那一次变化。收尾不是消息字段，重排时不会复活。
+    static func completion(from old: [ChatMessage], to new: [ChatMessage], live: ChatTaskDisplay.Snapshot?,
+                           since: Date) -> (turn: UUID, status: UUID, reply: UUID?)? {
+        guard let live, let turn = live.turn, !live.phase.terminal,
+              let status = new.last(where: { $0.role == .taskStatus }),
+              let result = status.taskSummary, result.phase == .completed, result.turn == turn,
+              result.started == live.started, result.latest >= since, result.latest >= live.latest,
+              let before = old.last(where: { $0.role == .taskStatus }), before.id == status.id,
+              before.taskSummary == live else { return nil }
+        switch live.phase {
+        case .working, .waiting, .thinking, .replying, .preparingTool, .tool, .parallel, .next: break
+        default: return nil
+        }
+        let reply = new.last { $0.turnMessageID == turn && $0.isReply && $0.turnStats != nil }
+        return (turn, status.id, reply?.id)
+    }
+
     static func rows(_ items: [ChatMessage], live: ChatTaskDisplay.Snapshot? = nil,
                      isExpanded: (UUID) -> Bool) -> [ChatMessage] {
         var newest: [UUID: ChatMessage] = [:]

@@ -107,6 +107,14 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         set { footer.onMore = newValue }
     }
 
+    @objc dynamic func celebrateReply(_ id: UUID) {
+        if !footer.isHidden { footer.celebrateReply(id) }
+    }
+
+    @objc dynamic func stopReplyCelebration() {
+        footer.stopReplyCelebration()
+    }
+
     /// Copy said Copied, under this message.
     func showCopied() {
         footer.showCopied()

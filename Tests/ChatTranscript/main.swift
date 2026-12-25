@@ -42,6 +42,43 @@ do {
     precondition(timeline.steps.last?.end == 7 && rows.compactMap(\.turnStats).last?.usageReports == 1)
 }
 
+// 并行快照只给出四个图标；重复 ID 不占新槽，同名不同 ID 不合并，结果按 ID 补位。
+do {
+    let chat = UUID()
+    var display = ChatTaskDisplay()
+    var progress = ChatTaskProgress()
+    var offset = 0
+    func send(_ kind: String, _ id: String, name: String = "file_read") {
+        offset += 1
+        let item = event(UInt64(offset), kind, ["id": .string(id), "tool": .string(name)])
+        progress.apply(item, offset: offset, inTurn: true)
+        display.update(chat: chat, progress: progress, count: offset, busy: true, sending: false,
+                       stopped: false, ended: false, now: item.time)
+    }
+    func positions() -> [Int] { display.snapshot?.squad.map(\.offset) ?? [] }
+    send("prompt", UUID().uuidString)
+    for id in ["a", "b", "c", "d", "e", "f"] { send("toolCall", id) }
+    precondition(positions() == [2, 3, 4, 5] && display.snapshot?.phase == .parallel(6))
+    send("toolCall", "a")
+    send("toolCallPreparing", "g")
+    precondition(positions() == [2, 3, 4, 5] && display.snapshot?.phase == .parallel(6))
+    send("toolResult", "b")
+    precondition(positions() == [2, 6, 4, 5])
+    send("toolResult", "c")
+    precondition(positions() == [2, 6, 7, 5])
+    send("toolResult", "a")
+    precondition(positions() == [5, 6, 7])
+    send("toolResult", "f")
+    send("toolResult", "d")
+    precondition(positions() == [6] && display.snapshot?.phase == .tool("file_read"))
+    send("toolResult", "e")
+    precondition(positions().isEmpty && display.snapshot?.phase == .next)
+    send("toolCall", "e", name: "extension_custom")
+    precondition(positions() == [offset])
+    send("reconnecting", "")
+    precondition(positions().isEmpty && progress.squad(after: []).isEmpty)
+}
+
 // 任务条只跟随本轮新事件，不读取可见行，也不受排队、分叉或其它会话影响。
 do {
     let chat = UUID()
@@ -104,6 +141,24 @@ do {
     precondition(display.snapshot?.phase == .working)
 }
 
+// 彩蛋只在连续可见的静默秒钟跨过阈值时触发，30 秒后保留原有警告。
+do {
+    let start = Date(timeIntervalSince1970: 100)
+    func beat(_ phase: ChatTaskProgress.Phase, _ from: Double, _ to: Double) -> Int? {
+        let task = ChatTaskDisplay.Snapshot(phase: phase, started: start, latest: start, turn: UUID())
+        return task.idleBeat(from: start.addingTimeInterval(from), to: start.addingTimeInterval(to))
+    }
+    for phase in [ChatTaskProgress.Phase.thinking, .waiting, .working, .tool("custom"), .parallel(5), .next, .preparingTool] {
+        precondition(beat(phase, 7.5, 8.5) == 0 && beat(phase, 8.5, 9.5) == nil)
+        precondition(beat(phase, 18, 19) == 1 && beat(phase, 7, 20) == nil)
+        precondition(beat(phase, 29, 30) == nil && beat(phase, 20, 18) == nil)
+    }
+    for phase in [ChatTaskProgress.Phase.offline, .replying, .question, .approval, .rootApproval, .retrying, .compacting,
+                  .stopping, .stopped, .error, .failed, .interrupted, .completed] {
+        precondition(beat(phase, 7, 8) == nil && beat(phase, 18, 19) == nil)
+    }
+}
+
 // 折叠、展开、撤回、跨轮、重新打开：同一状态行始终位于该轮输出之后。
 do {
     let turn = UUID(), next = UUID(), chat = UUID()
@@ -134,9 +189,28 @@ do {
             event(9, "text", ["text": .string("回复")]), event(10, "messageStarted")])
     precondition(visible(true).contains { $0.trace.contains { $0.role == .tool } })
     for open in [false, true] { precondition(visible(open).last?.id == status) }
+    let beforeFinish = visible(false)
+    let liveTask = display.snapshot
     append([event(11, "finished", ["reason": .string("completed")])])
     for open in [false, true] {
         let rows = visible(open)
+        let instant = Date(timeIntervalSince1970: 11)
+        let cue = ChatProcessPresentation.completion(from: beforeFinish, to: rows, live: liveTask, since: instant)
+        precondition(cue?.turn == turn && cue?.status == status)
+        precondition(cue?.reply != nil && cue?.reply == rows.last(where: { $0.turnStats != nil })?.id)
+        precondition(ChatProcessPresentation.completion(from: rows, to: rows, live: liveTask, since: instant) == nil)
+        precondition(ChatProcessPresentation.completion(from: [], to: rows, live: nil, since: instant) == nil)
+        precondition(ChatProcessPresentation.completion(from: beforeFinish, to: rows, live: liveTask,
+                                                        since: instant.addingTimeInterval(1)) == nil)
+        for phase in [ChatTaskProgress.Phase.failed, .interrupted, .stopped, .compacted, .unnecessary] {
+            var other = rows
+            other[other.count - 1].taskSummary = .init(phase: phase, started: liveTask!.started, latest: instant, turn: turn)
+            precondition(ChatProcessPresentation.completion(from: beforeFinish, to: other, live: liveTask, since: instant) == nil)
+        }
+        var stale = rows
+        stale[stale.count - 1].taskSummary = .init(phase: .completed, started: liveTask!.started.addingTimeInterval(-1),
+                                                  latest: instant, turn: turn)
+        precondition(ChatProcessPresentation.completion(from: beforeFinish, to: stale, live: liveTask, since: instant) == nil)
         precondition(rows.filter { $0.role == .taskStatus }.map(\.id) == [status])
         precondition(rows.last?.taskSummary?.phase == .completed)
         precondition(rows.last?.taskSummary?.elapsedSeconds(at: Date()) == 10)

@@ -4,7 +4,9 @@ import UIKit
 /// 和正文一起滚动的单行状态。历史行只画一次，只有上屏的进行中任务需要时钟。
 final class ChatTaskStatusRow: ListRowView {
     static let height: CGFloat = 20
-    private let icon = UIImageView()
+    private let glyphs = TaskGlyphStrip()
+    @objc dynamic var allowsEffects: (() -> Bool)?
+    @objc dynamic private var handoff = false
     private let stage = UILabel()
     private let idle = UILabel()
     private let clock = UILabel()
@@ -13,15 +15,34 @@ final class ChatTaskStatusRow: ListRowView {
     private var quietSeconds: Int?
     @objc dynamic var onTimeline: (() -> Void)?
     private let hold = UILongPressGestureRecognizer()
-    private var playing: TaskGlyph?
+    @objc dynamic private var motionAllowed = false
+    @objc dynamic private var lastTick: Date?
+
+    @objc dynamic func celebrateTurn(_ id: UUID) {
+        guard snapshot?.turn == id, snapshot?.phase == .completed, window != nil,
+              allowsEffects?() == true else { return }
+        let tick = CAKeyframeAnimation(keyPath: "transform.scale")
+        tick.values = [0.58, 1.16, 0.96, 1]
+        tick.duration = 0.36
+        tick.timingFunctions = [.init(name: .easeOut), .init(name: .easeInEaseOut), .init(name: .easeOut)]
+        glyphs.layer.add(tick, forKey: "turnFinish")
+        let settle = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        let sign: CGFloat = effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+        settle.values = [-3 * sign, 0.6 * sign, 0]
+        settle.duration = 0.3
+        stage.layer.add(settle, forKey: "turnFinish")
+    }
+
+    @objc dynamic func stopTurnCelebration() {
+        glyphs.layer.removeAnimation(forKey: "turnFinish")
+        stage.layer.removeAnimation(forKey: "turnFinish")
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isAccessibilityElement = true
         accessibilityTraits = .staticText
         clipsToBounds = true
-        icon.contentMode = .scaleAspectFit
-        icon.preferredSymbolConfiguration = .init(pointSize: 12, weight: .medium)
         stage.font = .systemFont(ofSize: 12, weight: .medium)
         stage.textColor = .secondaryLabel
         stage.lineBreakMode = .byTruncatingTail
@@ -30,7 +51,7 @@ final class ChatTaskStatusRow: ListRowView {
         clock.textColor = .secondaryLabel
         idle.font = clock.font
         idle.textColor = .systemOrange
-        for view in [icon as UIView, stage, idle, clock] {
+        for view in [glyphs as UIView, stage, idle, clock] {
             view.isUserInteractionEnabled = false
             addSubview(view)
         }
@@ -39,6 +60,7 @@ final class ChatTaskStatusRow: ListRowView {
         addGestureRecognizer(hold)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(resumeClock), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(resumeClock), name: ForegroundBackground.becameVisible, object: nil)
         center.addObserver(self, selector: #selector(pauseClock), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(updateMotion), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
@@ -49,7 +71,7 @@ final class ChatTaskStatusRow: ListRowView {
     override func prepareForReuse() {
         super.prepareForReuse()
         show(nil)
-        playing = nil
+        allowsEffects = nil
         onTimeline = nil
     }
 
@@ -70,11 +92,15 @@ final class ChatTaskStatusRow: ListRowView {
         func box(_ x: CGFloat, _ length: CGFloat) -> CGRect {
             CGRect(x: inset + (rtl ? width - x - length : x), y: 0, width: length, height: bounds.height)
         }
-        icon.frame = box(0, 15)
-        let start: CGFloat = 20
-        let room = max(0, width - start)
-        let clockWidth = clock.isHidden ? 0 : min(room, ceil(clock.intrinsicContentSize.width) + 1)
-        let available = max(0, room - clockWidth - (clock.isHidden ? 0 : 8))
+        guard let snapshot else { return }
+        let clockWidth = clock.isHidden ? 0 : min(max(0, width - 20), ceil(clock.intrinsicContentSize.width) + 1)
+        let room = max(0, width - clockWidth - (clock.isHidden ? 0 : 8))
+        let stripWidth = glyphs.render(snapshot, fitting: max(15, room - 92), rtl: rtl,
+                                       quiet: quietSeconds != nil, animated: motionAllowed, handoff: handoff)
+        handoff = false
+        glyphs.frame = box(0, stripWidth)
+        let start = stripWidth + 5
+        let available = max(0, room - start)
         clock.frame = box(width - clockWidth, clockWidth)
         // 倒计时和静默提醒都不参与状态文案的排版。长工具名优先让位给总用时。
         let titleWidth = ceil(stage.intrinsicContentSize.width) + 1
@@ -108,23 +134,26 @@ final class ChatTaskStatusRow: ListRowView {
         // 流式片段只改变最近活动时间，不能反复重启计时和动效。
         if let next, !next.phase.terminal, previous?.phase == next.phase,
            previous?.started == next.started, previous?.turn == next.turn,
-           previous?.parallelNames == next.parallelNames, quietSeconds == nil { return }
-        pauseClock()
+           previous?.squad == next.squad, quietSeconds == nil { return }
+        if let previous, let next, let turn = next.turn, previous.turn == turn,
+           previous.started == next.started, previous.phase.allowsHandoff, next.phase.allowsHandoff {
+            handoff = motionAllowed && (!previous.squad.isEmpty || !next.squad.isEmpty)
+        } else {
+            pauseClock()
+        }
         quietSeconds = nil
         accessibilityValue = nil
         idle.isHidden = true
         idle.text = nil
         clock.text = nil
         clock.isHidden = true
+        glyphs.isHidden = next == nil
         guard let next else {
             stage.text = nil
-            icon.image = nil
             accessibilityLabel = nil
             return
         }
         let info = next.phase.presentation
-        icon.image = UIImage(systemName: info.symbol) ?? UIImage(systemName: "ellipsis.circle")
-        icon.tintColor = info.color
         stage.textColor = .secondaryLabel
         stage.adjustsFontSizeToFitWidth = next.phase.terminal
         if next.phase.terminal {
@@ -154,21 +183,30 @@ final class ChatTaskStatusRow: ListRowView {
         return String(localized: "\(String(seconds / 3600)) h \(minutes) min \(rest) s")
     }
 
+    @objc dynamic func suspendEffects() {
+        lastTick = nil
+        handoff = false
+        motionAllowed = false
+        glyphs.stop()
+        stopTurnCelebration()
+    }
+
     @objc dynamic private func pauseClock() {
         ticker?.cancel()
         ticker = nil
-        TaskGlyphMotion.stop(icon)
+        suspendEffects()
     }
 
     @objc dynamic private func resumeClock() {
-        guard snapshot?.phase.terminal == false, window != nil, UIApplication.shared.applicationState == .active else { return }
-        pauseClock()
+        guard snapshot?.phase.terminal == false, window != nil, UIApplication.shared.applicationState == .active,
+              ForegroundBackground.currentBridgeVisibility != false else { return }
+        ticker?.cancel()
         tick()
-        updateMotion()
     }
 
     @objc dynamic private func tick() {
         guard let value = snapshot, !value.phase.terminal, window != nil else { return }
+        guard ForegroundBackground.currentBridgeVisibility != false else { pauseClock(); return }
         let now = Date()
         let seconds = value.elapsedSeconds(at: now)
         let time = seconds < 3600
@@ -178,15 +216,12 @@ final class ChatTaskStatusRow: ListRowView {
         let changed = (quietSeconds == nil) != (quiet == nil)
         let resize = quietSeconds != quiet || clock.text?.count != time.count
         quietSeconds = quiet
-        if changed {
-            let tint = quiet == nil ? value.phase.presentation.color : UIColor.systemOrange
-            icon.tintColor = tint
-            stage.textColor = quiet == nil ? .secondaryLabel : .systemOrange
-            updateMotion()
-        } else if case .parallel = value.phase, quiet == nil, !UIAccessibility.isReduceMotionEnabled,
-                  playing != TaskGlyphMotion.glyph(for: value, at: now) {
-            updateMotion()
+        if changed { stage.textColor = quiet == nil ? .secondaryLabel : .systemOrange }
+        updateMotion()
+        if motionAllowed, let lastTick, let beat = value.idleBeat(from: lastTick, to: now) {
+            glyphs.playIdle(beat)
         }
+        lastTick = motionAllowed ? now : nil
         clock.text = time
         accessibilityValue = quiet.map { String(localized: "No progress for \($0) s") + " · " + time } ?? time
         if resize { setNeedsLayout() }
@@ -198,16 +233,26 @@ final class ChatTaskStatusRow: ListRowView {
     }
 
     @objc dynamic private func updateMotion() {
-        guard let value = snapshot, !value.phase.terminal, window != nil,
-              UIApplication.shared.applicationState == .active else { return }
-        let next = TaskGlyphMotion.glyph(for: value, at: Date())
-        let animated = !UIAccessibility.isReduceMotionEnabled && quietSeconds == nil && value.phase != .offline
-        TaskGlyphMotion.play(next, on: icon, animated: animated, transition: playing != nil && playing != next)
-        playing = next
+        let enabled = snapshot?.phase.terminal == false && window != nil && quietSeconds == nil
+            && snapshot?.phase != .offline && allowsEffects?() == true
+        guard motionAllowed != enabled else { return }
+        motionAllowed = enabled
+        if !enabled {
+            handoff = false
+            glyphs.stop()
+        }
+        setNeedsLayout()
     }
 }
 
 extension ChatTaskProgress.Phase {
+    fileprivate var allowsHandoff: Bool {
+        switch self {
+        case .working, .waiting, .thinking, .replying, .preparingTool, .tool, .parallel, .next: return true
+        default: return false
+        }
+    }
+
     @MainActor var presentation: (title: String, symbol: String, color: UIColor) {
         switch self {
         case .working: return (String(localized: "Working"), "ellipsis.circle", .systemBlue)

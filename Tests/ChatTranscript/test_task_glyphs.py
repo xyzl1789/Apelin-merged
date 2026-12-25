@@ -29,6 +29,52 @@ class TaskGlyphCoverage(unittest.TestCase):
         self.assertIn('parts.append(path)', renderer)
         print(f'{len(entries)} 个内置工具，{len(extensions)} 个扩展，{len(curves)} 条辅轨，动作组合无重复')
 
+    def test_bounded_strip_without_another_clock(self):
+        progress = (MESSAGES.parent / 'ChatTaskProgress.swift').read_text()
+        row = (MESSAGES / 'ChatTaskStatusRow.swift').read_text()
+        strip = (MESSAGES / 'TaskGlyphStrip.swift').read_text()
+        motion = (MESSAGES / 'TaskGlyphMotion.swift').read_text()
+        self.assertIn('.prefix(4)', progress)
+        self.assertIn('tools[id]?.offset ?? offset', progress)
+        self.assertIn('previous?.squad == next.squad', row)
+        self.assertIn('value.squad.map', strip)
+        self.assertIn('glyph: .tool($0.name)', strip)
+        self.assertIn('peek.isAdditive = true', strip)
+        self.assertIn('removeAnimation(forKey: "idleBeat")', motion)
+        self.assertIn('glyphs.stop()', row)
+        self.assertEqual(row.count('Task.sleep('), 1)
+        self.assertNotRegex(strip + motion, r'CADisplayLink|Timer\(|Task\.sleep|parallelNames')
+
+    def test_completion_is_a_projection_transition_not_a_mount(self):
+        page = (MESSAGES.parent / 'ChatController.swift').read_text()
+        footer = (MESSAGES / 'MessageFooterView.swift').read_text()
+        self.assertEqual(page.count('ChatProcessPresentation.completion('), 1)
+        transition = page.split('private func finishTaskEffects(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('self.taskEffectsSince == since', transition)
+        self.assertIn('self.messageList === list', transition)
+        self.assertIn('self.allowsTaskEffects', transition)
+        self.assertNotRegex(transition, r'scrollTo|setContentOffset|layoutIfNeeded')
+        for method in ['scrollViewWillBeginDragging', 'beginRulerScrub', 'viewWillDisappear', 'replaceMessageList']:
+            self.assertIn('resetTaskEffects()', page.split('func ' + method + '(', 1)[1].split('\n    }', 1)[0])
+        feedback = footer.split('func celebrateReply(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('shownMessage == id', feedback)
+        self.assertNotRegex(feedback, r'Button|faces\.layer|front\.transform')
+        order = [feedback.index(x) for x in ['tokensLabel', 'rateLabel', 'cacheLabel', 'durationLabel']]
+        self.assertEqual(order, sorted(order))
+
+    def test_counterclockwise_compaction_keeps_the_measured_arc(self):
+        base = MESSAGES.parent / 'Composer/Supplement'
+        ring = (base / 'ContextGlowRing.swift').read_text()
+        button = (base / 'ContextUsageButton.swift').read_text()
+        self.assertIn('arc.strokeEnd = target', ring)
+        self.assertIn('sweep.toValue = compacting ? -circle : target * circle', ring)
+        self.assertIn('spark.add(sweep, forKey: "sweep")', ring)
+        self.assertIn('spark.animation(forKey: "sweep") != nil', ring)
+        self.assertNotIn('arc.add(sweep', ring)
+        self.assertIn('ForegroundBackground.changed', button)
+        self.assertIn('UIAccessibility.isReduceMotionEnabled', button)
+        self.assertIn('ring.flashFailure()', button)
+
 
 if __name__ == '__main__':
     unittest.main()

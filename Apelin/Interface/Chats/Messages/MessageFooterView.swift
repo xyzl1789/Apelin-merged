@@ -267,8 +267,41 @@ final class MessageFooterView: UIView {
         }]
     }
 
+    /// 只动数字和配套符号，保留正反面容器的缩放以及按钮命中区域。
+    @objc dynamic func celebrateReply(_ id: UUID) {
+        guard shownMessage == id, statsShown != nil, !front.isHidden, window != nil,
+              !UIAccessibility.isReduceMotionEnabled else { return }
+        let groups: [[UIView]] = [[tokensLabel], [rateIcon, rateLabel], [cacheIcon, cacheLabel], [durationIcon, durationLabel]]
+        var delay = 0.08
+        for views in groups where views.contains(where: { !$0.isHidden }) {
+            for view in views where !view.isHidden {
+                let rise = CAKeyframeAnimation(keyPath: "transform.translation.y")
+                rise.values = [3.5, -0.9, 0]
+                rise.keyTimes = [0, 0.66, 1]
+                rise.duration = 0.26
+                let appear = CABasicAnimation(keyPath: "opacity")
+                appear.duration = 0.21
+                appear.fromValue = 0.38
+                appear.toValue = 1
+                let group = CAAnimationGroup()
+                group.duration = 0.26
+                group.animations = [rise, appear]
+                group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                group.fillMode = .backwards
+                group.beginTime = view.layer.convertTime(CACurrentMediaTime(), from: nil) + delay
+                view.layer.add(group, forKey: "replyFinish")
+            }
+            delay += 0.045
+        }
+    }
+
+    @objc dynamic func stopReplyCelebration() {
+        for view in front.subviews { view.layer.removeAnimation(forKey: "replyFinish") }
+    }
+
     @objc dynamic private func flipNumbers() {
         guard statsShown != nil, window != nil, UIApplication.shared.applicationState == .active else { return }
+        stopReplyCelebration()
         resetFace?.cancel()
         resetFace = nil
         let opening = back.isHidden
@@ -305,6 +338,7 @@ final class MessageFooterView: UIView {
     }
 
     @objc dynamic private func restoreSummary() {
+        stopReplyCelebration()
         if !back.isHidden || resetFace != nil { stopWatchingFace() }
         resetFace?.cancel()
         resetFace = nil

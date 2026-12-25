@@ -39,13 +39,27 @@ struct ChatTaskProgress {
     private(set) var continuing = false
     private var recoveryBoundary = false
     private var stopped = false
-    private var tools: [String: String] = [:]
+    // 调用 ID 只留在转录内部；界面用首次出现的事件偏移区分同名工具。
+    struct Tool: Hashable {
+        let offset: Int
+        let name: String
+    }
+    private var tools: [String: Tool] = [:]
 
-    var parallelNames: [String] { tools.count > 1 ? tools.values.sorted() : [] }
+    func squad(after previous: [Tool]) -> [Tool] {
+        let active = tools.values.sorted { $0.offset < $1.offset }.prefix(4)
+        // 数量不变时原地补空位；缩短时只移动超出右边界的成员。
+        let fixed = previous.prefix(active.count).filter { active.contains($0) }
+        var waiting = active.filter { !fixed.contains($0) }.makeIterator()
+        return active.indices.compactMap { index in
+            if index < previous.count, fixed.contains(previous[index]) { return previous[index] }
+            return waiting.next()
+        }
+    }
 
     private var toolPhase: Phase? {
-        guard let name = tools.values.first else { return nil }
-        return tools.count == 1 ? .tool(name) : .parallel(tools.count)
+        guard let tool = tools.values.first else { return nil }
+        return tools.count == 1 ? .tool(tool.name) : .parallel(tools.count)
     }
 
     mutating func apply(_ event: TaskEvent, offset: Int, inTurn: Bool) {
@@ -73,10 +87,12 @@ struct ChatTaskProgress {
             // 只有工具参数的消息也会发出空的 message。
             guard data?["text"]?.stringValue?.isEmpty == false else { return }
             phase = .replying
-        case "toolCallPreparing": phase = .preparingTool
+        case "toolCallPreparing": phase = toolPhase ?? .preparingTool
         case "toolCall":
             let name = data?["tool"]?.stringValue ?? ""
-            if let id = data?["id"]?.stringValue { tools[id] = name }
+            if let id = data?["id"]?.stringValue {
+                tools[id] = Tool(offset: tools[id]?.offset ?? offset, name: name)
+            }
             phase = toolPhase ?? .tool(name)
         case "toolResult":
             if let id = data?["id"]?.stringValue { tools.removeValue(forKey: id) }
@@ -167,7 +183,7 @@ struct ChatTaskDisplay {
         let started: Date
         let latest: Date
         let turn: UUID?
-        var parallelNames: [String] = []
+        var squad: [ChatTaskProgress.Tool] = []
         var timeline: TurnTimeline?
 
         func elapsedSeconds(at now: Date) -> Int {
@@ -175,6 +191,18 @@ struct ChatTaskDisplay {
             guard interval.isFinite else { return 0 }
             let seconds = phase.terminal ? interval.rounded() : interval
             return Int(max(0, min(86_399_999, seconds)))
+        }
+
+        // 秒钟只在跨过阈值时给一次提示；重新上屏、恢复前台或停顿后不补播。
+        func idleBeat(from previous: Date, to now: Date) -> Int? {
+            switch phase {
+            case .working, .waiting, .thinking, .preparingTool, .tool, .parallel, .next: break
+            default: return nil
+            }
+            let gap = now.timeIntervalSince(previous)
+            let age = now.timeIntervalSince(latest)
+            guard gap > 0, gap < 2.5, age < 30 else { return nil }
+            return [8.0, 19.0].firstIndex { age >= $0 && previous.timeIntervalSince(latest) < $0 }
         }
 
         func quietSeconds(at now: Date) -> Int? {
@@ -248,6 +276,11 @@ struct ChatTaskDisplay {
         }
         snapshot = Snapshot(phase: phase, started: began, latest: updated,
                             turn: useEvent ? progress.turn : prior?.turn)
-        if case .parallel = phase { snapshot?.parallelNames = progress.parallelNames }
+        switch phase {
+        case .tool, .parallel:
+            let sameTurn = previous?.turn == snapshot?.turn && previous?.started == began
+            snapshot?.squad = progress.squad(after: sameTurn ? (previous?.squad ?? []) : [])
+        default: break
+        }
     }
 }
