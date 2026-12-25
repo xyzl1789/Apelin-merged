@@ -683,6 +683,7 @@ final class ChatController: UIViewController {
             guard let self, let list, messageList === list else { return }
             recordLatestScrollDiagnosticLayout()
             scheduleLatestMessageHold()
+            flight.targetDidLayout()
         }
         messageList.rows {
             ListRow(ChatTaskStatusRow.self)
@@ -3121,18 +3122,24 @@ extension ChatController: ComposerView.Delegate {
         let draftID = draft.id
         flight.send(draftID, from: composer.modelBar.sendButton, in: view) { [weak self] in
             guard let self, self.chat?.id == chat.id, !self.isSwitchingChat, !self.readerIsMoving,
-                  self.presentedViewController == nil, self.viewIfLoaded?.window != nil,
+                  self.latestMessageDisplayLink == nil || self.distanceFromLatestMessage <= 2,
+                  self.historyWindow == nil, self.presentedViewController == nil, self.viewIfLoaded?.window != nil,
                   ConversationNotices.shared.visibleChat === self,
-                  let row = self.messageList.rowView(for: draftID) as? ChatMessageRow,
-                  self.messageList.bounds.inset(by: self.messageList.adjustedContentInset)
-                    .intersects(self.messageList.rectForRow(with: draftID)) else { return nil }
-            return row.flightTarget(for: draftID, in: self.view)
+                  let row = self.messageList.rowView(for: draftID) as? ChatMessageRow else { return nil }
+            let list = self.messageList
+            let viewport = list.bounds.inset(by: list.adjustedContentInset)
+            guard viewport.width > 0, viewport.height > 0, viewport.intersects(list.rectForRow(with: draftID)) else { return nil }
+            row.layoutIfNeeded()
+            guard let bubble = row.flightTarget(for: draftID, in: self.view) else { return nil }
+            let visible = bubble.intersection(list.convert(viewport, to: self.view))
+            return visible.isEmpty ? nil : visible
         }
         let sending = runtime.submit(draft, to: chat.id, workflow: workflow)
         // One a running turn takes later starts no turn yet: shown once.
         if let row = messages.last, row.id == draft.id, row.isQueued {
             revealLatestMessage()
         }
+        flight.targetDidLayout()
         Task {
             defer { completion() }
             do {
@@ -3653,6 +3660,7 @@ extension ChatController: UIScrollViewDelegate {
             messageRuler.listMoved(false)
             finishPreviewIfReady()
             resumeFollowingAtLatest()
+            flight.targetDidLayout()
         }
     }
 
@@ -3661,6 +3669,7 @@ extension ChatController: UIScrollViewDelegate {
         messageRuler.listMoved(false)
         finishPreviewIfReady()
         resumeFollowingAtLatest()
+        flight.targetDidLayout()
     }
 
     /// A drag resumes only if it reached the end. The button explicitly asks
@@ -3680,6 +3689,7 @@ extension ChatController: UIScrollViewDelegate {
 
     func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
         setComposerFaded(false)
+        flight.targetDidLayout()
         if latestScrollDiagnosticArmed {
             finishLatestScrollDiagnostic(outcome: "滚动动画结束")
         }
@@ -3822,6 +3832,7 @@ extension ChatController: UIScrollViewDelegate {
     @objc dynamic private func stopLatestMessageMotion() {
         latestMessageDisplayLink?.invalidate()
         latestMessageDisplayLink = nil
+        flight.targetDidLayout()
     }
 
     @objc dynamic private func advanceLatestMessage(_ link: CADisplayLink) {

@@ -51,6 +51,55 @@ class StreamMotion(unittest.TestCase):
         self.assertIn('CGAffineTransform(translationX: -2.5, y: 2.5)', model_bar)
         self.assertIn(': .identity', model_bar)
 
+    def test_plane_waits_for_layout_without_blocking_submission(self):
+        page = (CHATS / 'ChatController.swift').read_text()
+        flight = (CHATS / 'ChatFlight.swift').read_text()
+        submit = page.split('private func submitMessage(', 1)[1].split('\n    }', 1)[0]
+        self.assertLess(submit.index('flight.send('), submit.index('runtime.submit('))
+        self.assertLess(submit.index('runtime.submit('), submit.index('flight.targetDidLayout()'))
+        self.assertLess(submit.index('flight.targetDidLayout()'), submit.index('await sending.value'))
+        for event in ('list.onContentLayout =', 'func scrollViewDidEndDragging(',
+                      'func scrollViewDidEndDecelerating(', 'func scrollViewDidEndScrollingAnimation(',
+                      'func stopLatestMessageMotion('):
+            with self.subTest(event=event):
+                callback = page.split(event, 1)[1].split('\n    }', 1)[0]
+                self.assertIn('flight.targetDidLayout()', callback)
+        self.assertIn('bubble.intersection(list.convert(viewport, to: self.view))', submit)
+        self.assertIn('self.historyWindow == nil', submit)
+        self.assertIn('!self.readerIsMoving', submit)
+        self.assertNotRegex(flight, r'Task\.sleep|CADisplayLink|Timer\(')
+
+    def test_plane_only_consumes_the_current_request_once_before_expiry(self):
+        flight = (CHATS / 'ChatFlight.swift').read_text()
+        cancel = flight.split('func cancelFlight()', 1)[1].split('\n    }', 1)[0]
+        for reset in ('ticket &+= 1', 'pending = nil', 'checkScheduled = false', 'removeAllAnimations()'):
+            self.assertIn(reset, cancel)
+        self.assertIn('DispatchTime.now() + .seconds(1)', flight)
+        timeout = flight.split('asyncAfter(deadline: deadline)', 1)[1].split('\n        }', 1)[0]
+        self.assertIn('ticket == stamp, pending != nil', timeout)
+        self.assertNotIn('launch(', timeout)
+        self.assertIn('guard pending != nil, !checkScheduled', flight)
+        ready = flight.split('func launchIfReady(', 1)[1].split('CATransaction.begin()', 1)[0]
+        for condition in ('ChatMotion.allows(.plane)', 'ForegroundBackground.isActuallyVisible',
+                          'ticket == stamp', 'DispatchTime.now() < request.deadline', 'target()?.intersection'):
+            self.assertLess(ready.index(condition), ready.index('pending = nil'))
+        self.assertNotIn('allows(.pet)', ready)
+        self.assertEqual(flight.count('launch(from: '), 1)
+
+    def test_plane_lands_before_pet_signal_and_fade(self):
+        flight = (CHATS / 'ChatFlight.swift').read_text()
+        completion = flight.split('CATransaction.setCompletionBlock', 1)[1].split('launch(from:', 1)[0]
+        self.assertLess(completion.index('ticket == stamp'), completion.index('notify_post('))
+        self.assertIn('target() != nil', completion)
+        self.assertIn('fadeAfterLanding(stamp)', completion)
+        self.assertIn('withDuration: 0.16, delay: 0.10', flight)
+        self.assertIn('group.duration = 0.90', flight)
+        self.assertIn('fade.values = [0.35, 1, 1]', flight)
+        self.assertIn('icon.transform = .identity', flight)
+        self.assertIn('icon.alpha = 1', flight)
+        self.assertIn('ChatMotion.strength', flight)
+        self.assertIn('effectiveUserInterfaceLayoutDirection', flight)
+
     def test_flight_is_bound_to_draft_and_sends_only_a_fixed_signal(self):
         page = (CHATS / 'ChatController.swift').read_text()
         flight = (CHATS / 'ChatFlight.swift').read_text()
