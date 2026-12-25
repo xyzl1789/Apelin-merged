@@ -153,7 +153,7 @@ final class StorageController: TableController {
             """)
         case .purgeable:
             String(localized: """
-            清空以上目录不会删除构建包。请在“构建”中单独选择要删除的安装包。
+            Clearing the directories above will not delete build packages. Select packages separately in Builds to delete them.
             """)
         }
     }
@@ -398,7 +398,7 @@ final class StorageController: TableController {
         }
         presentConfirmation(
             title: "清空以上全部？",
-            message: "将清空 Gradle 缓存、临时文件、导出、日志和编辑备份，共 \(size)。构建目录不会被清空。",
+            message: "Clear the Gradle cache, temporary files, exports, logs and edit backups (\(size) total). The build directory will be kept.",
             confirmTitle: "清空",
             destructive: true,
         ) { [weak self] in

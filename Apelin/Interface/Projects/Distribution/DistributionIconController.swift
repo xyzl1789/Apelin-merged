@@ -378,11 +378,11 @@ final class SourceFilesController: UITableViewController {
             let editor = DistributionIconController(projectName: projectName, icon: local, repository: linked) {}
             navigationController?.pushViewController(editor, animated: true)
         case .sync:
-            presentConfirmation(title: "同步软件源？", message: "将 \(linked.fullName) 的 \(snapshot.branch) 分支快进到本地工作区，包含该分支上的其他更新。", confirmTitle: "同步") { [weak self] in self?.run(action) }
+            presentConfirmation(title: "Sync the repository?", message: "Fast-forward the local workspace to \(linked.fullName), branch \(snapshot.branch), including other updates on that branch.", confirmTitle: "Sync") { [weak self] in self?.run(action) }
         case let .withdraw(item):
             let note = item.path.hasPrefix("images/") ? "同名图标可能由多个包共用。不会删除本地图标或安装包。" : "只撤回这个版本和架构，不会卸载或删除本地构建包。"
             let message = "\(item.repository) · \(item.branch)\n\(item.path)\n\(note)"
-            presentConfirmation(title: "从软件源撤回？", message: String.LocalizationValue(message), confirmTitle: "撤回", destructive: true) { [weak self] in self?.run(action) }
+            presentConfirmation(title: "Withdraw from the repository?", message: String.LocalizationValue(message), confirmTitle: "Withdraw", destructive: true) { [weak self] in self?.run(action) }
         }
     }
 }

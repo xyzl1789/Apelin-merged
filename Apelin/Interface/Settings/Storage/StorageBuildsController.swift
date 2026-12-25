@@ -76,8 +76,8 @@ final class StorageBuildsController: TableController {
             }
             tableView.backgroundView = packages.isEmpty ? EmptyStateView(
                 symbolName: "shippingbox",
-                title: result == nil ? String(localized: "Unable to Read") : String(localized: "没有可验证的构建包"),
-                text: String(localized: "这里只列出与构建记录一致的本地安装包。下拉刷新。"),
+                title: result == nil ? String(localized: "Unable to Read") : String(localized: "No verifiable build packages"),
+                text: String(localized: "Only local packages matching build records are listed. Pull to refresh."),
             ) : nil
             show()
         }
@@ -93,13 +93,13 @@ final class StorageBuildsController: TableController {
         }, reconfigure: true)
         guard !packages.isEmpty else { navigationItem.rightBarButtonItems = nil; return }
         let all = selected.count == packages.count
-        let selectTitle = all ? String(localized: "取消全选") : String(localized: "全选")
+        let selectTitle = all ? String(localized: "Deselect All") : String(localized: "Select All")
         let select = UIBarButtonItem(primaryAction: UIAction(title: selectTitle) { [weak self] _ in
             guard let self, !busy else { return }
             selected = all ? [] : Set(packages.map(\.artifactID))
             show()
         })
-        let deleteTitle = String(localized: "删除 (\(selected.count))")
+        let deleteTitle = String(localized: "Delete (\(selected.count))")
         let delete = UIBarButtonItem(primaryAction: UIAction(title: deleteTitle) { [weak self] _ in
             self?.confirmDeletion()
         })
@@ -120,8 +120,8 @@ final class StorageBuildsController: TableController {
         guard !busy, !targets.isEmpty else { return }
         let size = StorageController.format(targets.reduce(Int64(0)) { $0 + $1.bytes })
         presentConfirmation(
-            title: "删除所选的 \(targets.count) 个构建包？",
-            message: "共 \(size)。仅删除本地安装包和对应产物记录，保留项目、日志和 dSYM。此操作无法撤销。",
+            title: "Delete \(targets.count) selected build packages?",
+            message: "Total: \(size). Only local packages and their artifact records will be deleted. Projects, logs and dSYMs will be kept. This cannot be undone.",
             confirmTitle: "删除", destructive: true,
         ) { [weak self] in
             guard let self, !busy else { return }
@@ -135,7 +135,7 @@ final class StorageBuildsController: TableController {
                 busy = false
                 load()
                 if failed > 0 {
-                    presentNotice(title: "部分构建包未能完整删除", message: "有 \(failed) 项校验失败或无法删除。列表将重新读取。")
+                    presentNotice(title: "Some build packages were not fully deleted", message: "Verification or deletion failed for \(failed) items. The list will reload.")
                 } else {
                     SPIndicator.present(title: String(localized: "Deleted"), preset: .done, haptic: .success)
                 }
