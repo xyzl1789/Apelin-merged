@@ -170,15 +170,23 @@ final class ChatMessageRuler: UIView {
 
     // MARK: Layout
 
-    /// The y of entry `index`, in this view: evenly spaced, at most
-    /// `maximumSpacing` apart, the whole set centred in the room the rail
-    /// keeps from this view's ends.
+    // 粘贴多行文字时，输入框的高度动画可能暂时压空滑轨。
+    // 此时 insetBy 会产生空矩形，不能再用它的中心点计算采样数。
+    private var hasRailSpace: Bool {
+        let box = bounds
+        return !box.isEmpty && box.width.isFinite && box.height.isFinite
+            && box.midX.isFinite && box.midY.isFinite
+            && box.height > 2 * (Self.railPadding + Self.railMargin)
+    }
+
+    /// 各刻度相对滑轨中心对称排列，间距不超过 maximumSpacing。
     private func position(of index: Int) -> CGFloat {
-        let span = bounds.insetBy(dx: 0, dy: Self.railPadding + Self.railMargin)
-        guard entries.count > 1 else { return span.midY }
-        let spacing = min(Self.maximumSpacing, span.height / CGFloat(entries.count - 1))
+        let box = bounds
+        guard entries.count > 1 else { return box.midY }
+        let available = max(0, box.height - 2 * (Self.railPadding + Self.railMargin))
+        let spacing = min(Self.maximumSpacing, available / CGFloat(entries.count - 1))
         let used = spacing * CGFloat(entries.count - 1)
-        return span.midY - used / 2 + spacing * CGFloat(index)
+        return box.midY - used / 2 + spacing * CGFloat(index)
     }
 
     /// The rail's frame in this view: a capsule standing off the edge, as long
@@ -197,16 +205,28 @@ final class ChatMessageRuler: UIView {
     }
 
     /// The entry nearest `y`.
-    private func index(at y: CGFloat) -> Int {
+    private func index(at y: CGFloat) -> Int? {
+        guard hasRailSpace, y.isFinite, !entries.isEmpty else { return nil }
         guard entries.count > 1 else { return 0 }
         let first = position(of: 0)
         let last = position(of: entries.count - 1)
         let fraction = (y - first) / max(1, last - first)
-        return min(max(Int((fraction * CGFloat(entries.count - 1)).rounded()), 0), entries.count - 1)
+        guard fraction.isFinite else { return nil }
+        return Int(exactly: (min(max(fraction, 0), 1) * CGFloat(entries.count - 1)).rounded())
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let ready = hasRailSpace
+        track.isHidden = !ready
+        preview.isHidden = !ready
+        guard ready else {
+            layer.shadowPath = nil
+            ticks.isHidden = true
+            current.isHidden = true
+            constellations.forEach { $0.isHidden = true }
+            return
+        }
         let rail = railFrame
         track.frame = rail
         layer.shadowPath = UIBezierPath(
@@ -234,7 +254,9 @@ final class ChatMessageRuler: UIView {
         let x = railFrame.midX
         let last = entries.count - 1
         let focus = position(of: currentIndex)
-        let intervals = min(last, max(1, Int((position(of: last) - position(of: 0)) / 8)))
+        let distance = position(of: last) - position(of: 0)
+        guard let samples = Int(exactly: (distance / 8).rounded(.down)) else { return }
+        let intervals = min(last, max(1, samples))
         let magnifies = isScrubbing && ChatMotion.allows(.stars)
         func add(_ index: Int, selected: Bool) {
             let y = position(of: index)
@@ -276,6 +298,7 @@ final class ChatMessageRuler: UIView {
     }
 
     private func drawTicks() {
+        guard hasRailSpace, let height = Int(exactly: bounds.height.rounded(.up)) else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let stars = ChatMotion.enabled(.stars) && entries.indices.contains(currentIndex)
@@ -297,7 +320,7 @@ final class ChatMessageRuler: UIView {
             let path = UIBezierPath()
             // 只抽样绘制重叠的刻度，保留两端。手势和转子仍使用完整索引。
             let last = entries.count - 1
-            let intervals = min(last, max(1, Int(bounds.height.rounded(.up))))
+            let intervals = min(last, max(1, height))
             if intervals >= 0 {
                 for tick in 0 ... intervals {
                     let index = tick * last / max(1, intervals)
@@ -339,18 +362,18 @@ final class ChatMessageRuler: UIView {
         let y = press.location(in: self).y
         switch press.state {
         case .began:
-            guard !entries.isEmpty else { return }
+            guard !entries.isEmpty, let index = index(at: y) else { return }
             isScrubbing = true
             hideWork?.cancel()
             feedback.prepare()
             onScrubBegan?()
-            select(index(at: y), settled: false, force: true)
+            select(index, settled: false, force: true)
             setPreviewShown(true)
         case .changed:
             // The entries can be replaced mid-scrub; a step with none to move
             // between leaves the gesture alone rather than reading past them.
-            guard isScrubbing, entries.indices.contains(index(at: y)) else { return }
-            select(index(at: y), settled: false, force: false)
+            guard isScrubbing, let index = index(at: y), entries.indices.contains(index) else { return }
+            select(index, settled: false, force: false)
         case .ended, .cancelled, .failed:
             // Finishing never waits on the list: whatever happened to it
             // while the finger was down, the scrub is over.
@@ -417,7 +440,7 @@ final class ChatMessageRuler: UIView {
 
     /// 预览卡片不抢列表触摸；标尺自身向内扩到至少 44 点，不改变可见宽度。
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return false }
+        guard hasRailSpace, isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return false }
         let extra = max(0, 44 - bounds.width)
         let rect = laysOutRightToLeft
             ? CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width + extra, height: bounds.height)
