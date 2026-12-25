@@ -217,6 +217,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case distributionRepositoryLink
     case distributionRepositoryUnlink
     case distributionPublish
+    case distributionInventory
+    case distributionWithdraw
     case distributionIconStatus
     case distributionPublishIcon
     /// Settings ▸ Plugins: the WeChat ClawBot channel — signing in with a
@@ -293,7 +295,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
             .git
         case .transferExport, .transferInspect, .transferImport: .transfer
         case .distributionRepositoryList, .distributionRepositoryCreate, .distributionRepositoryLink,
-             .distributionRepositoryUnlink, .distributionPublish, .distributionIconStatus, .distributionPublishIcon,
+             .distributionRepositoryUnlink, .distributionPublish, .distributionInventory, .distributionWithdraw,
+             .distributionIconStatus, .distributionPublishIcon,
              .distributionRelease, .feedbackSend, .feedbackRead,
              .feedbackEdit,
              .feedbackStarState, .feedbackStar:
@@ -481,6 +484,8 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .distributionRepositoryLink: DistributionRepositoryLinkRequest.self
         case .distributionRepositoryUnlink: DistributionRepositoryUnlinkRequest.self
         case .distributionPublish: DistributionPublishRequest.self
+        case .distributionInventory: DistributionInventoryRequest.self
+        case .distributionWithdraw: DistributionWithdrawRequest.self
         case .distributionIconStatus: DistributionIconStatusRequest.self
         case .distributionPublishIcon: DistributionPublishIconRequest.self
         case .distributionRelease: DistributionReleaseRequest.self

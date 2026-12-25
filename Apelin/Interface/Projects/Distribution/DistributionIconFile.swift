@@ -94,7 +94,7 @@ struct DistributionIconFile: Sendable {
         guard DistributionIcon.filename(for: packageID) == filename,
               DistributionIcon.validatedPNG(png) != nil
         else { throw FileError.invalidImage }
-        try Self.withDirectory(in: projectName) { directory, path in
+        try Self.withDirectory(in: projectName, create: self.png.isEmpty) { directory, path in
             let temporary = ".apelin-icon-" + UUID().uuidString
             let output = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
             guard output >= 0 else { throw Self.posixError() }
@@ -102,6 +102,13 @@ struct DistributionIconFile: Sendable {
             let handle = FileHandle(fileDescriptor: output, closeOnDealloc: false)
             try handle.write(contentsOf: png)
             guard fsync(output) == 0 else { throw Self.posixError() }
+            if self.png.isEmpty {
+                // 首次导入只创建新文件，绝不覆盖已有、损坏或链接的目标。
+                guard Self.isAt(directory, path), linkat(directory, temporary, directory, filename, 0) == 0 else {
+                    throw FileError.changed
+                }
+                return
+            }
             let current = try? Self.readFile(filename, in: directory, directoryPath: path)
             var metadata = stat()
             guard current == self.png, Self.isAt(directory, path),
@@ -115,7 +122,7 @@ struct DistributionIconFile: Sendable {
         return Self(packageID: packageID, filename: filename, png: png)
     }
 
-    private static func withDirectory<T>(in projectName: String, _ body: (Int32, String) throws -> T) throws -> T {
+    private static func withDirectory<T>(in projectName: String, create: Bool = false, _ body: (Int32, String) throws -> T) throws -> T {
         guard let root = DataFolder.app.project(named: projectName),
               let projects = CanonicalPath.resolve(DataFolder.app.projects.path),
               CanonicalPath.resolve(root.path) == projects + "/" + projectName
@@ -127,6 +134,7 @@ struct DistributionIconFile: Sendable {
         let project = openat(parent, projectName, flags)
         guard project >= 0 else { throw FileError.changed }
         defer { close(project) }
+        if create, mkdirat(project, directoryName, 0o755) != 0, errno != EEXIST { throw posixError() }
         let directory = openat(project, directoryName, flags)
         guard directory >= 0 else { throw FileError.changed }
         defer { close(directory) }

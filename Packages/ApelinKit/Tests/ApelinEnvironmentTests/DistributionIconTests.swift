@@ -20,6 +20,7 @@ final class DistributionIconTests: XCTestCase {
         var branchAfterContentsRead: String?
         var blob: String?
         var type = "file"
+        var truncated = false
         var writeStatus: Int?
         var reportedSHA: String?
         private(set) var reads = 0
@@ -34,6 +35,38 @@ final class DistributionIconTests: XCTestCase {
                 func reply(_ code: Int, _ object: [String: Any]) throws -> (Data, HTTPURLResponse) {
                     let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil))
                     return (try JSONSerialization.data(withJSONObject: object), response)
+                }
+                if request.httpMethod == "GET", url.path.contains("/branches/") {
+                    let tree = ["sha": String(repeating: "3", count: 40)]
+                    return try reply(200, ["name": branch, "commit": ["commit": ["tree": tree]]])
+                }
+                if request.httpMethod == "GET", url.path.contains("/git/trees/") {
+                    let images = String(repeating: "1", count: 40)
+                    let debs = String(repeating: "2", count: 40)
+                    var entries: [[String: String]] = []
+                    if url.path.hasSuffix(images) {
+                        if let blob { entries.append(["path": "tweak.png", "mode": "100644", "type": "blob", "sha": blob]) }
+                    } else if url.path.hasSuffix(debs) {
+                        for name in ["com.example.tweak_1%3a2_iphoneos-arm64.deb", "com.example.tweak_1_iphoneos-arm64e.deb", "com.example.tweakx_1_all.deb"] {
+                            entries.append(["path": name, "mode": "100644", "type": "blob", "sha": DistributionIconTests.priorSHA])
+                        }
+                    } else {
+                        entries = [["path": "images", "mode": "040000", "type": "tree", "sha": images],
+                                   ["path": "debs", "mode": "040000", "type": "tree", "sha": debs]]
+                    }
+                    return try reply(200, ["tree": entries, "truncated": truncated])
+                }
+                if request.httpMethod == "DELETE" {
+                    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: String])
+                    XCTAssertEqual(body["branch"], branch)
+                    XCTAssertEqual(body["sha"], DistributionIconTests.priorSHA)
+                    if url.path.contains("/debs/") {
+                        XCTAssertTrue(url.absoluteString.hasSuffix("com.example.tweak_1%253a2_iphoneos-arm64.deb"))
+                    } else {
+                        XCTAssertEqual(url.path, "/repos/someone/packages/contents/images/tweak.png")
+                    }
+                    writes.append(body)
+                    return try reply(200, ["content": NSNull(), "commit": ["sha": DistributionIconTests.priorSHA]])
                 }
                 switch (request.httpMethod ?? "", url.path) {
                 case ("GET", "/repos/someone/packages"):
@@ -242,6 +275,34 @@ final class DistributionIconTests: XCTestCase {
         fixture.github.blob = Self.priorSHA
         await expectRefusal(.conflict) { _ = try await fixture.state() }
         XCTAssertTrue(fixture.github.writes.isEmpty)
+    }
+
+    func testWithdrawalChecksExactFileAndSnapshot() async throws {
+        let fixture = try Fixture(self)
+        fixture.github.blob = Self.priorSHA
+        let files = try await fixture.service.inventory(DistributionInventoryRequest(packageID: Self.packageID))
+        XCTAssertEqual(files.map(\.path), [Self.path, "debs/com.example.tweak_1%3a2_iphoneos-arm64.deb", "debs/com.example.tweak_1_iphoneos-arm64e.deb"])
+        let icon = try XCTUnwrap(files.first)
+        fixture.github.truncated = true
+        await expectRefusal(.conflict) {
+            _ = try await fixture.service.withdraw(DistributionWithdrawRequest(expected: icon))
+        }
+        fixture.github.truncated = false
+        var invalid = icon
+        invalid.path = "debs/../images/tweak.png"
+        await expectRefusal(.badRequest) {
+            _ = try await fixture.service.withdraw(DistributionWithdrawRequest(expected: invalid))
+        }
+        fixture.github.blob = nil
+        await expectRefusal(.conflict) {
+            _ = try await fixture.service.withdraw(DistributionWithdrawRequest(expected: icon))
+        }
+        XCTAssertTrue(fixture.github.writes.isEmpty)
+        fixture.github.blob = Self.priorSHA
+        for item in files.prefix(2) {
+            _ = try await fixture.service.withdraw(DistributionWithdrawRequest(expected: item))
+        }
+        XCTAssertEqual(fixture.github.writes.count, 2)
     }
 
     func testTemplateWatchesAndDeploysImages() {

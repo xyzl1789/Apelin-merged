@@ -650,6 +650,7 @@ final class ChatRuntime {
         // the model the reader last picked, not the one it was shown with.
         if let reused {
             ModelGroupStore.forget(reused.summary.id)
+            WorkflowSettings.forget(reused.summary.id)
             ComposerModelSelection.forget(reused.summary.id)
             AutoAssistantPolicy.forget(reused.summary.id)
         }
@@ -1124,6 +1125,7 @@ final class ChatRuntime {
         widgetCache.removeValue(forKey: id)
         expiredCards[id] = nil
         ModelGroupStore.forget(id)
+        WorkflowSettings.forget(id)
         records.removeValue(forKey: id)
         transcripts.remove(id)
         historyIndices[id] = nil

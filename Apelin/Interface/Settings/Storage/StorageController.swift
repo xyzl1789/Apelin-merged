@@ -7,7 +7,7 @@ import UIKit
 /// 设置 ▸ 存储：本应用在这台设备上占了多大，只在页面打开时测，一次一个区，
 /// 谁的遍历结束就先显示谁，不让最大的目录拖住其他数字。
 ///
-/// 两种清理。守护进程清空没有模型索引的目录（构建、临时文件、导出、日志、
+/// 两种清理。守护进程清空没有模型索引的目录（Gradle 缓存、临时文件、导出、日志、
 /// 编辑备份），走 `storagePurge`。项目、对话和会话记录属于显示它们的运行时：
 /// 从那里删，侧栏与对话列表才会同步忘掉。SDK 与工具链在各自的页面移除，
 /// 本页只负责打开它们。
@@ -32,9 +32,9 @@ final class StorageController: TableController {
     }
 
     /// 本页测量、由运行时或各自的页面删除。
-    static let areas: [StorageArea] = [.projects, .chats, .sessions, .sdks, .toolchains, .android]
-    /// 由守护进程清空。
-    static let purgeable: [StorageArea] = [.builds, .gradleCache, .temporary, .exports, .logs, .backups]
+    static let areas: [StorageArea] = [.projects, .builds, .chats, .sessions, .sdks, .toolchains, .android]
+    /// 构建目录还包含 dSYM，不交给整目录清空操作。
+    static let purgeable: [StorageArea] = [.gradleCache, .temporary, .exports, .logs, .backups]
 
     private lazy var dataSource = TableDataSource<Section, Row, RowContent>(
         tableView: tableView,
@@ -153,7 +153,7 @@ final class StorageController: TableController {
             """)
         case .purgeable:
             String(localized: """
-            Apelin 自己清空这些目录。最近一小时内写过的构建目录会保留，以免构建还在用它。
+            清空以上目录不会删除构建包。请在“构建”中单独选择要删除的安装包。
             """)
         }
     }
@@ -314,7 +314,14 @@ final class StorageController: TableController {
             push(ToolchainController())
         case .android:
             push(AndroidEnvironmentController())
-        case .builds, .gradleCache, .temporary, .exports, .logs, .backups:
+        case .builds:
+            let page = StorageBuildsController()
+            page.onChange = { [weak self] in
+                self?.measure(.builds, children: false)
+                self?.measureDisk()
+            }
+            push(page)
+        case .gradleCache, .temporary, .exports, .logs, .backups:
             break
         }
     }
@@ -391,7 +398,7 @@ final class StorageController: TableController {
         }
         presentConfirmation(
             title: "清空以上全部？",
-            message: "Builds, Gradle cache, temporary files, exports, logs and backups go: \(size) in all.",
+            message: "将清空 Gradle 缓存、临时文件、导出、日志和编辑备份，共 \(size)。构建目录不会被清空。",
             confirmTitle: "清空",
             destructive: true,
         ) { [weak self] in

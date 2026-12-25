@@ -30,18 +30,35 @@ struct WorkflowSettings: Codable {
     }
 
     func save(_ key: String, defaults: UserDefaults = .standard) {
-        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: key) }
+        var preset = self
+        preset.enabled = false
+        if let data = try? JSONEncoder().encode(preset) { defaults.set(data, forKey: key) }
     }
 
-    static func effective(_ project: String?, defaults: UserDefaults = .standard) -> Self {
-        project.flatMap { load("workflow.project." + $0, defaults: defaults) }
+    // 旧项目和全局配置只提供模型预设，不能替任何会话开启工作流。
+    private static func enabledKey(_ id: UUID) -> String { "workflow.enabled.chat." + id.uuidString }
+
+    static func setEnabled(_ enabled: Bool, for id: UUID, defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: enabledKey(id))
+    }
+
+    static func forget(_ id: UUID, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: enabledKey(id))
+    }
+
+    static func effective(for id: UUID, project: String?, defaults: UserDefaults = .standard) -> Self {
+        var settings = project.flatMap { load("workflow.project." + $0, defaults: defaults) }
             ?? load("workflow.global", defaults: defaults) ?? Self()
+        settings.enabled = defaults.bool(forKey: enabledKey(id))
+        return settings
     }
 
     enum Route { case blocked, ordinary, workflow }
 
-    func route(active: Bool) -> Route {
-        active ? .blocked : enabled ? .workflow : .ordinary
+    func route(active: Bool, working: Bool) -> Route {
+        if active { return .blocked }
+        if working || !enabled { return .ordinary }
+        return .workflow
     }
 
     func resolvedStages(single: WorkflowModel?) -> [WorkflowModel]? {

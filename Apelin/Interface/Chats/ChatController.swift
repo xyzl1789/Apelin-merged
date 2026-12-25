@@ -3031,7 +3031,9 @@ extension ChatController: ComposerView.Delegate {
             completion()
             return
         }
-        switch submissionSettings(chat, draft).route(active: workflowActive(chat.id)) {
+        let settings = WorkflowSettings.effective(for: chat.id, project: chat.projectName)
+        let working = runtime.records[chat.id]?.summary.isWorking == true
+        switch settings.route(active: workflowActive(chat.id), working: working) {
         case .blocked:
             completion()
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
@@ -3044,26 +3046,18 @@ extension ChatController: ComposerView.Delegate {
         }
     }
 
-    private func submissionSettings(_ chat: ChatSummary, _ draft: ComposerDraft) -> WorkflowSettings {
-        let settings = workflowSettings(chat.projectName)
-        if !settings.enabled, chat.projectName != nil, draft.attachments.isEmpty,
-           ComposerModeStore.mode(for: chat.id) == .plan, ChatModelChoice(for: chat.id).single != nil {
-            return WorkflowSettings(enabled: true, modelMode: .single)
-        }
-        return settings
-    }
-
-
     private func canChangeWorkflow(_ id: UUID) -> Bool {
         chat?.id == id && !workflowActive(id) && runtime.records[id]?.summary.isWorking == false
     }
 
     private func startWorkflow(_ draft: ComposerDraft, in chat: ChatSummary) {
         guard !checkingWorkflow, presentedViewController == nil else { return }
-        guard canChangeWorkflow(chat.id) else {
+        guard self.chat?.id == chat.id else { return }
+        guard !workflowActive(chat.id) else {
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
             return
         }
+        guard runtime.records[chat.id]?.summary.isWorking == false else { return }
         guard draft.attachments.isEmpty else {
             presentNotice(title: "Remove Attachment", message: String(localized: "Collaborative Workflow"))
             return
@@ -3073,7 +3067,7 @@ extension ChatController: ComposerView.Delegate {
             return
         }
         let editor = composer.draft
-        let settings = submissionSettings(chat, draft)
+        let settings = WorkflowSettings.effective(for: chat.id, project: chat.projectName)
         let single = ChatModelChoice(for: chat.id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
         let modelNotice = settings.modelMode == .single
             ? String(localized: "Choose an available chat model before starting the workflow.")
@@ -3084,7 +3078,7 @@ extension ChatController: ComposerView.Delegate {
         }
         let revision = runtime.workflowStatus(chat.id)?.revision
         let current: @MainActor (ChatController) -> Bool = { page in
-            let settings = page.submissionSettings(chat, draft)
+            let settings = WorkflowSettings.effective(for: chat.id, project: chat.projectName)
             let currentSingle = ChatModelChoice(for: chat.id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
             let live = page.composer.draft
             return page.canChangeWorkflow(chat.id) && settings.matches(
@@ -3183,10 +3177,6 @@ extension ChatController: ComposerView.Delegate {
         return status.phase != "ended"
     }
 
-    private func workflowSettings(_ project: String?) -> WorkflowSettings {
-        WorkflowSettings.effective(project)
-    }
-
     private func workflowChoices() async -> [WorkflowModel] {
         let accounts = (try? await loadModelAccounts()) ?? []
         return EnabledModels.accounts(from: accounts).flatMap { account in
@@ -3210,18 +3200,18 @@ extension ChatController: ComposerView.Delegate {
         let global = WorkflowSettings.load(globalKey) ?? WorkflowSettings()
         let projectKey = project.map { "workflow.project." + $0 }
         let local = projectKey.flatMap { WorkflowSettings.load($0) }
-        let active = local ?? global
+        let active = WorkflowSettings.effective(for: id, project: project)
         let labels = [String(localized: "Run Mode Plan"), String(localized: "Run Mode Build"), String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { Self.workflowName($0) }
         let locked = workflowActive(id) || runtime.records[id]?.summary.isWorking == true
+        let toggle = UIKit.UIAction(title: "仅在当前会话启用", attributes: locked ? .disabled : [], state: active.enabled ? .on : .off) { [weak self] action in
+            guard let self, self.canChangeWorkflow(id) else { return }
+            let enabled = !WorkflowSettings.effective(for: id, project: project).enabled
+            WorkflowSettings.setEnabled(enabled, for: id)
+            action.state = enabled ? .on : .off
+        }
         func configure(_ title: String, _ key: String, _ settings: WorkflowSettings) -> UIMenu {
-            var rows: [UIMenuElement] = [UIKit.UIAction(title: String(localized: "Enabled"), attributes: locked ? .disabled : [], state: settings.enabled ? .on : .off) { [weak self] action in
-                guard let self, self.canChangeWorkflow(id) else { return }
-                var next = WorkflowSettings.load(key) ?? settings
-                next.enabled.toggle()
-                next.save(key)
-                action.state = next.enabled ? .on : .off
-            }]
+            var rows: [UIMenuElement] = []
             if settings.modelMode == .multi {
                 for i in labels.indices {
                     let models = choices.map { choice in
@@ -3239,9 +3229,14 @@ extension ChatController: ComposerView.Delegate {
             }
             return UIMenu(title: title, children: rows)
         }
-        var items: [UIMenuElement] = [configure(String(localized: "Global"), globalKey, global)]
+        var items: [UIMenuElement] = [toggle]
+        if global.modelMode == .multi {
+            items.append(configure(String(localized: "Global"), globalKey, global))
+        }
         if let projectKey {
-            items.append(configure(String(localized: "Project"), projectKey, active))
+            if active.modelMode == .multi {
+                items.append(configure(String(localized: "Project"), projectKey, active))
+            }
             items.append(UIKit.UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
                 guard let self, self.canChangeWorkflow(id) else { return }
                 UserDefaults.standard.removeObject(forKey: projectKey)
@@ -3256,12 +3251,12 @@ extension ChatController: ComposerView.Delegate {
                 state: active.modelMode == (multi ? .multi : .single) ? .on : .off
             ) { [weak self] _ in
                 guard let self, self.canChangeWorkflow(id) else { return }
-                var next = self.workflowSettings(project)
+                var next = WorkflowSettings.effective(for: id, project: project)
                 next.modelMode = multi ? .multi : .single
                 next.save(key)
             }
         }
-        items.insert(UIMenu(options: .displayInline, children: modes), at: 0)
+        items.insert(UIMenu(options: .displayInline, children: modes), at: 1)
         let status = runtime.workflowStatus(id)
         let single = ChatModelChoice(for: id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
         let configured = active.resolvedStages(single: single) ?? []

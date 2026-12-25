@@ -26,7 +26,7 @@ enum DistributionHandler: DomainHandler {
             await host.startTask(request, kind: .environment, role: .environment, resumable: false)
         case .distributionPublish:
             await publish(request, host: host)
-        case .distributionIconStatus, .distributionPublishIcon:
+        case .distributionInventory, .distributionWithdraw, .distributionIconStatus, .distributionPublishIcon:
             if request.caller == .app {
                 await host.forward(request, to: .environment)
             } else {

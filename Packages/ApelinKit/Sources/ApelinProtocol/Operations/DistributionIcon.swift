@@ -105,7 +105,30 @@ public struct DistributionPublishIconRequest: OperationRequest {
     }
 }
 
+// 读取和撤回分开建模；读取请求永远不能触发写入。
+public struct DistributionInventoryRequest: OperationRequest {
+    public typealias Response = [DistributionIconStatus]
+    public static let operation = AppOperation.distributionInventory
+    public let packageID: String
+    public init(packageID: String) { self.packageID = packageID }
+}
+
+public struct DistributionWithdrawRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.distributionWithdraw
+    public let expected: DistributionIconStatus
+    public init(expected: DistributionIconStatus) { self.expected = expected }
+}
+
 public extension ApelinService {
+    func distributionInventory(packageID: String) async throws -> [DistributionIconStatus] {
+        try await send(DistributionInventoryRequest(packageID: packageID))
+    }
+
+    func distributionWithdraw(_ expected: DistributionIconStatus) async throws {
+        _ = try await send(DistributionWithdrawRequest(expected: expected))
+    }
+
     func distributionIconStatus(packageID: String) async throws -> DistributionIconStatus {
         try await send(DistributionIconStatusRequest(packageID: packageID))
     }

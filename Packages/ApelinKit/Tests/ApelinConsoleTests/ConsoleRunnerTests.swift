@@ -184,7 +184,9 @@ final class ConsoleRunnerTests: XCTestCase {
 
     func testConsoleNeverPushesAPackageIcon() async throws {
         let runID = try await runInbox("""
-        [{"op": "distributionPublishIcon", "allowError": true, "label": "icon"},
+        [{"op": "distributionWithdraw", "allowError": true, "label": "withdraw"},
+         {"op": "expect", "request": {"step": "withdraw", "errorCode": "denied"}},
+         {"op": "distributionPublishIcon", "allowError": true, "label": "icon"},
          {"op": "expect", "request": {"step": "icon", "errorCode": "denied"}}]
         """)
         XCTAssertEqual(output(runID).last?["ok"], .bool(true))

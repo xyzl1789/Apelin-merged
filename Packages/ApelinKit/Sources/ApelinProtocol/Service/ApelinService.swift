@@ -56,6 +56,9 @@ public struct ApelinService: Sendable {
         request: JSONValue,
         descriptors: [OwnedDescriptor] = [],
     ) async throws -> (JSONValue, [OwnedDescriptor]) {
+        guard operation != .distributionWithdraw else {
+            throw ApelinError(.denied, "请在应用分发页确认撤回。")
+        }
         guard operation != .distributionPublishIcon else {
             throw ApelinError(.denied, "Confirm the package icon push in the app’s distribution page.")
         }

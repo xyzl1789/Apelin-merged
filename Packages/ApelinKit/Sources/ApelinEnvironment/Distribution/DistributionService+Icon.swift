@@ -168,3 +168,120 @@ private extension GitHubAPI {
         else { throw ApelinError(.conflict, "GitHub did not confirm the package icon’s new contents. Check it again before pushing.") }
     }
 }
+
+
+extension DistributionService {
+    // 只接受发布器生成的文件名，不接受任意仓库路径。
+    static func matchesDeb(_ path: String, packageID: String) -> Bool {
+        guard DistributionIcon.filename(for: packageID) != nil,
+              path.hasPrefix("debs/"), path.hasSuffix(".deb") else { return false }
+        let fields = path.dropFirst(5).dropLast(4).split(separator: "_", omittingEmptySubsequences: false)
+        guard fields.count == 3, fields[0] == packageID,
+              let name = try? packageFileName(package: packageID, version: String(fields[1]), architecture: String(fields[2]))
+        else { return false }
+        return path == "debs/" + name
+    }
+
+    public func inventory(_ request: DistributionInventoryRequest) async throws -> [DistributionIconStatus] {
+        let id = request.packageID
+        let icon = try Self.iconPath(for: id)
+        let linked = try iconRepository()
+        let api = try api()
+        let branch = try await iconBranch(linked: linked, api: api)
+        let repo = linked.fullName
+        let tree = try await api.sourceRoot(repo, branch: branch)
+        let root = try await api.sourceTree(repo, ref: tree)
+        var rows = [DistributionIconStatus(packageID: id, repository: repo, branch: branch, path: icon, blobSHA: nil)]
+        for folder in ["images", "debs"] {
+            guard let directory = root.first(where: { $0.path == folder }) else { continue }
+            guard directory.type == "tree", Self.isIconBlobSHA(directory.sha) else { throw Self.iconConflict() }
+            let files = try await api.sourceTree(repo, ref: directory.sha)
+            for file in files {
+                let path = folder + "/" + file.path
+                guard path == icon || Self.matchesDeb(path, packageID: id) else { continue }
+                guard file.type == "blob", ["100644", "100755"].contains(file.mode), Self.isIconBlobSHA(file.sha) else {
+                    throw ApelinError(.conflict, "软件源中的目标不是普通文件。")
+                }
+                if path == icon {
+                    rows[0].blobSHA = file.sha
+                } else {
+                    rows.append(DistributionIconStatus(packageID: id, repository: repo, branch: branch, path: path, blobSHA: file.sha))
+                }
+            }
+        }
+        try requireSameIconRepository(linked)
+        return rows
+    }
+
+    public func withdraw(_ request: DistributionWithdrawRequest) async throws -> Acknowledged {
+        let item = request.expected
+        let icon = try Self.iconPath(for: item.packageID)
+        guard let sha = item.blobSHA, Self.isIconBlobSHA(sha),
+              item.path == icon || Self.matchesDeb(item.path, packageID: item.packageID) else {
+            throw ApelinError(.badRequest, "撤回目标无效。")
+        }
+        let linked = try iconRepository()
+        let api = try api()
+        guard linked.fullName == item.repository,
+              try await inventory(DistributionInventoryRequest(packageID: item.packageID)).contains(item),
+              try await iconBranch(linked: linked, api: api) == item.branch else {
+            throw ApelinError(.conflict, "仓库、分支或目标文件已变化，请刷新后重新确认。")
+        }
+        let route = try GitHubAPI.iconRoute(repository: linked.fullName, path: item.path)
+        let body = ["message": "撤回 \(item.path)", "branch": item.branch, "sha": sha]
+        try requireSameIconRepository(linked)
+        try Task.checkCancellation()
+        let (data, response) = try await api.exchange(api.request("DELETE", route, body: body))
+        try GitHubAPI.check(response, data)
+        guard response.statusCode == 200,
+              let receipt = try JSONSerialization.jsonObject(with: data) as? [String: Any], receipt["content"] is NSNull,
+              let commit = receipt["commit"] as? [String: Any], let hash = commit["sha"] as? String, Self.isIconBlobSHA(hash)
+        else { throw ApelinError(.conflict, "未收到完整撤回回执，请刷新软件源状态。") }
+        return Acknowledged()
+    }
+}
+
+private extension GitHubAPI {
+    struct SourceBranch: Decodable {
+        struct Head: Decodable {
+            struct Commit: Decodable {
+                struct Tree: Decodable { let sha: String }
+                let tree: Tree
+            }
+            let commit: Commit
+        }
+        let name: String
+        let commit: Head
+    }
+
+    func sourceRoot(_ repository: String, branch: String) async throws -> String {
+        let route = "/repos/\(repository)/branches/" + (try Self.escapeIconSegment(branch))
+        let (data, response) = try await exchange(freshIconGET(route))
+        try Self.check(response, data)
+        let head = try Self.decode(SourceBranch.self, data, "GET", route)
+        let sha = head.commit.commit.tree.sha
+        guard head.name == branch, DistributionService.isIconBlobSHA(sha) else { throw DistributionService.iconConflict() }
+        return sha
+    }
+
+    struct SourceEntry: Decodable {
+        let path: String
+        let type: String
+        let mode: String
+        let sha: String
+    }
+
+    struct SourceTree: Decodable {
+        let truncated: Bool
+        let tree: [SourceEntry]
+    }
+
+    func sourceTree(_ repository: String, ref: String) async throws -> [SourceEntry] {
+        let route = "/repos/\(repository)/git/trees/" + (try Self.escapeIconSegment(ref))
+        let (data, response) = try await exchange(freshIconGET(route))
+        try Self.check(response, data)
+        let result = try Self.decode(SourceTree.self, data, "GET", route)
+        guard !result.truncated else { throw ApelinError(.conflict, "仓库目录过大，清单不完整，已停止操作。") }
+        return result.tree
+    }
+}

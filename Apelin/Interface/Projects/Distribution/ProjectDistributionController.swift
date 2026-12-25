@@ -27,7 +27,7 @@ final class ProjectDistributionController: TableController {
 
     private enum Row: Hashable {
         case platform, androidPerformance, androidSigning, configureSigning, environment, apk(BuildConfiguration)
-        case project, icon, obfuscation(BuildConfiguration), package(BuildBootstrap), publish, release, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), issue(Int), prepare, unavailable
+        case project, icon, sourceFiles, obfuscation(BuildConfiguration), package(BuildBootstrap), publish, release, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), issue(Int), prepare, unavailable
     }
 
     private struct RowContent: Equatable {
@@ -219,6 +219,8 @@ final class ProjectDistributionController: TableController {
             publish()
         case .release:
             publishRelease()
+        case .sourceFiles:
+            navigationController?.pushViewController(SourceFilesController(projectName: projectName), animated: true)
         case .icon:
             guard let icon else { return }
             let page = DistributionIconController(projectName: projectName, icon: icon, repository: iconRepository) { [weak self] in
@@ -289,6 +291,11 @@ final class ProjectDistributionController: TableController {
                     return true
                 },
             ]
+        case .sourceFiles:
+            content.image = UIImage(systemName: "shippingbox")
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
         case .icon:
             if let bytes = value.iconBytes { content.image = UIImage(data: bytes, scale: 8) }
             cell.accessoryType = .disclosureIndicator
@@ -459,6 +466,9 @@ final class ProjectDistributionController: TableController {
                 row: .obfuscation(configuration), text: "代码保护", secondaryText: enabled ? "已启用代码保护" : "未启用",
                 spokenText: "代码保护", spokenValue: enabled ? "已启用代码保护" : "未启用", selected: enabled,
             ))
+        }
+        if method != .android, !isIPA, iconRepository != nil {
+            projectRows.append(RowContent(row: .sourceFiles, text: "管理软件源", secondaryText: iconRepository?.fullName))
         }
         if let icon, method != .android, !isIPA {
             projectRows.append(RowContent(row: .icon, text: String(localized: "Image"), secondaryText: icon.localPath, iconBytes: icon.png))
@@ -945,7 +955,7 @@ enum DistributionProject {
         return project.id
     }
 
-    static func icon(named name: String) async -> DistributionIconFile? {
+    static func sourcePackageID(named name: String) async -> String? {
         guard let project = try? await resolve(named: name), !project.isIPA else { return nil }
         let packageID: String?
         switch project.method {
@@ -953,7 +963,11 @@ enum DistributionProject {
         case .script: packageID = await DistributionPackages.uniqueReleasePackageID(projectID: project.id)
         default: return nil
         }
-        guard let packageID, !Task.isCancelled else { return nil }
+        return packageID
+    }
+
+    static func icon(named name: String) async -> DistributionIconFile? {
+        guard let packageID = await sourcePackageID(named: name), !Task.isCancelled else { return nil }
         return await Task.detached { DistributionIconFile.read(projectName: name, packageID: packageID) }.value
     }
 

@@ -317,6 +317,10 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ack) { try await $0.distributionRepositoryUnlink() }
         case .distributionPublish:
             return Row(reply: handle) { _ = try await $0.distributionPublish(files: ["/tmp/a.deb"]) }
+        case .distributionInventory:
+            return Row(reply: [Self.iconState]) { _ = try await $0.distributionInventory(packageID: Self.iconState.packageID) }
+        case .distributionWithdraw:
+            return Row(reply: ack) { try await $0.distributionWithdraw(Self.iconState) }
         case .distributionIconStatus:
             return Row(reply: Self.iconState) { _ = try await $0.distributionIconStatus(packageID: Self.iconState.packageID) }
         case .distributionPublishIcon:

@@ -77,6 +77,7 @@ enum DistributionPackages {
     /// The fields of `ArtifactRecord` read here.
     private struct Record: Decodable {
         var artifactID: String
+        var buildID: String?
         var projectID: String
         var configuration: String
         var bootstrap: String
@@ -256,9 +257,52 @@ enum DistributionPackages {
     /// release. Build logs, products and other artifacts remain untouched.
     static func remove(_ package: DistributionPackage) async throws {
         try await Task.detached {
-            guard UUID(uuidString: package.artifactID) != nil,
-                  UUID(uuidString: package.projectID) != nil,
-                  package.file.pathExtension == "deb",
+            _ = try inspect(package.artifactID, intent: .release(package))
+        }.value
+    }
+
+    struct LocalPackage: Sendable, Equatable {
+        let artifactID: String
+        let projectID: String
+        let file: URL
+        let version: String
+        let configuration: String
+        let bootstrap: String
+        let createdAt: Date
+        let bytes: Int64
+        fileprivate let recordDigest: Data
+    }
+
+    static func localPackages() async throws -> [LocalPackage] {
+        try await Task.detached(priority: .utility) { () throws -> [LocalPackage] in
+            let folder = buildsFolder.appendingPathComponent("artifacts", isDirectory: true)
+            guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+            guard let root = CanonicalPath.resolve(DataFolder.app.root.path),
+                  CanonicalPath.resolve(folder.path) == root + "/Builds/artifacts" else { throw POSIXError(.EINVAL) }
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            return names.filter { $0.hasSuffix(".json") }.compactMap { name in
+                try? inspect(String(name.dropLast(5)), intent: .list)
+            }.sorted { $0.createdAt > $1.createdAt }
+        }.value
+    }
+
+    static func removeLocal(_ packages: [LocalPackage]) async -> Int {
+        await Task.detached(priority: .utility) {
+            var failed = 0
+            for package in packages {
+                do { _ = try inspect(package.artifactID, intent: .storage(package)) }
+                catch { failed += 1 }
+            }
+            return failed
+        }.value
+    }
+
+    private enum Intent {
+        case list, storage(LocalPackage), release(DistributionPackage)
+    }
+
+    private static func inspect(_ id: String, intent: Intent) throws -> LocalPackage {
+            guard id.utf8.count == 36, UUID(uuidString: id) != nil, !id.utf8.contains(0),
                   let dataRoot = CanonicalPath.resolve(DataFolder.app.root.path),
                   let builds = CanonicalPath.resolve(buildsFolder.path),
                   builds == dataRoot + "/Builds"
@@ -273,7 +317,7 @@ enum DistributionPackages {
             let records = try openDirectory("artifacts", relativeTo: root)
             defer { close(records) }
 
-            let recordName = package.artifactID + ".json"
+            let recordName = id + ".json"
             let descriptor = openat(records, recordName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
             guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -289,40 +333,61 @@ enum DistributionPackages {
                 throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
             }
             let record = try JSONCoding.decode(Record.self, from: data)
-            let work = builds + "/" + package.projectID + "/" + package.artifactID
-            let directory = package.file.deletingLastPathComponent().path
+            let work = builds + "/" + record.projectID + "/" + id
+            let format = record.format ?? "deb"
             let recordPath = BootstrapRootPath.rebased(record.path, onto: builds)
-            guard record.artifactID == package.artifactID,
-                  record.projectID == package.projectID,
-                  record.digest == package.digest,
-                  record.packageID == package.packageID,
-                  record.packageVersion == package.version,
-                  record.bootstrap == package.bootstrap.rawValue,
-                  record.configuration == "Release",
-                  !record.isIPA,
-                  !record.isAPK,
-                  directory == work || directory == work + "/package",
-                  CanonicalPath.resolve(recordPath) == package.file.path
-            else {
-                throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
-            }
+            guard metadata.st_nlink == 1, record.artifactID == id, record.buildID == id,
+                  record.projectID.utf8.count == 36, !record.projectID.utf8.contains(0), UUID(uuidString: record.projectID) != nil,
+                  ["Release", "Debug"].contains(record.configuration),
+                  ["deb", "ipa", "apk"].contains(format), !record.path.utf8.contains(0),
+                  let canonical = CanonicalPath.resolve(recordPath),
+                  let filename = canonical.split(separator: "/").last.map(String.init),
+                  !filename.hasPrefix("."), filename.hasSuffix("." + format),
+                  recordPath.hasSuffix("/" + record.projectID + "/" + id + (canonical == work + "/" + filename ? "/" : "/package/") + filename),
+                  canonical == work + "/" + filename || canonical == work + "/package/" + filename,
+                  !record.isAPK || canonical == work + "/package/" + filename
+            else { throw POSIXError(.EINVAL) }
 
-            let project = try openDirectory(package.projectID, relativeTo: root)
+            let project = try openDirectory(record.projectID, relativeTo: root)
             defer { close(project) }
-            let build = try openDirectory(package.artifactID, relativeTo: project)
+            let build = try openDirectory(id, relativeTo: project)
             defer { close(build) }
-            let container = try directory == work ? build : openDirectory("package", relativeTo: build)
+            let container = try canonical == work + "/" + filename ? build : openDirectory("package", relativeTo: build)
             defer { if container != build { close(container) } }
-            let filename = package.file.lastPathComponent
-            guard filename != ".", filename != "..",
-                  sha256(ofFileAt: filename, relativeTo: container) == package.digest
-            else {
-                throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
+            var info = stat()
+            guard fstatat(container, filename, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size > 0,
+                  record.byteCount == nil || record.byteCount == info.st_size,
+                  sha256(ofFileAt: filename, relativeTo: container) == record.digest
+            else { throw POSIXError(.EINVAL) }
+            let item = LocalPackage(
+                artifactID: id, projectID: record.projectID, file: URL(fileURLWithPath: canonical),
+                version: record.packageVersion, configuration: record.configuration, bootstrap: record.bootstrap,
+                createdAt: record.createdAt, bytes: info.st_size, recordDigest: Data(SHA256.hash(data: data)),
+            )
+            switch intent {
+            case .list: return item
+            case let .storage(expected):
+                guard expected == item else { throw POSIXError(.EINVAL) }
+            case let .release(package):
+                guard record.projectID == package.projectID, record.digest == package.digest,
+                      record.packageID == package.packageID, record.packageVersion == package.version,
+                      record.bootstrap == package.bootstrap.rawValue, record.configuration == "Release",
+                      format == "deb", canonical == package.file.path else { throw POSIXError(.EINVAL) }
             }
-            guard unlinkat(container, filename, 0) == 0, unlinkat(records, recordName, 0) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-        }.value
+            guard unchanged(metadata, in: records, name: recordName), unchanged(info, in: container, name: filename),
+                  unlinkat(container, filename, 0) == 0,
+                  unchanged(metadata, in: records, name: recordName), unlinkat(records, recordName, 0) == 0
+            else { throw POSIXError(.EIO) }
+            return item
+    }
+
+    private static func unchanged(_ before: stat, in directory: Int32, name: String) -> Bool {
+        var after = stat()
+        return fstatat(directory, name, &after, AT_SYMLINK_NOFOLLOW) == 0
+            && after.st_dev == before.st_dev && after.st_ino == before.st_ino && after.st_nlink == 1
+            && after.st_size == before.st_size && after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec
+            && after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec
     }
 
     private static func openDirectory(_ path: String, relativeTo directory: Int32 = AT_FDCWD) throws -> Int32 {

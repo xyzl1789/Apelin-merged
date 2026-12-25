@@ -265,6 +265,10 @@ public final class EnvironmentWorker: @unchecked Sendable {
                     reporter.emit("result", result)
                 }
             }
+        case .distributionInventory:
+            await WorkerMain.serve(DistributionInventoryRequest.self, request) { [self] in try await distribution.inventory($0) }
+        case .distributionWithdraw:
+            await WorkerMain.serve(DistributionWithdrawRequest.self, request) { [self] in try await distribution.withdraw($0) }
         case .distributionIconStatus:
             await WorkerMain.serve(DistributionIconStatusRequest.self, request) { [self] in try await distribution.iconStatus($0) }
         case .distributionPublishIcon:
