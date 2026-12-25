@@ -79,6 +79,53 @@ do {
     precondition(positions().isEmpty && progress.squad(after: []).isEmpty)
 }
 
+// 百次彩蛋去重、重排及离场不补播，下一轮从零计数。
+do {
+    let chat = UUID()
+    var progress = ChatTaskProgress()
+    var display = ChatTaskDisplay()
+    func apply(_ n: Int, _ kind: String, _ id: String) {
+        let e = event(UInt64(n), kind, ["id": .string(id), "tool": .string("file_read")])
+        progress.apply(e, offset: n, inTurn: true)
+        display.update(chat: chat, progress: progress, count: n, busy: true, sending: false,
+                       stopped: false, ended: false, now: e.time)
+    }
+    apply(1, "prompt", UUID().uuidString)
+    for n in 2 ... 100 { apply(n, "toolCall", String(n)) }
+    apply(101, "toolResult", "2")
+    apply(102, "toolCall", "2")
+    apply(103, "toolCallPreparing", "new")
+    let before = display.snapshot!
+    precondition(progress.hundredthCall == nil)
+    apply(104, "toolCall", "new")
+    let crossing = display.snapshot!
+    precondition(crossing.crossedHundred(from: before, since: before.latest))
+    precondition(!crossing.crossedHundred(from: nil, since: before.latest))
+    precondition(!crossing.crossedHundred(from: before, since: crossing.latest.addingTimeInterval(1)))
+    apply(105, "toolCall", "another")
+    precondition(!display.snapshot!.crossedHundred(from: crossing, since: before.latest))
+    apply(106, "prompt", UUID().uuidString)
+    precondition(progress.hundredthCall == nil && display.snapshot?.hundredthCall == nil)
+}
+
+// 增量星标不相信消息正文，保留成功构建，忽略重试中间结果并跟随撤回。
+do {
+    let id = UUID().uuidString
+    var index = ChatHistory.Index()
+    var log = [event(1, "prompt", ["id": .string(id), "text": .string("构建成功")])]
+    index.extend(log)
+    precondition(index.entries.last?.star == .plain)
+    log += [event(2, "toolResult", ["tool": .string(AgentToolName.projectBuild.rawValue),
+                                   "output": .string("{\"succeeded\":true}")]),
+            event(3, "recoveryContinues"), event(4, "finished", ["reason": .string("failed")]),
+            event(5, "finished", ["reason": .string("completed")])]
+    index.extend(log)
+    precondition(index.entries.last?.star == .built)
+    log.append(event(6, "historyRewound", ["id": .string(id)]))
+    index.extend(log)
+    precondition(index.entries.isEmpty)
+}
+
 // 任务条只跟随本轮新事件，不读取可见行，也不受排队、分叉或其它会话影响。
 do {
     let chat = UUID()

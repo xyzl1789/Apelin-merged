@@ -39,6 +39,7 @@ final class ContextUsageButton: UIControl {
         accessibilityLabel = String(localized: "Context")
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(refreshGlow), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(refreshGlow), name: ChatMotion.changed, object: nil)
         center.addObserver(self, selector: #selector(refreshGlow), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(pauseGlow), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(checkGlowVisibility), name: ForegroundBackground.changed, object: nil)
@@ -98,7 +99,7 @@ final class ContextUsageButton: UIControl {
     }
 
     private var canMove: Bool {
-        window != nil && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled
+        window != nil && UIApplication.shared.applicationState == .active && ChatMotion.allows(.ring)
             && ForegroundBackground.isActuallyVisible
     }
 

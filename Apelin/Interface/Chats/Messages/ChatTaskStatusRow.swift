@@ -6,7 +6,6 @@ final class ChatTaskStatusRow: ListRowView {
     static let height: CGFloat = 20
     private let glyphs = TaskGlyphStrip()
     @objc dynamic var allowsEffects: (() -> Bool)?
-    @objc dynamic private var handoff = false
     private let stage = UILabel()
     private let idle = UILabel()
     private let clock = UILabel()
@@ -17,6 +16,34 @@ final class ChatTaskStatusRow: ListRowView {
     private let hold = UILongPressGestureRecognizer()
     @objc dynamic private var motionAllowed = false
     @objc dynamic private var lastTick: Date?
+    private let crown = UIImageView(image: UIImage(systemName: "crown.fill"))
+
+    /// 独占小队前方的 20 点留白，不挤压文字、改行高或覆盖正在动作的成员。
+    @objc dynamic func crownSquad(_ turn: UUID) {
+        guard snapshot?.turn == turn, snapshot?.phase.terminal == false, window != nil,
+              ChatMotion.allows(.crown), allowsEffects?() == true else { return }
+        if crown.superview == nil {
+            crown.isAccessibilityElement = false
+            crown.isUserInteractionEnabled = false
+            crown.contentMode = .scaleAspectFit
+            crown.tintColor = .systemYellow
+            crown.layer.opacity = 0
+            addSubview(crown)
+        }
+        setNeedsLayout()
+        let size = CAKeyframeAnimation(keyPath: "transform.scale")
+        size.values = [0.2, 1.12, 0.95, 1, 1, 0.7]
+        let lift = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        lift.values = [4, -1, 0, 0, -2]
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1, 0]
+        fade.keyTimes = [0, 0.13, 0.78, 1]
+        let group = CAAnimationGroup()
+        group.duration = 1.15 * Double(ChatMotion.strength)
+        group.animations = [size, lift, fade]
+        group.animations?.forEach { $0.duration = group.duration }
+        crown.layer.add(group, forKey: "hundred")
+    }
 
     @objc dynamic func celebrateTurn(_ id: UUID) {
         guard snapshot?.turn == id, snapshot?.phase == .completed, window != nil,
@@ -96,9 +123,12 @@ final class ChatTaskStatusRow: ListRowView {
         let clockWidth = clock.isHidden ? 0 : min(max(0, width - 20), ceil(clock.intrinsicContentSize.width) + 1)
         let room = max(0, width - clockWidth - (clock.isHidden ? 0 : 8))
         let stripWidth = glyphs.render(snapshot, fitting: max(15, room - 92), rtl: rtl,
-                                       quiet: quietSeconds != nil, animated: motionAllowed, handoff: handoff)
-        handoff = false
+                                       quiet: quietSeconds != nil, animated: motionAllowed)
         glyphs.frame = box(0, stripWidth)
+        if crown.superview != nil {
+            crown.frame = CGRect(x: rtl ? glyphs.frame.maxX + 3 : glyphs.frame.minX - 17,
+                                 y: bounds.midY - 7, width: 14, height: 12)
+        }
         let start = stripWidth + 5
         let available = max(0, room - start)
         clock.frame = box(width - clockWidth, clockWidth)
@@ -135,10 +165,7 @@ final class ChatTaskStatusRow: ListRowView {
         if let next, !next.phase.terminal, previous?.phase == next.phase,
            previous?.started == next.started, previous?.turn == next.turn,
            previous?.squad == next.squad, quietSeconds == nil { return }
-        if let previous, let next, let turn = next.turn, previous.turn == turn,
-           previous.started == next.started, previous.phase.allowsHandoff, next.phase.allowsHandoff {
-            handoff = motionAllowed && (!previous.squad.isEmpty || !next.squad.isEmpty)
-        } else {
+        if previous?.turn != next?.turn || previous?.started != next?.started || next?.phase.terminal != false {
             pauseClock()
         }
         quietSeconds = nil
@@ -185,9 +212,9 @@ final class ChatTaskStatusRow: ListRowView {
 
     @objc dynamic func suspendEffects() {
         lastTick = nil
-        handoff = false
         motionAllowed = false
         glyphs.stop()
+        crown.layer.removeAnimation(forKey: "hundred")
         stopTurnCelebration()
     }
 
@@ -234,25 +261,15 @@ final class ChatTaskStatusRow: ListRowView {
 
     @objc dynamic private func updateMotion() {
         let enabled = snapshot?.phase.terminal == false && window != nil && quietSeconds == nil
-            && snapshot?.phase != .offline && allowsEffects?() == true
+            && snapshot?.phase != .offline && allowsEffects?() == true && ChatMotion.allows(.tools)
         guard motionAllowed != enabled else { return }
         motionAllowed = enabled
-        if !enabled {
-            handoff = false
-            glyphs.stop()
-        }
+        if !enabled { glyphs.stop() }
         setNeedsLayout()
     }
 }
 
 extension ChatTaskProgress.Phase {
-    fileprivate var allowsHandoff: Bool {
-        switch self {
-        case .working, .waiting, .thinking, .replying, .preparingTool, .tool, .parallel, .next: return true
-        default: return false
-        }
-    }
-
     @MainActor var presentation: (title: String, symbol: String, color: UIColor) {
         switch self {
         case .working: return (String(localized: "Working"), "ellipsis.circle", .systemBlue)

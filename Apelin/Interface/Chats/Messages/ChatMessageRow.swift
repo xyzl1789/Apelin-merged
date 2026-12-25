@@ -280,6 +280,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         finishesStreamWhenStill = false
         markdownView.reset()
         markdownView.isStreaming = false
+        markdownView.accent?.resetAccent()
         markdownView.streamIdentity = nil
         searchBody = nil
         searchText.show(nil, in: self)
@@ -348,7 +349,7 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                 bubble.alpha = alpha
                 label.alpha = alpha
             }
-            if isSameMessage, window != nil, !UIAccessibility.isReduceMotionEnabled {
+            if isSameMessage, window != nil, ChatMotion.allows(.master) {
                 UIView.animate(withDuration: 0.25, animations: fade)
             } else {
                 fade()
@@ -373,7 +374,18 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
                 finishesStreamWhenStill = false
             }
             markdownView.streamIdentity = message.id
-            let animates = !UIAccessibility.isReduceMotionEnabled
+            let appended = !firstFill && !textSizeChanged && (markdownText.map {
+                message.text.utf8.count > $0.utf8.count && message.text.hasPrefix($0)
+            } ?? false)
+            if shouldStream, appended, ChatMotion.allows(.comet) || ChatMotion.allows(.code) {
+                markdownView.accentChunk(message.text)
+            } else if !shouldStream {
+                markdownView.accent?.finishAccent()
+            } else if firstFill || textSizeChanged || markdownText != message.text {
+                markdownView.accent?.resetAccent()
+            }
+            let animates = ChatMotion.allows(.ink) && (appended || firstFill || markdownText == message.text)
+            if shouldStream, animates { markdownView.prepareInk() }
             // The update that ends a reply often brings its last chunk too.
             // Turning streaming off now would show that chunk and the text
             // still fading at once, so it stays on until the label is still.
@@ -519,6 +531,18 @@ final class ChatMessageRow: ListRowView, ChatSearchRow {
         guard count > 0 else { return heading }
         return heading + generatedArtifactCardSpacing + CGFloat(count) * UserAttachmentCardStyle.height
             + CGFloat(max(0, count - 1)) * generatedArtifactCardSpacing
+    }
+
+    func flightTarget(for id: UUID, in host: UIView) -> CGRect? {
+        guard shownID == id, isUser, window != nil else { return nil }
+        let destination: UIView = bubble.isHidden ? attachmentsView : bubble
+        guard !destination.isHidden, !destination.bounds.isEmpty else { return nil }
+        return destination.convert(destination.bounds, to: host)
+    }
+
+    @objc dynamic func endStreamAccents(animated: Bool) {
+        if animated { markdownView.accent?.finishAccent() }
+        else { markdownView.accent?.resetAccent() }
     }
 
     private func finishStream() {

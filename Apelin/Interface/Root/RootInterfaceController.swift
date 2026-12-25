@@ -224,6 +224,7 @@ final class RootInterfaceController: UIViewController {
             restoreChatIfReady()
             if hasAppeared { chatRuntime.startSearchIndexIfNeeded() }
             chatController.refreshRuntime()
+            chatController.refreshRadar()
             // after everything above has read the new state: the page leaves a
             // conversation the runtime no longer has
             leaveGoneChat()
@@ -243,6 +244,7 @@ final class RootInterfaceController: UIViewController {
             // 此发布器也负责实时活动，保留其既有触发时机和节流规则。
             ChatWidgetPublisher.shared.chatsChanged()
             timing.mark("共享发布器")
+            if change.summaryChanged || change.radarChanged { chatController.refreshRadar() }
             eventRefresh.enqueue(
                 change.id,
                 summaryChanged: change.summaryChanged,

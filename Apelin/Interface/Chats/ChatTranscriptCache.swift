@@ -3,10 +3,15 @@ import ApelinProtocol
 import Foundation
 
 extension ChatHistory {
+    enum Star: Int, CaseIterable, Sendable {
+        case plain, completed, built, failed, stopped, live
+    }
+
     struct Prompt: Equatable, Sendable {
         let id: UUID
         var text: String
         let sentAt: Date?
+        var star: Star = .plain
     }
 
     /// 事件按文件位置编号。自动报告也在滑轨中，但跟随所属轮次翻页。
@@ -21,6 +26,41 @@ extension ChatHistory {
         private var queues: [Int] = []
         var turnCount: Int { starts.count }
         private(set) var revision = -1
+        private var activePrompt: Int?
+        private var recovering = false
+
+        /// 仅在事件到达时归类。构建状态只认工具的结构化返回，绝不从聊天文字推断。
+        private mutating func recordStar(_ event: TaskEvent) {
+            guard let index = activePrompt, entries.indices.contains(index) else { return }
+            switch event.kind {
+            case "toolResult":
+                guard event.payload?["tool"]?.stringValue == AgentToolName.projectBuild.rawValue else { return }
+                if event.payload?["isError"]?.boolValue == true {
+                    entries[index].star = .failed
+                } else if let output = event.payload?["output"]?.stringValue,
+                          let data = output.data(using: .utf8),
+                          let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let succeeded = result["succeeded"] as? Bool {
+                    entries[index].star = succeeded ? .built : .failed
+                }
+            case "recoveryContinues": recovering = true
+            case "turnStopAccepted":
+                entries[index].star = .stopped
+                activePrompt = nil
+            case "finished":
+                let reason = event.payload?["reason"]?.stringValue
+                if recovering, reason != "aborted" { recovering = false; return }
+                switch reason {
+                case "failed": entries[index].star = .failed
+                case "aborted": entries[index].star = .stopped
+                case "completed":
+                    if entries[index].star == .plain { entries[index].star = .completed }
+                default: break
+                }
+                activePrompt = nil
+            default: break
+            }
+        }
 
         mutating func extend(_ events: [TaskEvent]) {
             if events.count < count { self = Index() }
@@ -31,10 +71,16 @@ extension ChatHistory {
                     let id = ChatTranscript.userMessageID(of: event) ?? ChatTranscript.rowID(forEventAt: offset)
                     guard positions[id] == nil else { continue }
                     if !ChatHistory.isAutomaticReport(event) || starts.isEmpty { starts.append(offset) }
+                    if starts.last == offset || activePrompt == nil {
+                        activePrompt = entries.count
+                        recovering = false
+                    }
                     positions[id] = entries.count
                     promptOffsets.append(offset)
                     let sentAt = (event.payload?["at"]?.doubleValue).map { Date(timeIntervalSince1970: $0) } ?? event.time
                     entries.append(Prompt(id: id, text: event.payload?["text"]?.stringValue ?? "", sentAt: sentAt))
+                case "toolResult", "recoveryContinues", "turnStopAccepted", "finished":
+                    recordStar(event)
                 case "pendingQueue":
                     queues.append(offset)
                 case "messageEdited", "replyEdited", "replyDeleted", "checkpoint", "historyRewound":
@@ -46,6 +92,10 @@ extension ChatHistory {
                         entries[position].text = event.payload?["text"]?.stringValue ?? ""
                     } else if event.kind == "historyRewound" {
                         let removed = promptOffsets[position]
+                        if let activePrompt, activePrompt >= position {
+                            self.activePrompt = nil
+                            recovering = false
+                        }
                         while let last = starts.last, last >= removed { starts.removeLast() }
                         for prompt in entries[position...] { positions[prompt.id] = nil }
                         entries.removeSubrange(position...)

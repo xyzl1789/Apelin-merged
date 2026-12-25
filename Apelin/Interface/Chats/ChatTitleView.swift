@@ -19,6 +19,27 @@ import UIKit
 final class ChatTitleView: UIView {
     private let label = LTXAnimatableLabel()
     private let badge = UILabel()
+    private let radar = ChatRadarView()
+    @objc dynamic private var radarCount = 0
+    @objc dynamic var onRadar: (() -> Void)?
+
+    @objc dynamic func showRadar(count: Int, waiting: Int, animated: Bool) {
+        let changed = radarCount != count
+        radarCount = count
+        radar.show(count: count, waiting: waiting, animated: animated)
+        if changed {
+            accessibilityCustomActions = count == 0 ? nil : [UIAccessibilityCustomAction(
+                name: String(localized: "Active Chats") + " (\(count))", target: self, selector: #selector(openRadar)
+            )]
+            setNeedsLayout()
+        }
+    }
+
+    @objc dynamic private func openRadar() -> Bool {
+        guard radarCount > 0, let onRadar else { return false }
+        onRadar()
+        return true
+    }
     private(set) var title = ""
     var onTap: (() -> Void)? {
         didSet {
@@ -56,11 +77,14 @@ final class ChatTitleView: UIView {
         // largest text sizes; so is this one
         showsLargeContentViewer = true
         addInteraction(UILargeContentViewerInteraction())
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        radar.isHidden = true
+        addSubview(radar)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         addGestureRecognizer(tap)
     }
 
-    @objc private func handleTap() {
+    @objc dynamic private func handleTap(_ tap: UITapGestureRecognizer) {
+        if !radar.isHidden, radar.frame.contains(tap.location(in: self)), openRadar() { return }
         onTap?()
     }
 
@@ -127,7 +151,11 @@ final class ChatTitleView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let room = bounds.width
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let radarWidth: CGFloat = radarCount > 0 && bounds.width >= 76 ? 44 : 0
+        let room = bounds.width - radarWidth
+        radar.isHidden = radarWidth == 0
+        radar.frame = CGRect(x: rtl ? 0 : room, y: 0, width: radarWidth, height: bounds.height)
         let badgeSize = badge.isHidden ? CGSize.zero : badge.sizeThatFits(CGSize(width: room, height: bounds.height))
         let badgeWidth = badge.isHidden ? 0 : max(16, ceil(badgeSize.width) + 8)
         let badgeHeight = badge.isHidden ? 0 : max(16, ceil(badgeSize.height) + 4)
@@ -137,9 +165,10 @@ final class ChatTitleView: UIView {
         let lineHeight = ceil(chosenFont.lineHeight)
         let textHeight = twoLines ? lineHeight * 2 : lineHeight
         let box = textFrame(width: titleRoom, height: textHeight)
-        label.frame = box
+        let origin: CGFloat = rtl ? radarWidth : 0
+        label.frame = box.offsetBy(dx: origin, dy: 0)
         let attributed = attributedTitle(twoLines: twoLines, room: titleRoom, box: box)
-        let animated = animatesNextChange
+        let animated = animatesNextChange && ChatMotion.allows(.master)
         animatesNextChange = false
         if !attributed.isEqual(to: label.attributedText) {
             // a change of room alone moves or cuts the text at once
@@ -148,7 +177,7 @@ final class ChatTitleView: UIView {
         if badge.isHidden { return }
         let titleWidth = min(titleRoom, Self.width(of: title, font: chosenFont))
         badge.frame = CGRect(
-            x: titleWidth + 4,
+            x: origin + titleWidth + 4,
             y: floor((bounds.height - badgeHeight) / 2),
             width: badgeWidth,
             height: badgeHeight

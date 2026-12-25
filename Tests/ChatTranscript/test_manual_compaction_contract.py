@@ -44,7 +44,12 @@ class ManualCompactionContract(unittest.TestCase):
         self.assertIn('label.isHidden = isExpanded || needsSpinner', button)
         self.assertIn('working.show(needsSpinner && !isExpanded ? .working : nil)', button)
         self.assertIn('usage?.percentText', button)
-        self.assertIn('UIAccessibility.isReduceMotionEnabled', button)
+        self.assertIn('ChatMotion.allows(.ring)', button)
+        motion = read('ChatMotion')
+        policy = motion.split('static func allows(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('!UIAccessibility.isReduceMotionEnabled', policy)
+        self.assertIn('ProcessInfo.processInfo.isLowPowerModeEnabled', policy)
+        self.assertIn('UIAccessibility.reduceMotionStatusDidChangeNotification', button)
         self.assertIn('ring.show(', button)
         self.assertIn('modelBar.setContextExpanded(contextPanel.isExpanded)', read('Composer/ComposerView'))
 

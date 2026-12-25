@@ -14,23 +14,37 @@ final class ChatMarkdownView: MarkdownStreamView {
     /// Whether the label reads the document shown now (`updateSpokenText`).
     @objc dynamic private var spokenTextIsCurrent = false
 
-    /// How long every streamed character takes to fade in, so even a chunk of
-    /// one character takes this long to appear in full.
+    /// 嵌入视图的淡入上限；正文则按风格调整，整批最多错开 180 毫秒。
     static let revealDuration: TimeInterval = 0.5
+    private static var reveal: LTXFadeInAnimator.Configuration {
+        LTXFadeInAnimator.Configuration(
+            duration: 0.31 * Double(ChatMotion.strength),
+            stagger: LTXStaggerSchedule(interval: 0.014, maxTotalDelay: 0.18),
+            curve: .linear,
+            maxBatches: 32
+        )
+    }
 
-    /// The worker coalesces streamed text to 250 ms, so a chunk sweeps in over
-    /// about that long. A chunk arriving mid-sweep starts behind the one before
-    /// and shortens its own sweep to end within 0.25 s of arriving; units start
-    /// 20 ms apart at most, less than the 33 ms between rebuilds, so the text
-    /// is never more than `revealDuration` + 0.25 s behind the stream.
-    private static let reveal = LTXFadeInAnimator.Configuration(
-        duration: revealDuration,
-        stagger: LTXStaggerSchedule(interval: 0.02, maxTotalDelay: 0.25),
-        curve: .linear,
-        // Enough for every chunk still fading at 30 rebuilds a second; past
-        // the cap the oldest would show at once.
-        maxBatches: 32,
-    )
+    @objc dynamic private var inkStyle = ChatMotion.style
+
+    @objc dynamic func prepareInk() {
+        guard inkStyle != ChatMotion.style else { return }
+        inkStyle = ChatMotion.style
+        animator = LTXFadeInAnimator(configuration: Self.reveal)
+    }
+
+    @objc dynamic private(set) var accent: ChatStreamAccent?
+    @objc dynamic private(set) weak var trailingCodeBlock: UIView?
+
+    @objc dynamic func accentChunk(_ text: String) {
+        if accent == nil { accent = ChatStreamAccent() }
+        accent?.beginChunk(text)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        accent?.place(in: self)
+    }
 
     var onDocumentApplied: (() -> Void)?
     private var appliedSize: UIContentSizeCategory?
@@ -173,6 +187,13 @@ final class ChatMarkdownView: MarkdownStreamView {
             }
         }
         super.applyDocument(text, newContextViews: newContextViews, animated: animated)
+        // 初次填充只记住末尾代码块，后续追加时渲染器可能直接复用它，不再给出新视图。
+        if text.length == 0 || text.attribute(.litextAttachment, at: text.length - 1, effectiveRange: nil) == nil {
+            trailingCodeBlock = nil
+        } else if let last = newContextViews.last {
+            trailingCodeBlock = String(describing: type(of: last)) == "CodeView" ? last : nil
+        }
+        if accent != nil { setNeedsLayout() }
         spokenTextIsCurrent = false
         updateSpokenText()
         onDocumentApplied?()
@@ -180,6 +201,7 @@ final class ChatMarkdownView: MarkdownStreamView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { accent?.resetAccent() }
         updateSpokenText()
     }
 

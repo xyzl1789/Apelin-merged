@@ -45,6 +45,18 @@ struct ChatTaskProgress {
         let name: String
     }
     private var tools: [String: Tool] = [:]
+    // 只为本轮彩蛋去重，不碰原有统计。到达阈值后立即放掉调用标识。
+    private var seenCalls: Set<String> = []
+    private(set) var hundredthCall: Date?
+
+    private mutating func countCall(id: String?, offset: Int, at time: Date) {
+        guard turn != nil, hundredthCall == nil else { return }
+        let key = id.flatMap { $0.isEmpty ? nil : "id:" + $0 } ?? "offset:\(offset)"
+        if seenCalls.insert(key).inserted, seenCalls.count == 100 {
+            hundredthCall = time
+            seenCalls.removeAll()
+        }
+    }
 
     func squad(after previous: [Tool]) -> [Tool] {
         let active = tools.values.sorted { $0.offset < $1.offset }.prefix(4)
@@ -89,6 +101,7 @@ struct ChatTaskProgress {
             phase = .replying
         case "toolCallPreparing": phase = toolPhase ?? .preparingTool
         case "toolCall":
+            countCall(id: data?["id"]?.stringValue, offset: offset, at: event.time)
             let name = data?["tool"]?.stringValue ?? ""
             if let id = data?["id"]?.stringValue {
                 tools[id] = Tool(offset: tools[id]?.offset ?? offset, name: name)
@@ -185,6 +198,17 @@ struct ChatTaskDisplay {
         let turn: UUID?
         var squad: [ChatTaskProgress.Tool] = []
         var timeline: TurnTimeline?
+        var hundredthCall: Date?
+
+        func crossedHundred(from previous: Snapshot?, since: Date) -> Bool {
+            guard let previous, let turn, previous.turn == turn, previous.started == started,
+                  previous.hundredthCall == nil, !previous.phase.terminal,
+                  let hundredthCall, hundredthCall >= since else { return false }
+            switch phase {
+            case .tool, .parallel, .next, .preparingTool: return true
+            default: return false
+            }
+        }
 
         func elapsedSeconds(at now: Date) -> Int {
             let interval = (phase.terminal ? latest : now).timeIntervalSince(started)
@@ -274,8 +298,10 @@ struct ChatTaskDisplay {
         } else {
             updated = (useEvent ? progress.latest : nil) ?? (prior?.phase == phase ? prior?.latest : nil) ?? now
         }
+        let turn = useEvent ? progress.turn : prior?.turn
+        let milestone = turn == progress.turn ? progress.hundredthCall : prior?.hundredthCall
         snapshot = Snapshot(phase: phase, started: began, latest: updated,
-                            turn: useEvent ? progress.turn : prior?.turn)
+                            turn: turn, hundredthCall: milestone)
         switch phase {
         case .tool, .parallel:
             let sameTurn = previous?.turn == snapshot?.turn && previous?.started == began

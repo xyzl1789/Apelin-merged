@@ -91,8 +91,10 @@ final class ChatController: UIViewController {
     var onOpenGit: (() -> Void)?
     var onNewChat: (() -> Void)?
     private let titleView = ChatTitleView()
+    @objc dynamic private weak var radarPage: ChatRadarController?
     private var messageList = ChatMessageList(frame: .zero)
     @objc dynamic private var openingQueueEditor = false
+    private let flight = ChatFlight()
     private let composer = ComposerView()
     private var taskDisplay = ChatTaskDisplay()
     private var projectedTask: ChatTaskDisplay.Snapshot?
@@ -113,11 +115,19 @@ final class ChatController: UIViewController {
     }
 
     @objc dynamic private var taskEffectsSince = Date()
+    @objc dynamic private weak var streamingRow: ChatMessageRow?
     @objc dynamic private weak var finishingTask: ChatTaskStatusRow?
     @objc dynamic private weak var finishingReply: ChatMessageRow?
 
+    @objc dynamic private func checkMotionVisibility() {
+        if !ForegroundBackground.isActuallyVisible { resetTaskEffects() }
+    }
+
     @objc dynamic private func resetTaskEffects() {
         taskEffectsSince = Date()
+        flight.cancelFlight()
+        streamingRow?.endStreamAccents(animated: false)
+        streamingRow = nil
         finishingTask?.stopTurnCelebration()
         finishingReply?.stopReplyCelebration()
         finishingTask = nil
@@ -129,7 +139,7 @@ final class ChatController: UIViewController {
     }
 
     private func finishTaskEffects(_ cue: (turn: UUID, status: UUID, reply: UUID?)) {
-        guard allowsTaskEffects, !needsInitialScroll, historyWindow == nil,
+        guard ChatMotion.allows(.finish), allowsTaskEffects, !needsInitialScroll, historyWindow == nil,
               holdsLatestMessage || distanceFromLatestMessage <= 2,
               (messageList.rowView(for: cue.status) as? ChatTaskStatusRow)?.window != nil else { return }
         let list = messageList
@@ -350,7 +360,9 @@ final class ChatController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for name in [UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification,
+        ChatMotion.observePower()
+        NotificationCenter.default.addObserver(self, selector: #selector(checkMotionVisibility), name: ForegroundBackground.changed, object: nil)
+        for name in [ChatMotion.changed, UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification,
                      ForegroundBackground.becameVisible, UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(resetTaskEffects), name: name, object: nil)
         }
@@ -389,6 +401,8 @@ final class ChatController: UIViewController {
 
         composer.delegate = self
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
+        titleView.onRadar = { [weak self] in self?.presentRadar() }
+        NotificationCenter.default.addObserver(self, selector: #selector(resetRadar), name: ChatMotion.changed, object: nil)
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
         composer.queuePanel.onEdit = { [weak self] message in self?.editPendingMessage(message) }
@@ -773,7 +787,14 @@ final class ChatController: UIViewController {
                     let chatID = self?.chat?.id
                     row.attachmentHeightLimit = self?.attachmentHeightLimit ?? 0
                     row.displayScale = self?.displayScale ?? 0
-                    row.show(message, isStreaming: self?.chat?.isWorking == true,
+                    let streaming = self?.chat?.isWorking == true && self?.projectedTask?.phase == .replying
+                        && self?.projectedTask?.turn == message.turnMessageID && message.turnMessageID != nil
+                        && self?.allowsTaskEffects == true
+                    if streaming, message.isReply, self?.streamingRow !== row {
+                        self?.streamingRow?.endStreamAccents(animated: false)
+                        self?.streamingRow = row
+                    }
+                    row.show(message, isStreaming: streaming,
                              commandNameRange: message.role == .user ? self?.composer.commands.leading(in: message.text)?.nameRange : nil)
                     row.onAttachmentLayoutChanged = { [weak self] in
                         guard let self, chat?.id == chatID else { return }
@@ -1206,6 +1227,7 @@ final class ChatController: UIViewController {
         }
         if previous?.id != chat.id { historyPreviewRows = [] }
         self.chat = chat
+        resetRadar()
         if previous?.id != chat.id {
             taskDisplay = ChatTaskDisplay()
             displayedManualJob = nil
@@ -1276,6 +1298,7 @@ final class ChatController: UIViewController {
         updateLiveActivityPinButton()
         guard previous?.id != chat.id else { return }
         isSwitchingChat = true
+        flight.cancelFlight()
         needsInitialScroll = true
         // The conversation opens at its newest message and stays there while
         // the rows above are measured: the list is fresh, so their heights are
@@ -1985,6 +2008,20 @@ final class ChatController: UIViewController {
         }
         let previousTask = projectedTask
         projectedTask = visibleTask
+        // 跨阈值只在此帧消费。列表复用、切回前台和翻历史不会重发。
+        if let next = projectedTask, let turn = next.turn,
+           next.crossedHundred(from: previousTask, since: max(taskEffectsSince, Date().addingTimeInterval(-2))),
+           ChatMotion.allows(.crown), allowsTaskEffects, !needsInitialScroll, historyWindow == nil {
+            let id = ChatTranscript.rowID(forTask: turn)
+            if let row = messageList.rowView(for: id) as? ChatTaskStatusRow,
+               messageList.bounds.inset(by: messageList.adjustedContentInset).intersects(messageList.rectForRow(with: id)) {
+                row.crownSquad(turn)
+            }
+        }
+        if projectedTask?.phase != .replying || previousTask?.turn != projectedTask?.turn {
+            streamingRow?.endStreamAccents(animated: allowsTaskEffects && ChatMotion.allows(.master))
+            streamingRow = nil
+        }
         var visible = ChatProcessPresentation.rows(items, live: projectedTask) {
             ChatTraceExpansion.isExpanded(turn: $0)
         }
@@ -2824,6 +2861,41 @@ extension ChatController: ComposerCommandContext {
         }
     }
 
+    @objc dynamic func refreshRadar() {
+        syncRadar(animated: true)
+    }
+
+    @objc dynamic private func resetRadar() {
+        syncRadar(animated: false)
+    }
+
+    @objc dynamic private func syncRadar(animated: Bool) {
+        guard isViewLoaded, let runtime, let chat else { return }
+        let signals = ChatMotion.enabled(.radar) ? runtime.radarSignals(excluding: chat.id) : [:]
+        titleView.showRadar(count: signals.count, waiting: signals.values.filter { $0 }.count,
+                            animated: animated && allowsTaskEffects && !needsInitialScroll)
+        if let radarPage {
+            radarPage.update(runtime.summaries.compactMap { summary in
+                guard let waiting = signals[summary.id] else { return nil }
+                return ChatRadarController.Item(chat: summary, waiting: waiting)
+            })
+        }
+    }
+
+    @objc dynamic private func presentRadar() {
+        guard let chat, ChatMotion.enabled(.radar), presentedViewController == nil,
+              !runtime.radarSignals(excluding: chat.id).isEmpty else { resetRadar(); return }
+        let page = ChatRadarController(style: .insetGrouped)
+        page.onPick = { [weak self] id in
+            guard let self, self.chat?.id == chat.id, id != chat.id,
+                  let summary = self.runtime.summary(id) else { return }
+            self.onOpenChat?(summary)
+        }
+        radarPage = page
+        resetRadar()
+        presentPageAsFormSheet(page)
+    }
+
     @objc private dynamic func presentConversationHistory() {
         guard presentedViewController == nil else { return }
         let page = ChatHistorySheetController(
@@ -2897,6 +2969,16 @@ extension ChatController: ComposerView.Delegate {
         ConversationNotices.shared.requestAuthorizationIfNeeded()
         // shown at once; the runtime puts the draft back if the send fails
         leaveHistoryWindow()
+        let draftID = draft.id
+        flight.send(draftID, from: composer.modelBar.sendButton, in: view) { [weak self] in
+            guard let self, self.chat?.id == chat.id, !self.isSwitchingChat, !self.readerIsMoving,
+                  self.presentedViewController == nil, self.viewIfLoaded?.window != nil,
+                  ConversationNotices.shared.visibleChat === self,
+                  let row = self.messageList.rowView(for: draftID) as? ChatMessageRow,
+                  self.messageList.bounds.inset(by: self.messageList.adjustedContentInset)
+                    .intersects(self.messageList.rectForRow(with: draftID)) else { return nil }
+            return row.flightTarget(for: draftID, in: self.view)
+        }
         let sending = runtime.submit(draft, to: chat.id)
         // One a running turn takes later starts no turn yet: shown once.
         if let row = messages.last, row.id == draft.id, row.isQueued {
@@ -2907,8 +2989,10 @@ extension ChatController: ComposerView.Delegate {
             do {
                 try await sending.value
             } catch is CancellationError {
+                flight.withdraw(draftID)
                 // Stop 已把原消息撤回并恢复到 composer；无需报为发送失败。
             } catch {
+                flight.withdraw(draftID)
                 guard self.chat?.id == chat.id, self.notificationSessionID != nil else { return }
                 presentNotice(title: "Unable to Send Message", message: error.readableMessage)
             }
@@ -3167,7 +3251,7 @@ extension ChatController: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_: UIScrollView) {
         resetTaskEffects()
         // 仅真实拖动开始时发一次无载荷的装饰提示；流式跟随不触发，不启动桌宠。
-        if !UIAccessibility.isReduceMotionEnabled {
+        if ChatMotion.allows(.pet) {
             let started = CACurrentMediaTime()
             DispatchQueue.global(qos: .utility).async {
                 guard LPLoadEnabled(), LPLoadShowInApp(), CACurrentMediaTime() - started < 0.2 else { return }
@@ -3800,7 +3884,7 @@ extension ChatController {
             }
             loadedRulerIndices = Array(entries.indices)
         }
-        messageRuler.show(entries)
+        messageRuler.show(entries, live: projectedTask?.phase.terminal == false ? projectedTask?.turn : nil)
         // The ruler is the list's indicator once it has two messages to move
         // between; with fewer, the system's stays.
         let systemIndicator = entries.count < 2

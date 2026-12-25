@@ -98,6 +98,7 @@ final class ComposerModelBar: ComposerSectionView {
         modelButton.tapAction = { [weak self] in self?.onModelTapped?() }
         addButton.tapAction = { [weak self] in self?.onAddTapped?() }
         sendButton.tapAction = { [weak self] in self?.tapSend() }
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshSendSymbol), name: ChatMotion.changed, object: nil)
         effortButton.tapAction = { [weak self] in self?.onEffortTapped?() }
         tierButton.tapAction = { [weak self] in self?.onTierTapped?() }
 
@@ -219,8 +220,7 @@ final class ComposerModelBar: ComposerSectionView {
         let stop = isBusy && !hasContent
         sendIsStop = stop
         let able = stop || hasContent
-        sendButton.iconView.image = UIImage(systemName: stop ? "stop.fill" : "arrow.up")?
-            .withRenderingMode(.alwaysTemplate)
+        refreshSendSymbol()
         sendButton.fillColor = stop
             ? ComposerPalette.stop
             : (hasContent ? (isBusy ? ComposerPalette.queued : ComposerPalette.send) : ComposerPalette.inert)
@@ -231,6 +231,12 @@ final class ComposerModelBar: ComposerSectionView {
         sendButton.accessibilityLabel = stop
             ? String(localized: "Stop Generating")
             : String(localized: "Send")
+    }
+
+    @objc dynamic private func refreshSendSymbol() {
+        let sendSymbol = ChatMotion.enabled(.plane) ? "paperplane.fill" : "arrow.up"
+        sendButton.iconView.image = UIImage(systemName: sendIsStop ? "stop.fill" : sendSymbol)?
+            .withRenderingMode(.alwaysTemplate)
     }
 
     /// 用量和压缩状态可以分别变化，详情入口始终可点。

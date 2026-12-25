@@ -164,7 +164,10 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     CALayer *_badgeBg;
     CALayer *_workProp;
     BOOL _propReduced, _observingScroll;
-    int _scrollToken;
+    int _scrollToken, _flightToken;
+    BOOL _observingFlight;
+    CALayer *_paperPlane;
+    CFTimeInterval _lastFlightCue;
     CFTimeInterval _lastScrollCue;
     CATextLayer *_badgeText;
     UIInterfaceOrientation _orientation;
@@ -316,6 +319,13 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         dispatch_get_main_queue(), ^(int token) {
             (void)token;
             [weakOwner glanceAtPage];
+        }) == NOTIFY_STATUS_OK;
+
+    _observingFlight = notify_register_dispatch(
+        "com.xyzl.apelin/pet-paper-plane", &_flightToken,
+        dispatch_get_main_queue(), ^(int token) {
+            (void)token;
+            [weakOwner catchPaperPlane];
         }) == NOTIFY_STATUS_OK;
 
     _observingLock = notify_register_dispatch(
@@ -671,6 +681,68 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     _workProp = nil;
 }
 
+- (void)clearPaperPlane {
+    [_petLayer removeAnimationForKey:@"pet.catch"];
+    [_paperPlane removeAllAnimations];
+    [_paperPlane removeFromSuperlayer];
+    _paperPlane = nil;
+}
+
+- (void)catchPaperPlane {
+    // 只在现有画布内表演最后一小段。通知不传屏幕坐标、消息或会话信息。
+    CFTimeInterval now = CACurrentMediaTime();
+    if (_closed || !_registeredID || _registeredID != self.contextID || !_petLayer.superlayer ||
+        _petLayer.hidden || _petLayer.opacity <= 0 || !_snapshot || _snapshot.suppressed ||
+        _isLocked || _isBlanked || _needsRebindAfterUnlock || _settings.edge > 0.5 || _settings.suppressed > 0.5 ||
+        _dragging || _touchActive || _contextMenu.visible || _snapshot.badgeUrgent || _snapshot.pendingApproval ||
+        UIAccessibilityIsReduceMotionEnabled() || now - _lastFlightCue < 0.8 || !LPLoadShowInApp()) return;
+    CGRect bounds = _petLayer.bounds;
+    if (CGRectIsEmpty(bounds)) return;
+    _lastFlightCue = now;
+    [self clearPaperPlane];
+    CGFloat side = MIN(19, CGRectGetWidth(bounds) * 0.36);
+    CGFloat sign = _settings.x < 0.5 ? 1 : -1;
+    CGPoint goal = CGPointMake(CGRectGetMidX(bounds) + sign * side * 0.45, CGRectGetMidY(bounds));
+    UIImage *symbol = [[UIImage systemImageNamed:@"paperplane.fill"] imageWithTintColor:UIColor.systemBlueColor
+                                                                         renderingMode:UIImageRenderingModeAlwaysOriginal];
+    // SF Symbols 可能只有矢量表示；先在 HUD 内绘成位图，避免图层拿到空 CGImage。
+    if (!symbol || side < 1) return;
+    CGRect iconRect = CGRectMake(0, 0, side, side);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:iconRect.size];
+    UIImage *bitmap = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        (void)context;
+        [symbol drawInRect:iconRect];
+    }];
+    if (!bitmap.CGImage) return;
+    _paperPlane = [CALayer layer];
+    _paperPlane.bounds = iconRect;
+    _paperPlane.position = goal;
+    _paperPlane.contentsScale = bitmap.scale;
+    _paperPlane.contents = (__bridge id)bitmap.CGImage;
+    _paperPlane.opacity = 0;
+    [_petLayer addSublayer:_paperPlane];
+    CAKeyframeAnimation *fly = [CAKeyframeAnimation animationWithKeyPath:@"position"];
+    fly.values = @[[NSValue valueWithCGPoint:CGPointMake(goal.x + sign * side * 2, goal.y + side)],
+                   [NSValue valueWithCGPoint:CGPointMake(goal.x + sign * side, goal.y - side * 0.7)],
+                   [NSValue valueWithCGPoint:goal]];
+    fly.duration = 0.29;
+    CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    fade.values = @[@0, @1, @1, @0];
+    fade.duration = 0.43;
+    [_paperPlane addAnimation:fly forKey:@"flight"];
+    [_paperPlane addAnimation:fade forKey:@"fade"];
+    CAKeyframeAnimation *hop = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+    hop.additive = YES;
+    hop.values = @[@0, @0, @(-side * 0.29), @1, @0];
+    hop.duration = 0.54;
+    [_petLayer addAnimation:hop forKey:@"pet.catch"];
+    __weak LPOverlay *owner = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 560 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        LPOverlay *current = owner;
+        if (current && current->_lastFlightCue == now) [current clearPaperPlane];
+    });
+}
+
 - (void)glanceAtPage {
     // 无载荷通知只能让正在显示的角色动一下，不能更新状态、发起动作或解除隐藏。
     CFTimeInterval now = CACurrentMediaTime();
@@ -715,6 +787,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
 }
 
 - (void)hideForPrivacy {
+    [self clearPaperPlane];
     [self clearWorkProp];
     _activePluginBubbleText = nil;
     _pluginBubbleDeadline = 0;
@@ -1149,6 +1222,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     CGFloat opacity = active ? 1.0 : (CGFloat)_settings.idleOpacity;
     if (_petWindow) [_petWindow setSuppressed:suppressed opacity:opacity];
     else if (_root) _root.opacity = suppressed ? 0 : (float)opacity;
+    if (suppressed || _dragging || _touchActive || _snapshot.pendingApproval || _snapshot.badgeUrgent) {
+        if (_paperPlane) [self clearPaperPlane];
+    }
     if (suppressed) {
         [_bubble hide]; [_contextMenu hide];
         _touchActive = NO; _dragging = NO; ++_touchGeneration;
@@ -1288,6 +1364,11 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         notify_cancel(_pluginToken);
         _observingPlugin = NO;
     }
+    if (_observingFlight) {
+        notify_cancel(_flightToken);
+        _observingFlight = NO;
+    }
+    [self clearPaperPlane];
     if (_observingScroll) {
         notify_cancel(_scrollToken);
         _observingScroll = NO;

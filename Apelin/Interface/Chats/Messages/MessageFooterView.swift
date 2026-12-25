@@ -316,7 +316,7 @@ final class MessageFooterView: UIView {
             front.isHidden = opening
             back.isHidden = !opening
         }
-        if UIAccessibility.isReduceMotionEnabled {
+        if !ChatMotion.allows(.flip) {
             change()
         } else {
             let style: UIView.AnimationOptions = opening ? .transitionFlipFromTop : .transitionFlipFromBottom

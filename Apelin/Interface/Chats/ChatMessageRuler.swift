@@ -33,6 +33,8 @@ final class ChatMessageRuler: UIView {
     private let track = GlassSurfaceView(cornerRadius: ChatMessageRuler.railWidth / 2)
     private let ticks = CAShapeLayer()
     private let current = CAShapeLayer()
+    private let constellations = ChatHistory.Star.allCases.map { _ in CAShapeLayer() }
+    @objc dynamic private var liveTurn: UUID?
     private let preview = RulerPreview()
     private let feedback = UISelectionFeedbackGenerator()
     private var hideWork: DispatchWorkItem?
@@ -71,6 +73,10 @@ final class ChatMessageRuler: UIView {
         current.lineCap = .round
         current.lineWidth = 3
         layer.addSublayer(current)
+        for stars in constellations { layer.addSublayer(stars) }
+        for name in [ChatMotion.changed, UIAccessibility.reduceMotionStatusDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(redrawRail), name: name, object: nil)
+        }
 
         preview.alpha = 0
         addSubview(preview)
@@ -97,8 +103,9 @@ final class ChatMessageRuler: UIView {
     }
 
     /// The reader's messages in the list, oldest first.
-    func show(_ entries: [Entry]) {
-        guard entries != self.entries else { return }
+    func show(_ entries: [Entry], live: UUID? = nil) {
+        guard live != liveTurn || entries != self.entries else { return }
+        liveTurn = live
         let otherChat = entries.first?.id != self.entries.first?.id
         self.entries = entries
         currentIndex = min(currentIndex, max(0, entries.count - 1))
@@ -146,7 +153,7 @@ final class ChatMessageRuler: UIView {
             self.alpha = shown ? 1 : 0
             self.transform = shown ? .identity : CGAffineTransform(scaleX: 1, y: 0.001)
         }
-        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+        guard animated, ChatMotion.allows(.master) else {
             layer.removeAllAnimations()
             change()
             return
@@ -212,9 +219,74 @@ final class ChatMessageRuler: UIView {
 
     private var tickLayout: (count: Int, bounds: CGRect, middle: CGFloat)?
 
+    @objc dynamic private func redrawRail() {
+        drawTicks()
+        if isScrubbing, entries.indices.contains(currentIndex) { updatePreview() }
+    }
+
+    private func star(at index: Int) -> ChatHistory.Star {
+        entries[index].id == liveTurn ? .live : entries[index].star
+    }
+
+    /// 仅按屏幕高度取样；当前项始终精确绘制，密集长历史也不会叠成实线。
+    @objc dynamic private func drawStars() {
+        let paths = constellations.map { _ in UIBezierPath() }
+        let x = railFrame.midX
+        let last = entries.count - 1
+        let focus = position(of: currentIndex)
+        let intervals = min(last, max(1, Int((position(of: last) - position(of: 0)) / 8)))
+        let magnifies = isScrubbing && ChatMotion.allows(.stars)
+        func add(_ index: Int, selected: Bool) {
+            let y = position(of: index)
+            let distance = abs(y - focus)
+            guard selected || distance > 7 else { return }
+            let kind = star(at: index)
+            let near = magnifies ? max(0, 1 - distance / 36) * ChatMotion.strength : 0
+            let r: CGFloat = selected ? 4.4 + near : 1.8 + near
+            let path = paths[kind.rawValue]
+            if selected || kind == .built || kind == .live {
+                for i in 0 ..< 8 {
+                    let angle = CGFloat(i) * .pi / 4
+                    let radius = i.isMultiple(of: 2) ? r : r * 0.46
+                    let point = CGPoint(x: x + cos(angle) * radius, y: y + sin(angle) * radius)
+                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+                path.close()
+            } else {
+                let rect = CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)
+                path.append(kind == .failed ? UIBezierPath(rect: rect) : UIBezierPath(ovalIn: rect))
+            }
+        }
+        for sample in 0 ... intervals { add(sample * last / max(1, intervals), selected: false) }
+        add(currentIndex, selected: true)
+        for kind in ChatHistory.Star.allCases {
+            let color: UIColor
+            switch kind {
+            case .plain: color = .secondaryLabel
+            case .completed: color = .systemTeal
+            case .built: color = .systemGreen
+            case .failed: color = .systemRed
+            case .stopped: color = .systemOrange
+            case .live: color = tintColor
+            }
+            let group = constellations[kind.rawValue]
+            group.fillColor = color.resolvedColor(with: traitCollection).cgColor
+            group.path = paths[kind.rawValue].cgPath
+        }
+    }
+
     private func drawTicks() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let stars = ChatMotion.enabled(.stars) && entries.indices.contains(currentIndex)
+        constellations.forEach { $0.isHidden = !stars }
+        ticks.isHidden = stars
+        current.isHidden = stars
+        if stars {
+            drawStars()
+            CATransaction.commit()
+            return
+        }
         let spacing = entries.count > 1 ? abs(position(of: 1) - position(of: 0)) : Self.maximumSpacing
         ticks.lineWidth = spacing >= 4 ? 2 : 1
         // The marks sit in the rail, centred, so a tick reads the same in
@@ -284,6 +356,7 @@ final class ChatMessageRuler: UIView {
             // while the finger was down, the scrub is over.
             guard isScrubbing else { return }
             isScrubbing = false
+            drawTicks()
             if press.state == .ended {
                 onSelect?(currentIndex, true)
             } else {
@@ -304,14 +377,27 @@ final class ChatMessageRuler: UIView {
         }
         currentIndex = index
         drawTicks()
-        preview.show(entries[index], number: index + 1, of: entries.count)
-        placePreview()
+        updatePreview()
         onSelect?(index, settled)
+    }
+
+    @objc dynamic private func updatePreview() {
+        let status: String?
+        switch ChatMotion.enabled(.stars) ? star(at: currentIndex) : .plain {
+        case .plain: status = nil
+        case .built: status = String(localized: "Build Succeeded")
+        case .failed: status = String(localized: "Failed")
+        case .stopped: status = String(localized: "Stopped")
+        case .completed: status = String(localized: "Completed")
+        case .live: status = String(localized: "Working…")
+        }
+        preview.show(entries[currentIndex], number: currentIndex + 1, of: entries.count, status: status)
+        placePreview()
     }
 
     private func setPreviewShown(_ shown: Bool) {
         let change = { self.preview.alpha = shown ? 1 : 0 }
-        guard !UIAccessibility.isReduceMotionEnabled else {
+        guard ChatMotion.allows(.master) else {
             change()
             return
         }
@@ -382,8 +468,9 @@ private final class RulerPreview: UIView {
         fatalError("Use init(frame:)")
     }
 
-    func show(_ entry: ChatMessageRuler.Entry, number: Int, of total: Int) {
+    func show(_ entry: ChatMessageRuler.Entry, number: Int, of total: Int, status: String?) {
         var head = String(localized: "Message \(number) of \(total)")
+        if let status { head += " · " + status }
         if let sent = entry.sentAt {
             let time = Calendar.current.isDateInToday(sent)
                 ? sent.formatted(date: .omitted, time: .shortened)

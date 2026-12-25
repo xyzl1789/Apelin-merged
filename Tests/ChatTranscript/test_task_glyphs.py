@@ -40,10 +40,24 @@ class TaskGlyphCoverage(unittest.TestCase):
         self.assertIn('value.squad.map', strip)
         self.assertIn('glyph: .tool($0.name)', strip)
         self.assertIn('peek.isAdditive = true', strip)
+        self.assertNotRegex(strip, r'handoff|CAShapeLayer|strokeEnd|strokeStart')
         self.assertIn('removeAnimation(forKey: "idleBeat")', motion)
         self.assertIn('glyphs.stop()', row)
         self.assertEqual(row.count('Task.sleep('), 1)
         self.assertNotRegex(strip + motion, r'CADisplayLink|Timer\(|Task\.sleep|parallelNames')
+
+    def test_crown_is_bounded_and_not_replayed_on_mount(self):
+        progress = (MESSAGES.parent / 'ChatTaskProgress.swift').read_text()
+        row = (MESSAGES / 'ChatTaskStatusRow.swift').read_text()
+        page = (MESSAGES.parent / 'ChatController.swift').read_text()
+        for key in ('seenCalls.insert(key).inserted', 'seenCalls.count == 100', 'seenCalls.removeAll()',
+                    'previous.hundredthCall == nil', 'previous.turn == turn', 'hundredthCall >= since'):
+            self.assertIn(key, progress)
+        self.assertEqual(page.count('row.crownSquad(turn)'), 1)
+        self.assertIn('next.crossedHundred(from: previousTask', page)
+        self.assertIn('ChatMotion.allows(.crown)', row)
+        self.assertIn('crown.layer.removeAnimation(forKey: "hundred")', row)
+        self.assertNotIn('crossedHundred', row)
 
     def test_completion_is_a_projection_transition_not_a_mount(self):
         page = (MESSAGES.parent / 'ChatController.swift').read_text()
@@ -72,7 +86,10 @@ class TaskGlyphCoverage(unittest.TestCase):
         self.assertIn('spark.animation(forKey: "sweep") != nil', ring)
         self.assertNotIn('arc.add(sweep', ring)
         self.assertIn('ForegroundBackground.changed', button)
-        self.assertIn('UIAccessibility.isReduceMotionEnabled', button)
+        self.assertIn('ChatMotion.allows(.ring)', button)
+        policy = (MESSAGES.parent / 'ChatMotion.swift').read_text()
+        self.assertIn('!UIAccessibility.isReduceMotionEnabled', policy)
+        self.assertIn('ProcessInfo.processInfo.isLowPowerModeEnabled', policy)
         self.assertIn('ring.flashFailure()', button)
 
 

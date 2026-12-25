@@ -467,6 +467,7 @@ final class ChatPreferencesController: TableController {
 
     private enum Row: Hashable {
         case appearance
+        case motion
         case launch
         case returnKey
         case automaticCompression
@@ -528,6 +529,7 @@ final class ChatPreferencesController: TableController {
         let enabled = Preferences.automaticCompression
         dataSource.update([(.chat, [
             RowContent(row: .appearance, detail: Preferences.appearance.title),
+            RowContent(row: .motion, detail: ChatMotion.summary),
             RowContent(row: .launch, detail: Preferences.launch.title),
             RowContent(
                 row: .returnKey,
@@ -595,6 +597,9 @@ final class ChatPreferencesController: TableController {
         case .appearance:
             content.text = String(localized: "Appearance")
             content.leadingGlyph(.appearance)
+        case .motion:
+            content.text = ChatMotion.Effect.master.title
+            content.image = UIImage(systemName: "sparkles")
         case .launch:
             content.text = String(localized: "On Launch")
             content.leadingGlyph(.launch)
@@ -621,6 +626,8 @@ final class ChatPreferencesController: TableController {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let row = dataSource.value(at: indexPath)?.row else { return }
         switch row {
+        case .motion:
+            push(ChatMotionController())
         case .appearance:
             let choices = Preferences.Appearance.allCases
             push(
