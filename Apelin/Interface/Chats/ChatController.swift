@@ -91,12 +91,12 @@ final class ChatController: UIViewController {
     var onOpenGit: (() -> Void)?
     var onNewChat: (() -> Void)?
     private let titleView = ChatTitleView()
-    @objc dynamic private weak var radarPage: ChatRadarController?
     private var messageList = ChatMessageList(frame: .zero)
     @objc dynamic private var openingQueueEditor = false
     private let flight = ChatFlight()
     private let composer = ComposerView()
     private var taskDisplay = ChatTaskDisplay()
+    private var taskDisplayCache: [UUID: ChatTaskDisplay] = [:]
     private var projectedTask: ChatTaskDisplay.Snapshot?
     private var visibleTask: ChatTaskDisplay.Snapshot? {
         guard historyPreviewRows.isEmpty else { return nil }
@@ -407,8 +407,6 @@ final class ChatController: UIViewController {
 
         composer.delegate = self
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
-        titleView.onRadar = { [weak self] in self?.presentRadar() }
-        NotificationCenter.default.addObserver(self, selector: #selector(resetRadar), name: ChatMotion.changed, object: nil)
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
         composer.queuePanel.onEdit = { [weak self] message in self?.editPendingMessage(message) }
@@ -1225,6 +1223,11 @@ final class ChatController: UIViewController {
             finishLatestScrollDiagnostic(outcome: "切换会话")
         }
         if previous?.id != chat.id {
+            if let previousID = previous?.id {
+                taskDisplayCache[previousID] = taskDisplay
+            }
+            taskDisplay = taskDisplayCache[chat.id] ?? ChatTaskDisplay()
+            taskDisplay.rebind(to: chat.id)
             closeSearch()
             cancelRulerJump()
             modelLoader?.cancel()
@@ -1233,11 +1236,8 @@ final class ChatController: UIViewController {
         }
         if previous?.id != chat.id { historyPreviewRows = [] }
         self.chat = chat
-        resetRadar()
         if previous?.id != chat.id {
-            taskDisplay = ChatTaskDisplay()
             displayedManualJob = nil
-            refreshTaskStatus(for: chat.id, transcript: nil, request: nil)
             refreshTodoPanel(for: runtime.records[chat.id]?.sessionID)
         }
         if previous?.id != chat.id, composer.contextPanel.isExpanded {
@@ -1469,6 +1469,7 @@ final class ChatController: UIViewController {
     ) {
         guard let record = runtime.records[id] else {
             taskDisplay = ChatTaskDisplay()
+            taskDisplayCache.removeValue(forKey: id)
             displayedManualJob = nil
             return
         }
@@ -1544,7 +1545,6 @@ final class ChatController: UIViewController {
             let awaitingHistory = !historyPreviewRows.isEmpty && !runtime.historyIsReady(chat.id)
             timing.mark("历史就绪检查")
             if awaitingHistory {
-                refreshTaskStatus(for: chat.id, transcript: nil, request: nil)
                 updateMessages(historyPreviewRows)
                 composer.setBusy(isBusy)
                 logComposerWorkingState(
@@ -2932,41 +2932,6 @@ extension ChatController: ComposerCommandContext {
             else { return }
             onOpenChat?(summary)
         }
-    }
-
-    @objc dynamic func refreshRadar() {
-        syncRadar(animated: true)
-    }
-
-    @objc dynamic private func resetRadar() {
-        syncRadar(animated: false)
-    }
-
-    @objc dynamic private func syncRadar(animated: Bool) {
-        guard isViewLoaded, let runtime, let chat else { return }
-        let signals = ChatMotion.enabled(.radar) ? runtime.radarSignals(excluding: chat.id) : [:]
-        titleView.showRadar(count: signals.count, waiting: signals.values.filter { $0 }.count,
-                            animated: animated && allowsTaskEffects && !needsInitialScroll)
-        if let radarPage {
-            radarPage.update(runtime.summaries.compactMap { summary in
-                guard let waiting = signals[summary.id] else { return nil }
-                return ChatRadarController.Item(chat: summary, waiting: waiting)
-            })
-        }
-    }
-
-    @objc dynamic private func presentRadar() {
-        guard let chat, ChatMotion.enabled(.radar), presentedViewController == nil,
-              !runtime.radarSignals(excluding: chat.id).isEmpty else { resetRadar(); return }
-        let page = ChatRadarController(style: .insetGrouped)
-        page.onPick = { [weak self] id in
-            guard let self, self.chat?.id == chat.id, id != chat.id,
-                  let summary = self.runtime.summary(id) else { return }
-            self.onOpenChat?(summary)
-        }
-        radarPage = page
-        resetRadar()
-        presentPageAsFormSheet(page)
     }
 
     @objc private dynamic func presentConversationHistory() {

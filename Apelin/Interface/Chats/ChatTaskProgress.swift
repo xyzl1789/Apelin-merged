@@ -241,6 +241,11 @@ struct ChatTaskDisplay {
     private var chat: UUID?
     private var eventCount: Int?
 
+    mutating func rebind(to id: UUID) {
+        chat = id
+        eventCount = nil
+    }
+
     mutating func update(
         chat id: UUID, progress: ChatTaskProgress, count: Int?, busy: Bool, sending: Bool,
         stopped: Bool, ended: Bool, queued: Bool = false, override: Phase? = nil, result: Phase? = nil, now: Date

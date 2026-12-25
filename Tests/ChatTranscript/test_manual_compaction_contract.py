@@ -29,6 +29,15 @@ class ManualCompactionContract(unittest.TestCase):
         self.assertIn('manual == .running ||', panel)
         self.assertIn('guard canPerformAction', panel)
 
+    def test_usage_percent_updates_in_place(self):
+        button = read('Composer/Supplement/ContextUsageButton')
+        refresh = button.split('func set(_ usage:', 1)[1].split('\n    }', 1)[0]
+        self.assertNotIn('CATransition', button)
+        self.assertNotIn('label.layer.add(', button)
+        self.assertIn('let next = usage?.percentText', refresh)
+        self.assertRegex(refresh, r'UIView\.performWithoutAnimation\s*\{[^}]*label\.text = next')
+        self.assertIn('label.baselineAdjustment = .alignCenters', button)
+
     def test_expansion_and_usage_updates_share_one_center(self):
         button = read('Composer/Supplement/ContextUsageButton')
         expand = button.split('func setExpanded(', 1)[1].split('private func', 1)[0]

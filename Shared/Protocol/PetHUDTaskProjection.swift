@@ -18,7 +18,7 @@ struct PetHUDTaskProjection: Sendable {
         // 只有当前请求的完整批准证据；永不混入通用镜像或从历史恢复。
         var approvalBindings: [String: PetHUDApprovalBinding] = [:]
         var resolved: Set<String> = []
-        var tools: [PetHUDRunningTool] = []
+        var tools: Set<String> = []
         var updated = Date.distantPast
         var changedAt: TimeInterval = 0
         var completedAt: TimeInterval?
@@ -128,12 +128,11 @@ struct PetHUDTaskProjection: Sendable {
         case "waitingForNetwork": entry.phase = "network"
         case "toolCall":
             entry.phase = "tool"
-            if let id = event.payload?["id"]?.stringValue, id.utf8.count <= 128, entry.tools.count < 32,
-               !entry.tools.contains(where: { $0.id == id }) {
-                entry.tools.append(.init(id: id, prop: .init(tool: event.payload?["tool"]?.stringValue)))
+            if let id = event.payload?["id"]?.stringValue, id.utf8.count <= 128, entry.tools.count < 32 {
+                entry.tools.insert(id)
             }
         case "toolResult":
-            if let id = event.payload?["id"]?.stringValue { entry.tools.removeAll { $0.id == id } }
+            if let id = event.payload?["id"]?.stringValue { entry.tools.remove(id) }
             entry.phase = entry.tools.isEmpty ? "thinking" : "tool"
         case "error":
             // 供应商错误可以恢复；只有 finished/state 的真实终态才显示失败。
@@ -173,8 +172,7 @@ struct PetHUDTaskProjection: Sendable {
             return PetHUDMirrorSession(sessionID: entry.sessionID, title: entry.title, status: status,
                 working: entry.working, project: entry.project, approval: approval,
                 summary: PetHUDSafeSummary.text(phase: phase, tools: entry.tools.count), runningTools: entry.tools.count,
-                updatedAt: entry.changedAt, completedAt: entry.completedAt,
-                prop: phase == "tool" && entry.tools.count == 1 ? entry.tools.first?.prop : nil)
+                updatedAt: entry.changedAt, completedAt: entry.completedAt)
         }
         return PetHUDMirrorDocument(epoch: epoch, sequence: sequence, observedAt: observedAt,
                                     connected: true, activeWorkCount: working.count, sessions: Array(visible))

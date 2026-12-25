@@ -19,19 +19,6 @@ final class ChatRuntime {
         let id: UUID
         var summaryChanged = false
         var filesMayHaveChanged = false
-        var radarChanged = false
-    }
-
-    /// 只读正在跟随的会话，不为了雷达加载其它会话的转录或附件。
-    func radarSignals(excluding current: UUID) -> [UUID: Bool] {
-        var result: [UUID: Bool] = [:]
-        for id in readers.keys where id != current {
-            guard let record = records[id], record.replay == nil,
-                  record.run != .ended, record.run != .stopping else { continue }
-            let waiting = record.pendingApprovalID(isFollowed: true) != nil
-            if waiting || record.summary.isWorking { result[id] = waiting }
-        }
-        return result
     }
 
     var onEventsChanged: ((EventChange) -> Void)?
@@ -2706,11 +2693,8 @@ final class ChatRuntime {
                             let filesMayHaveChanged = finishesRun || recoveredEnd || realtime.contains {
                                 $0.kind == "toolResult" || $0.kind == "finished"
                             }
-                            let radarChanged = runChanged || finishesRun || recoveredEnd || realtime.contains {
-                                $0.kind == TaskEvent.stateKind || $0.kind == "approvalRequested" || $0.kind == "approvalResolved"
-                            }
                             onEventsChanged?(.init(id: id, summaryChanged: summaryChanged,
-                                                   filesMayHaveChanged: filesMayHaveChanged, radarChanged: radarChanged))
+                                                   filesMayHaveChanged: filesMayHaveChanged))
                         }
                     }
                     if batch.finished { return }

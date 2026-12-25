@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // 桌宠独立渲染层；基于固定上游 Luros 的选择性移植。
 #import "LPCharacter.h"
-#import "LPWorkProp.h"
 #import "LPAssets.h"
 #import "LPContextMenu.h"
 #import "LPFont.h"
@@ -162,8 +161,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     LPContextMenu *_contextMenu;
     CALayer *_root, *_plane, *_petLayer;
     CALayer *_badgeBg;
-    CALayer *_workProp;
-    BOOL _propReduced, _observingScroll;
+    BOOL _observingScroll;
     int _scrollToken, _flightToken;
     BOOL _observingFlight;
     CALayer *_paperPlane;
@@ -674,13 +672,6 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     }
 }
 
-- (void)clearWorkProp {
-    [_petLayer removeAnimationForKey:@"pet.pageGlance"];
-    [_workProp removeAllAnimations];
-    [_workProp removeFromSuperlayer];
-    _workProp = nil;
-}
-
 - (void)clearPaperPlane {
     [_petLayer removeAnimationForKey:@"pet.catch"];
     [_paperPlane removeAllAnimations];
@@ -758,37 +749,9 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
     [_petLayer addAnimation:look forKey:@"pet.pageGlance"];
 }
 
-- (void)updateWorkProp:(LPEdge)edge reduceMotion:(BOOL)reduce {
-    // 靠边只保留原有探头动作；不改角色画布、触摸边界、角标或菜单。
-    NSString *name = LPWorkPropName(_snapshot);
-    if (reduce || _dragging || _snapshot.badgeUrgent) [_petLayer removeAnimationForKey:@"pet.pageGlance"];
-    if (!name || edge != LPEdgeFree || _dragging || _contextMenu.visible || _settings.suppressed > 0.5) {
-        if (_workProp) [self clearWorkProp];
-        return;
-    }
-    if (_workProp.superlayer != _petLayer || ![_workProp.name isEqual:name] || _propReduced != reduce) {
-        [self clearWorkProp];
-        CGImageRef image = LPCreateWorkProp(name);
-        if (!image) return;
-        _propReduced = reduce;
-        _workProp = [CALayer layer];
-        _workProp.name = name;
-        _workProp.contents = (__bridge id)image;
-        CGImageRelease(image);
-        _workProp.magnificationFilter = kCAFilterNearest;
-        _workProp.minificationFilter = kCAFilterNearest;
-        [_petLayer addSublayer:_workProp];
-        if (!reduce) [_workProp addAnimation:LPPropMotion(name) forKey:@"pet.workProp"];
-    }
-    CGRect bounds = _petLayer.bounds;
-    CGFloat side = round(MIN(24, MIN(bounds.size.width, bounds.size.height) * 0.32));
-    _workProp.bounds = CGRectMake(0, 0, side, side);
-    _workProp.position = CGPointMake(CGRectGetMaxX(bounds) - side / 2 - 2, CGRectGetMaxY(bounds) - side / 2 - 2);
-}
-
 - (void)hideForPrivacy {
     [self clearPaperPlane];
-    [self clearWorkProp];
+    [_petLayer removeAnimationForKey:@"pet.pageGlance"];
     _activePluginBubbleText = nil;
     _pluginBubbleDeadline = 0;
     [_contextMenu hide];
@@ -1201,7 +1164,10 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         _lastAnimatedPixels = pixels;
         LPAnimateLayerWithAvatar(_petLayer, avatar, mood, _settings.fps, reduce, edge, [self petsRootPath]);
     }
-    [self updateWorkProp:edge reduceMotion:reduce];
+    if (reduce || edge != LPEdgeFree || _dragging || _touchActive || _contextMenu.visible ||
+        _settings.suppressed > 0.5 || _snapshot.pendingApproval || _snapshot.badgeUrgent) {
+        [_petLayer removeAnimationForKey:@"pet.pageGlance"];
+    }
     [CATransaction commit];
 
     unsigned currentID = self.contextID;
@@ -1373,7 +1339,7 @@ static LPGeometry ComputePetGeometry(LPSettings s, UIInterfaceOrientation orient
         notify_cancel(_scrollToken);
         _observingScroll = NO;
     }
-    [self clearWorkProp];
+    [_petLayer removeAnimationForKey:@"pet.pageGlance"];
     if (_observingLock) {
         notify_cancel(_lockToken);
         _observingLock = NO;

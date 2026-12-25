@@ -22,6 +22,7 @@ final class ContextUsageButton: UIControl {
         label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
+        label.baselineAdjustment = .alignCenters
         label.minimumScaleFactor = 0.6
         label.isUserInteractionEnabled = false
         addSubview(label)
@@ -117,7 +118,6 @@ final class ContextUsageButton: UIControl {
     @objc dynamic private func pauseGlow() {
         working.show(nil)
         label.isHidden = isExpanded
-        label.layer.removeAnimation(forKey: "percent")
         ring.show(usage?.fraction ?? 0, compacting: compacting, animated: false, settle: false)
     }
 
@@ -140,17 +140,12 @@ final class ContextUsageButton: UIControl {
         ring.show(usage?.fraction ?? 0, compacting: compacting, animated: animate || (canMove && compacting), settle: settled)
         tintColor = levelColor
         if flash { ring.flashFailure() }
-        label.textColor = levelColor
+        // 输入栏可能正在做布局动画，百分比只在原位换字。
         let next = usage?.percentText ?? (compacting ? "…" : "!")
-        if animate, !isExpanded, let old, let usage, label.text != next {
-            let roll = CATransition()
-            roll.type = .push
-            roll.subtype = usage.fraction < old.fraction ? .fromBottom : .fromTop
-            roll.duration = settled ? 0.32 : 0.23
-            roll.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            label.layer.add(roll, forKey: "percent")
-        } else if !animate { label.layer.removeAnimation(forKey: "percent") }
-        label.text = next
+        UIView.performWithoutAnimation {
+            label.textColor = levelColor
+            if label.text != next { label.text = next }
+        }
         updateIndicator()
     }
 

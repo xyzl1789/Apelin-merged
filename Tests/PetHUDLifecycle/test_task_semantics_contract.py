@@ -9,6 +9,23 @@ def read(name):
     return (ROOT / name).read_text()
 
 class PetTaskSemanticsContract(unittest.TestCase):
+    def test_pet_keeps_native_actions_without_an_extra_work_layer(self):
+        overlay = read("Apelin/PetHUD/LPOverlay.m")
+        for removed in ("_workProp", "LPCreateWorkProp", "pet.workProp", "updateWorkProp"):
+            self.assertNotIn(removed, overlay)
+        for kept in ("LPAnimateLayerWithAvatar(_petLayer, avatar, mood", 'forKey:@"pet.catch"',
+                     'forKey:@"pet.pageGlance"', 'setBadgeText:_snapshot.badgeText'):
+            self.assertIn(kept, overlay)
+        for method in ("hideForPrivacy", "close"):
+            body = overlay.split(f"- (void){method} {{", 1)[1].split("\n}", 1)[0]
+            self.assertIn('[self clearPaperPlane]', body)
+            self.assertIn('removeAnimationForKey:@"pet.pageGlance"', body)
+        self.assertNotIn("var prop:", read("Shared/Protocol/PetHUDMirrorDocument.swift"))
+        for path in ("Apelin/Service/PetHUDMirrorProjection.swift", "Shared/Protocol/PetHUDTaskProjection.swift"):
+            projection = read(path)
+            self.assertNotIn("prop:", projection)
+            self.assertIn("runningTools: entry.tools.count", projection)
+
     def test_plugin_identity_and_lifetime_are_native_envelope_data(self):
         source = read("Packages/ApelinKit/Sources/ApelinProtocol/Operations/AgentPlugins.swift")
         block = source.split("public struct AgentPluginPetBubble:", 1)[1].split("public struct AgentPluginSyncRequest:", 1)[0]

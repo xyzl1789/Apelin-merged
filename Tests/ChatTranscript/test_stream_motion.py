@@ -45,6 +45,12 @@ class StreamMotion(unittest.TestCase):
         self.assertIn('newContextViews.last', markdown)
         self.assertNotRegex(source, r'Timer\(|CADisplayLink|pasteboard|setAttributedText')
 
+    def test_paper_plane_uses_optical_tail_correction_only_while_sending(self):
+        model_bar = (CHATS / 'Composer/Sections/ComposerModelBar.swift').read_text()
+        self.assertIn('let paperPlane = !sendIsStop && ChatMotion.enabled(.plane)', model_bar)
+        self.assertIn('CGAffineTransform(translationX: -2.5, y: 2.5)', model_bar)
+        self.assertIn(': .identity', model_bar)
+
     def test_flight_is_bound_to_draft_and_sends_only_a_fixed_signal(self):
         page = (CHATS / 'ChatController.swift').read_text()
         flight = (CHATS / 'ChatFlight.swift').read_text()

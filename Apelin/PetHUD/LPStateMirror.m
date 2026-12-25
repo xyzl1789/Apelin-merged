@@ -68,6 +68,7 @@ static BOOL ValidSession(id session, double observedAt) {
     if (pending && (!working || !ValidApproval(session[@"approval"]) ||
         [session[@"approval"][@"question"] boolValue] != [session[@"status"] isEqualToString:@"question"])) return NO;
     if (session[@"runningTools"] && !Number(session[@"runningTools"], 0, 32, YES)) return NO;
+    // 旧镜像可能带 prop，仅按原规则校验，不再用于绘制。
     if (session[@"prop"] && (!working || ![session[@"status"] isEqual:@"tool"] ||
         [session[@"runningTools"] unsignedIntegerValue] != 1 || !Text(session[@"prop"], 8) ||
         ![@[@"book", @"pencil", @"lens", @"hammer", @"terminal", @"parcel", @"branch", @"globe", @"wrench"] containsObject:session[@"prop"]])) return NO;
@@ -520,8 +521,6 @@ static BOOL ValidApprovalCard(id card, NSArray *sessions, double observedAt) {
             result.marqueeText = selected[@"summary"] ?: SafeSummary(selected);
             result.mood = [selected[@"working"] boolValue] ? Mood(selected[@"status"]) : (Failed(selected, now) ? LPMoodSad : (Completed(selected, now) ? LPMoodHappy : LPMoodIdle));
             if (result.mood == LPMoodToolUse && [selected[@"runningTools"] unsignedIntegerValue] > 1) result.mood = LPMoodWaitingTool;
-            if (result.mood == LPMoodToolUse) result.workProp = selected[@"prop"] ?: @"wrench";
-            else if (result.mood == LPMoodThinking && [selected[@"status"] isEqual:@"compacting"]) result.workProp = @"compress";
             if (Completed(selected, now)) result.focusCompletedAt = [selected[@"completedAt"] doubleValue];
             NSDictionary *approval = selected[@"approval"];
             if (approval) {

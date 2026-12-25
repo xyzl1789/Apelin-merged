@@ -254,9 +254,13 @@ final class ComposerModelBar: ComposerSectionView {
     }
 
     @objc dynamic private func refreshSendSymbol() {
-        let sendSymbol = ChatMotion.enabled(.plane) ? "paperplane.fill" : "arrow.up"
+        let paperPlane = !sendIsStop && ChatMotion.enabled(.plane)
+        let sendSymbol = paperPlane ? "paperplane.fill" : "arrow.up"
         sendButton.iconView.image = UIImage(systemName: sendIsStop ? "stop.fill" : sendSymbol)?
             .withRenderingMode(.alwaysTemplate)
+        sendButton.iconView.transform = paperPlane
+            ? CGAffineTransform(translationX: -2.5, y: 2.5)
+            : .identity
     }
 
     /// 用量和压缩状态可以分别变化，详情入口始终可点。
