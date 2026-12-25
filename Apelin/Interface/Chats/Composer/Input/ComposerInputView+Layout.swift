@@ -66,6 +66,9 @@ extension ComposerInputView {
 
         let rewriteSize = ComposerMetrics.Send.diameter
         let x = bounds.width - inset.right - rewriteSize
+        // 与下面发送键共用直径和尾侧内边距，随输入区一起镜像。
+        workflowButton.frame = CGRect(x: x, y: bounds.height - inset.bottom - rewriteSize,
+                                      width: rewriteSize, height: rewriteSize)
         rewriteButton.frame = CGRect(
             x: x,
             y: max(0, inset.top - 4),
@@ -77,7 +80,7 @@ extension ComposerInputView {
     /// One shape, whatever the state: the text takes the band's row, and the
     /// wand sits at the trailing corner when there is something to rewrite.
     var textLayoutWidth: CGFloat {
-        let rewriteRoom = hasContent && !isBusy ? ComposerMetrics.Send.diameter + iconSpacing : 0
+        let rewriteRoom = ComposerMetrics.Send.diameter + iconSpacing
         return max(0, bounds.width - inset.left - inset.right - rewriteRoom)
     }
 

@@ -70,6 +70,31 @@ public enum AgentWorker {
         case .agentPrompt:
             await WorkerMain.serve(AgentPromptRequest.self, request) { prompt in
                 let session = try await state.session(prompt.sessionID)
+                if let workflow = prompt.workflow {
+                    guard prompt.fromSessionID == nil, prompt.source == nil, prompt.reports == nil,
+                          (prompt.attachments ?? []).isEmpty, request.descriptors.isEmpty else {
+                        throw ApelinError(.badRequest, "协作工作流仅接受本地文本")
+                    }
+                    for stage in [workflow.design, workflow.implementation, workflow.review] {
+                        _ = try AccountDesk.validatedAccountID(stage.accountID, for: stage.provider)
+                    }
+                    try await state.markRunActive()
+                    try await session.workflow(workflow, prompt: prompt, credentials: KeychainCredentialSource(accessGroup: keychainAccessGroup))
+                    return Acknowledged()
+                }
+                let member = try firstMember(prompt.modelGroup)
+                let choice = try (member?.provider ?? prompt.provider).map { provider in
+                    let model = member?.model ?? prompt.model
+                    let account = member == nil ? prompt.accountID : member?.accountID
+                    return PendingModelChoice(
+                        provider: try AgentWorker.provider(provider: provider, model: model, accountID: account),
+                        wireProvider: provider, model: model,
+                        reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier,
+                        parameters: prompt.modelParameters ?? .init(), defaults: prompt.modelDefaults,
+                        modelLimits: prompt.modelLimits, accountID: account, modelGroup: prompt.modelGroup)
+                }
+                try await session.beginOrdinarySend()
+                defer { Task { await session.endOrdinarySend() } }
                 try await state.markRunActive()
                 if let mode = prompt.approvalMode {
                     await session.setApprovalMode(AgentWorker.approvalMode(mode))
@@ -92,24 +117,7 @@ public enum AgentWorker {
                 if let continueOnNetworkFailure = prompt.continueOnNetworkFailure {
                     await session.setContinueOnNetworkFailure(continueOnNetworkFailure)
                 }
-                let choice = try prompt.provider.map { provider in
-                    PendingModelChoice(
-                        provider: try AgentWorker.provider(provider: provider, model: prompt.model, accountID: prompt.accountID),
-                        wireProvider: provider, model: prompt.model,
-                        reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier,
-                        parameters: prompt.modelParameters ?? .init(), defaults: prompt.modelDefaults,
-                        modelLimits: prompt.modelLimits, accountID: prompt.accountID)
-                }
-                if let provider = prompt.provider {
-                    await state.modelChoice.set(
-                        provider: provider,
-                        model: prompt.model,
-                        reasoningEffort: prompt.reasoningEffort,
-                        serviceTier: prompt.serviceTier,
-                        modelLimits: prompt.modelLimits,
-                        accountID: prompt.accountID,
-                    )
-                }
+                // 排队中的模型尚未生效；派生会话只从 observePendingModel 接收实际选择。
                 guard prompt.isWithinAttachmentLimits else {
                     throw ApelinError(.badRequest, "附件描述无效")
                 }
@@ -182,25 +190,27 @@ public enum AgentWorker {
         case .agentConfigure:
             await WorkerMain.serve(AgentConfigureRequest.self, request) { configure in
                 let session = try await state.session(configure.sessionID)
+                let member = try firstMember(configure.modelGroup)
+                let provider = member?.provider ?? configure.provider
+                let model = member?.model ?? configure.model
+                let account = member == nil ? configure.accountID : member?.accountID
                 let applied = try await session.configure(
-                    provider: AgentWorker.provider(AgentOpenRequest(
-                        provider: configure.provider,
-                        accountID: configure.accountID,
-                        model: configure.model,
-                    )),
+                    provider: AgentWorker.provider(provider: provider, model: model, accountID: account),
                     thinking: .init(rawValue: configure.reasoningEffort?.rawValue ?? "off") ?? .off,
                     serviceTier: AgentWorker.serviceTier(configure.serviceTier),
                     modelParameters: configure.modelParameters ?? .init(),
                     credentials: KeychainCredentialSource(accessGroup: keychainAccessGroup),
+                    modelGroup: configure.modelGroup,
                 )
                 guard applied else { return AgentConfigureResponse(applied: false) }
                 await state.modelChoice.set(
-                    provider: configure.provider,
-                    model: configure.model,
+                    provider: provider,
+                    model: model,
                     reasoningEffort: configure.reasoningEffort,
                     serviceTier: configure.serviceTier,
                     modelParameters: configure.modelParameters,
-                    accountID: configure.accountID,
+                    accountID: account,
+                    modelGroup: configure.modelGroup,
                 )
                 let figure = await session.contextFigure()
                 return AgentConfigureResponse(applied: true, tokens: figure.tokens, window: figure.window)
@@ -444,7 +454,27 @@ public enum AgentWorker {
     /// every other provider uses its credential store id and the default
     /// model chosen by ProviderRegistration when none is named.
     static func provider(_ open: AgentOpenRequest) throws -> ProviderConfiguration {
-        try provider(provider: open.provider ?? .githubCopilot, model: open.model, accountID: open.accountID)
+        if open.workflowOnly == true {
+            guard open.prompt == nil else { throw ApelinError(.badRequest, "仅打开协作记录时不能附带普通消息") }
+            return .registered(Model(id: "workflow-local", api: "workflow-local", provider: "workflow-local", baseURL: ""))
+        }
+        if let first = try firstMember(open.modelGroup) {
+            return try provider(provider: first.provider, model: first.model, accountID: first.accountID)
+        }
+        return try provider(provider: open.provider ?? .githubCopilot, model: open.model, accountID: open.accountID)
+    }
+
+    // 所有候选账号都要校验；未指定成员账号时仅使用该服务商首账号。
+    static func firstMember(_ group: AgentModelGroup?) throws -> WorkflowModel? {
+        guard let group else { return nil }
+        guard let first = group.members.first else { throw ApelinError(.badRequest, "模型组为空") }
+        for member in group.members {
+            guard !member.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ApelinError(.badRequest, "模型组包含空模型")
+            }
+            _ = try AccountDesk.validatedAccountID(member.accountID, for: member.provider)
+        }
+        return first
     }
 
     /// The same, from a provider and model rather than an open request: a
@@ -562,6 +592,7 @@ actor WorkerState {
                     project: identity,
                     temporaryID: open.temporaryID,
                     provider: AgentWorker.provider(open),
+                    modelGroup: open.workflowOnly == true ? nil : open.modelGroup,
                     approval: ApprovalPolicy(
                         mode: AgentWorker.approvalMode(open.approvalMode),
                         asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen),
@@ -615,14 +646,17 @@ actor WorkerState {
         self.taskID = taskID
         self.context = context
         closeWhenFinished = open.closeWhenFinished == true
+        let group = open.workflowOnly == true ? nil : open.modelGroup
+        let member = group?.members.first
         await modelChoice.set(
-            provider: open.provider,
-            model: open.model,
+            provider: member?.provider ?? open.provider,
+            model: member?.model ?? open.model,
             reasoningEffort: open.reasoningEffort,
             serviceTier: open.serviceTier,
             modelParameters: open.modelParameters,
             modelLimits: open.modelLimits,
-            accountID: open.accountID,
+            accountID: member == nil ? open.accountID : member?.accountID,
+            modelGroup: group,
         )
 
         await modelChoice.setDefaults(open.modelDefaults)
@@ -632,7 +666,8 @@ actor WorkerState {
                                   reasoningEffort: choice.reasoningEffort, serviceTier: choice.serviceTier,
                                   modelParameters: choice.parameters,
                                   modelLimits: choice.modelLimits,
-                                  accountID: choice.accountID ?? choice.provider.storeID)
+                                  accountID: choice.accountID ?? choice.provider.storeID,
+                                  modelGroup: choice.modelGroup)
             if let defaults = choice.defaults { await choiceStore.setDefaults(defaults) }
         }
 
@@ -1059,6 +1094,8 @@ actor EventRelay {
                 payload["title"] = .string(title)
             }
             return [(AgentNoticeRules.eventKind, .object(payload))]
+        case let .workflowStatus(value):
+            return [("workflowStatus", .object(["value": .string(value)]))]
         case let .runModeChanged(runMode, reason):
             return [("runModeChanged", .object([
                 "mode": .string(runMode.rawValue),

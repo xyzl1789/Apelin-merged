@@ -13,6 +13,20 @@ final class ComposerModelBar: ComposerSectionView {
     /// a message is sent, and the others are read for it.
     let modePill = ComposerModePill()
 
+    static func workflowIcon(_ multi: Bool) -> UIImage? {
+        // 分开绘制，兼容单色系统图标。
+        guard let person = UIImage(systemName: "person.fill") else { return nil }
+        return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { _ in
+            if multi {
+                person.withTintColor(.systemPurple, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: 12, y: 2, width: 16, height: 16))
+            }
+            person.withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: multi ? 0 : 4, y: multi ? 4 : 1, width: multi ? 18 : 20, height: multi ? 18 : 20))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+
     /// The provider's own mark, tapped to choose a model. No name beside it:
     /// the row's room belongs to the draft above.
     let modelButton = ComposerIconButton(symbolName: "cpu", label: String(localized: "Select Model"))
@@ -160,8 +174,14 @@ final class ComposerModelBar: ComposerSectionView {
     /// The mark of the model that will answer: whose model the name says it is,
     /// and the provider's own where the name says nothing — its artwork, or a
     /// plain symbol for a provider the bundle has none for.
-    func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?) {
+    func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?, groupName: String? = nil) {
         updateControls { [self] in
+            if let groupName {
+                modelButton.iconView.image = UIImage(systemName: "square.stack.3d.up.fill")?.withRenderingMode(.alwaysTemplate)
+                modelButton.accessibilityLabel = String(localized: "Select Model")
+                modelButton.accessibilityValue = groupName
+                return
+            }
             // A mark keeps the colours it was drawn with: as a template it
             // would be one flat silhouette, and a black one in light mode. Only
             // the fallback symbol follows the label's colour.

@@ -14,10 +14,13 @@ public struct PendingModelChoice: Sendable, Hashable, Codable {
     public var defaults: AgentModelDefaults?
     public var modelLimits: AgentModelLimits?
 
+    public var modelGroup: AgentModelGroup?
+
     public init(provider: ProviderConfiguration, wireProvider: AgentProvider? = nil, model: String? = nil,
                 reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
                 parameters: AgentModelParameters = .init(), defaults: AgentModelDefaults? = nil,
-                modelLimits: AgentModelLimits? = nil, accountID: String? = nil) {
+                modelLimits: AgentModelLimits? = nil, accountID: String? = nil, modelGroup: AgentModelGroup? = nil) {
+        self.modelGroup = modelGroup
         self.provider = provider
         self.wireProvider = wireProvider
         self.accountID = accountID
@@ -30,11 +33,12 @@ public struct PendingModelChoice: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case provider, wireProvider, accountID, model, reasoningEffort, serviceTier, parameters, defaults, modelLimits
+        case provider, wireProvider, accountID, model, reasoningEffort, serviceTier, parameters, defaults, modelLimits, modelGroup
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        modelGroup = try values.decodeIfPresent(AgentModelGroup.self, forKey: .modelGroup)
         provider = try values.decode(ProviderConfiguration.self, forKey: .provider)
         wireProvider = try values.decodeIfPresent(AgentProvider.self, forKey: .wireProvider)
         accountID = try values.decodeIfPresent(String.self, forKey: .accountID)

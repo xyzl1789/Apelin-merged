@@ -32,6 +32,12 @@ class ComposerInputView: ComposerSectionView {
     private var showsPlaceholder = true
     /// Rewrites the draft, beside the text's end on the band's own row:
     /// visible while there is something to rewrite and no run to interrupt.
+    let workflowButton = UIButton(type: .custom)
+    func setWorkflowMode(_ collaborative: Bool) {
+        workflowButton.setImage(ComposerModelBar.workflowIcon(collaborative), for: .normal)
+        workflowButton.accessibilityLabel = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
+    }
+
     let rewriteButton = ComposerRewriteButton()
 
     let inset: UIEdgeInsets = ComposerMetrics.Input.inset
@@ -60,6 +66,7 @@ class ComposerInputView: ComposerSectionView {
         didSet {
             guard isBusy != oldValue else { return }
             updateSendButton()
+            updateBandHeight()
             // The wand leaves while a run is going, as it does when the draft
             // empties: the frame it leaves behind is laid out again.
             setNeedsLayout()
@@ -72,6 +79,7 @@ class ComposerInputView: ComposerSectionView {
         didSet {
             guard hasContent != oldValue else { return }
             updateSendButton()
+            updateBandHeight()
             setNeedsLayout()
         }
     }
@@ -207,6 +215,9 @@ class ComposerInputView: ComposerSectionView {
             self?.textView.accessibilityLabel = tip
         }
         tipRoller = roller
+        elementClipper.addSubview(workflowButton)
+        workflowButton.showsMenuAsPrimaryAction = true
+        setWorkflowMode(false)
         elementClipper.addSubview(rewriteButton)
         rewriteButton.draftProvider = { [weak self] in self?.textView.text ?? "" }
         rewriteButton.onRewrite = { [weak self] draft in
@@ -216,25 +227,21 @@ class ComposerInputView: ComposerSectionView {
             self?.delegate?.onComposerInputRewriteCancelled()
         }
 
-        // the icons and the rest of the band share a height of 30;
-        // the band is max(30, textHeight) plus the insets
         textHeight.removeDuplicates()
-            .compactMap { [weak self] textHeight -> CGFloat? in
-                guard let self else { return nil }
-                // Room to write before a word is typed, and the band grows
-                // from there: it is the one thing in the card a reader writes
-                // in, and the row under it is theirs to read.
-                return max(
-                    max(textLayoutHeight(textHeight), iconSize.height) + inset.top + inset.bottom,
-                    ComposerMetrics.Input.minHeight,
-                )
-            }
             .ensureMainThread()
-            .sink { [weak self] height in self?.heightPublisher.send(height) }
+            .sink { [weak self] _ in self?.updateBandHeight() }
             .store(in: &cancellables)
         updatePlaceholder()
         updateReturnKeyType()
         updateTextHeight()
+    }
+
+    private func updateBandHeight() {
+        // 润色保持原位；只有同时显示两个按钮时才为第二个按钮增高短草稿。
+        let column = ComposerMetrics.Send.diameter * (hasContent && !isBusy ? 2 : 1)
+        let height = max(textLayoutHeight(textHeight.value), iconSize.height, column) + inset.top + inset.bottom
+        let next = max(height, ComposerMetrics.Input.minHeight)
+        if next != heightPublisher.value { heightPublisher.send(next) }
     }
 
     override func layoutSubviews() {
@@ -244,7 +251,7 @@ class ComposerInputView: ComposerSectionView {
 
         layoutTextBand()
         elementClipper.mirrorForLayoutDirection(
-            [textView, placeholderLabel, rewriteButton],
+            [textView, placeholderLabel, rewriteButton, workflowButton],
         )
         if textMeasuredWidth != textLayoutWidth {
             scheduleTextHeightUpdate()

@@ -6,6 +6,8 @@ import Foundation
 /// killed, resprung or suspended reattaches with `afterSeq` and misses
 /// nothing.
 public enum AgentSessionEvent: Sendable, Hashable, Codable {
+    /// 协作检查点的可展示摘要，结束时记录 JSON null。
+    case workflowStatus(String)
     /// 插件附注单列保存，不能覆盖真实工具结果，也不是用户／系统指令。
     case pluginAnnotation(invocation: AgentPluginInvocation, resultJSON: String)
     case pluginDiagnostic(message: String)

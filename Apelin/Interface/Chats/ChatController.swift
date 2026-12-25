@@ -306,6 +306,8 @@ final class ChatController: UIViewController {
     private var skillsLoaded = false
     private var skillsLoading = false
     /// The rewrite in flight, so a second tap stops it rather than racing it.
+    private var checkingWorkflow = false
+    private var displayedCollaboration: Bool?
     private var rewriteTask: Task<Void, Never>?
 
     private var attachmentHeightLimit: CGFloat {
@@ -342,6 +344,10 @@ final class ChatController: UIViewController {
                     items = LurosPluginUISlotManager.shared.applyMenuMutations(
                         slot: "chat.more", to: items, from: self, contextPayload: payload
                     )
+                    if let self {
+                        items.insert(self.workflowMenu(chat.id, project: chat.projectName), at: 0)
+                        items.insert(self.modelGroupAction(), at: 1)
+                    }
                     completion(items)
                 },
             )
@@ -400,6 +406,7 @@ final class ChatController: UIViewController {
         view.addSubview(topBlur)
 
         composer.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(singleModelCommitted), name: .composerSingleModelCommitted, object: nil)
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         titleView.onRadar = { [weak self] in self?.presentRadar() }
         NotificationCenter.default.addObserver(self, selector: #selector(resetRadar), name: ChatMotion.changed, object: nil)
@@ -1287,6 +1294,9 @@ final class ChatController: UIViewController {
         timing.mark("状态与历史任务")
         updateModelSelection()
         ensureModelSelection()
+        composer.inputEditor.workflowButton.preferredMenuElementOrder = .fixed
+        composer.inputEditor.workflowButton.menu = UIMenu(children: [workflowOptions(chat.id, project: chat.projectName, quick: true)])
+        refreshWorkflowMode()
         timing.mark("模型选择")
         // The pill is the one control said to carry a setting of its own: the
         // page it now belongs to hands it this conversation's mode, so a chat
@@ -1524,6 +1534,7 @@ final class ChatController: UIViewController {
         do {
             let isBusy = summary.isWorking || (runtime.records[chat.id]?.isSending == true)
             self.chat = summary
+            refreshWorkflowMode()
             updateLiveActivityPinButton()
             if title != summary.displayTitle {
                 // a rename, or the agent's title: the back button's too
@@ -1690,6 +1701,20 @@ final class ChatController: UIViewController {
         in chatID: UUID,
     ) async {
         let note = note.map { String($0.prefix(AgentRunModeRules.maximumNoteLength)) }
+        if !request.runsAsRoot, runtime.pendingApproval(in: chatID) == nil, let status = runtime.workflowStatus(chatID), status.phase == "approval", status.revision == request.id {
+            guard chat?.id == chatID, shownApproval == request, runtime.records[chatID]?.summary.isWorking == false else { return }
+            shownApproval = nil
+            composer.showApproval(nil)
+            guard decision == .approve else {
+                UserDefaults.standard.set(status.revision.uuidString, forKey: "workflow.dismissed." + chatID.uuidString)
+                return
+            }
+            let models = status.choices
+            var action = WorkflowRequest(action: .approve, design: models.design, implementation: models.implementation, review: models.review)
+            action.revision = status.revision
+            submitMessage(ComposerDraft(text: String(localized: "Approve") + " " + String(localized: "Run Mode Plan")), workflow: action) {}
+            return
+        }
         var ownerVerified: Bool?
         if decision == .approve, request.runsAsRoot {
             guard checkingOwner == nil else { return }
@@ -1766,7 +1791,18 @@ final class ChatController: UIViewController {
         pluginBannerView.configure(with: banner)
     }
 
-    private func showApproval(_ request: ChatMessage?) {
+    private func showApproval(_ pending: ChatMessage?) {
+        var request = pending
+        if pending == nil, let id = chat?.id, runtime.historyIsReady(id), runtime.records[id]?.summary.isWorking == false,
+           let status = runtime.workflowStatus(id), status.phase == "approval",
+           UserDefaults.standard.string(forKey: "workflow.dismissed." + id.uuidString) != status.revision.uuidString {
+            let models = status.choices
+            let detail = [String(localized: "Approve") + " " + String(localized: "Run Mode Plan"),
+                          String(localized: "Run Mode Build") + ": " + Self.workflowName(models.implementation),
+                          String(localized: "Review") + ": " + Self.workflowName(models.review),
+                          String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")].joined(separator: "\n")
+            request = ChatMessage(id: status.revision, role: .approval(nil), text: String(format: String(localized: "Switch to %@?"), String(localized: "Run Mode Build")) + "\n\n" + detail)
+        }
         guard request != shownApproval else { return }
         shownApproval = request
         refreshPluginBanners()
@@ -2080,11 +2116,12 @@ final class ChatController: UIViewController {
 
     @objc private func updateModelSelection() {
         let selection = chat.flatMap { ComposerModelSelection.selection(for: $0.id) }
+        let group = ModelGroupStore.selected
         composer.modelBar.setModel(selection?.provider, accountName: selection.flatMap {
             AccountNames.customName(for: $0.provider, storeID: $0.storeID)
-        }, model: selection?.model)
-        composer.modelBar.setEfforts(selection?.effectiveEfforts ?? [], selected: selection?.effort)
-        composer.modelBar.setTiers(selection?.effectiveTiers ?? [], selected: selection?.tier)
+        }, model: selection?.model, groupName: group?.name)
+        composer.modelBar.setEfforts(group == nil ? selection?.effectiveEfforts ?? [] : [], selected: selection?.effort)
+        composer.modelBar.setTiers(group == nil ? selection?.effectiveTiers ?? [] : [], selected: selection?.tier)
         updateBalanceRing()
         // 切换到还没有余额行的连接，或距上次查询已超时，就查一次。worker
         // 侧有短缓存兜底、且会跳过不支持查询的连接，不会打满服务商接口。
@@ -2256,6 +2293,24 @@ final class ChatController: UIViewController {
         ComposerChoiceSheet.present(sheet, from: self)
     }
 
+    // 仅在单模型切换成功后退出组；取消压缩确认或刷新目录都不影响当前组。
+    @objc private func singleModelCommitted() {
+        if ModelGroupStore.selected != nil { ModelGroupStore.select(nil) }
+    }
+
+    private func configureModelChoice() {
+        guard let chat, let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
+              let sessionID = record.sessionID, record.task != nil else { return }
+        let choice = ChatModelChoice(for: chat.id)
+        guard let provider = choice.provider, let model = choice.model else { return }
+        var request = AgentConfigureRequest(sessionID: sessionID, provider: provider, accountID: choice.accountID, model: model,
+                                            reasoningEffort: choice.single?.effort, serviceTier: choice.single?.tier)
+        request.modelGroup = choice.group
+        // 忙碌或关闭的会话将在下次发送时应用选择。
+        Task { _ = try? await ApelinService.app.agentConfigure(request) }
+    }
+
+
     private func previewModelGroups(for id: UUID) -> (groups: [ComposerChoiceSheet.Group], allowsCachedSelection: Bool) {
         let models = EnabledModels.selectedModelIDs()
         if let cached = ProviderAccountSnapshotStore.shared.accounts {
@@ -2372,7 +2427,19 @@ final class ChatController: UIViewController {
     /// One group per signed-in provider, only after the current read answered.
     private func modelGroups(_ accounts: [AgentAccount], for id: UUID) -> [ComposerChoiceSheet.Group] {
         let selected = ComposerModelSelection.selection(for: id)
-        return accounts.map { account in
+        let selectedGroup = ModelGroupStore.selected
+        var sections: [ComposerChoiceSheet.Group] = []
+        let saved = ModelGroupStore.groups.filter { !$0.members.isEmpty }
+        if !saved.isEmpty {
+            sections.append(.init(title: String(localized: "Model Groups"), choices: saved.map { group in
+                ComposerChoiceSheet.Choice(title: group.name, subtitle: group.summaryText, isSelected: group.id == selectedGroup?.id) { [weak self] in
+                    guard let self, self.chat?.id == id else { return }
+                    ModelGroupStore.select(group)
+                    self.configureModelChoice()
+                }
+            }))
+        }
+        return sections + accounts.map { account in
             ComposerChoiceSheet.Group(
                 title: AccountNames.groupTitle(for: account),
                 note: Preferences.ProviderNotes.note(for: account.provider, storeID: account.storeID),
@@ -2386,9 +2453,9 @@ final class ChatController: UIViewController {
                         // id under it: the id is what the conversation sends.
                         title: account.displayName(for: model),
                         subtitle: account.catalogTitle(for: model) == nil ? nil : model,
-                        isSelected: selected.map {
+                        isSelected: selectedGroup == nil && (selected.map {
                             AccountPreferences.matching(account, provider: $0.provider, storeID: $0.storeID) && model == $0.model
-                        } ?? false,
+                        } ?? false),
                         modelTest: ModelParameters.testRequest(for: account, model: model),
                         badges: account.abilityBadges(for: model),
                     ) { [weak self] in
@@ -2966,6 +3033,96 @@ extension ChatController: ComposerView.Delegate {
             completion()
             return
         }
+        switch submissionSettings(chat, draft).route(active: workflowActive(chat.id)) {
+        case .blocked:
+            completion()
+            presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
+        case .ordinary:
+            submitMessage(draft, workflow: nil, completion: completion)
+        case .workflow:
+            // 同步返回，确认前不清空草稿。
+            completion()
+            startWorkflow(draft, in: chat)
+        }
+    }
+
+    private func submissionSettings(_ chat: ChatSummary, _ draft: ComposerDraft) -> WorkflowSettings {
+        let settings = workflowSettings(chat.projectName)
+        if !settings.enabled, chat.projectName != nil, draft.attachments.isEmpty,
+           ComposerModeStore.mode(for: chat.id) == .plan, ChatModelChoice(for: chat.id).single != nil {
+            return WorkflowSettings(enabled: true, modelMode: .single)
+        }
+        return settings
+    }
+
+
+    private func canChangeWorkflow(_ id: UUID) -> Bool {
+        chat?.id == id && !workflowActive(id) && runtime.records[id]?.summary.isWorking == false
+    }
+
+    private func startWorkflow(_ draft: ComposerDraft, in chat: ChatSummary) {
+        guard !checkingWorkflow, presentedViewController == nil else { return }
+        guard canChangeWorkflow(chat.id) else {
+            presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
+            return
+        }
+        guard draft.attachments.isEmpty else {
+            presentNotice(title: "Remove Attachment", message: String(localized: "Collaborative Workflow"))
+            return
+        }
+        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            presentNotice(title: "Enter text in the chat first", message: String(localized: "Collaborative Workflow"))
+            return
+        }
+        let editor = composer.draft
+        let settings = submissionSettings(chat, draft)
+        let single = ChatModelChoice(for: chat.id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
+        let modelNotice = settings.modelMode == .single
+            ? String(localized: "Choose an available chat model before starting the workflow.")
+            : String(localized: "Use the workflow button to select an available model for each stage.")
+        guard let stages = settings.resolvedStages(single: single) else {
+            presentNotice(title: "Collaborative Workflow", message: modelNotice)
+            return
+        }
+        let revision = runtime.workflowStatus(chat.id)?.revision
+        let current: @MainActor (ChatController) -> Bool = { page in
+            let settings = page.submissionSettings(chat, draft)
+            let currentSingle = ChatModelChoice(for: chat.id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
+            let live = page.composer.draft
+            return page.canChangeWorkflow(chat.id) && settings.matches(
+                stages, single: currentSingle, editor: editor, live: live, revision: revision, current: page.runtime.workflowStatus(chat.id)?.revision,
+            )
+        }
+        checkingWorkflow = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.checkingWorkflow = false }
+            let choices = await self.workflowChoices()
+            guard current(self), self.presentedViewController == nil else { return }
+            guard settings.available(in: choices, single: single) else {
+                self.presentNotice(title: "Collaborative Workflow", message: modelNotice)
+                return
+            }
+            var request = WorkflowRequest(action: .start, design: stages[0], implementation: stages[1], review: stages[2])
+            request.revision = revision
+            let labels = [String(localized: "Run Mode Plan"), String(localized: "Run Mode Build"), String(localized: "Review")]
+            let names = labels.indices.map { labels[$0] + ": " + Self.workflowName(stages[$0]) }
+            let warning = String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")
+            let title = String(localized: "Start Workflow")
+            let body = [warning, names.joined(separator: "\n"), draft.text].joined(separator: "\n\n")
+            let alert = UIAlertController(title: title, message: body, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self, request] _ in
+                guard let self, current(self) else { return }
+                self.submitMessage(draft, workflow: request) {}
+                if draft.id == editor.id { self.restoreDraft(for: chat.id) }
+            })
+            self.present(alert, animated: true)
+        }
+    }
+
+    private func submitMessage(_ draft: ComposerDraft, workflow: WorkflowRequest?, completion: @escaping @MainActor () -> Void) {
+        guard let chat else { completion(); return }
         ConversationNotices.shared.requestAuthorizationIfNeeded()
         // shown at once; the runtime puts the draft back if the send fails
         leaveHistoryWindow()
@@ -2979,7 +3136,7 @@ extension ChatController: ComposerView.Delegate {
                     .intersects(self.messageList.rectForRow(with: draftID)) else { return nil }
             return row.flightTarget(for: draftID, in: self.view)
         }
-        let sending = runtime.submit(draft, to: chat.id)
+        let sending = runtime.submit(draft, to: chat.id, workflow: workflow)
         // One a running turn takes later starts no turn yet: shown once.
         if let row = messages.last, row.id == draft.id, row.isQueued {
             revealLatestMessage()
@@ -2997,6 +3154,245 @@ extension ChatController: ComposerView.Delegate {
                 presentNotice(title: "Unable to Send Message", message: error.readableMessage)
             }
         }
+    }
+
+    private static func workflowName(_ model: WorkflowModel) -> String {
+        let number = model.accountID.flatMap(AgentAccountID.number(of:))
+        let account = AccountNames.customName(for: model.provider, storeID: model.accountID)
+            ?? (model.provider.displayName + (number.map { " #\($0)" } ?? ""))
+        return account + " / " + model.model
+    }
+
+    private func modelGroupAction() -> UIKit.UIAction {
+        UIKit.UIAction(title: String(localized: "Model Groups"), image: UIImage(systemName: "square.stack.3d.up.fill")) { [weak self] _ in
+            guard let self, presentedViewController == nil else { return }
+            let groups = ModelGroupsController()
+            groups.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak groups] _ in
+                groups?.navigationController?.dismiss(animated: true)
+            })
+            present(UINavigationController(rootViewController: groups), animated: true)
+        }
+    }
+
+    private func workflowMenu(_ id: UUID, project: String?) -> UIMenu {
+        UIMenu(title: String(localized: "Collaborative Workflow"), image: ComposerModelBar.workflowIcon(true), children: [
+            workflowOptions(id, project: project, quick: false),
+        ])
+    }
+
+    private func workflowActive(_ id: UUID) -> Bool {
+        guard let status = runtime.workflowStatus(id) else { return false }
+        return status.phase != "ended"
+    }
+
+    private func workflowSettings(_ project: String?) -> WorkflowSettings {
+        WorkflowSettings.effective(project)
+    }
+
+    private func refreshWorkflowMode() {
+        guard let chat else { return }
+        let multi = workflowSettings(chat.projectName).modelMode == .multi
+        guard displayedCollaboration != multi else { return }
+        displayedCollaboration = multi
+        composer.inputEditor.setWorkflowMode(multi)
+    }
+
+    private func workflowChoices() async -> [WorkflowModel] {
+        let accounts = (try? await loadModelAccounts()) ?? []
+        return EnabledModels.accounts(from: accounts).flatMap { account in
+            (account.models ?? []).map { WorkflowModel(provider: account.provider, model: $0, accountID: account.storeID) }
+        }
+    }
+
+    private func workflowOptions(_ id: UUID, project: String?, quick: Bool) -> UIDeferredMenuElement {
+        UIDeferredMenuElement.uncached { [weak self] finish in
+            Task { @MainActor in
+                guard let self else { finish([]); return }
+                let choices = await self.workflowChoices()
+                guard self.chat?.id == id else { finish([]); return }
+                finish(self.workflowItems(id, project: project, choices: choices, quick: quick))
+            }
+        }
+    }
+
+    private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel], quick: Bool) -> [UIMenuElement] {
+        let globalKey = "workflow.global"
+        let global = WorkflowSettings.load(globalKey) ?? WorkflowSettings()
+        let projectKey = project.map { "workflow.project." + $0 }
+        let local = projectKey.flatMap { WorkflowSettings.load($0) }
+        let active = local ?? global
+        let labels = [String(localized: "Run Mode Plan"), String(localized: "Run Mode Build"), String(localized: "Review")]
+        let describe: (WorkflowModel) -> String = { Self.workflowName($0) }
+        let locked = workflowActive(id) || runtime.records[id]?.summary.isWorking == true
+        func configure(_ title: String, _ key: String, _ settings: WorkflowSettings) -> UIMenu {
+            var rows: [UIMenuElement] = [UIKit.UIAction(title: String(localized: "Enabled"), attributes: locked ? .disabled : [], state: settings.enabled ? .on : .off) { [weak self] action in
+                guard let self, self.canChangeWorkflow(id) else { return }
+                var next = WorkflowSettings.load(key) ?? settings
+                next.enabled.toggle()
+                next.save(key)
+                self.refreshWorkflowMode()
+                action.state = next.enabled ? .on : .off
+            }]
+            if settings.modelMode == .multi {
+                for i in labels.indices {
+                    let models = choices.map { choice in
+                        let current = settings.stages[i]
+                        let selected = current == choice
+                        return UIKit.UIAction(title: describe(choice), state: selected ? .on : .off) { [weak self] _ in
+                            guard self?.chat?.id == id else { return }
+                            var next = WorkflowSettings.load(key) ?? settings
+                            next.stages[i] = choice
+                            next.save(key)
+                        }
+                    }
+                    rows.append(UIMenu(title: labels[i], subtitle: settings.stages[i].map(describe), children: models))
+                }
+            }
+            return UIMenu(title: title, children: rows)
+        }
+        var items: [UIMenuElement] = [configure(String(localized: "Global"), globalKey, global)]
+        if let projectKey {
+            items.append(configure(String(localized: "Project"), projectKey, active))
+            items.append(UIKit.UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
+                guard let self, self.canChangeWorkflow(id) else { return }
+                UserDefaults.standard.removeObject(forKey: projectKey)
+                self.refreshWorkflowMode()
+            })
+        }
+        let key = projectKey ?? globalKey
+        if quick {
+            let modes = [false, true].map { multi in
+                UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
+                         image: ComposerModelBar.workflowIcon(multi),
+                         attributes: locked ? .disabled : (multi ? .keepsMenuPresented : []), state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
+                    guard let self, self.canChangeWorkflow(id) else { return }
+                    var next = self.workflowSettings(project)
+                    next.modelMode = multi ? .multi : .single
+                    next.save(key)
+                    self.refreshWorkflowMode()
+                    if multi {
+                        self.composer.inputEditor.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
+                            guard let self, self.chat?.id == id else { return menu }
+                            return menu.replacingChildren(self.workflowItems(id, project: project, choices: choices, quick: true))
+                        }
+                    }
+                }
+            }
+            // 阶段配置与自动分流开关独立。
+            let roleChoices = Array(configure("", key, active).children.dropFirst())
+            return [workflowMenu(id, project: project), modelGroupAction(),
+                    UIMenu(options: .displayInline, children: modes),
+                    UIMenu(options: .displayInline, children: roleChoices)]
+        }
+        let status = runtime.workflowStatus(id)
+        let single = ChatModelChoice(for: id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
+        let configured = active.resolvedStages(single: single) ?? []
+        let valid = active.available(in: choices, single: single)
+        let frozen = status.map { [$0.choices.design, $0.choices.implementation, $0.choices.review] }
+        let placeholder = WorkflowModel(provider: .openAI, model: "")
+        let models = frozen ?? (valid ? configured : Array(repeating: placeholder, count: 3))
+        func summary(_ stages: [WorkflowModel]) -> String {
+            labels.indices.map { labels[$0] + ": " + describe(stages[$0]) }.joined(separator: "\n")
+        }
+        if let status {
+            let phases = ["design": labels[0], "implementation": labels[1], "review": labels[2],
+                          "approval": String(localized: "Waiting for Approval"), "decision": String(localized: "Awaiting Decision"),
+                          "ended": String(localized: "Ended")]
+            let phase = phases[status.phase] ?? status.phase
+            let details = ([summary(models)] + [status.checkpoint].compactMap { $0 } + status.issues).joined(separator: "\n\n")
+            items.insert(UIKit.UIAction(title: String(localized: "Status"), subtitle: phase) { [weak self] _ in
+                guard let self, self.chat?.id == id else { return }
+                let alert = UIAlertController(title: phase, message: details, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "Close"), style: .default))
+                self.present(alert, animated: true)
+            }, at: 0)
+        }
+        let refresh = String(localized: "Refresh Workflow Status")
+        items.append(UIKit.UIAction(title: refresh, image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
+            guard let self, self.chat?.id == id else { return }
+            let request = WorkflowRequest(action: .status, design: models[0], implementation: models[1], review: models[2])
+            self.submitMessage(ComposerDraft(text: refresh), workflow: request) {}
+        })
+
+        let issues = status?.phase == "decision" ? status?.issues ?? [] : []
+        var selected = Set<Int>()
+        let replace = String(localized: "Replace Workflow Models")
+        func command(_ action: WorkflowAction, _ title: String, change: Bool = false) -> UIKit.UIAction {
+            let stages = change || action == .start ? configured : models
+            var request = WorkflowRequest(action: action, design: stages[0], implementation: stages[1], review: stages[2])
+            request.revision = status?.revision
+            if change { request.changeModels = true }
+            var parts = [summary(stages)]
+            if action != .cancel && action != .accept {
+                parts.insert(String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges."), at: 0)
+                if change { parts.insert(replace, at: 0) }
+                if action != .start, let checkpoint = status?.checkpoint {
+                    parts.append(String(localized: "Continue from this partially modified version?") + "\n" + checkpoint)
+                }
+            }
+            let body = parts.joined(separator: "\n\n")
+            return UIKit.UIAction(title: title, attributes: action == .cancel ? .destructive : []) { [weak self, request] _ in
+                guard let self, self.chat?.id == id else { return }
+                let picked = action == .repair ? selected.sorted().map { issues[$0] }.joined(separator: "\n") : ""
+                let useDraft = action == .start || action == .revise || (action == .repair && picked.isEmpty)
+                let draft = useDraft ? self.composer.draft : ComposerDraft(text: picked.isEmpty ? title : picked)
+                guard draft.attachments.isEmpty else {
+                    self.presentNotice(title: "Remove Attachment", message: title)
+                    return
+                }
+                let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else {
+                    self.presentNotice(title: "Enter text in the chat first", message: title)
+                    return
+                }
+                let message = body + (useDraft || !picked.isEmpty ? "\n\n" + text : "")
+                let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+                alert.addAction(UIAlertAction(title: change ? replace : title, style: .default) { [weak self] _ in
+                    guard let self, self.chat?.id == id else { return }
+                    guard self.runtime.workflowStatus(id)?.revision == request.revision else { return }
+                    if useDraft {
+                        guard self.composer.draft.id == draft.id, self.composer.draft.text == draft.text,
+                              self.composer.draft.attachments.isEmpty else { return }
+                    }
+                    self.submitMessage(draft, workflow: request) {}
+                    if useDraft { self.restoreDraft(for: id) }
+                })
+                self.present(alert, animated: true)
+            }
+        }
+        guard let status, status.phase != "ended" else {
+            if active.enabled && valid && !locked {
+                items.append(UIKit.UIAction(title: String(localized: "Start Workflow")) { [weak self] _ in
+                    guard let self, let chat = self.chat, chat.id == id else { return }
+                    self.startWorkflow(self.composer.draft, in: chat)
+                })
+            }
+            return items
+        }
+        var operations: [(WorkflowAction, String)] = []
+        switch status.phase {
+        case "approval":
+            operations = [(.approve, String(localized: "Approve") + " " + String(localized: "Run Mode Plan")), (.revise, String(localized: "Edit") + " " + String(localized: "Run Mode Plan"))]
+        case "decision":
+            for index in issues.indices {
+                items.append(UIKit.UIAction(title: issues[index], attributes: .keepsMenuPresented) { row in
+                    if !selected.insert(index).inserted { selected.remove(index) }
+                    row.state = selected.contains(index) ? .on : .off
+                })
+            }
+            operations = [(.repair, String(localized: "Fix Selected Issues"))]
+            items.append(command(.accept, String(localized: "Accept and Finish")))
+        case "design", "implementation", "review":
+            operations = [(.retry, String(localized: "Retry"))]
+        default: break
+        }
+        items += operations.map { command($0.0, $0.1) }
+        if valid, configured != models, !operations.isEmpty {
+            items.append(UIMenu(title: replace, children: operations.map { command($0.0, $0.1, change: true) }))
+        }
+        items.append(command(.cancel, String(localized: "Cancel Workflow")))
+        return items
     }
 
     func onComposerSendTapped() {

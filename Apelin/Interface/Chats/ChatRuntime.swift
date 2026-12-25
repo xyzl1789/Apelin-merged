@@ -1643,12 +1643,41 @@ final class ChatRuntime {
     /// takes its place. The returned task sends it: when the send fails, the
     /// message is taken out again and the draft put back in an empty
     /// composer before the task throws.
-    func submit(_ draft: ComposerDraft, to id: UUID) -> Task<Void, Error> {
+    func workflowStatus(_ id: UUID) -> WorkflowStatus? {
+        guard let json = records[id]?.events.last(where: { $0.kind == "workflowStatus" })?.payload?["value"]?.stringValue else { return nil }
+        return try? JSONDecoder().decode(WorkflowStatus.self, from: Data(json.utf8))
+    }
+
+    func submit(_ draft: ComposerDraft, to id: UUID, workflow action: WorkflowRequest? = nil) -> Task<Void, Error> {
         guard records[id] != nil else { return Task {} }
+        func freeze(_ model: WorkflowModel) -> WorkflowModel {
+            var member = model
+            member.parameters = ModelParameters.values(for: model.provider, storeID: model.accountID, model: model.model).wire
+            return member
+        }
+        // 审批和重试必须沿用原修订中的参数，只有新启动或明确更换模型时才重读。
+        let workflow = action.map { request in
+            var snapshot = request
+            if request.action == .start || request.changeModels == true {
+                snapshot.design = freeze(request.design)
+                snapshot.implementation = freeze(request.implementation)
+                snapshot.review = freeze(request.review)
+            }
+            return snapshot
+        }
+        let group = workflow == nil ? ModelGroupStore.selected.map { value in
+            var snapshot = value
+            snapshot.members = value.members.map(freeze)
+            return snapshot
+        } : nil
+        let routed = workflow != nil || group != nil
+        if routed {
+            stallWatchdogs.removeValue(forKey: id)?.cancel()
+        }
         // 新的一轮消息：允许这个会话再次自动恢复。
         if composerTransitions[id]?.phase != .stopping { composerTransitions[id] = nil }
         autoRecovered.remove(id)
-        autoSwitchAttempts[id] = nil
+        autoSwitchAttempts[id] = routed ? Self.maxAutoSwitches : nil
         autoRetriesBeforeSwitch[id] = nil
         let selection = ComposerModelSelection.selection(for: id)
         // 本轮初始模型已随这条消息发出，算「已试过」：它若失败要切走，
@@ -1675,8 +1704,8 @@ final class ChatRuntime {
             }
             let deliveryModel = compaction == nil ? selection : ComposerModelSelection.selection(for: id)
             do {
-                try await send(draft, to: id, selection: deliveryModel, pending: pending)
-                if !pending.isWithdrawn {
+                try await send(draft, to: id, selection: deliveryModel, pending: pending, group: group, workflow: workflow)
+                if !pending.isWithdrawn, !routed {
                     // 请求已被收下，从这一刻起等对方开口：对端不回话也算一种失败。
                     watchForStall(in: id, draft: draft, selection: deliveryModel)
                 }
@@ -1687,7 +1716,7 @@ final class ChatRuntime {
                     takeBack(draft, from: id)
                     // 发送本身失败（连不上、被拒、额度不足）：草稿已经退回输入框，
                     // 但仍然值得换一个模型再试一次，否则这条判据等于不存在。
-                    recoverFromFailure(of: draft, in: id, error: error, selection: deliveryModel)
+                    if !routed { recoverFromFailure(of: draft, in: id, error: error, selection: deliveryModel) }
                     if awaitingEcho, composerTransitions[id] == nil {
                         onComposerTransition?(id, error is CancellationError ? .stopped : .sendFailed)
                     }
@@ -1887,13 +1916,22 @@ final class ChatRuntime {
         to id: UUID,
         selection: ComposerModelSelection?,
         pending: PendingSend,
+        group: AgentModelGroup? = nil,
+        workflow: WorkflowRequest? = nil,
     ) async throws {
         guard records[id] != nil, !pending.isWithdrawn else { throw CancellationError() }
+        let member = workflow?.openingModel(phase: workflowStatus(id)?.phase) ?? group?.members.first
+        let routeSelection = member.map {
+            ComposerModelSelection(provider: $0.provider, storeID: $0.accountID, model: $0.model, supportedEfforts: [])
+        } ?? selection
+        // 快速首发只适用于普通对话，不能让工作流控制消息变成普通提示词。
         let (opened, sentWithOpen) = try await open(
             id,
-            selection: selection,
-            initialPrompt: draft.attachments.isEmpty && !draft.text.isEmpty ? draft.text : nil,
+            selection: routeSelection,
+            initialPrompt: workflow == nil && group == nil && draft.attachments.isEmpty && !draft.text.isEmpty ? draft.text : nil,
             sender: pending,
+            group: group,
+            workflowOnly: workflow != nil,
         )
         guard records[id]?.sessionID == opened.sessionID, records[id]?.task == opened.task else {
             throw CancellationError()
@@ -1933,10 +1971,9 @@ final class ChatRuntime {
             ))
             descriptors.append(OwnedDescriptor(adopting: fd))
         }
-        let selected = selection ?? ComposerModelSelection.selection(for: id)
+        let selected = routeSelection ?? ComposerModelSelection.selection(for: id)
         if !sentWithOpen {
-            _ = try await ApelinService.app.send(
-                AgentPromptRequest(
+            var request = AgentPromptRequest(
                     sessionID: opened.sessionID,
                     text: draft.text,
                     messageID: draft.id,
@@ -1959,9 +1996,12 @@ final class ChatRuntime {
                     ),
                     modelParameters: ModelParameters.values(for: selected?.provider, storeID: selected?.storeID, model: selected?.model).wire,
                     expectedTask: opened.task.taskID,
-                ),
-                descriptors: descriptors,
             )
+            request.workflow = workflow
+            request.modelGroup = group
+            if workflow?.action == .approve { request.runMode = .build }
+            _ = try await ApelinService.app.send(request, descriptors: descriptors)
+            if workflow?.action == .approve { ComposerModeStore.set(.build, for: id) }
         }
         guard !pending.isWithdrawn else {
             // Stop 可能和 host 接收消息竞速；若消息已收下，确保该 turn 也被停掉。
@@ -2362,6 +2402,8 @@ final class ChatRuntime {
         selection: ComposerModelSelection?,
         initialPrompt: String?,
         sender: PendingSend?,
+        group: AgentModelGroup? = nil,
+        workflowOnly: Bool = false,
     ) async throws -> (response: AgentOpenResponse, sentWithOpen: Bool) {
         if let pending = opening[id] {
             return (try await pending.value, false)
@@ -2381,7 +2423,7 @@ final class ChatRuntime {
         let isFreshSession = record.sessionID == nil
         let prompt = isFreshSession && sender != nil ? initialPrompt : nil
         let mode = AgentPermissions.mode
-        let request = AgentOpenRequest(
+        var openingRequest = AgentOpenRequest(
             projectName: record.summary.projectName,
             temporaryID: record.summary.projectName == nil ? id.uuidString : nil,
             sessionID: record.sessionID,
@@ -2404,6 +2446,9 @@ final class ChatRuntime {
             messageID: prompt == nil ? nil : sender?.draft,
             title: !isFreshSession && !record.summary.isUntitled ? record.summary.title : nil,
         )
+        openingRequest.modelGroup = group
+        openingRequest.workflowOnly = workflowOnly ? true : nil
+        let request = openingRequest
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.root.appendingPathComponent("Temporary/" + id.uuidString))
         }

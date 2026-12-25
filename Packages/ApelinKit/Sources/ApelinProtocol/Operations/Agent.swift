@@ -540,7 +540,81 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+public enum WorkflowAction: String, Codable, Sendable, CaseIterable {
+    case start, approve, revise, repair, accept, retry, cancel, status
+}
+
+public struct WorkflowStatus: Codable, Sendable {
+    public let phase: String
+    public let revision: UUID
+    public let choices: WorkflowRequest
+    public let checkpoint: String?
+    public let issues: [String]
+
+    public init(phase: String, revision: UUID, choices: WorkflowRequest, checkpoint: String?, issues: [String]) {
+        self.phase = phase
+        self.revision = revision
+        self.choices = choices
+        self.checkpoint = checkpoint
+        self.issues = issues
+    }
+}
+
+public struct WorkflowModel: Codable, Sendable, Hashable {
+    public var provider: AgentProvider
+    public var model: String
+    public var accountID: String?
+    /// 只冻结本账号、本模型的显式覆盖；没有覆盖时继续沿用账号配置。
+    public var parameters: AgentModelParameters?
+
+    public init(provider: AgentProvider, model: String, accountID: String? = nil) {
+        self.provider = provider
+        self.model = model
+        self.accountID = accountID
+    }
+}
+
+/// 每次发送都携带独立快照，不随编辑器里的排序变化。
+public struct AgentModelGroup: Codable, Hashable, Sendable, Identifiable {
+    public typealias Member = WorkflowModel
+    public enum Strategy: String, Codable, Hashable, Sendable { case fallback, roundRobin }
+    public enum FallbackPolicy: String, Codable, Hashable, Sendable { case `default`, always }
+
+    public var id: String
+    public var name: String
+    public var members: [Member]
+    public var strategy: Strategy
+    public var fallbackPolicy: FallbackPolicy
+
+    public init(
+        id: String = UUID().uuidString, name: String, members: [Member],
+        strategy: Strategy = .fallback, fallbackPolicy: FallbackPolicy = .default,
+    ) {
+        self.id = id
+        self.name = name
+        self.members = members
+        self.strategy = strategy
+        self.fallbackPolicy = fallbackPolicy
+    }
+}
+
+public struct WorkflowRequest: Codable, Sendable, Equatable {
+    public var action: WorkflowAction
+    public var revision: UUID?
+    public var changeModels: Bool?
+    public var design, implementation, review: WorkflowModel
+
+    public init(action: WorkflowAction, design: WorkflowModel, implementation: WorkflowModel, review: WorkflowModel) {
+        self.action = action
+        self.design = design
+        self.implementation = implementation
+        self.review = review
+    }
+}
+
 public struct AgentOpenRequest: OperationRequest {
+    public var modelGroup: AgentModelGroup?
+    public var workflowOnly: Bool?
     public typealias Response = AgentOpenResponse
     public static let operation = AppOperation.agentOpen
     /// The project's `projectID`; or name it with `projectName`.
@@ -746,6 +820,8 @@ public enum AgentMessageDelivery: String, Codable, Sendable, CaseIterable {
 }
 
 public struct AgentPromptRequest: OperationRequest {
+    public var modelGroup: AgentModelGroup?
+    public var workflow: WorkflowRequest?
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentPrompt
     public var sessionID: String
@@ -1050,6 +1126,7 @@ public struct AgentSetTitleResponse: Codable, Sendable, Equatable {
 /// The model the next message will use, applied to an already-open session.
 /// The next prompt still carries this choice if this update does not arrive.
 public struct AgentConfigureRequest: OperationRequest {
+    public var modelGroup: AgentModelGroup?
     public typealias Response = AgentConfigureResponse
     public static let operation = AppOperation.agentConfigure
     public var sessionID: String

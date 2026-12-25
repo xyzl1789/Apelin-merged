@@ -26,7 +26,7 @@ public extension ChannelHostBackend {
         // The host opens it in that project, resolved again, under this
         // session's mode; the mode here is a placeholder.
         let opened = try await conversation("apelin_conversation_create") {
-            try await service.agentOpen(AgentOpenRequest(
+            var open = AgentOpenRequest(
                 projectID: target.id,
                 projectName: target.name.rawValue,
                 provider: inherits ? choice.provider : delegated?.provider,
@@ -43,7 +43,10 @@ public extension ChannelHostBackend {
                 prompt: request.prompt,
                 title: request.title,
                 delegationBrief: request.brief,
-            ))
+            )
+            // 显式指定派生模型时，即使恰好与首成员一致，也不启用其他账号。
+            if delegated == nil { open.modelGroup = choice.modelGroup }
+            return try await service.agentOpen(open)
         }
         return ConversationCreateToolResponse(
             sessionID: opened.sessionID,

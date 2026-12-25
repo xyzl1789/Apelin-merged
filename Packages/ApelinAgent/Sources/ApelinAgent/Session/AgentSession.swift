@@ -46,6 +46,16 @@ public actor AgentSession {
     public nonisolated let journal: SessionJournal
 
     let agent: Agent
+    private let groupRouter: ModelGroupRouter
+    private let providerStream: StreamFn
+    private var modelGroup: AgentModelGroup?
+    private var groupCredentials: any CredentialSource
+    private var deferredGroupTitle: String?
+    private var workflowOpen = false
+    private var workflowBusy = false
+    private var workflowAgent: Agent?
+    private var workflowMismatch = false
+    private var sending = 0
     private let gate: ApprovalGate
     let runner: ToolRunner
     private let mcpManager: MCPManager?
@@ -276,6 +286,7 @@ public actor AgentSession {
             sessionID: configuration.id,
             installRoot: configuration.installRoot,
         )
+        let preview = try configuration.modelGroup?.preview()
         let previous = try await log.readMetadata()
         if previous == nil {
             try await log.writeMetadata(SessionMetadata(
@@ -284,9 +295,12 @@ public actor AgentSession {
                 provider: configuration.provider,
                 mode: configuration.approval.mode,
                 created: Date(),
+                modelGroup: configuration.modelGroup,
             ))
         } else if previous?.project != configuration.project {
             throw SessionStoreError.corrupt("session \(configuration.id) belongs to another project")
+        } else if configuration.provider.modelID != "workflow-local", previous?.modelGroup != nil || configuration.modelGroup != nil {
+            try await log.updateSelection(provider: configuration.provider, group: configuration.modelGroup)
         }
         // The open is what the app waits on for a new chat, so every step
         // that can be slow says how long it took, on the conversation's own
@@ -310,18 +324,27 @@ public actor AgentSession {
         journal.startup("transcript read: \(transcript.count) message(s) in \(Self.milliseconds(since: opened))")
 
         let resolving = Date()
+        let router = ModelGroupRouter()
+        groupRouter = router
+        modelGroup = configuration.modelGroup
+        groupCredentials = credentials
+        providerStream = SpentAllowance.stream(journal.observingRequests(stream))
         let resolved: ResolvedProvider
-        do {
-            resolved = try await ProviderResolver.resolve(
-                configuration.provider,
-                credentials: credentials,
-                modelParameters: configuration.modelParameters,
-                quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot),
-                diagnostic: { journal.startup($0) },
-            )
-        } catch {
-            journal.sessionOpenFailed(error)
-            throw error
+        if let preview {
+            resolved = ResolvedProvider(model: preview, authResolver: nil)
+        } else {
+            do {
+                resolved = try await ProviderResolver.resolve(
+                    configuration.provider,
+                    credentials: credentials,
+                    modelParameters: configuration.modelParameters,
+                    quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot),
+                    diagnostic: { journal.startup($0) },
+                )
+            } catch {
+                journal.sessionOpenFailed(error)
+                throw error
+            }
         }
         journal.startup("provider resolved in \(Self.milliseconds(since: resolving))")
         let limits = configuration.modelLimits?.sanitized
@@ -393,16 +416,16 @@ public actor AgentSession {
             // a request the network failed waits for it to come back, one
             // that says the allowance is spent is not asked again, and each
             // that failed is journaled
-            streamFn: NetworkRecovery.stream(
+            streamFn: router.stream(ordinary: NetworkRecovery.stream(
                 path: configuration.network,
-                inner: SpentAllowance.stream(journal.observingRequests(stream)),
+                inner: providerStream,
                 onRequest: { streamFailureCapture.reset() },
                 onProviderFailure: { streamFailureCapture.store($0) },
                 onAbort: { cause, detail in journal.streamTerminated(cause: cause, detail: detail) },
             ) { wait in
                 journal.waitingForNetwork()
                 _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
-            },
+            }),
             toolExecution: .sequential,
             sessionId: configuration.id,
             cwd: root.path,
@@ -451,6 +474,7 @@ public actor AgentSession {
         self.toolExtensions = toolExtensions
         // read in the log's opening pass, so the log is not read again
         submitted = log.opened.userMessageIDs.union(pending.state.seen)
+        if let saved = try await log.readWorkflow() { workflowOpen = saved.phase != .ended }
         // A report the log took, or one still waiting in the queue, is never
         // taken a second time when the host delivers it again.
         acceptedReportKeys = log.opened.reportKeys.union(
@@ -504,36 +528,23 @@ public actor AgentSession {
         modelParameters: AgentModelParameters = .init(),
         modelLimits: AgentModelLimits? = nil,
         credentials: any CredentialSource,
+        modelGroup group: AgentModelGroup? = nil,
     ) async throws -> Bool {
-        guard runTask == nil, pendingDrain == nil, !historyMutation else { return false }
-        let stored = try await ProviderResolver.storedCredentials(provider, in: credentials)
-        // What the ring reads as the total: a model, or a figure the reader
-        // changed, is a new one before the next run has said anything.
+        guard canConfigure else { return false }
+        sending += 1
+        defer { sending -= 1 }
         let before = (agent.state.model.id, agent.state.model.contextWindow)
         let limits = modelLimits?.sanitized
-        if provider == resolvedFrom.provider, stored == resolvedFrom.credentials,
-           modelParameters == recordParameters,
-           let record = recordModel
-        {
-            guard runTask == nil, pendingDrain == nil, !historyMutation else { return false }
-            // the same sign-in: only the figures the app may have changed
-            resolvedModel = record
-            let base = ProviderResolver.applying(modelParameters, to: record)
-            agent.state.model = limits?.applied(to: base) ?? base
-            agent.state.thinkingLevel = thinking
-            agent.state.serviceTier = serviceTier
-            if (agent.state.model.id, agent.state.model.contextWindow) != before {
-                await recordContextUsage()
-            }
-            return true
+        let resolved = try await resolveSelection(provider, parameters: modelParameters, group: group, source: credentials)
+        guard canConfigure else { return false }
+        if modelGroup != group || resolvedFrom.provider != provider {
+            try await log.updateSelection(provider: provider, group: group)
+            guard canConfigure else { return false }
         }
-        let resolved = try await ProviderResolver.resolve(
-            provider,
-            credentials: credentials,
-            modelParameters: modelParameters,
-            quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot),
-        )
-        guard runTask == nil, pendingDrain == nil, !historyMutation else { return false }
+        groupRouter.install(nil)
+        groupCredentials = credentials
+        modelGroup = group
+        deferredGroupTitle = nil
         recordModel = resolved.model
         recordParameters = modelParameters
         resolvedModel = resolved.model
@@ -548,6 +559,46 @@ public actor AgentSession {
             await recordContextUsage()
         }
         return true
+    }
+
+    private var canConfigure: Bool {
+        runTask == nil && pendingDrain == nil && !historyMutation && !workflowBusy && compaction == nil
+    }
+
+    private func resolveSelection(_ provider: ProviderConfiguration, parameters: AgentModelParameters,
+                                  group: AgentModelGroup?, source: any CredentialSource) async throws -> ResolvedProvider {
+        if let group { return try ResolvedProvider(model: group.preview(), authResolver: nil) }
+        let stored = try await ProviderResolver.storedCredentials(provider, in: source)
+        if modelGroup == nil, provider == resolvedFrom.provider, stored == resolvedFrom.credentials,
+           parameters == recordParameters, let recordModel {
+            return ResolvedProvider(model: recordModel, authResolver: agent.authResolver, credentials: stored)
+        }
+        return try await ProviderResolver.resolve(provider, credentials: source, modelParameters: parameters,
+                                                  quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot))
+    }
+
+    private func beginGroupTurn() {
+        groupRouter.install(nil)
+        guard let group = modelGroup, modelRestoreAfterRun == nil else { return }
+        agent.authResolver = nil
+        streamFailureCapture.reset()
+        let source = groupCredentials
+        let root = configuration.dataRoot
+        groupRouter.install(GroupTurn(
+            group: group, schedule: ModelGroupSchedule(root: root.url), network: configuration.network,
+            resolve: { member in
+                try await ProviderResolver.resolve(.selected(member), credentials: source,
+                                                   modelParameters: member.parameters ?? .init(),
+                                                   quotaStore: QuotaCacheStore(dataRoot: root))
+            }, send: { [providerStream] model, context, options in
+                var outgoing = context
+                outgoing.messages = TransformMessages.downgradeUnsupportedImages(context.messages, model: model)
+                return try await providerStream(model, outgoing, options)
+            }, notify: { [log, journal] wait in
+                if wait == .route { journal.waitingForNetwork() }
+                _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
+            }, selected: { [journal] member, model in journal.groupMember(provider: member.provider.rawValue, model: model) },
+        ))
     }
 
     /// Applies app-wide auxiliary model settings to subsequent operations.
@@ -631,6 +682,7 @@ public actor AgentSession {
         // keep the approval mode the app last said, restored here because
         // `auto` was the one thing that overrode it.
         if mode == .auto {
+            if appApprovalMode == nil { appApprovalMode = await runner.approvalMode }
             await runner.setMode(.full)
         } else if let mode = appApprovalMode, await runner.approvalMode != mode {
             await runner.setMode(mode)
@@ -854,14 +906,29 @@ public actor AgentSession {
     /// A separate, bounded completion uses the conversation's current model and no tools.
     public func generateTitle(for text: String) {
         rememberTitleSource(text)
+        // 直接投递在模型解析前即确认；不能用上轮的账号为新组命名。
+        if pendingDrain != nil, let pendingChoice = pending.state.handoffs.first?.modelChoice,
+           pendingChoice.modelGroup != nil, (pendingChoice.defaults ?? modelDefaults).title == nil {
+            deferredGroupTitle = text
+            return
+        }
+        if modelGroup != nil, modelRestoreAfterRun == nil, modelDefaults.title == nil,
+           groupRouter.current?.used == nil || runTask != nil || pendingDrain != nil {
+            deferredGroupTitle = text
+            return
+        }
+        generateTitle(for: text, using: groupRouter.current?.used)
+    }
+
+    private func generateTitle(for text: String, using actual: ResolvedProvider?) {
         guard (!hasTitle && titleMisses < Self.maximumTitleMisses) || (hasTitle && projectStillNeedsName),
               titleTask == nil else { return }
         // Once named, later goals may still name an automatic project. Until
         // then every attempt belongs to the opening message, even after reopen.
         let text = hasTitle ? text : (titleSource ?? "")
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let conversationModel = agent.state.model
-        let conversationAuthResolver = agent.authResolver
+        let conversationModel = actual?.model ?? agent.state.model
+        let conversationAuthResolver = actual?.authResolver ?? agent.authResolver
         let titleSelection = modelDefaults.title
         let credentialSource = self.credentials
         let journal = journal
@@ -1045,6 +1112,9 @@ public actor AgentSession {
         modelChoice: PendingModelChoice? = nil,
         reports: [AgentTurnReport]? = nil,
     ) async throws {
+        try beginOrdinarySend()
+        defer { endOrdinarySend() }
+        if modelChoice == nil { try requireResolvedModel() }
         let id = messageID ?? UUID()
         // 提示带着应用此刻的模式到达：这条消息用它，之前说的就算用过了。
         nextRunMode = nil
@@ -1271,7 +1341,7 @@ public actor AgentSession {
 
     var canMutateHistory: Bool {
         runTask == nil && compaction == nil && pendingDrain == nil
-            && !historyMutation
+            && !historyMutation && !workflowOpen && !workflowBusy
     }
 
     func endHistoryMutation() {
@@ -1280,6 +1350,7 @@ public actor AgentSession {
     }
 
     private func schedulePending() {
+        guard !workflowOpen, !workflowBusy else { return }
         guard pendingDrain == nil, compaction == nil, !historyMutation, !runEnding, !pendingBlocked else { return }
         let hasSteer = runTask != nil && !aborted && pending.state.messages.contains {
             pendingSteers.contains($0.id) && !$0.editing
@@ -1321,18 +1392,8 @@ public actor AgentSession {
             if !steering {
                 if let choice = item.modelChoice {
                     let providerStarted = Date()
-                    let stored = try await ProviderResolver.storedCredentials(choice.provider, in: credentials)
-                    if choice.provider == resolvedFrom.provider, stored == resolvedFrom.credentials,
-                       choice.parameters == recordParameters, let recordModel {
-                        resolvedChoice = ResolvedProvider(model: recordModel, authResolver: agent.authResolver, credentials: stored)
-                    } else {
-                        resolvedChoice = try await ProviderResolver.resolve(
-                            choice.provider,
-                            credentials: credentials,
-                            modelParameters: choice.parameters,
-                            quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot),
-                        )
-                    }
+                    resolvedChoice = try await resolveSelection(choice.provider, parameters: choice.parameters,
+                                                                group: choice.modelGroup, source: credentials)
                     journal.startup("prompt provider prepared in \(Self.milliseconds(since: providerStarted))")
                 }
                 if item.attachments.contains(where: { $0.mimeType.hasPrefix("image/") }), let vision = (item.modelChoice?.defaults ?? modelDefaults).vision {
@@ -1437,6 +1498,8 @@ public actor AgentSession {
             if direct == nil { _ = try pending.take(item.id) }
             if !steering {
                 if let choice = item.modelChoice, let resolved = resolvedChoice {
+                    modelGroup = choice.modelGroup
+                    groupCredentials = credentials
                     recordModel = resolved.model
                     recordParameters = choice.parameters
                     resolvedModel = resolved.model
@@ -1484,6 +1547,11 @@ public actor AgentSession {
                     reports: item.reports, told: toldBefore, restartUntold: restartBefore))
                 agent.steer(message)
             } else {
+                beginGroupTurn()
+                if groupRouter.current == nil, let deferred = deferredGroupTitle {
+                    deferredGroupTitle = nil
+                    generateTitle(for: deferred, using: nil)
+                }
                 prepareNetworkRecovery()
                 abortSource = nil
                 agent.compaction = Self.automaticCompaction(modelDefaults, journal: journal, usage: contextUsage)
@@ -1500,7 +1568,10 @@ public actor AgentSession {
                 runTask = Task { [weak self] in
                     do {
                         try await publication.value
-                        if let choice = item.modelChoice { await modelObserver?(choice) }
+                        if let choice = item.modelChoice {
+                            try await self?.log.updateSelection(provider: choice.provider, group: choice.modelGroup)
+                            await modelObserver?(choice)
+                        }
                         await self?.recordContextUsage()
                         guard await self?.aborted == false else {
                             await self?.recoverPendingHandoff(item.id)
@@ -1592,6 +1663,20 @@ public actor AgentSession {
             model = resolved.model
             authResolver = resolved.authResolver
             imageCredentials = resolved.credentials
+        } else if let group = modelGroup, modelRestoreAfterRun == nil {
+            let member = groupRouter.current?.member ?? group.members.first
+            guard let member else { throw ApelinError(.badRequest, "模型组为空") }
+            provider = try .selected(member)
+            let selected: ResolvedProvider
+            if let used = groupRouter.current?.used { selected = used }
+            else {
+                selected = try await ProviderResolver.resolve(provider, credentials: groupCredentials,
+                                                              modelParameters: member.parameters ?? .init(),
+                                                              quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot))
+            }
+            model = selected.model
+            authResolver = selected.authResolver
+            imageCredentials = selected.credentials
         } else {
             provider = resolvedFrom.provider
             model = conversationModel
@@ -1653,8 +1738,267 @@ public actor AgentSession {
             mimeType: "image/svg+xml",
         ))
     }
-    /// Names the conversation, unless it has a title already: a title the
-    /// opener chose takes the place of a generated one.
+
+    /// 按已保存的版本推进协作；审批、模型切换和重试都经过同一入口。
+    public func workflow(_ request: WorkflowRequest, prompt: AgentPromptRequest, credentials: any CredentialSource) async throws {
+        let text = prompt.text
+        guard let id = prompt.messageID, !configuration.project.isTemporary, canConfigure, sending == 0,
+              pending.state.messages.isEmpty, pending.state.handoffs.isEmpty, !runEnding else {
+            throw ApelinError(.badRequest, "请在空闲的项目会话中操作")
+        }
+        workflowBusy = true
+        aborted = false
+        defer { if runTask == nil { workflowBusy = false } }
+        let old = try await log.readWorkflow()
+        guard !aborted else { throw CancellationError() }
+        if submitted.contains(id) || old?.decisions[id] != nil { await publishWorkflow(old); return }
+        if request.action == .status {
+            var refreshed = old
+            if var saved = old {
+                if saved.phase == .implementation, let current = try? WorkflowSnapshot.capture(root: URL(fileURLWithPath: workspace.path)) {
+                    saved.checkpoint = current.version == saved.startingVersion ? nil : current.version
+                }
+                saved.revision = UUID()
+                try await log.saveWorkflow(saved)
+                refreshed = saved
+            }
+            submitted.insert(id)
+            await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+            await publishWorkflow(refreshed)
+            await card("协作进度: \(refreshed?.phase.rawValue ?? "idle")")
+            await record(.finished(reason: .completed))
+            return
+        }
+        let state = try WorkflowState.decide(old, request: request, text: text, id: id)
+        if state.phase == .implementation, prompt.runMode == .plan {
+            throw ApelinError(.badRequest, "请先切换至构建模式")
+        }
+        if let defaults = prompt.modelDefaults { setModelDefaults(defaults) }
+        if let injection = prompt.promptInjection { setPromptInjection(injection) }
+        if let mode = prompt.approvalMode {
+            switch mode {
+            case .confirm: await setApprovalMode(.confirm)
+            case .relaxed: await setApprovalMode(.relaxed)
+            case .full: await setApprovalMode(.full)
+            }
+        }
+        await setRunMode(prompt.runMode ?? .build)
+        if let asks = prompt.asksBeforeScreen { await setAsksBeforeScreen(asks) }
+        if let unlock = prompt.allowsUnlock { await setAllowsUnlock(unlock) }
+        guard !aborted else { throw CancellationError() }
+        if request.action == .accept || request.action == .repair || request.action == .approve {
+            let current = try WorkflowSnapshot.capture(root: URL(fileURLWithPath: workspace.path))
+            guard current.version == (state.submitted?.version ?? state.baseline?.version) else {
+                throw ApelinError(.badRequest, "源码已变化，请修改设计或重新开始")
+            }
+        }
+        try await log.saveWorkflow(state)
+        workflowOpen = state.phase != .ended
+        submitted.insert(id)
+        await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+        await publishWorkflow(state)
+        runTask = Task { await self.runWorkflow(state, credentials: credentials) }
+    }
+
+    private func publishWorkflow(_ state: WorkflowState?) async {
+        guard let state, let revision = state.revision else {
+            await record(.workflowStatus("null")); return
+        }
+        let value = WorkflowStatus(phase: state.phase.rawValue, revision: revision, choices: state.choices, checkpoint: state.checkpoint, issues: state.phase == .decision ? Array(state.issues.prefix(100)) : [])
+        if let data = try? JSONEncoder().encode(value) {
+            await record(.workflowStatus(String(decoding: data, as: UTF8.self)))
+        }
+    }
+
+    private func card(_ text: String) async {
+        await record(.messageStarted)
+        await record(.messageFinished(text: text))
+    }
+
+    private func runWorkflow(_ initial: WorkflowState, credentials: any CredentialSource) async {
+        var state = initial
+        let root = URL(fileURLWithPath: workspace.path)
+        var end: FinishReason = .completed
+        var chunks: [String] = []
+        var startedImplementation = false
+        if aborted { end = .aborted }
+        do {
+            while let choice = state.model {
+                guard !aborted else { throw CancellationError() }
+                let phase = state.phase
+                if phase == .design {
+                    state.baseline = try WorkflowSnapshot.capture(root: root)
+                    try await log.saveWorkflow(state)
+                }
+                if phase == .implementation {
+                    guard try WorkflowSnapshot.capture(root: root).version == (state.checkpoint ?? state.startingVersion) else {
+                        throw ApelinError(.badRequest, "源码有变化，请核对再续做")
+                    }
+                    state.refreshSteps(store: TodoStore(root: configuration.dataRoot.url), session: configuration.id)
+                    startedImplementation = true
+                }
+                var batch: String?
+                if phase == .review {
+                    if chunks.isEmpty {
+                        guard let baseline = state.baseline, let frozen = state.submitted else { throw ApelinError(.badRequest, "缺少快照") }
+                        await card(state.verification)
+                        chunks = try frozen.reviewBatches(since: baseline)
+                    }
+                    let index = state.batches?.count ?? 0
+                    guard chunks.indices.contains(index) else { throw ApelinError(.badRequest, "审查断点无效") }
+                    let progress = "审查批次 \(index + 1)/\(chunks.count)"
+                    await card(progress)
+                    batch = progress + "\n" + chunks[index]
+                }
+                let label = phase == .design ? "A · 规划" : phase == .implementation ? "B · 构建" : "C · 模型审查"
+                await card("**\(label)** · \(choice.provider.rawValue) / \(choice.model)")
+                let answer = try await workflowReply(state, batch: batch, choice: choice, credentials: credentials)
+                guard !aborted else { throw CancellationError() }
+                switch phase {
+                case .design:
+                    try state.publishDesign(answer, store: TodoStore(root: configuration.dataRoot.url), session: configuration.id)
+                case .implementation:
+                    state.refreshSteps(store: TodoStore(root: configuration.dataRoot.url), session: configuration.id)
+                    state.delivery = answer
+                    state.submitted = try WorkflowSnapshot.capture(root: root)
+                    state.mergeEvidence(await runner.workflowBuildStatus())
+                    state.checkpoint = nil
+                    state.phase = .review
+                case .review:
+                    state.appendReview(answer)
+                    if state.batches?.count == chunks.count { state.phase = .decision }
+                default: break
+                }
+                state.revision = UUID()
+                try await log.saveWorkflow(state)
+                await publishWorkflow(state)
+            }
+            switch state.phase {
+            case .approval: await card("等待确认或修改设计")
+            case .decision: await card("等待裁定：接受或指定修复项")
+            default: await card("协作已结束")
+            }
+        } catch {
+            end = aborted ? .aborted : .failed
+            if state.phase == .implementation, startedImplementation {
+                state.mergeEvidence(await runner.workflowBuildStatus())
+                if let current = try? WorkflowSnapshot.capture(root: root) {
+                    state.checkpoint = current.version == state.startingVersion ? nil : current.version
+                }
+                state.revision = UUID()
+                do { try await log.saveWorkflow(state) }
+                catch { await record(.error(message: "无法保存断点")) }
+            }
+            let detail = (error as? ApelinError)?.description ?? String(describing: type(of: error))
+            await record(.error(message: "协作暂停: \(state.phase.rawValue) · \(detail). 重试、换模型或取消"))
+        }
+        if aborted { end = .aborted }
+        await runner.turnEnded()
+        await runner.setWorkflowStage(nil)
+        if end != .completed || state.phase == .ended {
+            await publishWorkflow(try? await log.readWorkflow())
+        }
+        await record(.finished(reason: end))
+        workflowBusy = false
+        runTask = nil
+        runFailed = false
+        turnLimitFailure = false
+        turnLimitErrorMessage = nil
+        networkFailure = nil
+        streamFailureCapture.reset()
+        schedulePending()
+    }
+
+    private func workflowReply(_ state: WorkflowState, batch: String?, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
+        // 进程内注册的测试模型无需凭据。
+        let provider: ProviderConfiguration
+        if case let .registered(model) = configuration.provider, model.api != "workflow-local", choice.accountID == nil {
+            provider = configuration.provider
+        } else {
+            provider = try .selected(choice)
+        }
+        let resolved = try await ProviderResolver.resolve(provider, credentials: credentials,
+                                                          modelParameters: choice.parameters ?? .init(),
+                                                          quotaStore: QuotaCacheStore(dataRoot: configuration.dataRoot))
+        guard !choice.model.isEmpty, resolved.model.id == choice.model else {
+            throw ApelinError(.badRequest, "模型不可用或已变化")
+        }
+        guard !aborted else { throw CancellationError() }
+        var input = try state.input(batch: batch)
+        await runner.setWorkflowStage(state.phase.rawValue, ids: state.steps.map { Set($0.map(\.id)) })
+        if state.phase != .review {
+            input = await withSystemState(input, delta: false).text
+        }
+        var tools = runner.agentTools(mcp: [])
+        if state.phase == .review { tools = [] }
+        if state.phase == .design {
+            let allowed: [AgentToolName] = [.fileRead, .fileList, .fileFind, .fileGrep]
+            tools = tools.filter { allowed.map(\.rawValue).contains($0.name) }
+        }
+        let system = state.phase == .review ? "你是只读代码审查员。仅依据提供的证据审查，使用请求的语言回复。" : Self.systemPrompt(configuration, root: workspace, state: currentState(), mcpAvailable: [])
+        let worker = Agent(options: AgentOptions(
+            initialState: AgentInitialState(systemPrompt: system, model: resolved.model, thinkingLevel: .off, tools: tools, messages: []),
+            streamFn: NetworkRecovery.stream(
+                path: configuration.network, inner: providerStream,
+                onRequest: { [streamFailureCapture] in streamFailureCapture.reset() },
+                onProviderFailure: { [streamFailureCapture] in streamFailureCapture.store($0) },
+                onAbort: { [journal] cause, detail in journal.streamTerminated(cause: cause, detail: detail) },
+            ) { [log, journal] wait in
+                journal.waitingForNetwork()
+                _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
+            },
+            toolExecution: .sequential, sessionId: UUID().uuidString, cwd: workspace.path,
+            maxTurns: configuration.maxTurns, authResolver: resolved.authResolver,
+        ))
+        temporaryUsageProvider = UsageProviderIdentity.resolved(from: provider, credentials: resolved.credentials, model: resolved.model)
+        workflowAgent = worker
+        workflowMismatch = false
+        let stop = worker.subscribe { [weak self] event, _ in await self?.workflowEvent(event, expected: choice.model) }
+        defer { stop(); workflowAgent = nil; temporaryUsageProvider = nil }
+        guard !aborted else { throw CancellationError() }
+        try await worker.prompt(input, images: [])
+        guard !workflowMismatch, case let .assistant(reply)? = worker.state.messages.last, reply.stopReason == .stop,
+              reply.model == choice.model, !Self.text(of: reply.content).isEmpty else {
+            throw ApelinError(.unavailable, "回复不完整或模型不符")
+        }
+        return Self.text(of: reply.content)
+    }
+
+    private func workflowEvent(_ event: AgentEvent, expected: String) async {
+        switch event {
+        case .agentEnd, .compactStart, .compactEnd: return
+        case .messageStart(.user): return
+        case .agentStart: output = OutputTally(); runFailure = nil; return
+        case let .messageEnd(.assistant(reply)) where reply.model != expected:
+            workflowMismatch = true
+            workflowAgent?.abort()
+            await record(.messageDiscarded)
+            await card("模型不符: \(reply.model)")
+        default: await handle(event)
+        }
+    }
+
+    // 在 worker 更改模型或审批设置前保留普通会话发送权。
+    public func beginOrdinarySend() throws {
+        try requireOrdinaryChat()
+        sending += 1
+    }
+
+    public func endOrdinarySend() { sending -= 1 }
+
+    private func requireOrdinaryChat() throws {
+        guard !workflowOpen, !workflowBusy else {
+            throw ApelinError(.badRequest, "请通过 … → 协作工作流 操作")
+        }
+    }
+
+    private func requireResolvedModel() throws {
+        guard resolvedModel.api != "workflow-local" else {
+            throw ApelinError(.badRequest, "请先选择对话模型")
+        }
+    }
+
+
     public func setTitle(_ title: String) async {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !hasTitle, !trimmed.isEmpty else { return }
@@ -1663,6 +2007,8 @@ public actor AgentSession {
 
     /// Queues `text` for the running turn; starts a run if none is going.
     public func steer(_ text: String) async throws {
+        try beginOrdinarySend()
+        defer { endOrdinarySend() }
         guard runTask != nil else { return try await prompt(text) }
         try await log.append(.steered(text: text))
         // No delta: kwwk drops a steer a stopped run never took, and the
@@ -1704,10 +2050,13 @@ public actor AgentSession {
     /// it went, with the summary when compacted (`CompactionRecap`), `abort`
     /// stops it, and a message sent meanwhile waits for it.
     public func compact() async throws {
+        try requireOrdinaryChat()
+        try requireResolvedModel()
         guard runTask == nil, compaction == nil, pendingDrain == nil, !historyMutation else {
             throw ApelinError(.conflict, "请等当前回复结束后再压缩对话。")
         }
         aborted = false
+        if modelGroup != nil, groupRouter.current == nil { beginGroupTurn() }
         let agent = agent
         let sessionID = id
         journal.compactionStarted(
@@ -1728,6 +2077,9 @@ public actor AgentSession {
     }
 
     private func runCompaction(_ agent: Agent, sessionID: String, recoveringTurnLimit: Bool = false) async -> AgentContextCompactionOutcome {
+        let route = groupRouter.current
+        if modelDefaults.compression != nil { groupRouter.install(nil) }
+        defer { groupRouter.install(route) }
         let originalModel = agent.state.model
         let originalAuthResolver = agent.authResolver
         let turnLimitErrorDetected = turnLimitFailure
@@ -1863,6 +2215,7 @@ public actor AgentSession {
     /// window or the conversation is shorter than kwwk compacts. Answers
     /// what the model is told.
     func askCompaction() throws -> String {
+        try requireOrdinaryChat()
         guard runTask != nil, compaction == nil else {
             throw ToolDeniedError(message: "The conversation can be compacted only while you are working on a task.")
         }
@@ -1994,6 +2347,7 @@ public actor AgentSession {
         networkRetryWait?.cancel()
         aborted = true
         stopGeneration &+= 1
+        workflowAgent?.abort()
         titleTask?.cancel()
         // 在第一次挂起前取消，避免队列偷偷进入下一步。
         agent.abort()
@@ -2178,6 +2532,16 @@ public actor AgentSession {
             guard case let .assistant(assistant) = message else {
                 break
             }
+            if !workflowBusy, let route = groupRouter.current, let actual = route.used, let member = route.member,
+               let provider = try? ProviderConfiguration.selected(member) {
+                useModel(actual.model, limits: nil)
+                resolvedFrom = (provider, actual.credentials)
+                if let text = deferredGroupTitle, !aborted, assistant.stopReason != .error, assistant.stopReason != .aborted {
+                    deferredGroupTitle = nil
+                    generateTitle(for: text, using: actual)
+                }
+            }
+            let billed = workflowAgent?.state.model ?? agent.state.model
             output.endMessage(reported: assistant.usage.output)
             await recordOutput(messageEnded: true)
             let usage = assistant.usage
@@ -2196,8 +2560,8 @@ public actor AgentSession {
                     time: Date(),
                     sessionID: configuration.id,
                     project: configuration.project.name.rawValue,
-                    model: agent.state.model.id,
-                    provider: agent.state.model.provider,
+                    model: billed.id,
+                    provider: billed.provider,
                     providerIdentity: temporaryUsageProvider ?? UsageProviderIdentity.resolved(
                         from: resolvedFrom.provider,
                         credentials: resolvedFrom.credentials,
@@ -2266,7 +2630,7 @@ public actor AgentSession {
                 }
             }
         case let .toolExecutionStart(id, name, args):
-            if pluginInstances.contains(where: { $0.hooks.contains(.postToolUse) }), AgentToolName.canonical(name) != .gitSaveCredential {
+            if !workflowBusy, pluginInstances.contains(where: { $0.hooks.contains(.postToolUse) }), AgentToolName.canonical(name) != .gitSaveCredential {
                 if pluginToolArguments.count < 128, args.canonicalJSON.utf8.count <= 64 * 1024 {
                     pluginToolArguments[id] = args
                 } else {
@@ -2285,7 +2649,7 @@ public actor AgentSession {
                 result.content = ContextNote.removing(note, from: result.content)
             }
             journal.toolEnded(id: id, name: name, result: result, isError: isError, runStopped: aborted)
-            if let call = ownCalls.removeValue(forKey: id), !isError {
+            if let call = ownCalls.removeValue(forKey: id), !isError, !workflowBusy {
                 // the tool's result told the model; no delta repeats it
                 told = PromptState.absorbing(
                     call.tool,
@@ -2324,7 +2688,7 @@ public actor AgentSession {
         // messageStart precedes insertion into agent.state.messages. Only a
         // checkpoint that actually contains the user message may acknowledge
         // its durable handoff (including when that checkpoint is retried).
-        if checkpoints { await checkpoint() }
+        if checkpoints, !workflowBusy { await checkpoint() }
     }
 
     /// The tools whose result tells the model what it changed in what the
@@ -2600,7 +2964,7 @@ public actor AgentSession {
             networkFailure = nil
         }
         for attempt in 1 ... Self.maximumNetworkRetries {
-            guard continueOnNetworkFailure, !aborted, !Task.isCancelled, !pendingBlocked,
+            guard groupRouter.current == nil, continueOnNetworkFailure, !aborted, !Task.isCancelled, !pendingBlocked,
                   !networkRetrySuperseded,
                   case let .assistant(last)? = agent.state.messages.last,
                   last.stopReason == .error,
@@ -2818,6 +3182,7 @@ public actor AgentSession {
     /// taking: kwwk's `continue` takes its steering queue as the run's
     /// prompts, and each is recorded as the user's message as it is taken.
     private func carryOver(_ ids: [UUID]) -> Task<Void, Never> {
+        beginGroupTurn()
         if snapshotStale {
             takeSnapshot()
         }

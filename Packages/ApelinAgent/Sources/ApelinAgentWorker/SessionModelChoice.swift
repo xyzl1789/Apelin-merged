@@ -10,6 +10,7 @@ public actor SessionModelChoice {
         public var modelParameters: AgentModelParameters?
         public var modelLimits: AgentModelLimits?
         public var accountID: String?
+        public var modelGroup: AgentModelGroup?
     }
 
     public private(set) var current = Choice()
@@ -27,12 +28,13 @@ public actor SessionModelChoice {
         modelParameters: AgentModelParameters? = nil,
         modelLimits: AgentModelLimits? = nil,
         accountID: String? = nil,
+        modelGroup: AgentModelGroup? = nil,
     ) {
         current = Choice(
             provider: provider, model: model,
             reasoningEffort: reasoningEffort, serviceTier: serviceTier,
             modelParameters: modelParameters, modelLimits: modelLimits,
-            accountID: accountID,
+            accountID: accountID, modelGroup: modelGroup,
         )
     }
 
@@ -44,12 +46,13 @@ public actor SessionModelChoice {
         modelParameters: AgentModelParameters? = nil,
         modelLimits: AgentModelLimits? = nil,
         accountID: String? = nil,
+        modelGroup: AgentModelGroup? = nil,
     ) {
         current = Choice(
             provider: provider, model: model,
             reasoningEffort: reasoningEffort, serviceTier: serviceTier,
             modelParameters: modelParameters, modelLimits: modelLimits,
-            accountID: accountID,
+            accountID: accountID, modelGroup: modelGroup,
         )
     }
 }

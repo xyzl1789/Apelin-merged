@@ -65,6 +65,62 @@ actor ToolRunner {
     var pluginGeneration: UInt64 = 0
     var pluginCallsAllowed = true
     var activePluginRunGeneration: UInt64?
+    private var workflowStage: String?
+    private var workflowEpoch: UInt64 = 0
+    private var workflowRecords: [String] = []
+    private var buildSources: [String: String] = [:]
+    private var packageSources: [String: (digest: String, version: String)] = [:]
+
+    private var workflowIDs: Set<String>?
+
+    func setWorkflowStage(_ stage: String?, ids: Set<String>? = nil) {
+        workflowIDs = stage == "implementation" ? (ids ?? []) : nil
+        pluginGeneration &+= 1
+        workflowEpoch &+= 1
+        workflowStage = stage
+        workflowRecords.removeAll()
+        buildSources.removeAll()
+        packageSources.removeAll()
+    }
+
+    func workflowBuildStatus() -> String? {
+        workflowRecords.isEmpty ? nil : workflowRecords.joined(separator: "\n")
+    }
+
+    private static func evidenceField(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._"))) ?? "unknown"
+    }
+
+    private func recordEvidence(_ line: String, source: String?, epoch: UInt64) {
+        guard workflowStage == "implementation", workflowEpoch == epoch else { return }
+        workflowRecords.append("\(line) source=\(source ?? "unbound")")
+    }
+
+    private func checkWorkflow(_ tool: InvocationFacts.Tool, arguments: JSONValue) throws {
+        guard let stage = workflowStage else { return }
+        switch stage {
+        case "design":
+            if case let .local(name) = tool, [.fileRead, .fileList, .fileFind, .fileGrep].contains(name) {
+                let path = arguments.argString("path") ?? "."
+                if !path.hasPrefix("/"), !path.split(separator: "/").contains(".."), readOnlyRoots.root(containing: path) == nil { return }
+            }
+        case "implementation":
+            let key: String
+            switch tool {
+            case let .local(name): key = name.rawValue
+            case let .toolExtension(ext): key = ext.name
+            case let .mcp(name): key = name
+            }
+            if !key.hasPrefix("apelin_conversation_"), key != "apelin_run_mode" { return }
+        default: break // Review and unknown stages fail closed.
+        }
+        throw ToolDeniedError(message: "工作流阶段 \(stage) 不允许此工具或路径。")
+    }
+
+    private func requireWorkflowEpoch(_ epoch: UInt64) throws {
+        guard workflowEpoch == epoch else { throw ToolDeniedError(message: "执行前工作流阶段已变化。") }
+    }
+
     private var notices = UserNotices()
     /// apelin_conversation_compact's: asks the session to compact at the
     /// run's next step, and answers what the model is told.
@@ -143,6 +199,7 @@ actor ToolRunner {
     /// denied here whatever the approval mode allows, so a plan answers
     /// from reads alone even when the model tries to act.
     func setRunMode(_ mode: ApelinProtocol.AgentRunMode?) {
+        guard workflowStage == nil else { return }
         runMode = mode
     }
 
@@ -151,7 +208,8 @@ actor ToolRunner {
     /// The mode this run is in now, as the agent may have changed it itself
     /// (`apelin_run_mode`): what `<system-state>` says of the steps after it.
     var currentRunMode: ApelinProtocol.AgentRunMode? {
-        runMode
+        if let workflowStage, workflowStage != "implementation" { return .plan }
+        return runMode
     }
 
     /// Why a tool is wrong in a plan run, or nil when the tool may run. Reads
@@ -355,6 +413,8 @@ actor ToolRunner {
         case let .toolExtension(tool): ToolArguments.normalized(arguments, keeping: tool.required)
         case .mcp: arguments
         }
+        let epoch = workflowEpoch
+        try checkWorkflow(tool, arguments: arguments)
         // Before the gate: a workspace that declares no build has nothing to
         // run or approve.
         if case .local(.projectBuild) = tool, ProjectBuildSystem.read(in: root) == .external,
@@ -377,10 +437,12 @@ actor ToolRunner {
         case let .mcp(name): name
         case let .toolExtension(tool): tool.name
         }
+        try requireWorkflowEpoch(epoch)
         try await pluginBeforeTool(name: toolName, callID: toolCallID, arguments: arguments, cancellation: cancellation)
         // 钩子通过并不改变 arguments／facts／fingerprint，也不是原工具的审批。
         try cancellation?.throwIfCancelled()
         try Task.checkCancellation()
+        try requireWorkflowEpoch(epoch)
         // A delegated conversation is an ordinary conversation. Its brief
         // records the requested work and reports, but it does not narrow the
         // tools or permissions; the session's normal approval policy applies.
@@ -423,6 +485,7 @@ actor ToolRunner {
         }
         try cancellation?.throwIfCancelled()
 
+        try requireWorkflowEpoch(epoch)
         if let mcp {
             return try await mcp(arguments)
         }
@@ -452,8 +515,10 @@ actor ToolRunner {
             // repository (a `.git` made, a `.gitmodules` removed), so the
             // next call is sent as a preset again and the host decides.
             guard case .preset = evidence, let command = facts.command else { throw refusal }
+            try requireWorkflowEpoch(epoch)
             context.approval = try await ask(hostRefusal, .command(command))
             try cancellation?.throwIfCancelled()
+            try requireWorkflowEpoch(epoch)
             return try await execute(
                 name,
                 arguments: arguments,
@@ -564,7 +629,7 @@ actor ToolRunner {
             let tools = TodoTools(store: todos, sessionID: sessionID)
             switch name {
             case .todoList: return try json(tools.list())
-            case .todoWrite: return try json(tools.write(arguments))
+            case .todoWrite: return try json(tools.write(arguments, workflowIDs: workflowIDs))
             default: throw ToolDeniedError(message: "unknown tool")
             }
         case .memoryList, .memorySave, .memoryDelete:
@@ -758,12 +823,42 @@ actor ToolRunner {
                 throw ToolDeniedError(message: "无法检查构建描述")
             }
             let configuration = BuildConfiguration(rawValue: arguments.argString("configuration") ?? "debug") ?? .debug
-            var built = try await backend.build(BuildRequest(
-                context: context,
-                configuration: configuration,
-                buildDescriptionDigest: digest,
-                bootstrap: Self.bootstrap(arguments),
-            ))
+            let epoch = workflowEpoch
+            let source = URL(fileURLWithPath: root.path)
+            let before = workflowStage == "implementation" ? try? WorkflowSnapshot.capture(root: source).version : nil
+            let target = Self.evidenceField(arguments.argString("bootstrap") ?? "device")
+            let options = "bootstrap=\(target) configuration=\(configuration.rawValue)"
+            var built: BuildResponse
+            do {
+                built = try await backend.build(BuildRequest(
+                    context: context, configuration: configuration,
+                    buildDescriptionDigest: digest, bootstrap: Self.bootstrap(arguments),
+                ))
+            } catch {
+                if workflowStage == "implementation", workflowEpoch == epoch {
+                    let after = try? WorkflowSnapshot.capture(root: source).version
+                    let reason = Self.evidenceField(String(describing: type(of: error)))
+                    recordEvidence("build_id=unknown result=error \(options) arch=unknown error=\(reason)", source: before == after ? before : nil, epoch: epoch)
+                }
+                throw error
+            }
+            if workflowStage == "implementation", workflowEpoch == epoch {
+                let result = built.succeeded ? "succeeded" : "failed"
+                let after = try? WorkflowSnapshot.capture(root: source).version
+                let version = before == after ? before : nil
+                let packages = built.artifacts.filter { $0.kind == .package }
+                let architectures = packages.compactMap { package -> String? in
+                    guard package.name.hasSuffix(".deb"), let suffix = package.name.dropLast(4).split(separator: "_").last,
+                          ["iphoneos-arm64e", "iphoneos-arm64", "iphoneos-arm", "all"].contains(String(suffix)) else { return nil }
+                    return String(suffix)
+                }
+                let arch = architectures.isEmpty ? "unknown" : architectures.joined(separator: ",")
+                recordEvidence("build_id=\(Self.evidenceField(built.buildID)) result=\(result) \(options) arch=\(arch)", source: version, epoch: epoch)
+                if built.succeeded, let version {
+                    buildSources[built.buildID] = version
+                    for package in packages { packageSources[package.id] = (package.digest, version) }
+                }
+            }
             if built.succeeded, configuration == .debug, facts.externalBuild == nil {
                 built.identifierHint = await firstInstallIdentifierHint()
             }
@@ -773,12 +868,23 @@ actor ToolRunner {
             guard let state = facts.description else {
                 throw ToolDeniedError(message: "无法检查打包描述")
             }
-            var installed = try await backend.install(InstallRequest(
-                context: context,
-                artifactID: arguments.requireString("artifact_id"),
-                artifactDigest: arguments.requireString("artifact_digest"),
-                packagingDescriptionDigest: state.digest,
-            ))
+            let epoch = workflowEpoch
+            let artifactID = try arguments.requireString("artifact_id")
+            let digest = try arguments.requireString("artifact_digest")
+            let package = packageSources[artifactID]
+            let version = package?.digest == digest ? package?.version : nil
+            let install = "install artifact_id=\(Self.evidenceField(artifactID))"
+            var installed: InstallResponse
+            do {
+                installed = try await backend.install(InstallRequest(
+                    context: context, artifactID: artifactID, artifactDigest: digest,
+                    packagingDescriptionDigest: state.digest,
+                ))
+            } catch {
+                recordEvidence("\(install) result=error", source: version, epoch: epoch)
+                throw error
+            }
+            recordEvidence("\(install) result=\(installed.succeeded ? "succeeded" : "failed") transaction_id=\(Self.evidenceField(installed.transactionID))", source: version, epoch: epoch)
             if installed.succeeded {
                 installed.relaunchHint = AppRelaunch.hint(in: root)
             }
@@ -827,15 +933,25 @@ actor ToolRunner {
             return try await json(backend.respring(RespringRequest(context: context)))
 
         case .packageConfirmLoaded:
-            return try await json(backend.confirmLoaded(ConfirmLoadedRequest(
-                context: context,
-                buildID: arguments.requireString("build_id"),
-                target: arguments.requireString("target"),
-                respring: arguments.argBool("respring") ?? false,
-                waitSeconds: arguments.argInt("wait_seconds").map {
-                    min(ConfirmLoadedRequest.maximumWaitSeconds, max(1, $0))
-                },
-            )))
+            let epoch = workflowEpoch
+            let buildID = try arguments.requireString("build_id")
+            let target = try arguments.requireString("target")
+            let version = buildSources[buildID]
+            let check = "load_check build_id=\(Self.evidenceField(buildID)) target=\(Self.evidenceField(target))"
+            do {
+                let response = try await backend.confirmLoaded(ConfirmLoadedRequest(
+                    context: context, buildID: buildID, target: target,
+                    respring: arguments.argBool("respring") ?? false,
+                    waitSeconds: arguments.argInt("wait_seconds").map {
+                        min(ConfirmLoadedRequest.maximumWaitSeconds, max(1, $0))
+                    },
+                ))
+                recordEvidence("\(check) loaded=\(response.loaded) marker=\(response.markerLogged)", source: version, epoch: epoch)
+                return json(response)
+            } catch {
+                recordEvidence("\(check) result=error", source: version, epoch: epoch)
+                throw error
+            }
 
         case .logRead:
             return try await json(backend.readLogs(ReadLogsRequest(

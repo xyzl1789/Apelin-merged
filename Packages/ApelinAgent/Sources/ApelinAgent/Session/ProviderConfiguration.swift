@@ -76,6 +76,15 @@ public enum ProviderConfiguration: Sendable, Hashable, Codable {
         }
     }
 
+    /// 模型组和工作流必须严格匹配所选账号，不能退回首账号。
+    static func selected(_ choice: WorkflowModel) throws -> Self {
+        let id = choice.accountID ?? choice.provider.storeID
+        guard AccountIDs.belongs(id, to: choice.provider), !choice.model.isEmpty else {
+            throw ApelinError(.badRequest, "所选模型或账号无效")
+        }
+        return .stored(storeID: id, model: choice.model)
+    }
+
     var modelID: String? {
         switch self {
         case let .anthropic(model, _), let .openAICompatible(model), let .githubCopilot(model): model

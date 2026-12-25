@@ -1,3 +1,4 @@
+import struct ApelinProtocol.AgentModelGroup
 import Foundation
 import KWWKAI
 
@@ -22,6 +23,7 @@ public struct SessionMetadata: Sendable, Hashable, Codable {
     public var id: String
     public var project: ProjectIdentity
     public var provider: ProviderConfiguration
+    public var modelGroup: AgentModelGroup?
     public var mode: ApprovalMode
     public var created: Date
 
@@ -31,7 +33,9 @@ public struct SessionMetadata: Sendable, Hashable, Codable {
         provider: ProviderConfiguration,
         mode: ApprovalMode,
         created: Date,
+        modelGroup: AgentModelGroup? = nil,
     ) {
+        self.modelGroup = modelGroup
         self.id = id
         self.project = project
         self.provider = provider
@@ -357,6 +361,23 @@ public actor SessionEventLog {
         let url = directory.appendingPathComponent("session.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try Self.decoder.decode(SessionMetadata.self, from: Data(contentsOf: url))
+    }
+
+    func updateSelection(provider: ProviderConfiguration, group: AgentModelGroup?) throws {
+        guard var metadata = try readMetadata(), metadata.provider != provider || metadata.modelGroup != group else { return }
+        metadata.provider = provider
+        metadata.modelGroup = group
+        try writeMetadata(metadata)
+    }
+
+    func readWorkflow() throws -> WorkflowState? {
+        let url = directory.appendingPathComponent("workflow.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Self.decoder.decode(WorkflowState.self, from: Data(contentsOf: url))
+    }
+
+    func saveWorkflow(_ state: WorkflowState) throws {
+        try writeAtomically(encoder.encode(state), name: "workflow.json")
     }
 
     public func writeTranscript(_ messages: [Message]) throws {

@@ -13,6 +13,7 @@ public struct AgentSessionConfiguration: Sendable {
     public var project: ProjectIdentity
     public var temporaryID: String?
     public var provider: ProviderConfiguration
+    public var modelGroup: AgentModelGroup?
     public var approval: ApprovalPolicy
     public var dataRoot: ApelinDataRoot
     public var mcpServers: [MCPServerConfiguration]
@@ -75,6 +76,7 @@ public struct AgentSessionConfiguration: Sendable {
         project: ProjectIdentity,
         temporaryID: String? = nil,
         provider: ProviderConfiguration,
+        modelGroup: AgentModelGroup? = nil,
         approval: ApprovalPolicy,
         dataRoot: ApelinDataRoot = .current,
         mcpServers: [MCPServerConfiguration] = [],
@@ -99,6 +101,7 @@ public struct AgentSessionConfiguration: Sendable {
         self.project = project
         self.temporaryID = temporaryID
         self.provider = provider
+        self.modelGroup = modelGroup
         self.approval = approval
         self.dataRoot = dataRoot
         self.mcpServers = mcpServers

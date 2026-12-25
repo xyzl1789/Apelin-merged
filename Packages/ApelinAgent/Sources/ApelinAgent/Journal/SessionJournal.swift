@@ -154,6 +154,14 @@ public final class SessionJournal: @unchecked Sendable {
         }
     }
 
+    func groupMember(provider: String, model: Model) {
+        perform { journal in
+            let name = journal.redaction.text(provider, limit: 100)
+            let identifier = journal.redaction.text(model.id, limit: 160)
+            journal.write(.session, "模型组成员：\(name) / \(identifier)")
+        }
+    }
+
     func modelChanged(to model: Model, userLimits: Bool = false) {
         perform { $0.write(.session, "Model is now \(Self.describe(model)) \(Self.limits(model, userLimits: userLimits))") }
     }
