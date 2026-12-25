@@ -527,6 +527,7 @@ actor WorkerState {
     /// What the session runs with now, which a conversation it opens starts with.
     let modelChoice = SessionModelChoice()
     private var session: AgentSession?
+    private var approvalRelay: EventRelay?
     /// An open is under way. It takes the place before its first
     /// suspension, so an open the host sends meanwhile is refused rather
     /// than served by a second session writing the same log.
@@ -679,6 +680,7 @@ actor WorkerState {
         let boundary = try await session.replayBoundary()
         let events = try await session.events(afterSeq: 0)
         let relay = EventRelay(context: context, taskID: taskID)
+        approvalRelay = relay
         self.relay = Task { [weak self] in
             for await record in events {
                 await relay.relay(record.event, historical: record.seq <= boundary, at: record.date)
@@ -726,18 +728,18 @@ actor WorkerState {
 
     func approve(_ approve: AgentApproveRequest) async throws {
         let session = try session(approve.sessionID)
-        guard await session.pendingApprovals.contains(where: { $0.id == approve.approvalID }) else {
-            throw ApelinError(.notFound, "该审批请求已不在等待决定。")
+        do {
+            try await session.approve(
+                requestID: approve.approvalID,
+                decision: Self.decision(approve),
+                answer: approve.answer,
+                note: approve.decision == .approve ? approve.note : nil,
+            )
+        } catch let error as ApelinError where error.reason == .approvalNotPending {
+            // 只有本会话的门控能确认失效；不将断线、错误答案或权限失败当作决定。
+            await approvalRelay?.expire(approve.approvalID)
+            throw error
         }
-        // The host records a description or removal approval in its own
-        // ledger as it relays this decision; the agent keeps nothing. An
-        // answer to a question goes with it, checked by the session's gate.
-        try await session.approve(
-            requestID: approve.approvalID,
-            decision: Self.decision(approve),
-            answer: approve.answer,
-            note: approve.decision == .approve ? approve.note : nil,
-        )
     }
 
     /// The app's decision as the session's gate takes it: "for this
@@ -859,7 +861,8 @@ actor EventRelay {
     private var received: Int?
     private var lastFlush = Date()
     private var flushScheduled = false
-    private var waiting = 0
+    private var waiting = Set<String>()
+    private var closedApprovals = Set<String>()
     private var historical: Bool?
     /// When the record being replayed happened, in the log it came from.
     /// `historical` event payloads carry it as `at`, because the host stamps
@@ -903,8 +906,32 @@ actor EventRelay {
         default:
             flush()
         }
+        if historical {
+            // 历史记录可供复盘，但不是新任务的待批，也不能移动宿主任务状态。
+            var replay = Set<String>()
+            for (kind, payload) in Self.events(for: event, waiting: &replay) where kind != TaskEvent.stateKind {
+                emitEvent(kind, payload)
+            }
+            return
+        }
+        switch event {
+        case let .approvalRequested(request) where closedApprovals.contains(request.id): return
+        case let .approvalResolved(id, _): closedApprovals.insert(id)
+        default: break
+        }
         for (kind, payload) in Self.events(for: event, waiting: &waiting) {
             emitEvent(kind, payload)
+        }
+    }
+
+    /// 只收回这个转发器实际发布过、且仍在等待的卡，不伪造用户决定。
+    func expire(_ id: String) {
+        guard waiting.remove(id) != nil else { return }
+        closedApprovals.insert(id)
+        flush()
+        emit("approvalExpired", .object(["approvalID": .string(id)]))
+        if waiting.isEmpty {
+            emit(TaskEvent.stateKind, .object(["state": .string(TaskState.running.rawValue)]))
         }
     }
 
@@ -964,7 +991,7 @@ actor EventRelay {
 
     /// The task events one session event becomes. Kinds and payloads are
     /// listed in AGENTS.md ▸ Decisions ▸ Agent sessions.
-    static func events(for event: AgentSessionEvent, waiting: inout Int) -> [(String, ApelinCore.JSONValue?)] {
+    static func events(for event: AgentSessionEvent, waiting: inout Set<String>) -> [(String, ApelinCore.JSONValue?)] {
         switch event {
         case let .pendingQueue(messages, paused):
             return [("pendingQueue", .object([
@@ -1061,18 +1088,18 @@ actor EventRelay {
                 "attachments": (try? ApelinCore.JSONValue(encoding: result.attachments ?? [])) ?? .array([]),
             ]))]
         case let .approvalRequested(request):
-            waiting += 1
+            guard waiting.insert(request.id).inserted else { return [] }
             return [
                 ("approvalRequested", approvalPayload(request)),
                 (TaskEvent.stateKind, .object(["state": .string(TaskState.waitingForApproval.rawValue)])),
             ]
         case let .approvalResolved(requestID, decision):
-            waiting = max(0, waiting - 1)
+            let wasWaiting = waiting.remove(requestID) != nil
             var resolved: [(String, ApelinCore.JSONValue?)] = [("approvalResolved", .object([
                 "approvalID": .string(requestID),
                 "decision": .string(decisionName(decision)),
             ]))]
-            if waiting == 0 {
+            if wasWaiting && waiting.isEmpty {
                 resolved.append((TaskEvent.stateKind, .object(["state": .string(TaskState.running.rawValue)])))
             }
             return resolved

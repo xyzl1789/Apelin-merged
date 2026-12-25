@@ -40,7 +40,7 @@ struct TurnTimeline: Hashable {
             case "approvalRequested":
                 pending[payload?["approvalID"]?.stringValue ?? ""] = ApprovalCardText.question(payload) != nil ? .question :
                     (ApprovalCardText.isRoot(payload) ? .rootApproval : .approval)
-            case "approvalResolved": pending.removeValue(forKey: payload?["approvalID"]?.stringValue ?? "")
+            case "approvalResolved", "approvalExpired": pending.removeValue(forKey: payload?["approvalID"]?.stringValue ?? "")
             case "waitingForNetwork": underlying = .offline
             case "reconnecting", "messageDiscarded":
                 active.removeAll()

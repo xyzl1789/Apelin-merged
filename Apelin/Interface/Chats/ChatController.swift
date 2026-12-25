@@ -1746,7 +1746,7 @@ final class ChatController: UIViewController {
                 note: note,
             )
         } catch {
-            presentNotice(title: "无法提交决定", message: error.readableMessage)
+            approvalFailed(error, in: chatID)
         }
     }
 
@@ -1766,6 +1766,18 @@ final class ChatController: UIViewController {
                 answer: answer,
             )
         } catch {
+            approvalFailed(error, in: chatID)
+        }
+    }
+
+    private func approvalFailed(_ error: Error, in chatID: UUID) {
+        guard chat?.id == chatID else { return }
+        if let failure = error as? ApelinError, failure.code == .notFound, failure.reason == .approvalNotPending {
+            // 不是一次成功提交。只刷新原会话，不干扰后来切换到的会话。
+            showApproval(runtime.pendingApproval(in: chatID))
+            SPIndicator.present(title: String(localized: "无法提交决定"), message: error.readableMessage,
+                                preset: .error, haptic: .error)
+        } else {
             presentNotice(title: "无法提交决定", message: error.readableMessage)
         }
     }

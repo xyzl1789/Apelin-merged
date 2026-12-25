@@ -91,31 +91,32 @@ struct SharedHistoryFile: Codable, Sendable, Identifiable {
 extension ChatRecord {
     /// 批准可以发生在 prompt 之前；显示入口只依赖当前任务的真实等待区间。
     /// 模型回合、发送乐观状态和插件执行许可均不由此改变。
-    func pendingApprovalID(isFollowed: Bool) -> String? {
+    func pendingApprovalID(isFollowed: Bool, excluding expired: Set<String> = []) -> String? {
         guard isFollowed, sessionID != nil, task != nil, replay == nil,
               run != .ended, run != .stopping else { return nil }
         var waiting = false
-        var resolved: Set<String> = []
-        for event in events.reversed() where !ChatFork.isHistorical(event) {
+        var closed = expired
+        var candidates: [String] = []
+        // 延迟到达的重复请求不能盖过较早的结束回执；只扫描本次等待区间。
+        scan: for event in events.reversed() {
             let payload = event.payload
+            if ChatFork.isHistorical(event) { continue }
             switch event.kind {
             case TaskEvent.stateKind:
                 guard let raw = payload?["state"]?.stringValue,
                       let state = TaskState(rawValue: raw) else { continue }
-                guard state == .waitingForApproval else { return nil }
+                guard state == .waitingForApproval else { break scan }
                 waiting = true
-            case "finished", "prompt", "steer", "messageStarted":
-                return nil
-            case "approvalResolved":
-                if let id = payload?["approvalID"]?.stringValue { resolved.insert(id) }
+            case "finished", "prompt", "steer", "messageStarted", "turnStopAccepted", "historyRewound":
+                break scan
+            case "approvalResolved", "approvalExpired":
+                if let id = payload?["approvalID"]?.stringValue { closed.insert(id) }
             case "approvalRequested":
-                guard waiting else { return nil }
-                if let id = payload?["approvalID"]?.stringValue, !resolved.contains(id) { return id }
-            default:
-                break
+                if waiting, let id = payload?["approvalID"]?.stringValue, !id.isEmpty { candidates.append(id) }
+            default: break
             }
         }
-        return nil
+        return candidates.first { !closed.contains($0) }
     }
 }
 
@@ -194,11 +195,11 @@ struct ChatIndexEntry: Codable, Sendable, Equatable {
                 turnOpen = true
                 failed = false
             case "approvalRequested":
-                if let id = payload?["approvalID"]?.stringValue {
+                if !ChatFork.isHistorical(event), let id = payload?["approvalID"]?.stringValue {
                     let tool = payload?["tool"]?.stringValue ?? ""
                     waiting.append((id, AgentToolName.canonical(tool)?.rawValue ?? tool))
                 }
-            case "approvalResolved":
+            case "approvalResolved", "approvalExpired":
                 let id = payload?["approvalID"]?.stringValue
                 waiting.removeAll { $0.id == id }
             case "finished", TaskEvent.stateKind:
@@ -255,6 +256,8 @@ struct SessionReplay: Codable, Sendable {
     /// The approvals the history asked and never saw resolved. Absent from
     /// older files, which take none.
     private var waitingApprovals: Set<String>?
+    /// 旧版事件没有历史标记；只吞掉之前确实见过的请求。
+    private var replayedApprovalIDs: Set<String>?
     /// Queue snapshots already shown by the app. A recovery or a queue-only
     /// edit can be the first new event after reopening, with no prompt.
     private var pendingSnapshots: Int?
@@ -266,6 +269,7 @@ struct SessionReplay: Codable, Sendable {
     /// The replay of a session whose history is `events`.
     init(of events: [TaskEvent]) {
         var waiting: Set<String> = []
+        var known = Set<String>()
         for event in events {
             if Self.userMessageKinds.contains(event.kind) {
                 if let id = ChatTranscript.userMessageID(of: event) {
@@ -274,8 +278,9 @@ struct SessionReplay: Codable, Sendable {
                     unnamedMessages += 1
                 }
             } else if let approval = Self.approvalID(event, kind: "approvalRequested") {
+                known.insert(approval)
                 waiting.insert(approval)
-            } else if let approval = Self.approvalID(event, kind: "approvalResolved") {
+            } else if let approval = Self.approvalID(event, kind: "approvalResolved") ?? Self.approvalID(event, kind: "approvalExpired") {
                 waiting.remove(approval)
             }
         }
@@ -285,6 +290,7 @@ struct SessionReplay: Codable, Sendable {
             changes[event.kind, default: 0] += 1
         }
         historyChanges = changes
+        replayedApprovalIDs = known
         waitingApprovals = waiting
         pendingSnapshots = events.count { $0.kind == "pendingQueue" }
         var ends: [String: Int] = [:]
@@ -326,6 +332,11 @@ struct SessionReplay: Codable, Sendable {
         if ChatTranscript.endsTask(event) {
             return false
         }
+        // 重开后的 BeforePrompt 可以先于 prompt 到达，历史事件则明确带有标记。
+        if let id = Self.approvalID(event, kind: "approvalRequested") {
+            return ChatFork.isHistorical(event) || replayedApprovalIDs?.contains(id) == true
+        }
+        if event.kind == "approvalExpired" { return false }
         if event.kind == "pendingQueue" {
             guard let remaining = pendingSnapshots, remaining > 0 else { return false }
             pendingSnapshots = remaining - 1

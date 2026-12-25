@@ -143,5 +143,33 @@ private func checkPrePromptApprovalSelection() {
     precondition(record.pendingApprovalID(isFollowed: true) == "普通工具")
     record.events += [settled(7, "普通工具", "approve"), state(8, .running)]
     precondition(record.pendingApprovalID(isFollowed: true) == nil)
+    let expired = event(5, "approvalExpired", ["approvalID": .string("提示前请求")])
+    let historical = event(1, "approvalRequested", ["approvalID": .string("旧历史"), "historical": .bool(true)])
+    let live = [request, waiting]
+    record.events = live
+    var other = record
+    other.sessionID = "另一会话"
+    other.task = TaskHandle(taskID: .make(), kind: .agent)
+    precondition(record.pendingApprovalID(isFollowed: true, excluding: ["提示前请求"]) == nil)
+    precondition(other.pendingApprovalID(isFollowed: true) == "提示前请求", "同名请求不能跨会话回收")
+    record.events += [event(5, "reconnecting"), event(6, "waitingForNetwork")]
+    precondition(record.pendingApprovalID(isFollowed: true) == "提示前请求", "断线不等于失效")
+    record.events = live + [asked(5, "并行"), state(6, .waitingForApproval)]
+    precondition(record.pendingApprovalID(isFollowed: true, excluding: ["并行"]) == "提示前请求")
+    record.events = live + [expired, asked(6, "提示前请求"), state(7, .waitingForApproval)]
+    precondition(record.pendingApprovalID(isFollowed: true) == nil, "迟到重复请求不能复活")
+    let stale = [historical] + record.events
+    for split in 0 ... stale.count {
+        var folded = ChatTranscript(events: Array(stale.prefix(split))) { _ in nil }
+        folded.append(stale.dropFirst(split)) { _ in nil }
+        precondition(!folded.messages.contains { $0.role.needsApproval || $0.role.isApproval })
+        precondition(!folded.messages.flatMap(\.trace).contains { $0.role.isApproval }, "失效不等于用户做过决定")
+    }
+    record.events = prefix
+    record.replay = SessionReplay(of: prefix)
+    precondition(record.take([historical]).isEmpty)
+    let fresh = record.take(live)
+    precondition(fresh.count == 2 && record.replay == nil, "新任务的首个审批不能被当作历史吞掉")
+    precondition(record.pendingApprovalID(isFollowed: true) == "提示前请求")
     print("通过：提示前与普通批准独立选择，分批、多请求、解决、停止、结束及回放边界正确")
 }

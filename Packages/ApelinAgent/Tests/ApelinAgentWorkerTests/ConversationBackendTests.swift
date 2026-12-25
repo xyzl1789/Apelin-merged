@@ -283,6 +283,27 @@ struct ConversationBackendTests {
     }
 
     @Test
+    func onlyLiveApprovalsSurviveAcrossBatches() {
+        var reader = ConversationReader(afterSeq: 0, byteLimit: 1024)
+        let a = ApelinCore.JSONValue.object(["approvalID": .string("a")])
+        let b = ApelinCore.JSONValue.object(["approvalID": .string("b")])
+        reader.take(batch([
+            ("approvalRequested", .object(["approvalID": .string("旧"), "historical": .bool(true)])),
+        ], state: .waitingForApproval))
+        #expect(reader.state == .running && !reader.isSettled)
+        reader.take(batch([
+            ("approvalRequested", a), ("approvalRequested", a), ("approvalRequested", b),
+            ("approvalExpired", a), ("approvalRequested", a), ("reconnecting", nil),
+        ], from: 2, state: .waitingForApproval))
+        let read = reader.response(sessionID: Self.child, title: nil, timedOut: false)
+        #expect(read.state == .waitingForApproval)
+        #expect(read.pendingApprovals.map(\.approvalID) == ["b"])
+        reader.take(batch([("approvalResolved", b)], from: 8, state: .waitingForApproval))
+        #expect(reader.state == .running)
+        #expect(reader.response(sessionID: Self.child, title: nil, timedOut: false).pendingApprovals.isEmpty)
+    }
+
+    @Test
     func `an interrupted turn recovered during replay is idle even while its worker stays open`() {
         var reader = ConversationReader(afterSeq: 3, byteLimit: 1024)
         reader.take(batch([
@@ -390,7 +411,7 @@ struct ConversationBackendTests {
 
     @Test
     func `a message from another conversation reaches the task as a prompt with from`() {
-        var waiting = 0
+        var waiting = Set<String>()
         let marked = EventRelay.events(for: .promptSubmitted(text: "Review Tweak.x", from: "opener"), waiting: &waiting)
         #expect(marked.count == 1 && marked[0].0 == "prompt")
         #expect(marked[0].1?["text"]?.stringValue == "Review Tweak.x" && marked[0].1?["from"]?.stringValue == "opener")

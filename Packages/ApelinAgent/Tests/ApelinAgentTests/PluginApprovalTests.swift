@@ -9,6 +9,44 @@ import KWWKAgent
 import KWWKAI
 import Testing
 
+private actor ApprovalRegistrationProbe {
+    private weak var gate: ApprovalGate?
+    private var requestedWasPending = false
+    private var requestedID: String?
+    private var immediateDecision: ApprovalDecision?
+    private var kinds: [String] = []
+
+    func attach(_ gate: ApprovalGate) {
+        self.gate = gate
+    }
+
+    func observe(_ event: AgentSessionEvent) async {
+        switch event {
+        case let .approvalRequested(request):
+            kinds.append("requested")
+            requestedID = request.id
+            requestedWasPending = await gate?.pending.contains { $0.id == request.id } == true
+            do {
+                try await gate?.resolve(request.id, decision: .approve(.once))
+                immediateDecision = .approve(.once)
+            } catch {
+                Issue.record("发布期间决定失败：\(error)")
+                await gate?.cancel(request.id, reason: "测试收尾")
+            }
+            #expect(await gate?.pending.isEmpty == true)
+            kinds.append("published")
+        case .approvalResolved:
+            kinds.append("resolved")
+        default:
+            break
+        }
+    }
+
+    func result() -> (id: String?, wasPending: Bool, immediateDecision: ApprovalDecision?, kinds: [String]) {
+        (requestedID, requestedWasPending, immediateDecision, kinds)
+    }
+}
+
 @Suite("插件原会话逐次审批", .timeLimit(.minutes(1)))
 struct PluginApprovalTests {
     private func instance(hooks: [AgentPluginHook] = []) -> AgentPluginInstance {
@@ -25,6 +63,27 @@ struct PluginApprovalTests {
             }
         }
     }
+    @Test
+    func requestIsPendingBeforeItsEventIsPublishedAndCanBeResolvedImmediately() async throws {
+        let probe = ApprovalRegistrationProbe()
+        let gate = ApprovalGate { event in await probe.observe(event) }
+        await probe.attach(gate)
+        let request = ApprovalRequest(
+            id: "published-after-registration", toolCallID: "call", tool: "file_read", arguments: "{}",
+            workingDirectory: ".", projectID: "project", fingerprint: "fingerprint",
+            reason: "合成审批", detail: .none, allowsSessionScope: false,
+        )
+
+        let waiting = Task { await gate.request(request, cancellation: nil) }
+        #expect(await waiting.value == .approve(.once))
+        #expect(await gate.pending.isEmpty)
+        let observed = await probe.result()
+        #expect(observed.id == request.id)
+        #expect(observed.wasPending, "请求事件到达时必须已能被决定")
+        #expect(observed.immediateDecision == .approve(.once), "请求事件回调中立即决定不能报未知请求")
+        #expect(observed.kinds == ["requested", "published", "resolved"], "请求发布结束后才能发出解决事件")
+    }
+
     @Test
     func allModesAskOncePerExactInputAndNeverRememberPluginGrant() async throws {
         for mode in [ApprovalMode.relaxed, .confirm, .full] {

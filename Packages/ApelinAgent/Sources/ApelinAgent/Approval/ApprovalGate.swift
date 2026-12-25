@@ -21,11 +21,16 @@ public enum ApprovalError: Error, Equatable, LocalizedError {
 /// `resolve` or cancellation (abort): an app that is not connected leaves it
 /// waiting, and nothing approves by default.
 actor ApprovalGate {
-    private var waiting: [String: (
-        request: ApprovalRequest,
-        continuation: CheckedContinuation<ApprovalDecision, Never>,
-        generation: UInt64,
-    )] = [:]
+    private struct PendingApproval {
+        let request: ApprovalRequest
+        let continuation: CheckedContinuation<ApprovalDecision, Never>
+        var decision: ApprovalDecision?
+        var eventPublished = false
+        let generation: UInt64
+        let token: UUID
+    }
+
+    private var waiting: [String: PendingApproval] = [:]
     /// The answers given to questions, from `resolve` until `ask` takes them.
     private var answers: [String: AgentQuestionAnswer] = [:]
     /// What the reader added to an approval, from `resolve` until the call
@@ -40,7 +45,7 @@ actor ApprovalGate {
     }
 
     var pending: [ApprovalRequest] {
-        waiting.values.map(\.request).sorted { $0.id < $1.id }
+        waiting.values.compactMap { $0.decision == nil ? $0.request : nil }.sorted { $0.id < $1.id }
     }
 
     func isRemembered(_ fingerprint: String) -> Bool {
@@ -53,24 +58,36 @@ actor ApprovalGate {
         cancellation: CancellationHandle?,
         generation: UInt64 = 0,
     ) async -> ApprovalDecision {
-        await emit(.approvalRequested(request))
         let id = request.id
+        guard waiting[id] == nil else { return .deny(reason: "重复的审批请求") }
+        let token = UUID()
         let registration = cancellation?.onCancel { reason in
-            Task { await self.cancel(id, reason: reason ?? "aborted") }
+            Task { await self.cancel(id, reason: reason ?? "aborted", token: token) }
         }
         defer { registration?.cancel() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                if cancellation?.isCancelled == true || Task.isCancelled {
+                guard cancellation?.isCancelled != true, !Task.isCancelled, waiting[id] == nil else {
+                    // 未发布的请求没有对应的结束事件，不能抵消别的审批。
                     continuation.resume(returning: .deny(reason: "aborted"))
-                    Task { await self.emit(.approvalResolved(requestID: id, decision: .deny(reason: "aborted"))) }
                     return
                 }
-                waiting[id] = (request, continuation, generation)
+                waiting[id] = PendingApproval(
+                    request: request, continuation: continuation, generation: generation, token: token,
+                )
+                Task { await self.publishRequest(request) }
             }
         } onCancel: {
-            Task { await self.cancel(id, reason: "aborted") }
+            Task { await self.cancel(id, reason: "aborted", token: token) }
         }
+    }
+
+    private func publishRequest(_ request: ApprovalRequest) async {
+        await emit(.approvalRequested(request))
+        guard var entry = waiting[request.id] else { return }
+        entry.eventPublished = true
+        waiting[request.id] = entry
+        await finishIfReady(request.id)
     }
 
     func resolve(
@@ -79,7 +96,7 @@ actor ApprovalGate {
         answer: AgentQuestionAnswer? = nil,
         note: String? = nil,
     ) async throws {
-        guard let entry = waiting[id] else { throw ApprovalError.unknownRequest }
+        guard var entry = waiting[id], entry.decision == nil else { throw ApprovalError.unknownRequest }
         // A question is answered with approve and an answer that fits it,
         // or skipped with deny; nothing else carries an answer. Refused
         // before anything is taken, so the question goes on waiting.
@@ -93,7 +110,8 @@ actor ApprovalGate {
         } else if answer != nil {
             throw ApprovalError.answerDoesNotFit
         }
-        waiting[id] = nil
+        entry.decision = decision
+        waiting[id] = entry
         // A denial carries its reason in the decision; a note belongs to an
         // approval, and an empty one is no note at all.
         if case .approve = decision,
@@ -105,6 +123,12 @@ actor ApprovalGate {
         if case .approve(.session) = decision, entry.request.allowsSessionScope {
             sessionFingerprints.insert(entry.request.fingerprint)
         }
+        await finishIfReady(id)
+    }
+
+    private func finishIfReady(_ id: String) async {
+        guard let entry = waiting[id], entry.eventPublished, let decision = entry.decision else { return }
+        waiting[id] = nil
         await emit(.approvalResolved(requestID: id, decision: decision))
         entry.continuation.resume(returning: decision)
     }
@@ -127,19 +151,20 @@ actor ApprovalGate {
         notes.removeValue(forKey: id)
     }
 
-    func cancel(_ id: String, reason: String) async {
-        guard let entry = waiting.removeValue(forKey: id) else { return }
-        let decision = ApprovalDecision.deny(reason: reason)
-        await emit(.approvalResolved(requestID: id, decision: decision))
-        entry.continuation.resume(returning: decision)
+    func cancel(_ id: String, reason: String, token: UUID? = nil) async {
+        if let token, waiting[id]?.token != token { return }
+        guard var entry = waiting[id], entry.decision == nil else { return }
+        entry.decision = .deny(reason: reason)
+        waiting[id] = entry
+        await finishIfReady(id)
     }
 
     func cancelAll(reason: String, generation: UInt64? = nil) async {
-        let ids = waiting.compactMap { id, entry in
-            generation == nil || entry.generation == generation ? id : nil
-        }.sorted()
-        for id in ids {
-            await cancel(id, reason: reason)
+        let registrations = waiting.compactMap { id, entry -> (String, UUID)? in
+            generation == nil || entry.generation == generation ? (id, entry.token) : nil
+        }.sorted { $0.0 < $1.0 }
+        for (id, token) in registrations {
+            await cancel(id, reason: reason, token: token)
         }
     }
 }

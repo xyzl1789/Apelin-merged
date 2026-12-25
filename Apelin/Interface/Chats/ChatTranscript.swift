@@ -177,7 +177,7 @@ struct ChatTranscript {
     /// What ends `attempt`: anything but its stream, or news that may come
     /// meanwhile (a title, a message queued, the count).
     private static let endsAttempt: Set<String> = [
-        "prompt", "steer", "message", "toolCall", "toolResult", "approvalRequested", "approvalResolved", "pluginAnnotation", "pluginDiagnostic", "pluginCard",
+        "prompt", "steer", "message", "toolCall", "toolResult", "approvalRequested", "approvalResolved", "approvalExpired", "pluginAnnotation", "pluginDiagnostic", "pluginCard",
         "error", "finished", "compactionStarted", "compactionFinished", TaskEvent.stateKind,
     ]
     /// What ends `reconnecting`: the request answered, or the run moved on.
@@ -509,6 +509,8 @@ struct ChatTranscript {
                         callReason: payload?["toolCallID"]?.stringValue.flatMap { callReasons[$0] },
                     )
                     var request = ChatMessage(id: rowID, role: .approval(nil), text: title + "\n\n" + detail)
+                    // 历史请求不能再操作；若稍后读到真实决定，仍恢复原追踪行。
+                    request.isRemoved = ChatFork.isHistorical(event)
                     request.runsAsRoot = ApprovalCardText.isRoot(payload)
                     request.question = ApprovalCardText.question(payload)
                     let modeSwitch = ApprovalCardText.runModeSwitch(payload)
@@ -530,6 +532,11 @@ struct ChatTranscript {
                     }
                     add(request)
                 }
+            case "approvalExpired":
+                if let id = payload?["approvalID"]?.stringValue,
+                   let index = firstRows[Self.rowID(id)], rows[index].role.needsApproval {
+                    rows[index].isRemoved = true
+                }
             case "approvalResolved":
                 if let approvalID = payload?["approvalID"]?.stringValue {
                     let rowID = Self.rowID(approvalID)
@@ -538,6 +545,7 @@ struct ChatTranscript {
                     // resolve every copy so a late decision cannot leave a stale
                     // approval card waiting forever.
                     for index in rows.indices where rows[index].id == rowID {
+                        rows[index].isRemoved = false
                         rows[index].role = role
                     }
                 }

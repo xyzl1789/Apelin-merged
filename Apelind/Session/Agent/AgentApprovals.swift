@@ -38,6 +38,9 @@ enum AgentApprovals {
         accepted: (Reply) -> Bool
     ) async throws -> Reply {
         let sessions = AgentSessionTable.shared
+        if let expected = approve.expectedTask, await sessions.entry(approve.sessionID)?.task.taskID != expected {
+            throw ApelinError(.conflict, "会话任务已更换，请查看当前审批。")
+        }
         // A command as root is approved only where the app checked the
         // device owner first; the console, which runs script files, never
         // says it did.

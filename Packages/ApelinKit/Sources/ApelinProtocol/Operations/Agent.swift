@@ -1177,6 +1177,8 @@ public struct AgentApproveRequest: OperationRequest {
     public static let operation = AppOperation.agentApprove
     public var sessionID: String
     public var approvalID: String
+    /// 原卡片所属的工作任务；旧客户端不携带该字段。
+    public var expectedTask: TaskID?
     public var decision: ApprovalDecision
     /// Absent is `.once`.
     public var scope: ApprovalScope?
@@ -1202,7 +1204,9 @@ public struct AgentApproveRequest: OperationRequest {
         ownerVerified: Bool? = nil,
         answer: AgentQuestionAnswer? = nil,
         note: String? = nil,
+        expectedTask: TaskID? = nil,
     ) {
+        self.expectedTask = expectedTask
         self.sessionID = sessionID
         self.approvalID = approvalID
         self.decision = decision
@@ -1339,6 +1343,7 @@ public extension ApelinService {
         ownerVerified: Bool? = nil,
         answer: AgentQuestionAnswer? = nil,
         note: String? = nil,
+        expectedTask: TaskID? = nil,
     ) async throws {
         _ = try await send(AgentApproveRequest(
             sessionID: sessionID,
@@ -1348,6 +1353,7 @@ public extension ApelinService {
             ownerVerified: ownerVerified,
             answer: answer,
             note: note,
+            expectedTask: expectedTask,
         ))
     }
 

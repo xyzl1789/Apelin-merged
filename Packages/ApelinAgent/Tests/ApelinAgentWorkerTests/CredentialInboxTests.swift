@@ -100,7 +100,7 @@ struct EventRelayMappingTests {
     /// under the earlier names included: a token saved then stays masked.
     @Test
     func `a credential call recorded under either name reaches the app masked`() {
-        var waiting = 0
+        var waiting = Set<String>()
         for name in ["apelin_git_save_credential", "git_save_credential"] {
             let call = ToolCallRecord(id: "c", name: name, arguments: #"{"host":"github.com","token":"ghp_secret","username":"octocat"}"#)
             let relayed = EventRelay.events(for: .toolCallStarted(call), waiting: &waiting)
@@ -111,7 +111,7 @@ struct EventRelayMappingTests {
 
     @Test
     func `an approval request puts the task in waitingForApproval until it is resolved`() {
-        var waiting = 0
+        var waiting = Set<String>()
         let request = ApprovalRequest(
             id: "approval-1", toolCallID: "call-1", tool: "shell_run", arguments: "{}", workingDirectory: ".",
             projectID: "p", fingerprint: "f", reason: "asks", detail: .command(.argv(["make"])), allowsSessionScope: true,

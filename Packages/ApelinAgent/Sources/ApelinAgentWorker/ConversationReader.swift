@@ -17,6 +17,7 @@ struct ConversationReader {
     /// one, `finished` ends it.
     private var turnEnded: Bool?
     private var pending: [ConversationApproval] = []
+    private var seenApprovalIDs = Set<String>()
     private var messages: [ConversationMessage] = []
     private var bytes = 0
     private(set) var truncated = false
@@ -50,7 +51,8 @@ struct ConversationReader {
                 finishedAfter = true
             }
         case "approvalRequested":
-            if let id = payload?["approvalID"]?.stringValue {
+            if payload?["historical"]?.boolValue != true,
+               let id = payload?["approvalID"]?.stringValue, !id.isEmpty, seenApprovalIDs.insert(id).inserted {
                 pending.append(ConversationApproval(
                     approvalID: id,
                     tool: Self.currentName(payload?["tool"]?.stringValue ?? ""),
@@ -60,15 +62,18 @@ struct ConversationReader {
                     askedAfter = true
                 }
             }
-        case "approvalResolved":
-            let id = payload?["approvalID"]?.stringValue
+        case "approvalResolved", "approvalExpired":
+            guard payload?["historical"]?.boolValue != true, let id = payload?["approvalID"]?.stringValue else { break }
+            seenApprovalIDs.insert(id)
             pending.removeAll { $0.approvalID == id }
         case "message", "error":
             let text = (event.kind == "message" ? payload?["text"] : payload?["message"])?.stringValue ?? ""
             guard seq > afterSeq, !text.isEmpty, !truncated else { break }
             add(ConversationMessage(seq: seq, role: event.kind == "message" ? "assistant" : "error", text: text))
         case TaskEvent.stateKind:
-            if let name = payload?["state"]?.stringValue, let state = TaskState(rawValue: name) {
+            if payload?["historical"]?.boolValue != true,
+               let name = payload?["state"]?.stringValue, let state = TaskState(rawValue: name) {
+                if state == .running || state.isTerminal { pending.removeAll() }
                 taskState = state
             }
         default:
@@ -101,7 +106,7 @@ struct ConversationReader {
         if taskState.isTerminal {
             return .ended
         }
-        if !pending.isEmpty || taskState == .waitingForApproval {
+        if !pending.isEmpty {
             return .waitingForApproval
         }
         return turnEnded == true ? .idle : .running

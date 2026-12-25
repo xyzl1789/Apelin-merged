@@ -49,7 +49,7 @@ struct PetHUDMirrorProjection {
                       !resolved.contains(id), resolved.count < 128, !pending.contains(where: { $0.id == id }) else { return }
                 pending.append(.init(id: id, root: ApprovalCardText.isRoot(event.payload),
                                      question: ApprovalCardText.question(event.payload) != nil))
-            case "approvalResolved":
+            case "approvalResolved", "approvalExpired":
                 if let id = event.payload?["approvalID"]?.stringValue, !id.isEmpty, id.utf8.count <= 128,
                    !id.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) {
                     pending.removeAll { $0.id == id }

@@ -132,7 +132,7 @@ extension ChatRecord {
                 if let state = payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue:)), state.isTerminal {
                     return nil
                 }
-            case "approvalResolved":
+            case "approvalResolved", "approvalExpired":
                 if let id = payload?["approvalID"]?.stringValue { resolved.insert(id) }
             case "approvalRequested":
                 guard let id = payload?["approvalID"]?.stringValue, !resolved.contains(id) else { continue }
@@ -153,7 +153,7 @@ extension ChatRecord {
             return event.payload?["text"]?.stringValue?.contains(where: { !$0.isWhitespace }) == true
         case "prompt", "steer", "messageStarted", "messageDiscarded", "finished",
              "reconnecting", "waitingForNetwork", "compactionStarted", "compactionFinished",
-             "toolCallPreparing", "toolCall", "toolResult", "approvalRequested", "approvalResolved",
+             "toolCallPreparing", "toolCall", "toolResult", "approvalRequested", "approvalResolved", "approvalExpired",
              "error", "thinking", "historyRewound": return true
         case TaskEvent.stateKind: return ChatTranscript.endsTask(event)
         default: return false

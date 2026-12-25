@@ -1554,14 +1554,9 @@ actor WeChatChannel {
         return nil
     }
 
-    private func clearAsk(_ approvalID: String?) {
-        guard let approvalID else { return }
-        var cleared = false
-        for (session, pending) in pendingAsks where pending.ask.approvalID == approvalID {
-            pendingAsks[session] = nil
-            cleared = true
-        }
-        if cleared { saveAsks() }
+    private func clearAsk(_ approvalID: String?, session: String, taskID: TaskID) {
+        guard let approvalID, pendingAsks[session]?.ask.approvalID == approvalID else { return }
+        clearAsks(session: session, taskID: taskID)
     }
 
     /// The run that asked ended: the ask it was waiting on can no longer be
@@ -1617,8 +1612,8 @@ actor WeChatChannel {
             }
             return
         }
-        if kind == "approvalResolved" {
-            clearAsk(payload?["approvalID"]?.stringValue)
+        if kind == "approvalResolved" || kind == "approvalExpired" {
+            clearAsk(payload?["approvalID"]?.stringValue, session: sessionID, taskID: taskID)
             return
         }
         // Files a tool wrote: sent to the phone that talks in this

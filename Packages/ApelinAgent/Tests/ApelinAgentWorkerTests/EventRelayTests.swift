@@ -22,6 +22,31 @@ struct EventRelayTests {
         ])]))
     }
 
+    @Test
+    func replayAndExpiryDoNotChangeOtherPendingRequests() async {
+        let emitted = Emitted()
+        let relay = EventRelay { emitted.append($0, $1) }
+        func request(_ id: String) -> ApprovalRequest {
+            ApprovalRequest(id: id, toolCallID: id, tool: "file_read", arguments: "{}", workingDirectory: ".",
+                            projectID: "p", fingerprint: id, reason: "测试", detail: .none, allowsSessionScope: false)
+        }
+        await relay.relay(.approvalRequested(request("old")), historical: true)
+        await relay.relay(.approvalResolved(requestID: "old", decision: .deny(reason: "测试")), historical: true)
+        #expect(emitted.kinds == ["approvalRequested", "approvalResolved"])
+        await relay.relay(.approvalRequested(request("a")))
+        await relay.relay(.approvalRequested(request("a")))
+        await relay.relay(.approvalRequested(request("b")))
+        await relay.expire("old")
+        await relay.expire("a")
+        await relay.expire("a")
+        await relay.relay(.approvalRequested(request("a")))
+        #expect(emitted.payloads(of: "approvalExpired") == [.object(["approvalID": .string("a")])])
+        #expect(emitted.payloads(of: "approvalResolved").count == 1)
+        #expect(emitted.payloads(of: "state").compactMap { $0?["state"]?.stringValue } == ["waitingForApproval", "waitingForApproval"])
+        await relay.relay(.approvalResolved(requestID: "b", decision: .approve(.once)))
+        #expect(emitted.payloads(of: "state").compactMap { $0?["state"]?.stringValue } == ["waitingForApproval", "waitingForApproval", "running"])
+    }
+
     /// What a relay emitted, in order.
     final class Emitted: @unchecked Sendable {
         private let lock = NSLock()

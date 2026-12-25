@@ -762,7 +762,7 @@ enum AgentHandler: DomainHandler {
                 }
                 return reply
             }
-            let expectedTask = (input as? AgentQueueRequest)?.expectedTask
+            let expectedTask = (input as? AgentQueueRequest)?.expectedTask ?? (input as? AgentApproveRequest)?.expectedTask
             return await deliver(request.request, descriptors: request.descriptors, to: id, host: host, expectedTask: expectedTask)
         } catch {
             return request.fail(error)

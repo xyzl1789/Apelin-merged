@@ -2395,6 +2395,8 @@ public actor AgentSession {
     ) async throws {
         do {
             try await gate.resolve(requestID, decision: decision, answer: answer, note: note)
+        } catch ApprovalError.unknownRequest {
+            throw ApelinError(.notFound, "该审批请求已不在等待决定。", reason: .approvalNotPending)
         } catch let error as ApprovalError {
             throw ApelinError(.badRequest, error.errorDescription ?? String(describing: error))
         }

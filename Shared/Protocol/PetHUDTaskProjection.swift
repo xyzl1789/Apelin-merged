@@ -112,7 +112,7 @@ struct PetHUDTaskProjection: Sendable {
                     entry.approvalBindings[id] = binding
                 }
             }
-        case "approvalResolved":
+        case "approvalResolved", "approvalExpired":
             if let id = event.payload?["approvalID"]?.stringValue, !id.isEmpty, id.utf8.count <= 128,
                !id.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) {
                 entry.pending.removeAll { $0.id == id }

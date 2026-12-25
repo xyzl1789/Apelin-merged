@@ -67,6 +67,8 @@ final class ChatRuntime {
     private var widgetCache: [UUID: (eventCount: Int, failed: Bool, waitingTool: String?)] = [:]
     private var readers: [UUID: Task<Void, Never>] = [:]
     private var readerTasks: [UUID: TaskHandle] = [:]
+    // 工作进程的明确失效回执可能先于事件流到达，按任务临时隔离该卡。
+    private var expiredCards: [UUID: (task: TaskHandle, ids: Set<String>)] = [:]
     private var readerTokens: [UUID: UUID] = [:]
     /// The loop that asks the host which sessions are live, while the app is
     /// in front (`watchHostRuns`).
@@ -1131,6 +1133,7 @@ final class ChatRuntime {
         indexEntries.removeValue(forKey: id)
         previewCache.removeValue(forKey: id)
         widgetCache.removeValue(forKey: id)
+        expiredCards[id] = nil
         records.removeValue(forKey: id)
         transcripts.remove(id)
         historyIndices[id] = nil
@@ -1296,6 +1299,12 @@ final class ChatRuntime {
             isFollowed: { readers[$0] != nil },
             conversationTitle: { title(ofSession: $0) },
         ) { _ in nil }
+        if let expired = expiredCards[id], expired.task == record.task {
+            let ids = result.approvalIDs
+            result.messages.removeAll { row in
+                row.role.needsApproval && ids[row.id].map { expired.ids.contains($0) } == true
+            }
+        }
         if let waiting { result.appendSending(waiting, queuedOnly: true) }
         return result
     }
@@ -1899,7 +1908,10 @@ final class ChatRuntime {
 
     /// 提示前审批尚无模型回合；只向面板交付当前有效请求对应的原卡片。
     func pendingApproval(in id: UUID) -> ChatMessage? {
-        guard let approvalID = records[id]?.pendingApprovalID(isFollowed: readers[id] != nil) else { return nil }
+        guard let record = records[id], let task = record.task, readerTasks[id] == task else { return nil }
+        let expired = expiredCards[id]
+        let excluded: Set<String> = expired?.task == task ? (expired?.ids ?? []) : []
+        guard let approvalID = record.pendingApprovalID(isFollowed: readers[id] != nil, excluding: excluded) else { return nil }
         let current = transcript(id)
         return current.messages.first { $0.role.needsApproval && current.approvalIDs[$0.id] == approvalID }
     }
@@ -2040,19 +2052,33 @@ final class ChatRuntime {
         answer: AgentQuestionAnswer? = nil,
         note: String? = nil,
     ) async throws {
-        guard let sessionID = records[id]?.sessionID,
-              let approvalID = transcript(id).approvalIDs[messageID]
-        else { return }
+        guard let sessionID = records[id]?.sessionID, let task = records[id]?.task,
+              pendingApproval(in: id)?.id == messageID,
+              let approvalID = transcript(id).approvalIDs[messageID] else {
+            onEventsChanged?(.init(id: id))
+            throw ApelinError(.conflict, "原审批已变化，请查看当前会话。")
+        }
         let transition = showTransition(.submitting, in: id)
         defer { showTransition(nil, in: id, token: transition) }
-        try await ApelinService.app.agentApprove(
-            sessionID: sessionID,
-            approvalID: approvalID,
-            decision: decision,
-            ownerVerified: ownerVerified,
-            answer: answer,
-            note: note,
-        )
+        do {
+            try await ApelinService.app.agentApprove(
+                sessionID: sessionID,
+                approvalID: approvalID,
+                decision: decision,
+                ownerVerified: ownerVerified,
+                answer: answer,
+                note: note,
+                expectedTask: task.taskID,
+            )
+        } catch let error as ApelinError where error.code == .notFound && error.reason == .approvalNotPending {
+            if records[id]?.sessionID == sessionID, records[id]?.task == task,
+               transcript(id).approvalIDs[messageID] == approvalID {
+                if expiredCards[id]?.task != task { expiredCards[id] = (task, []) }
+                expiredCards[id]?.ids.insert(approvalID)
+                onEventsChanged?(.init(id: id, summaryChanged: true))
+            }
+            throw error
+        }
     }
 
     func stop(_ id: UUID, continueQueue: Bool = true) async throws {
@@ -2507,6 +2533,7 @@ final class ChatRuntime {
         let token = UUID()
         readerTokens[id] = token
         readerTasks[id] = task
+        if expiredCards[id]?.task != task { expiredCards[id] = nil }
         readers[id] = Task { [weak self] in
             defer {
                 if self?.readerTokens[id] == token {
@@ -2559,6 +2586,12 @@ final class ChatRuntime {
                     if !fresh.isEmpty { eventCounts[id] = records[id]?.events.count ?? 0 }
                     for event in fresh { activity.apply(event) }
                     let realtime = fresh.filter { !ChatFork.isHistorical($0) }
+                    if expiredCards[id]?.task == task {
+                        for event in realtime where event.kind == "approvalResolved" || event.kind == "approvalExpired" {
+                            if let key = event.payload?["approvalID"]?.stringValue { expiredCards[id]?.ids.remove(key) }
+                        }
+                        if expiredCards[id]?.ids.isEmpty == true || batch.finished { expiredCards[id] = nil }
+                    }
                     // Stop 的回执可能晚于下一轮消息；新回合一旦真正开始，
                     // 旧的 stopping 只能失效，不能继续覆盖顶部状态。
                     if !activity.isStopped && realtime.contains(where: {
@@ -2654,7 +2687,11 @@ final class ChatRuntime {
                         )
                     }
                     guard let summary = records[id]?.summary else { return }
-                    let summaryChanged = summary != previous
+                    let approvalChanged = realtime.contains {
+                        $0.kind == "approvalRequested" || $0.kind == "approvalResolved" || $0.kind == "approvalExpired" ||
+                            ($0.kind == TaskEvent.stateKind && $0.payload?["state"]?.stringValue == TaskState.waitingForApproval.rawValue)
+                    }
+                    let summaryChanged = summary != previous || approvalChanged
                     let presentationChanged = !fresh.isEmpty || summaryChanged || runChanged || finishesRun || recoveredEnd
                     if !batch.events.isEmpty || presentationChanged {
                         persist(id, urgent: summary.isWorking != previous.isWorking || runChanged || batch.finished)
