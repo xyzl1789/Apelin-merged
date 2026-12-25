@@ -3,7 +3,7 @@ import UIKit
 /// 只管理聊天的装饰层，不改变任务、统计和桌宠的生命周期。分项值独立保存。
 @MainActor enum ChatMotion {
     enum Effect: String, CaseIterable {
-        case master, ink, comet, code, plane, pet, stars, tools, finish, flip, ring, crown, power
+        case master, ink, comet, code, plane, pet, stars, radar, tools, finish, flip, ring, crown, power
 
         var title: String {
             switch self {
@@ -14,6 +14,7 @@ import UIKit
             case .plane: return String(localized: "Paper Plane")
             case .pet: return String(localized: "Pet Interactions")
             case .stars: return String(localized: "Star Navigator")
+            case .radar: return String(localized: "Chat Radar")
             case .tools: return String(localized: "Tool Animations")
             case .finish: return String(localized: "Reply Finish")
             case .flip: return String(localized: "Statistics Flip")

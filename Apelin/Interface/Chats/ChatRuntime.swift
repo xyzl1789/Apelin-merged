@@ -1892,6 +1892,32 @@ final class ChatRuntime {
         return current.isWorking || current.isCompacting
     }
 
+    enum RadarState: Equatable {
+        case approval, question, working
+    }
+
+    /// 与输入区共用工作流确认的显示条件，不把已关闭的修订重新标红。
+    func pendingWorkflowApproval(in id: UUID) -> WorkflowStatus? {
+        guard historyIsReady(id), records[id]?.summary.isWorking == false,
+              let status = workflowStatus(id), status.phase == "approval",
+              UserDefaults.standard.string(forKey: "workflow.dismissed." + id.uuidString) != status.revision.uuidString
+        else { return nil }
+        return status
+    }
+
+    /// 只使用内存中的状态。普通审批和提问都按原卡片判断，包括提示前请求和本地失效记录。
+    func radarState(for id: UUID) -> RadarState? {
+        guard let record = records[id], record.replay == nil, record.run != .stopping else { return nil }
+        if readers[id] != nil, record.run != .ended {
+            if let request = pendingApproval(in: id) {
+                return request.question == nil ? .approval : .question
+            }
+            if record.summary.isWorking { return .working }
+        }
+        if record.isSending { return .working }
+        return pendingWorkflowApproval(in: id) == nil ? nil : .approval
+    }
+
     /// 提示前审批尚无模型回合；只向面板交付当前有效请求对应的原卡片。
     func pendingApproval(in id: UUID) -> ChatMessage? {
         guard let record = records[id], let task = record.task, readerTasks[id] == task else { return nil }

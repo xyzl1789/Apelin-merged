@@ -91,6 +91,8 @@ final class ChatController: UIViewController {
     var onOpenGit: (() -> Void)?
     var onNewChat: (() -> Void)?
     private let titleView = ChatTitleView()
+    @objc dynamic private weak var conversationSheet: ChatHistorySheetController?
+    private var radarStates: [UUID: ChatRuntime.RadarState] = [:]
     private var messageList = ChatMessageList(frame: .zero)
     @objc dynamic private var openingQueueEditor = false
     private let flight = ChatFlight()
@@ -305,9 +307,8 @@ final class ChatController: UIViewController {
     private var importingShareIDs = Set<UUID>()
     private var skillsLoaded = false
     private var skillsLoading = false
-    /// The rewrite in flight, so a second tap stops it rather than racing it.
     private var checkingWorkflow = false
-    private var displayedCollaboration: Bool?
+    /// The rewrite in flight, so a second tap stops it rather than racing it.
     private var rewriteTask: Task<Void, Never>?
 
     private var attachmentHeightLimit: CGFloat {
@@ -407,6 +408,7 @@ final class ChatController: UIViewController {
 
         composer.delegate = self
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
+        titleView.onRadar = { [weak self] in self?.presentConversationCenter(.radar) }
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
         composer.queuePanel.onEdit = { [weak self] message in self?.editPendingMessage(message) }
@@ -887,6 +889,7 @@ final class ChatController: UIViewController {
         }
         sayUnsent()
         refreshRuntime()
+        refreshConversationCenter(animated: false)
         refreshBalances()
         startBalanceTimer()
         watchRuns()
@@ -1237,6 +1240,7 @@ final class ChatController: UIViewController {
         if previous?.id != chat.id { historyPreviewRows = [] }
         self.chat = chat
         if previous?.id != chat.id {
+            refreshConversationCenter(animated: false)
             displayedManualJob = nil
             refreshTodoPanel(for: runtime.records[chat.id]?.sessionID)
         }
@@ -1293,9 +1297,6 @@ final class ChatController: UIViewController {
         timing.mark("状态与历史任务")
         updateModelSelection()
         ensureModelSelection()
-        composer.inputEditor.workflowButton.preferredMenuElementOrder = .fixed
-        composer.inputEditor.workflowButton.menu = UIMenu(children: [workflowOptions(chat.id, project: chat.projectName, quick: true)])
-        refreshWorkflowMode()
         timing.mark("模型选择")
         // The pill is the one control said to carry a setting of its own: the
         // page it now belongs to hands it this conversation's mode, so a chat
@@ -1534,7 +1535,6 @@ final class ChatController: UIViewController {
         do {
             let isBusy = summary.isWorking || (runtime.records[chat.id]?.isSending == true)
             self.chat = summary
-            refreshWorkflowMode()
             updateLiveActivityPinButton()
             if title != summary.displayTitle {
                 // a rename, or the agent's title: the back button's too
@@ -1804,9 +1804,7 @@ final class ChatController: UIViewController {
 
     private func showApproval(_ pending: ChatMessage?) {
         var request = pending
-        if pending == nil, let id = chat?.id, runtime.historyIsReady(id), runtime.records[id]?.summary.isWorking == false,
-           let status = runtime.workflowStatus(id), status.phase == "approval",
-           UserDefaults.standard.string(forKey: "workflow.dismissed." + id.uuidString) != status.revision.uuidString {
+        if pending == nil, let id = chat?.id, let status = runtime.pendingWorkflowApproval(in: id) {
             let models = status.choices
             let detail = [String(localized: "Approve") + " " + String(localized: "Run Mode Plan"),
                           String(localized: "Run Mode Build") + ": " + Self.workflowName(models.implementation),
@@ -2934,14 +2932,43 @@ extension ChatController: ComposerCommandContext {
         }
     }
 
+    /// 常规事件只检查这一批发生变化的会话。切换会话、增删或重载时重建集合。
+    @objc dynamic func refreshConversationCenter(changed: Set<UUID>? = nil, summariesChanged: Bool = true, animated: Bool = true) {
+        guard isViewLoaded, let runtime, let current = chat?.id else { return }
+        let previous = radarStates
+        if let changed {
+            for id in changed where id != current {
+                radarStates[id] = runtime.radarState(for: id)
+            }
+        } else {
+            radarStates = [:]
+            for id in runtime.records.keys where id != current {
+                radarStates[id] = runtime.radarState(for: id)
+            }
+        }
+        if changed == nil || previous != radarStates {
+            titleView.showRadar(count: radarStates.count, waiting: radarStates.values.filter { $0 != .working }.count,
+                                animated: animated && allowsTaskEffects && !needsInitialScroll)
+        }
+        conversationSheet?.update(radarStates, summariesChanged: summariesChanged)
+    }
+
     @objc private dynamic func presentConversationHistory() {
-        guard presentedViewController == nil else { return }
+        presentConversationCenter(.history)
+    }
+
+    private func presentConversationCenter(_ initial: ChatHistorySheetController.Page) {
+        guard presentedViewController == nil, let current = chat else { return }
+        refreshConversationCenter(animated: false)
         let page = ChatHistorySheetController(
-            runtime: runtime,
-            currentChatID: chat?.id,
-            currentProjectName: chat?.projectName,
+            runtime: runtime, currentChatID: current.id, currentProjectName: current.projectName,
+            page: initial, signals: radarStates
         )
-        page.onSelect = { [weak self] summary in self?.onSelectHistoryChat?(summary) }
+        page.onSelect = { [weak self] id in
+            guard let self, self.chat?.id == current.id, let summary = self.runtime.summary(id) else { return }
+            self.onSelectHistoryChat?(summary)
+        }
+        conversationSheet = page
         presentPageAsFormSheet(page)
     }
 
@@ -3147,7 +3174,7 @@ extension ChatController: ComposerView.Delegate {
 
     private func workflowMenu(_ id: UUID, project: String?) -> UIMenu {
         UIMenu(title: String(localized: "Collaborative Workflow"), image: ComposerModelBar.workflowIcon(true), children: [
-            workflowOptions(id, project: project, quick: false),
+            workflowOptions(id, project: project),
         ])
     }
 
@@ -3160,14 +3187,6 @@ extension ChatController: ComposerView.Delegate {
         WorkflowSettings.effective(project)
     }
 
-    private func refreshWorkflowMode() {
-        guard let chat else { return }
-        let multi = workflowSettings(chat.projectName).modelMode == .multi
-        guard displayedCollaboration != multi else { return }
-        displayedCollaboration = multi
-        composer.inputEditor.setWorkflowMode(multi)
-    }
-
     private func workflowChoices() async -> [WorkflowModel] {
         let accounts = (try? await loadModelAccounts()) ?? []
         return EnabledModels.accounts(from: accounts).flatMap { account in
@@ -3175,18 +3194,18 @@ extension ChatController: ComposerView.Delegate {
         }
     }
 
-    private func workflowOptions(_ id: UUID, project: String?, quick: Bool) -> UIDeferredMenuElement {
+    @objc dynamic private func workflowOptions(_ id: UUID, project: String?) -> UIDeferredMenuElement {
         UIDeferredMenuElement.uncached { [weak self] finish in
             Task { @MainActor in
                 guard let self else { finish([]); return }
                 let choices = await self.workflowChoices()
                 guard self.chat?.id == id else { finish([]); return }
-                finish(self.workflowItems(id, project: project, choices: choices, quick: quick))
+                finish(self.workflowItems(id, project: project, choices: choices))
             }
         }
     }
 
-    private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel], quick: Bool) -> [UIMenuElement] {
+    private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel]) -> [UIMenuElement] {
         let globalKey = "workflow.global"
         let global = WorkflowSettings.load(globalKey) ?? WorkflowSettings()
         let projectKey = project.map { "workflow.project." + $0 }
@@ -3201,7 +3220,6 @@ extension ChatController: ComposerView.Delegate {
                 var next = WorkflowSettings.load(key) ?? settings
                 next.enabled.toggle()
                 next.save(key)
-                self.refreshWorkflowMode()
                 action.state = next.enabled ? .on : .off
             }]
             if settings.modelMode == .multi {
@@ -3227,34 +3245,23 @@ extension ChatController: ComposerView.Delegate {
             items.append(UIKit.UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
                 guard let self, self.canChangeWorkflow(id) else { return }
                 UserDefaults.standard.removeObject(forKey: projectKey)
-                self.refreshWorkflowMode()
             })
         }
         let key = projectKey ?? globalKey
-        if quick {
-            let modes = [false, true].map { multi in
-                UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
-                         image: ComposerModelBar.workflowIcon(multi),
-                         attributes: locked ? .disabled : (multi ? .keepsMenuPresented : []), state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
-                    guard let self, self.canChangeWorkflow(id) else { return }
-                    var next = self.workflowSettings(project)
-                    next.modelMode = multi ? .multi : .single
-                    next.save(key)
-                    self.refreshWorkflowMode()
-                    if multi {
-                        self.composer.inputEditor.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
-                            guard let self, self.chat?.id == id else { return menu }
-                            return menu.replacingChildren(self.workflowItems(id, project: project, choices: choices, quick: true))
-                        }
-                    }
-                }
+        let modes = [false, true].map { multi in
+            UIKit.UIAction(
+                title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
+                image: ComposerModelBar.workflowIcon(multi),
+                attributes: locked ? .disabled : [],
+                state: active.modelMode == (multi ? .multi : .single) ? .on : .off
+            ) { [weak self] _ in
+                guard let self, self.canChangeWorkflow(id) else { return }
+                var next = self.workflowSettings(project)
+                next.modelMode = multi ? .multi : .single
+                next.save(key)
             }
-            // 阶段配置与自动分流开关独立。
-            let roleChoices = Array(configure("", key, active).children.dropFirst())
-            return [workflowMenu(id, project: project), modelGroupAction(),
-                    UIMenu(options: .displayInline, children: modes),
-                    UIMenu(options: .displayInline, children: roleChoices)]
         }
+        items.insert(UIMenu(options: .displayInline, children: modes), at: 0)
         let status = runtime.workflowStatus(id)
         let single = ChatModelChoice(for: id).single.map { WorkflowModel(provider: $0.provider, model: $0.model, accountID: $0.storeID) }
         let configured = active.resolvedStages(single: single) ?? []

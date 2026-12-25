@@ -32,12 +32,6 @@ class ComposerInputView: ComposerSectionView {
     private var showsPlaceholder = true
     /// Rewrites the draft, beside the text's end on the band's own row:
     /// visible while there is something to rewrite and no run to interrupt.
-    let workflowButton = UIButton(type: .custom)
-    func setWorkflowMode(_ collaborative: Bool) {
-        workflowButton.setImage(ComposerModelBar.workflowIcon(collaborative), for: .normal)
-        workflowButton.accessibilityLabel = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
-    }
-
     let rewriteButton = ComposerRewriteButton()
 
     let inset: UIEdgeInsets = ComposerMetrics.Input.inset
@@ -215,9 +209,6 @@ class ComposerInputView: ComposerSectionView {
             self?.textView.accessibilityLabel = tip
         }
         tipRoller = roller
-        elementClipper.addSubview(workflowButton)
-        workflowButton.showsMenuAsPrimaryAction = true
-        setWorkflowMode(false)
         elementClipper.addSubview(rewriteButton)
         rewriteButton.draftProvider = { [weak self] in self?.textView.text ?? "" }
         rewriteButton.onRewrite = { [weak self] draft in
@@ -251,7 +242,7 @@ class ComposerInputView: ComposerSectionView {
 
         layoutTextBand()
         elementClipper.mirrorForLayoutDirection(
-            [textView, placeholderLabel, rewriteButton, workflowButton],
+            [textView, placeholderLabel, rewriteButton],
         )
         if textMeasuredWidth != textLayoutWidth {
             scheduleTextHeightUpdate()

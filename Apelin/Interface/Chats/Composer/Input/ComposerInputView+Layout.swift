@@ -66,9 +66,6 @@ extension ComposerInputView {
 
         let rewriteSize = ComposerMetrics.Send.diameter
         let x = bounds.width - inset.right - rewriteSize
-        // 与下面发送键共用直径和尾侧内边距，随输入区一起镜像。
-        workflowButton.frame = CGRect(x: x, y: bounds.height - inset.bottom - rewriteSize,
-                                      width: rewriteSize, height: rewriteSize)
         rewriteButton.frame = CGRect(
             x: x,
             y: max(0, inset.top - 4),

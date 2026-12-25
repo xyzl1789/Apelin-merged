@@ -35,7 +35,7 @@ final class ChatMotionController: TableController {
         rows.update([
             (.general, [item(.master), Row(effect: nil, selected: false, active: on, detail: ChatMotion.styles[ChatMotion.style])]),
             (.output, [item(.ink), item(.comet), item(.code), item(.plane)]),
-            (.navigation, [item(.stars), item(.ring)]),
+            (.navigation, [item(.stars), item(.radar), item(.ring)]),
             (.tasks, [item(.tools), item(.finish), item(.flip), item(.pet), item(.crown)]),
             (.energy, [item(.power)]),
         ], animatingDifferences: false)

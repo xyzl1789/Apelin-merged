@@ -43,6 +43,9 @@ final class RootInterfaceController: UIViewController {
         var timing = ChatRefreshTiming("合并运行事件刷新")
         defer { timing.finish(count: changes.count) }
         sidebar.refreshEvents(changes)
+        chatController.refreshConversationCenter(
+            changed: Set(changes.keys), summariesChanged: changes.values.contains { $0.summaryChanged }
+        )
         timing.mark("侧栏")
         // 在实际绘制时重新检查当前会话，快速切换不重绘已经离开的页面。
         if let id = chatController.chat?.id, changes[id] != nil {
@@ -224,6 +227,7 @@ final class RootInterfaceController: UIViewController {
             restoreChatIfReady()
             if hasAppeared { chatRuntime.startSearchIndexIfNeeded() }
             chatController.refreshRuntime()
+            chatController.refreshConversationCenter()
             // after everything above has read the new state: the page leaves a
             // conversation the runtime no longer has
             leaveGoneChat()
