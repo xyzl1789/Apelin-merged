@@ -73,6 +73,7 @@ final class ChatController: UIViewController {
                                        request: self.runtime.pendingApproval(in: id), localResult: result)
                 self.refreshStatusOnly()
             }
+            runtime?.onSignal = { [weak self] signal in self?.playChatSignal(signal) }
             runtime?.onDisplayFilesChanged = { [weak self] id in
                 guard let self, chat?.id == id else { return }
                 needsFileRefresh = true
@@ -127,6 +128,7 @@ final class ChatController: UIViewController {
 
     @objc dynamic private func resetTaskEffects() {
         taskEffectsSince = Date()
+        medal.cancelBadge()
         flight.cancelFlight()
         streamingRow?.endStreamAccents(animated: false)
         streamingRow = nil
@@ -165,10 +167,10 @@ final class ChatController: UIViewController {
     private weak var displayedManualJob: ManualCompaction?
     private let topBlur = ChatTopBlurView()
     private let pluginBannerView = PluginGlobalBannerView()
-    private let liveActivityPinButton = UIBarButtonItem(
-        image: UIImage(systemName: "pin"), style: .plain, target: nil, action: nil,
-    )
-    var liveActivityPinBarButtonItem: UIBarButtonItem { liveActivityPinButton }
+    private let pinControl = ChatPinButton(frame: CGRect(x: 0, y: 0, width: 34, height: 44))
+    @objc dynamic private lazy var liveActivityPinButton = UIBarButtonItem(customView: pinControl)
+    private let radar = ChatRadarView(frame: CGRect(x: 0, y: 0, width: 36, height: 44))
+    @objc dynamic private(set) lazy var radarBarButtonItem = UIBarButtonItem(customView: radar)
     /// 没有消息的对话开场时，在输入框上方空白区中央显示的那行字。
     private let welcome = ChatWelcomeView()
     /// 在所有内容之下：读者选的纸或图片，画在消息列表和输入框下面，
@@ -354,9 +356,8 @@ final class ChatController: UIViewController {
             )
         }])
         more.accessibilityLabel = String(localized: "More")
-        liveActivityPinButton.target = self
-        liveActivityPinButton.action = #selector(toggleLiveActivityPin)
-        navigationItem.rightBarButtonItems = [more, liveActivityPinButton]
+        pinControl.addTarget(self, action: #selector(toggleLiveActivityPin), for: .touchUpInside)
+        navigationItem.rightBarButtonItems = [more, radarBarButtonItem, liveActivityPinButton]
         updateLiveActivityPinButton()
     }
 
@@ -408,7 +409,8 @@ final class ChatController: UIViewController {
 
         composer.delegate = self
         titleView.onTap = { [weak self] in self?.presentConversationHistory() }
-        titleView.onRadar = { [weak self] in self?.presentConversationCenter(.radar) }
+        radar.onRadar = { [weak self] in self?.presentConversationCenter(.radar) }
+        radar.onGalaxy = { [weak self] in self?.presentConversationCenter(.galaxy) }
         composer.queuePanel.onSteer = { [weak self] message in self?.changeQueue(.steer, messageID: message.id) }
         composer.queuePanel.onRemove = { [weak self] message in self?.changeQueue(.delete, messageID: message.id) }
         composer.queuePanel.onEdit = { [weak self] message in self?.editPendingMessage(message) }
@@ -883,6 +885,8 @@ final class ChatController: UIViewController {
         refreshPluginBanners()
         ChatPerformance.start()
         ConversationNotices.shared.visibleChat = self
+        radar.shown = true
+        titleView.setPulseVisible(true)
         withdrawNotifications()
         if typesOnAppear {
             typesOnAppear = false
@@ -898,6 +902,9 @@ final class ChatController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        radar.shown = false
+        titleView.setPulseVisible(false)
+        searchLens.cancelLens()
         resetTaskEffects()
         if latestScrollDiagnosticStarted != nil {
             finishLatestScrollDiagnostic(outcome: "离开聊天页面")
@@ -954,6 +961,7 @@ final class ChatController: UIViewController {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled, let self else { return }
                 await runtime.reconcileRuns()
+                if !Task.isCancelled, ChatBarMotion.visible { runtime.sampleMilestones() }
             }
         }
     }
@@ -1190,29 +1198,13 @@ final class ChatController: UIViewController {
     @objc private func toggleLiveActivityPin() {
         guard let chat, chat.isWorking else { return }
         _ = ChatWidgetPublisher.shared.toggleLiveActivityPin(for: chat.id)
-        updateLiveActivityPinButton()
+        updateLiveActivityPinButton(touched: true)
     }
 
-    private static func liveActivityPinImage(isPinned: Bool) -> UIImage? {
-        UIImage(
-            systemName: isPinned ? "pin.fill" : "pin",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .regular),
-        )
-    }
-
-    private func updateLiveActivityPinButton() {
+    @objc dynamic private func updateLiveActivityPinButton(touched: Bool = false) {
         let isRunning = chat?.isWorking == true
         let isPinned = isRunning && (chat.map { ChatWidgetPublisher.shared.isPinnedForLiveActivity($0.id) } ?? false)
-        liveActivityPinButton.isHidden = !isRunning
-        liveActivityPinButton.isEnabled = isRunning
-        liveActivityPinButton.image = Self.liveActivityPinImage(isPinned: isPinned)
-        if isPinned {
-            liveActivityPinButton.accessibilityLabel = String(localized: "Unpin Live Activity", table: "LiveActivityPin")
-            liveActivityPinButton.accessibilityValue = String(localized: "Pinned", table: "LiveActivityPin")
-        } else {
-            liveActivityPinButton.accessibilityLabel = String(localized: "Pin Live Activity", table: "LiveActivityPin")
-            liveActivityPinButton.accessibilityValue = String(localized: "Not pinned", table: "LiveActivityPin")
-        }
+        pinControl.apply(to: liveActivityPinButton, running: isRunning, pinned: isPinned, touched: touched)
     }
 
     /// Shows `chat`. The same conversation again only takes its new name;
@@ -1230,6 +1222,8 @@ final class ChatController: UIViewController {
             if let previousID = previous?.id {
                 taskDisplayCache[previousID] = taskDisplay
             }
+            titleView.updatePulse(nil)
+            medal.cancelBadge()
             taskDisplay = taskDisplayCache[chat.id] ?? ChatTaskDisplay()
             taskDisplay.rebind(to: chat.id)
             closeSearch()
@@ -1469,6 +1463,7 @@ final class ChatController: UIViewController {
     private func refreshTaskStatus(
         for id: UUID, transcript: ChatTranscript?, request: ChatMessage?, localResult: ChatTaskProgress.Phase? = nil
     ) {
+        defer { titleView.updatePulse(runtime.records[id]?.replay == nil ? taskDisplay.snapshot : nil) }
         guard let record = runtime.records[id] else {
             taskDisplay = ChatTaskDisplay()
             taskDisplayCache.removeValue(forKey: id)
@@ -1528,6 +1523,7 @@ final class ChatController: UIViewController {
         defer { timing.finish(count: messages.count) }
         ConversationNotices.shared.refreshViewedConversation()
         guard let chat, let summary = runtime.summary(chat.id) else {
+            titleView.updatePulse(nil)
             taskDisplay = ChatTaskDisplay()
             displayedManualJob = nil
             refreshStatusOnly()
@@ -2484,7 +2480,8 @@ final class ChatController: UIViewController {
     /// to it. Only text the page can show is indexed; a tool's raw output is
     /// not a thing a reader can scroll to. 照 Minis：聊天页顶部内嵌搜索条，
     /// 不再弹独立表单页；🔍 只是打开它的入口。
-    @objc func presentMessageSearch() {
+    private let searchLens = ChatSearchLens()
+    @objc dynamic func presentMessageSearch(from button: UIView? = nil) {
         if inlineSearch.isActive {
             inlineSearchBar.field.becomeFirstResponder()
             return
@@ -2495,6 +2492,8 @@ final class ChatController: UIViewController {
         inlineSearchBar.field.text = ""
         inlineSearchBar.update(counter: nil, hasResults: false)
         inlineSearchBar.field.becomeFirstResponder()
+        view.layoutIfNeeded()
+        searchLens.reveal(from: button, near: radar, field: inlineSearchBar.field, host: navigationController?.view ?? view)
     }
 
     private var searchTask: Task<Void, Never>?
@@ -2520,6 +2519,7 @@ final class ChatController: UIViewController {
     }()
 
     private func cancelSearchJump() {
+        searchLens.cancelLens()
         searchGesture = UUID()
         searchJumpTask?.cancel()
         searchJumpTask = nil
@@ -2618,6 +2618,11 @@ final class ChatController: UIViewController {
                       !readerIsMoving, view.window != nil else { return }
                 if centerSearchMatch(match), pass >= 2 { break }
             }
+            if !Task.isCancelled, inlineSearch.current == match, chat?.id == id, !readerIsMoving,
+               let row = messageList.rowView(for: match.messageID) as? ChatSearchRow,
+               let rect = row.searchText.rect(for: match.range, in: messageList) {
+                searchLens.highlight(rect, in: messageList)
+            }
             updateLatestMessageButton()
             searchJumpTask = nil
         }
@@ -2659,6 +2664,11 @@ final class ChatController: UIViewController {
         guard searchBarTopShown != shown else { return }
         searchBarTopShown = shown
         if shown {
+            inlineSearchBar.layer.removeAllAnimations()
+            if inlineSearchBar.superview != nil {
+                inlineSearchBar.alpha = 1
+                return
+            }
             view.addSubview(inlineSearchBar)
             inlineSearchBar.snp.makeConstraints { make in
                 make.leading.equalTo(view.safeAreaLayoutGuide).offset(12)
@@ -2675,6 +2685,7 @@ final class ChatController: UIViewController {
                 withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2,
                 animations: { self.inlineSearchBar.alpha = 0 },
             ) { _ in
+                guard !self.searchBarTopShown else { return }
                 self.inlineSearchBar.removeFromSuperview()
                 self.inlineSearchBarTopConstraint = nil
                 self.view.setNeedsLayout()
@@ -2948,10 +2959,45 @@ extension ChatController: ComposerCommandContext {
             }
         }
         if changed == nil || previous != radarStates {
-            titleView.showRadar(count: radarStates.count, waiting: radarStates.values.filter { $0 != .working }.count,
-                                animated: animated && allowsTaskEffects && !needsInitialScroll)
+            radar.show(radarStates, current: current, waiting: radarStates.values.filter { $0 != .working }.count,
+                       animated: animated && allowsTaskEffects && !needsInitialScroll)
         }
         conversationSheet?.update(radarStates, summariesChanged: summariesChanged)
+        if ChatMotion.enabled(.achievements), radarStates.count >= 4,
+           runtime.records.values.lazy.filter({ $0.summary.isWorking && $0.replay == nil && $0.run != .ended && $0.run != .stopping }).prefix(5).count == 5,
+           ChatMilestone.octopus.unlock() {
+            showMilestone(.octopus)
+        }
+    }
+
+    private let medal = ChatMedalBanner()
+
+    private func showMilestone(_ badge: ChatMilestone) {
+        guard allowsTaskEffects, chat != nil, !needsInitialScroll else { return }
+        medal.presentBadge(badge, in: view)
+    }
+
+    private func playChatSignal(_ signal: ChatSignal) {
+        guard isViewLoaded, view.window != nil, ChatBarMotion.visible else { return }
+        switch signal {
+        case let .transfer(source, other, returning):
+            guard ChatMotion.allows(.transfer),
+                  let peer = runtime.records.values.first(where: { $0.sessionID == other })?.summary.id,
+                  peer != source else { return }
+            let from = returning ? peer : source
+            let to = returning ? source : peer
+            radar.transfer(from: from, to: to)
+            conversationSheet?.transfer(from: from, to: to)
+        case let .factory(source, success):
+            guard source == chat?.id, ChatMotion.allows(.factory), allowsTaskEffects, !needsInitialScroll,
+                  let turn = projectedTask?.turn, projectedTask?.phase.terminal == false else { return }
+            let rowID = ChatTranscript.rowID(forTask: turn)
+            guard let row = messageList.rowView(for: rowID) as? ChatTaskStatusRow,
+                  messageList.bounds.inset(by: messageList.adjustedContentInset).intersects(messageList.rectForRow(with: rowID)) else { return }
+            row.finishFactory(turn, success: success)
+        case let .milestone(badge):
+            if badge != .crown { showMilestone(badge) }
+        }
     }
 
     @objc private dynamic func presentConversationHistory() {

@@ -2,16 +2,17 @@ import UIKit
 
 final class ChatMotionController: TableController {
     private typealias Effect = ChatMotion.Effect
-    private enum Section: Hashable { case general, output, navigation, tasks, energy }
+    private enum Section: Hashable { case general, output, navigation, tasks, medals, energy }
     private struct Row: Equatable {
         let effect: Effect?
         let selected: Bool
         let active: Bool
         var detail = ""
+        var badge: ChatMilestone?
     }
 
     private lazy var rows = TableDataSource<Section, String, Row>(
-        tableView: tableView, identifier: { $0.effect?.rawValue ?? "style" }
+        tableView: tableView, identifier: { $0.badge.map { "badge-" + $0.rawValue } ?? $0.effect?.rawValue ?? "style" }
     ) { [weak self] _, _, value in self?.makeCell(value) }
 
     init() {
@@ -35,8 +36,11 @@ final class ChatMotionController: TableController {
         rows.update([
             (.general, [item(.master), Row(effect: nil, selected: false, active: on, detail: ChatMotion.styles[ChatMotion.style])]),
             (.output, [item(.ink), item(.comet), item(.code), item(.plane)]),
-            (.navigation, [item(.stars), item(.radar), item(.ring)]),
-            (.tasks, [item(.tools), item(.finish), item(.flip), item(.pet), item(.crown)]),
+            (.navigation, [item(.stars), item(.radar), item(.pin), item(.lens), item(.pulse), item(.galaxy), item(.transfer), item(.ring)]),
+            (.tasks, [item(.tools), item(.factory), item(.finish), item(.flip), item(.pet), item(.crown), item(.achievements)]),
+            (.medals, on && ChatMotion.selected(.achievements) ? ChatMilestone.allCases.filter { $0.earned }.map {
+                Row(effect: nil, selected: true, active: true, badge: $0)
+            } : []),
             (.energy, [item(.power)]),
         ], animatingDifferences: false)
     }
@@ -45,7 +49,10 @@ final class ChatMotionController: TableController {
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         var content = UIListContentConfiguration.valueCell()
         content.textProperties.numberOfLines = 0
-        if let effect = row.effect {
+        if let badge = row.badge {
+            content.text = badge.icon + "  " + badge.title
+            cell.selectionStyle = .none
+        } else if let effect = row.effect {
             content.text = effect.title
             let control = UISwitch()
             control.accessibilityLabel = effect.title
@@ -71,7 +78,7 @@ final class ChatMotionController: TableController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let row = rows.value(at: indexPath), row.active, row.effect == nil else { return }
+        guard let row = rows.value(at: indexPath), row.active, row.effect == nil, row.badge == nil else { return }
         let page = SettingChoiceController(title: String(localized: "Motion Style"), options: ChatMotion.styles,
                                            selected: ChatMotion.style) { ChatMotion.chooseStyle($0) }
         navigationController?.pushViewController(page, animated: true)

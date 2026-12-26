@@ -2,7 +2,19 @@ import UIKit
 
 /// 同一张面板：雷达跨项目列出其他活跃会话，历史保留自己的搜索词和工作区范围。
 final class ChatHistorySheetController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
-    enum Page: Int { case radar, history }
+    enum Page: Int { case radar, history, galaxy }
+    private let galaxy = ConversationGalaxy()
+    @objc dynamic private func toggleGalaxy() {
+        page = page == .galaxy ? .radar : .galaxy
+        applyPage()
+    }
+    @objc dynamic func transfer(from source: UUID, to target: UUID) {
+        if page == .galaxy { galaxy.transfer(from: source, to: target) }
+    }
+    @objc dynamic private func chooseChat(_ id: UUID) {
+        guard runtime.summary(id) != nil else { return }
+        dismiss(animated: true) { [onSelect] in onSelect?(id) }
+    }
 
     private struct Section: Equatable {
         let title: String?
@@ -41,8 +53,11 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
+        let mapButton = UIBarButtonItem(image: UIImage(systemName: "sparkles"), style: .plain, target: self, action: #selector(toggleGalaxy))
+        mapButton.accessibilityLabel = String(localized: "Chat Galaxy")
+        navigationItem.rightBarButtonItem = mapButton
         navigationItem.titleView = tabs
-        tabs.selectedSegmentIndex = page.rawValue
+        tabs.selectedSegmentIndex = page == .history ? Page.history.rawValue : Page.radar.rawValue
         tabs.addAction(UIAction { [weak self] _ in
             guard let self, let next = Page(rawValue: self.tabs.selectedSegmentIndex) else { return }
             self.page = next
@@ -72,6 +87,15 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
         header.spacing = 4
         view.addSubview(header)
         view.addSubview(tableView)
+        galaxy.onOpen = { [weak self] id in self?.chooseChat(id) }
+        galaxy.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(galaxy)
+        NSLayoutConstraint.activate([
+            galaxy.topAnchor.constraint(equalTo: tableView.topAnchor),
+            galaxy.bottomAnchor.constraint(equalTo: tableView.bottomAnchor),
+            galaxy.leadingAnchor.constraint(equalTo: tableView.leadingAnchor),
+            galaxy.trailingAnchor.constraint(equalTo: tableView.trailingAnchor)
+        ])
         header.translatesAutoresizingMaskIntoConstraints = false
         tableView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -90,9 +114,17 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
     }
 
     @objc dynamic private func applyPage() {
-        if page == .radar { searchBar.resignFirstResponder() }
-        searchBar.isHidden = page == .radar
-        scope.isHidden = page == .radar
+        let map = page == .galaxy
+        tabs.selectedSegmentIndex = page == .history ? Page.history.rawValue : Page.radar.rawValue
+        navigationItem.rightBarButtonItem?.isHidden = page == .history
+        navigationItem.rightBarButtonItem?.image = UIImage(systemName: map ? "list.bullet" : "sparkles")
+        navigationItem.rightBarButtonItem?.accessibilityLabel = map ? String(localized: "Chat Radar") : String(localized: "Chat Galaxy")
+        if page != .history { searchBar.resignFirstResponder() }
+        searchBar.isHidden = page == .radar || map
+        scope.isHidden = page == .radar || map
+        tableView.isHidden = map
+        galaxy.isHidden = !map
+        galaxy.showing = map
         reload(force: true)
         tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
     }
@@ -125,6 +157,10 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
         let waiting = signals.values.filter { $0 != .working }.count
         let radar = String(localized: "Chat Radar")
         tabs.setTitle(waiting == 0 ? radar : "\(radar) (\(waiting))", forSegmentAt: Page.radar.rawValue)
+        if page == .galaxy {
+            galaxy.show(current: currentChatID, summaries: runtime.summaries, states: signals)
+            return
+        }
         let showingRadar = page == .radar
         let rows = runtime.summaries.filter { summary in
             showingRadar ? signals[summary.id] != nil : matchesHistory(summary)
@@ -205,7 +241,6 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
     @objc dynamic func tableView(_: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard sections.indices.contains(indexPath.section),
               sections[indexPath.section].rows.indices.contains(indexPath.row) else { return }
-        let id = sections[indexPath.section].rows[indexPath.row].id
-        dismiss(animated: true) { [onSelect] in onSelect?(id) }
+        chooseChat(sections[indexPath.section].rows[indexPath.row].id)
     }
 }

@@ -19,30 +19,16 @@ import UIKit
 final class ChatTitleView: UIView {
     private let label = LTXAnimatableLabel()
     private let badge = UILabel()
-    private let radar = ChatRadarView()
-    @objc dynamic var onRadar: (() -> Void)?
+    private let pulse = ChatTitlePulse()
 
-    @objc dynamic func showRadar(count: Int, waiting: Int, animated: Bool) {
-        radar.show(count: count, waiting: waiting, animated: animated)
-        let name = String(localized: "Chat Radar")
-        let status = waiting > 0 ? String(localized: "Needs Input") + " (\(waiting))" : String(localized: "\(count) working")
-        accessibilityCustomActions = [UIAccessibilityCustomAction(
-            name: count == 0 ? name : name + ", " + status, target: self, selector: #selector(openRadar)
-        )]
-        updateAccessibilityValue()
+    func updatePulse(_ snapshot: ChatTaskDisplay.Snapshot?) {
+        pulse.update(snapshot)
     }
+
+    @objc dynamic func setPulseVisible(_ shown: Bool) { pulse.shown = shown }
 
     @objc dynamic private func updateAccessibilityValue() {
-        let branch = presentation.branchNumber.map { String(localized: "Branch \($0)") }
-        let waiting = radar.waiting > 0 ? String(localized: "Needs Input") + " (\(radar.waiting))" : nil
-        let values = [branch, waiting].compactMap { $0 }
-        accessibilityValue = values.isEmpty ? nil : values.joined(separator: ", ")
-    }
-
-    @objc dynamic private func openRadar() -> Bool {
-        guard let onRadar else { return false }
-        onRadar()
-        return true
+        accessibilityValue = presentation.branchNumber.map { String(localized: "Branch \($0)") }
     }
 
     private(set) var title = ""
@@ -82,13 +68,13 @@ final class ChatTitleView: UIView {
         // largest text sizes; so is this one
         showsLargeContentViewer = true
         addInteraction(UILargeContentViewerInteraction())
-        addSubview(radar)
+        pulse.isUserInteractionEnabled = false
+        addSubview(pulse)
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         addGestureRecognizer(tap)
     }
 
     @objc dynamic private func handleTap(_ tap: UITapGestureRecognizer) {
-        if radar.frame.contains(tap.location(in: self)), openRadar() { return }
         onTap?()
     }
 
@@ -156,10 +142,10 @@ final class ChatTitleView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let radarWidth = min(44, bounds.width * 0.5)
-        let room = bounds.width - radarWidth
-        let origin: CGFloat = rtl ? radarWidth : 0
-        radar.frame = CGRect(x: rtl ? 0 : room, y: 0, width: radarWidth, height: bounds.height)
+        let room = bounds.width
+        let origin: CGFloat = 0
+        let lineWidth = min(room, max(20, Self.width(of: title, font: Self.font)))
+        pulse.frame = CGRect(x: rtl ? room - lineWidth : 0, y: bounds.maxY - 6, width: lineWidth, height: 6)
         let badgeSize = badge.isHidden ? CGSize.zero : badge.sizeThatFits(CGSize(width: room, height: bounds.height))
         let badgeWidth = badge.isHidden ? 0 : min(max(0, room - 4), max(16, ceil(badgeSize.width) + 8))
         let badgeHeight = badge.isHidden ? 0 : max(16, ceil(badgeSize.height) + 4)

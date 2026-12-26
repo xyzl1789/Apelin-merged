@@ -39,6 +39,8 @@ final class ChatRuntime {
     /// Builds an agent ran completed, counted once each from the events a
     /// conversation had not read before (`CompletedBuilds`).
     @objc dynamic var onBuildsCompleted: ((Int) -> Void)?
+    var onSignal: ((ChatSignal) -> Void)?
+    private var signalStream = ChatSignalStream()
     @objc dynamic private(set) var isLoaded = false
     private(set) var isChatListComplete = false
     /// 仅用于搜索和小组件；列表、选择与草稿一律来自真实会话头。
@@ -1894,6 +1896,16 @@ final class ChatRuntime {
         return current.isWorking || current.isCompacting
     }
 
+    @objc dynamic func sampleMilestones() {
+        guard ChatMotion.enabled(.achievements) else { return }
+        let running = Set(records.values.compactMap { record -> UUID? in
+            guard record.summary.isWorking, record.replay == nil, record.run != .ended, record.run != .stopping else { return nil }
+            return record.summary.id
+        })
+        let badges = signalStream.checkClock(working: running, now: Date())
+        for badge in badges { onSignal?(.milestone(badge)) }
+    }
+
     enum RadarState: Equatable {
         case approval, question, working
     }
@@ -2650,6 +2662,10 @@ final class ChatRuntime {
                         // The child may already have been adopted from a link
                         // or agentList, so a duplicate open still supplies an edge.
                         restoreLineage()
+                    }
+                    if records[id]?.replay == nil, !realtime.isEmpty {
+                        let signals = signalStream.consume(realtime, chat: id, task: task.taskID)
+                        for signal in signals { onSignal?(signal) }
                     }
                     let dropped = realtime.filter { $0.kind == "queueDropped" }
                         // persisted-read: one event's field, nothing written back from it

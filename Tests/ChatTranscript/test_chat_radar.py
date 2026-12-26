@@ -15,15 +15,22 @@ class ConversationCenterContract(unittest.TestCase):
 
     def test_radar_and_history_open_the_same_sheet(self):
         self.assertIn('titleView.onTap = { [weak self] in self?.presentConversationHistory()', self.controller)
-        self.assertIn('titleView.onRadar = { [weak self] in self?.presentConversationCenter(.radar)', self.controller)
+        self.assertIn('radar.onRadar = { [weak self] in self?.presentConversationCenter(.radar)', self.controller)
+        self.assertIn('radar.onGalaxy = { [weak self] in self?.presentConversationCenter(.galaxy)', self.controller)
+        self.assertIn('[more, radarBarButtonItem, liveActivityPinButton]', self.controller)
+        root = (CHATS.parent / 'Root/RootInterfaceController.swift').read_text()
+        self.assertIn('trailing.insert(searchItem, at: radarIndex)', root)
         self.assertIn('presentConversationCenter(.history)', self.controller)
         self.assertEqual(self.controller.count('ChatHistorySheetController('), 1)
         self.assertNotIn('ChatRadarController', self.controller)
         self.assertIn('self.runtime.summary(id)', self.controller)
         self.assertIn('self.onSelectHistoryChat?(summary)', self.controller)
-        self.assertIn('radar.frame.contains(tap.location(in: self))', self.title)
+        radar = (CHATS / 'ChatRadar.swift').read_text()
+        self.assertNotIn('radar.frame.contains', self.title)
         self.assertIn('override func accessibilityActivate', self.title)
-        self.assertIn('UIAccessibilityCustomAction', self.title)
+        self.assertIn('UIAccessibilityCustomAction', radar)
+        self.assertIn('tap.require(toFail: hold)', radar)
+        self.assertIn('override func accessibilityActivate', radar)
 
     def test_history_search_survives_tab_switches_and_updates(self):
         for text in ('allChats || summary.projectName == currentProjectName', 'summary.displayTitle.range',
@@ -85,7 +92,11 @@ class ConversationCenterContract(unittest.TestCase):
         self.assertLess(radar.index('marker.text ='), radar.index('ChatMotion.allows(.radar)'))
         self.assertIn('beam.removeAnimation(forKey: "sweep")', radar)
         self.assertNotIn('radar.isHidden', self.title)
-        self.assertNotIn('repeatCount', radar)
+        self.assertIn('let active = canSweep && !signals.isEmpty', radar)
+        self.assertIn('ChatBarMotion.orbit(beam, duration: period)', radar)
+        self.assertIn('shown && window != nil', radar)
+        self.assertIn('if !canSweep { stopSweep() }', radar)
+        self.assertIn('radar.shown = false', self.controller)
 
     def test_only_the_composer_workflow_shortcut_is_removed(self):
         editor = (CHATS / 'Composer/Input/ComposerInputView.swift').read_text()

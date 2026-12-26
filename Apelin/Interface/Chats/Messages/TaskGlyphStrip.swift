@@ -61,6 +61,15 @@ final class TaskGlyphStrip: UIView {
         for slot in slots { TaskGlyphMotion.still(slot.member.glyph, on: slot.icon) }
     }
 
+    @objc dynamic func nudgeBuildFailure() {
+        for slot in slots where slot.member.glyph.motion == .gears {
+            let shake = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            shake.values = [0, -0.16, 0.18, -0.09, 0.04, 0]
+            shake.duration = TaskBuildGears.coast
+            slot.icon.layer.add(shake, forKey: "factoryJam")
+        }
+    }
+
     @objc dynamic func playIdle(_ beat: Int) {
         guard moving, !slots.isEmpty else { return }
         let slot = slots[beat % slots.count]

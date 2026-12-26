@@ -17,6 +17,45 @@ final class ChatTaskStatusRow: ListRowView {
     @objc dynamic private var motionAllowed = false
     @objc dynamic private var lastTick: Date?
     private let crown = UIImageView(image: UIImage(systemName: "crown.fill"))
+    private let parcel = UIImageView()
+
+    /// 结果由真实构建回执驱动；等待旧槽位制动，不挤占下一项工具的空间。
+    @objc dynamic func finishFactory(_ turn: UUID, success: Bool) {
+        guard snapshot?.turn == turn, allowsEffects?() == true, ChatMotion.allows(.factory), window != nil else { return }
+        if !success { glyphs.nudgeBuildFailure() }
+        if parcel.superview == nil {
+            parcel.contentMode = .scaleAspectFit
+            parcel.isAccessibilityElement = false
+            parcel.isUserInteractionEnabled = false
+            parcel.layer.opacity = 0
+            addSubview(parcel)
+        }
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        parcel.frame = CGRect(x: rtl ? glyphs.frame.maxX + 2 : glyphs.frame.minX - 18, y: bounds.midY - 8, width: 16, height: 16)
+        parcel.image = UIImage(systemName: success ? "shippingbox.fill" : "wrench.adjustable.fill")
+        parcel.tintColor = success ? .systemBrown : .systemOrange
+        parcel.subviews.forEach { $0.removeFromSuperview() }
+        if success {
+            let mark = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+            mark.frame = CGRect(x: 8, y: 8, width: 10, height: 10)
+            mark.backgroundColor = .systemBackground
+            mark.layer.cornerRadius = 5
+            mark.tintColor = .systemGreen
+            parcel.addSubview(mark)
+        }
+        let move = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        move.values = [6, -2, 0, 0, -2]
+        let size = CAKeyframeAnimation(keyPath: "transform.scale")
+        size.values = [0.2, 1.12, 1, 1, 0.76]
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1, 1, 0]
+        let reveal = CAAnimationGroup()
+        reveal.beginTime = CACurrentMediaTime() + TaskBuildGears.coast
+        reveal.duration = 1.42 / Double(ChatMotion.strength)
+        for track in [move, size, fade] { track.duration = reveal.duration; track.keyTimes = [0, 0.13, 0.22, 0.83, 1] }
+        reveal.animations = [move, size, fade]
+        parcel.layer.add(reveal, forKey: "factory")
+    }
 
     /// 独占小队前方的 20 点留白，不挤压文字、改行高或覆盖正在动作的成员。
     @objc dynamic func crownSquad(_ turn: UUID) {
@@ -222,6 +261,7 @@ final class ChatTaskStatusRow: ListRowView {
     }
 
     @objc dynamic func suspendEffects() {
+        parcel.layer.removeAnimation(forKey: "factory")
         lastTick = nil
         motionAllowed = false
         glyphs.stop()
@@ -271,6 +311,7 @@ final class ChatTaskStatusRow: ListRowView {
     }
 
     @objc dynamic private func updateMotion() {
+        if !ChatMotion.allows(.factory) { parcel.layer.removeAnimation(forKey: "factory") }
         let permitted = window != nil && allowsEffects?() == true && ChatMotion.allows(.tools)
         let enabled = snapshot?.phase.terminal == false && snapshot?.phase != .offline
             && quietSeconds == nil && permitted

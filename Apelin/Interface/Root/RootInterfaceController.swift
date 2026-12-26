@@ -876,7 +876,9 @@ final class RootInterfaceController: UIViewController {
         // 抽屉展开时也要为新切入的会话保留搜索，遮罩负责拦截触控。
         // 宽屏分栏仍只在收起侧栏时显示搜索。
         if isRoot, isDrawer || isSidebarHidden {
-            let search = UIAction { [weak self] _ in self?.chatController.presentMessageSearch() }
+            let search = UIAction { [weak self] action in
+                self?.chatController.presentMessageSearch(from: action.sender as? UIView)
+            }
             let searchItem: RootBarItem
             if #available(iOS 26.0, *) {
                 searchItem = RootBarItem(
@@ -888,11 +890,10 @@ final class RootInterfaceController: UIViewController {
             } else {
                 searchItem = RootBarItem(customView: rootToolGroup(search: search))
             }
-            // rightBarButtonItems 按从右向左排列；把搜索插到图钉原位，
-            // 图钉则接替原搜索位置，菜单按钮仍留在最右侧。
+            // UIKit 从最右侧向左排列：菜单、搜索、常驻雷达、按需显示的图钉。
             if let chats = controller as? ChatController,
-               let pinIndex = trailing.firstIndex(where: { $0 === chats.liveActivityPinBarButtonItem }) {
-                trailing.insert(searchItem, at: pinIndex)
+               let radarIndex = trailing.firstIndex(where: { $0 === chats.radarBarButtonItem }) {
+                trailing.insert(searchItem, at: radarIndex)
             } else {
                 trailing.append(searchItem)
             }
