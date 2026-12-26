@@ -97,6 +97,7 @@ final class ChatController: UIViewController {
     private var messageList = ChatMessageList(frame: .zero)
     @objc dynamic private var openingQueueEditor = false
     private let flight = ChatFlight()
+    private let medal = ChatMedalBanner()
     private let composer = ComposerView()
     private var taskDisplay = ChatTaskDisplay()
     private var taskDisplayCache: [UUID: ChatTaskDisplay] = [:]
@@ -2969,8 +2970,6 @@ extension ChatController: ComposerCommandContext {
             showMilestone(.octopus)
         }
     }
-
-    private let medal = ChatMedalBanner()
 
     private func showMilestone(_ badge: ChatMilestone) {
         guard allowsTaskEffects, chat != nil, !needsInitialScroll else { return }
