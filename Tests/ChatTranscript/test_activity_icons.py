@@ -81,7 +81,19 @@ class ActivityIcons(unittest.TestCase):
         self.assertIn('accessoryView = fallback()', (ROOT / 'WorkspaceActivityCell.swift').read_text())
         self.assertIn('runningChip(for: row)', (ROOT / 'SidebarWorkspacesController.swift').read_text())
 
-    def test_moods_use_phase_instead_of_turn_age(self):
+    def test_skill_rows_use_shared_icon_and_slash_state(self):
+        skills = (UI / 'Settings/Skills/SkillsController.swift').read_text()
+        self.assertIn('activationButton.setImage(SettingsGlyph.skills.image, for: .normal)', skills)
+        self.assertIn('private let disabledSlash = CAShapeLayer()', skills)
+        self.assertIn('disabledSlash.strokeColor = UIColor.systemRed.cgColor', skills)
+        self.assertIn('disabledSlash.isHidden = skill.isEnabled', skills)
+        self.assertIn('private let disabledSlashView = UIView()', skills)
+        self.assertIn('disabledSlashView.isHidden = skill.isEnabled', skills)
+        self.assertIn('content.secondaryText = skill.description', skills)
+        self.assertNotIn('content.secondaryText = (skill.isEnabled ?', skills)
+        self.assertNotIn('checkmark.circle.fill', skills)
+        self.assertNotIn('UIImage(systemName: symbol', skills)
+
         mood = (CHATS / 'Messages/TaskWaitingMood.swift').read_text()
         self.assertIn('[5, 15, 30, 60, 180]', mood)
         self.assertIn('boundaries.prefix { age >= $0 }.count', mood)

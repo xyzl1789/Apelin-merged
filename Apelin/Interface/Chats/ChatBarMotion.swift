@@ -86,9 +86,30 @@ final class ChatPinButton: UIButton {
         if window == nil { settle() }
     }
 
-    @objc dynamic private func settle() {
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) { settle() }
+    }
+
+    @objc dynamic private weak var liftedPin: UIImageView?
+
+    @objc dynamic private func pinArtwork() -> UIImage? {
+        if ChatMotion.enabled(.pin) {
+            return ChatPinArt.image(pinned: pinned, dark: traitCollection.userInterfaceStyle == .dark)
+        }
+        return UIImage(systemName: pinned ? "pin.fill" : "pin",
+                       withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .regular))
+    }
+
+    @objc dynamic private func clearPinMotion() {
         revision += 1
+        liftedPin?.removeFromSuperview()
         imageView?.layer.removeAnimation(forKey: "pressPin")
+    }
+
+    @objc dynamic private func settle() {
+        clearPinMotion()
+        if running { setImage(pinArtwork(), for: .normal) }
         item?.isHidden = !running
     }
 
@@ -99,20 +120,19 @@ final class ChatPinButton: UIButton {
         isEnabled = next
         barItem.isEnabled = next
         guard previous != next || changed || currentImage == nil else { return }
+        let outgoing = currentImage
+        clearPinMotion()
         pinned = fixed
         running = next
         if next { barItem.isHidden = false }
-        let symbol = fixed ? "pin.fill" : "pin"
-        let image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .regular))
-        if next || currentImage == nil { setImage(image, for: .normal) }
+        if next || outgoing == nil { setImage(pinArtwork(), for: .normal) }
         accessibilityLabel = fixed ? String(localized: "Unpin Live Activity", table: "LiveActivityPin")
                                    : String(localized: "Pin Live Activity", table: "LiveActivityPin")
         accessibilityValue = fixed ? String(localized: "Pinned", table: "LiveActivityPin")
                                    : String(localized: "Not pinned", table: "LiveActivityPin")
-        revision += 1
-        let stamp = revision
         guard ChatBarMotion.visible, ChatMotion.allows(.pin), previous != next || touched,
-              let icon = imageView, next || window != nil else { settle(); return }
+              let icon = imageView, next || window != nil else { barItem.isHidden = !next; return }
+        let stamp = revision
         if touched && changed { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         let motion = CAKeyframeAnimation(keyPath: "transform")
         func pose(_ x: CGFloat, _ y: CGFloat, _ angle: CGFloat, _ size: CGFloat) -> NSValue {
@@ -120,17 +140,54 @@ final class ChatPinButton: UIButton {
             return NSValue(caTransform3D: CATransform3DScale(CATransform3DRotate(move, angle, 0, 0, 1), size, size, 1))
         }
         let rest = pose(0, 0, 0, 1)
-        if !next { motion.values = [rest, pose(0, -2, 0.22, 1), pose(4, -6, 1.2, 0.01)] }
-        else if !previous { motion.values = [pose(6, -8, 0.6, 0.1), pose(-1, 1, -0.1, 1.05), rest] }
-        else if fixed { motion.values = [pose(1, -3, 0.42, 1), pose(0, -4, 0, 1.04), pose(0, 3, 0, 0.9), rest] }
-        else { motion.values = [rest, pose(0, -5, 0, 1.06), pose(2, -3, 0.44, 1), rest] }
-        motion.duration = (next ? 0.36 : 0.21) / Double(ChatMotion.strength)
+        let opacity = CAKeyframeAnimation(keyPath: "opacity")
+        var target = icon
+        let duration: Double
+        if !next || (previous && !fixed) {
+            duration = next ? 0.32 : 0.21
+            if next, let outgoing {
+                // 拔起的是旧实心图钉。底下的新按钮可继续点击，不依赖完成回调切换状态。
+                let copyView = UIImageView(image: outgoing)
+                copyView.isAccessibilityElement = false
+                copyView.isUserInteractionEnabled = false
+                copyView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+                addSubview(copyView)
+                liftedPin = copyView
+                target = copyView
+                let reveal = CAKeyframeAnimation(keyPath: "opacity")
+                reveal.values = [0, 0, 1]
+                reveal.keyTimes = [0, 0.45, 1]
+                reveal.duration = duration / Double(ChatMotion.strength)
+                icon.layer.add(reveal, forKey: "pressPin")
+            }
+            motion.values = [rest, pose(1.6, -3, 0.04, 1.04), pose(5.5, -9, 0.32, 0.88)]
+            opacity.values = [1, 0.95, 0]
+        } else if fixed && touched {
+            duration = 0.48
+            motion.values = [pose(5, -8.7, 0.08, 1.08), pose(-1, 1.7, -0.05, 0.92),
+                             pose(1.2, -2.1, 0.035, 1.04), pose(-0.48, 0.83, -0.02, 0.98),
+                             pose(0.30, -0.52, 0.01, 1.01), rest]
+            motion.keyTimes = [0, 0.32, 0.52, 0.70, 0.85, 1]
+            opacity.values = [0.65, 1, 1]
+        } else {
+            duration = 0.24
+            motion.values = [pose(2, -3, 0.08, 0.78), rest]
+            opacity.values = [0, 1]
+        }
+        let group = CAAnimationGroup()
+        group.duration = duration / Double(ChatMotion.strength)
+        motion.duration = group.duration
+        motion.calculationMode = .linear
+        motion.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: (motion.values?.count ?? 2) - 1)
+        opacity.duration = group.duration
+        group.animations = [motion, opacity]
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
-            guard let self, self.revision == stamp, !self.running else { return }
-            self.item?.isHidden = true
+            guard let self, self.revision == stamp else { return }
+            self.liftedPin?.removeFromSuperview()
+            if !self.running { self.item?.isHidden = true }
         }
-        icon.layer.add(motion, forKey: "pressPin")
+        target.layer.add(group, forKey: "pressPin")
         CATransaction.commit()
     }
 }

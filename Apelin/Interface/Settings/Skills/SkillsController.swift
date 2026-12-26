@@ -461,6 +461,8 @@ private final class UserSkillCell: UITableViewCell {
     static let reuseIdentifier = "user-skill"
 
     private let activationButton = UIButton(type: .system)
+    private let disabledSlash = CAShapeLayer()
+    private let disabledSlashView = UIView()
     private let skillContent = UIListContentView(configuration: .explanatoryCell())
     private var onToggle: (() -> Void)?
 
@@ -469,8 +471,18 @@ private final class UserSkillCell: UITableViewCell {
         accessoryType = .disclosureIndicator
         activationButton.translatesAutoresizingMaskIntoConstraints = false
         skillContent.translatesAutoresizingMaskIntoConstraints = false
+        disabledSlash.fillColor = nil
+        disabledSlash.strokeColor = UIColor.systemRed.cgColor
+        disabledSlash.lineWidth = 2.4
+        disabledSlash.lineCap = .round
+        disabledSlash.lineJoin = .round
+        disabledSlash.isHidden = true
+        disabledSlashView.isUserInteractionEnabled = false
+        disabledSlashView.isHidden = true
+        disabledSlashView.layer.addSublayer(disabledSlash)
         contentView.addSubview(activationButton)
         contentView.addSubview(skillContent)
+        contentView.addSubview(disabledSlashView)
         NSLayoutConstraint.activate([
             activationButton.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             activationButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
@@ -489,21 +501,30 @@ private final class UserSkillCell: UITableViewCell {
         fatalError("Use init(style:reuseIdentifier:)")
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let inset = max(9, (activationButton.bounds.width - SettingsGlyph.size.width) / 2 - 1)
+        let slash = UIBezierPath()
+        slash.move(to: CGPoint(x: inset, y: activationButton.bounds.maxY - inset))
+        slash.addLine(to: CGPoint(x: activationButton.bounds.maxX - inset, y: inset))
+        disabledSlashView.frame = activationButton.frame
+        disabledSlash.frame = disabledSlashView.bounds
+        disabledSlash.path = slash.cgPath
+    }
+
     func configure(_ skill: AgentSkill, onToggle: @escaping () -> Void) {
         self.onToggle = onToggle
         var content = UIListContentConfiguration.explanatoryCell()
         content.text = skill.name
         content.textProperties.numberOfLines = 1
-        content.secondaryText = (skill.isEnabled ? "已启用" : "已停用") + " · " + skill.description
+        content.secondaryText = skill.description
         content.secondaryTextProperties.numberOfLines = 2
         skillContent.configuration = content
 
-        let symbol = skill.isEnabled ? "checkmark.circle.fill" : "circle"
-        activationButton.setImage(
-            UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)),
-            for: .normal,
-        )
-        activationButton.tintColor = skill.isEnabled ? .systemGreen : .tertiaryLabel
+        activationButton.setImage(SettingsGlyph.skills.image, for: .normal)
+        activationButton.tintColor = .label
+        disabledSlash.isHidden = skill.isEnabled
+        disabledSlashView.isHidden = skill.isEnabled
         activationButton.accessibilityLabel = (skill.isEnabled ? "停用技能" : "启用技能") + "，" + skill.name
         activationButton.accessibilityValue = skill.isEnabled ? "已启用" : "已停用"
         activationButton.accessibilityHint = "轻点以切换该技能在对话中的可用状态"
