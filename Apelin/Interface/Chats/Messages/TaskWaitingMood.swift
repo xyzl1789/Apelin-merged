@@ -31,6 +31,48 @@ struct TaskWaitingMood: Equatable {
         return Self(kind: kind, level: boundaries.prefix { age >= $0 }.count, since: since)
     }
 
+    @MainActor private func spin(_ layer: CALayer, _ seconds: Double, delay: Double = 0) {
+        let motion = CABasicAnimation(keyPath: "transform.rotation.z")
+        motion.fromValue = 0
+        motion.toValue = 2 * Double.pi
+        motion.duration = seconds
+        motion.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay
+        motion.repeatCount = .infinity
+        motion.timingFunction = CAMediaTimingFunction(name: .linear)
+        layer.add(motion, forKey: "clockSpin")
+    }
+
+    /// 时钟的两根指针独立匀速运行，避免整组指针一起跳转和停顿。
+    @MainActor private func clockHands(on body: UIImageView, period: Double) {
+        let center = CGPoint(x: body.bounds.midX, y: body.bounds.midY)
+        let minute = CAShapeLayer()
+        minute.frame = body.bounds
+        let minutePath = UIBezierPath()
+        minutePath.move(to: center)
+        minutePath.addLine(to: CGPoint(x: center.x, y: 1.0))
+        minute.path = minutePath.cgPath
+        minute.strokeColor = body.tintColor.cgColor
+        minute.fillColor = nil
+        minute.lineWidth = 1.0
+        minute.lineCap = .round
+        body.layer.addSublayer(minute)
+
+        let hour = CAShapeLayer()
+        hour.frame = body.bounds
+        let hourPath = UIBezierPath()
+        hourPath.move(to: center)
+        hourPath.addLine(to: CGPoint(x: center.x + 2.5, y: center.y - 1.8))
+        hour.path = hourPath.cgPath
+        hour.strokeColor = body.tintColor.cgColor
+        hour.fillColor = nil
+        hour.lineWidth = 1.35
+        hour.lineCap = .round
+        body.layer.addSublayer(hour)
+
+        spin(minute, period)
+        spin(hour, period * 12)
+    }
+
     @MainActor private func cycle(_ layer: CALayer, _ path: String, _ values: [Double], _ seconds: Double, delay: Double = 0) {
         let motion = CAKeyframeAnimation(keyPath: path)
         motion.values = values.map { NSNumber(value: $0) }
@@ -48,9 +90,11 @@ struct TaskWaitingMood: Equatable {
         let stage = UIView(frame: icon.bounds)
         stage.layer.name = "taskMood"
         stage.isUserInteractionEnabled = false
+        stage.clipsToBounds = true
         stage.accessibilityElementsHidden = true
         icon.addSubview(stage)
-        let body = UIImageView(frame: CGRect(x: 1, y: level >= 3 ? 6 : 3.5, width: 13, height: 13))
+        // 所有等待等级共用同一个主体基线，烟雾和火焰只在固定画布内变化。
+        let body = UIImageView(frame: CGRect(x: 1, y: 3.5, width: 13, height: 13))
         body.contentMode = .scaleAspectFit
         stage.addSubview(body)
         let ink: UIColor = level >= 4 ? .systemRed : level == 3 ? .systemOrange : icon.tintColor
@@ -61,15 +105,7 @@ struct TaskWaitingMood: Equatable {
         switch kind {
         case .response:
             symbol = "circle"
-            let hand = CAShapeLayer()
-            hand.frame = body.bounds
-            let path = UIBezierPath()
-            path.move(to: CGPoint(x: 6.5, y: 3.1)); path.addLine(to: CGPoint(x: 6.5, y: 6.5))
-            path.addLine(to: CGPoint(x: 8.8, y: 7.4))
-            hand.path = path.cgPath; hand.strokeColor = ink.cgColor; hand.fillColor = nil
-            hand.lineWidth = 1.15; hand.lineCap = .round
-            body.layer.addSublayer(hand)
-            cycle(hand, "transform.rotation.z", [0, 0.1, 1.6, 1.7, 3.2, 4.9, 2 * .pi], period)
+            clockHands(on: body, period: period * 2.4)
         case .queue:
             symbol = "hourglass"
             cycle(body.layer, "transform.rotation.z", [0, 0, .pi, .pi, .pi, 2 * .pi, 2 * .pi], period * 1.35)

@@ -186,8 +186,8 @@ final class ConversationGalaxy: UIView, UIScrollViewDelegate {
         let outer = Self.orbit(max(0, count - 1), total: count).ring
         let fit = ChatMotion.enabled(.galaxyFit)
         let modeChanged = fitting != fit
-        let radius = max(192, CGFloat(outer) * 114 + 66)
-        // 旧版用长边铺满画布，会画出多余的空环。适配只计算实际轨道和标签包围盒。
+        // 默认至少保留半径 114 和 228 的小圈、大圈；适配只缩放整体，不能删掉大圈。
+        let radius = max(228 + 46, CGFloat(outer) * 114 + 66)
         let next = fit ? radius : max(radius, max(bounds.width, bounds.height) / 2)
         if previousSize != bounds.size || extent != next || modeChanged || resetViewport {
             let old = extent

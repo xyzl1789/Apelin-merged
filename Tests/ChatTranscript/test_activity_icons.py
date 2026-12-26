@@ -55,8 +55,10 @@ class ActivityIcons(unittest.TestCase):
                 ring = 1
                 while count > 3 * ring * (ring + 1):
                     ring += 1
-                extent = max(192, ring * 114 + 66)
+                extent = max(228 + 46, ring * 114 + 66)
                 scale = min(1.2, (side - 24) / (2 * extent))
+                # 两个默认网格圈必须始终存在，即使当前只有一个卫星。
+                self.assertGreaterEqual(extent - 46, 228)
                 for bound in (ring * 114 + math.hypot(47, 28), extent - 24):
                     self.assertLessEqual(bound * scale + 12, side / 2)
 
@@ -87,6 +89,12 @@ class ActivityIcons(unittest.TestCase):
         self.assertIn('request.requestedAt = event.time', (CHATS / 'ChatTranscript.swift').read_text())
         self.assertIn('origin = request?.requestedAt', (CHATS / 'ChatActivityIndex.swift').read_text())
         self.assertIn('mood != drawnMood', (CHATS / 'Messages/TaskGlyphStrip.swift').read_text())
+        self.assertIn('stage.clipsToBounds = true', mood)
+        self.assertIn('CGRect(x: 1, y: 3.5, width: 13, height: 13)', mood)
+        self.assertNotIn('level >= 3 ? 6 : 3.5', mood)
+        workspace = (ROOT / 'WorkspaceActivity.swift').read_text()
+        self.assertIn('slot.center = CGPoint(x: rtl ? bounds.width - x : x, y: 11)', workspace)
+        self.assertIn('height: 22', workspace)
         for seconds, level in ((-2, 0), (4.999, 0), (5, 1), (15, 2), (30, 3), (60, 4), (180, 5), (500, 5)):
             self.assertEqual(sum(seconds >= edge for edge in (5, 15, 30, 60, 180)), level)
 
