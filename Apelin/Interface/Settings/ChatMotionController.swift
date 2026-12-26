@@ -2,7 +2,7 @@ import UIKit
 
 final class ChatMotionController: TableController {
     private typealias Effect = ChatMotion.Effect
-    private enum Section: Hashable { case general, output, navigation, tasks, medals, energy }
+    private enum Section: Hashable { case general, output, navigation, lists, workspace, moods, tasks, medals, energy }
     private struct Row: Equatable {
         let effect: Effect?
         let selected: Bool
@@ -30,13 +30,20 @@ final class ChatMotionController: TableController {
 
     @objc dynamic private func rebuildRows() {
         let on = ChatMotion.selected(.master)
-        func item(_ effect: Effect) -> Row {
-            Row(effect: effect, selected: ChatMotion.selected(effect), active: effect == .master || on)
+        func item(_ effect: Effect, requires parent: Effect? = nil) -> Row {
+            let active = effect == .master || (on && (parent.map { ChatMotion.selected($0) } ?? true))
+            return Row(effect: effect, selected: ChatMotion.selected(effect), active: active)
         }
         rows.update([
             (.general, [item(.master), Row(effect: nil, selected: false, active: on, detail: ChatMotion.styles[ChatMotion.style])]),
             (.output, [item(.ink), item(.comet), item(.code), item(.plane)]),
             (.navigation, [item(.stars), item(.radar), item(.pin), item(.lens), item(.pulse), item(.galaxy), item(.transfer), item(.ring)]),
+            (.lists, [item(.galaxyFit), item(.galaxyIcons), item(.radarIcons), item(.historyIcons), item(.sessionIcons)]),
+            (.workspace, [item(.workspaceIcons), item(.workspaceCycle, requires: .workspaceIcons),
+                          item(.folderGlow), item(.folderNudge), item(.folderSmoke), item(.folderBounce)]),
+            (.moods, [item(.waitMood), item(.waitResponse, requires: .waitMood), item(.waitQueue, requires: .waitMood),
+                      item(.waitApproval, requires: .waitMood), item(.waitRoot, requires: .waitMood),
+                      item(.waitQuestion, requires: .waitMood), item(.waitNetwork, requires: .waitMood)]),
             (.tasks, [item(.tools), item(.factory), item(.finish), item(.flip), item(.pet), item(.crown), item(.achievements)]),
             (.medals, on && ChatMotion.selected(.achievements) ? ChatMilestone.allCases.filter { $0.earned }.map {
                 Row(effect: nil, selected: true, active: true, badge: $0)

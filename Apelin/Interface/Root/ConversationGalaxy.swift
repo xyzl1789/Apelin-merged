@@ -26,8 +26,47 @@ final class ConversationGalaxy: UIView, UIScrollViewDelegate {
     @objc dynamic private var lastFrame: Double = 0
     @objc dynamic private var active = false
     @objc dynamic private var previousSize = CGSize.zero
+    @objc dynamic private var fitting = false
+    @objc dynamic private var userViewport = false
+    @objc dynamic private var resetViewport = false
+    @objc dynamic private var statusIcons: [UUID: ChatActivityIcon] = [:]
+    private weak var activityIndex: ChatActivityIndex?
+
+    func showActivity(_ index: ChatActivityIndex) {
+        activityIndex = index
+        updatePlanets()
+    }
+
+    @objc dynamic private func updatePlanets() {
+        let enabled = showing && ChatMotion.enabled(.galaxyIcons)
+        for key in Array(statusIcons.keys) where !enabled || buttons[key] == nil || activityIndex?.items[key] == nil {
+            statusIcons.removeValue(forKey: key)?.removeFromSuperview()
+        }
+        for body in bodies {
+            guard let button = buttons[body.id] else { continue }
+            let item = enabled ? activityIndex?.items[body.id] : nil
+            guard let item else {
+                if body.state == .question || body.state == .approval { button.accessibilityValue = String(localized: "Needs Input") }
+                else { button.accessibilityValue = body.state == .working ? String(localized: "Working…") : nil }
+                continue
+            }
+            let icon = statusIcons[body.id] ?? ChatActivityIcon()
+            if icon.superview !== button { button.addSubview(icon); statusIcons[body.id] = icon }
+            let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            icon.center = CGPoint(x: button.bounds.midX + (rtl ? -25 : 25), y: 17)
+            icon.show(item)
+            button.accessibilityValue = item.phase.presentation.title
+        }
+    }
     @objc dynamic var onOpen: ((UUID) -> Void)?
-    @objc dynamic var showing = false { didSet { if oldValue != showing { syncMotion() } } }
+    @objc dynamic var showing = false {
+        didSet {
+            if oldValue != showing {
+                if showing && ChatMotion.enabled(.galaxyFit) { resetViewport = true; userViewport = false }
+                syncMotion()
+            }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -121,7 +160,7 @@ final class ConversationGalaxy: UIView, UIScrollViewDelegate {
         }
         setNeedsLayout()
         layoutIfNeeded()
-        restartOrbits()
+        refreshOrbits()
         drawTransfers()
     }
 
@@ -134,32 +173,52 @@ final class ConversationGalaxy: UIView, UIScrollViewDelegate {
         let fraction = (CGFloat(index - base) + 0.17) / CGFloat(max(1, seats))
         return (ring, fraction * 2 * .pi - .pi / 2)
     }
+    @objc dynamic func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        if let state = scrollView.pinchGestureRecognizer?.state, state == .began || state == .changed { userViewport = true }
+    }
+    @objc dynamic func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { userViewport = true }
+
     @objc dynamic private var originPoint: CGPoint { CGPoint(x: extent, y: extent) }
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
         let count = max(0, bodies.count - 1)
         let outer = Self.orbit(max(0, count - 1), total: count).ring
-        let next = max(192, CGFloat(outer) * 114 + 66, max(bounds.width, bounds.height) / 2)
-        let resized = previousSize != bounds.size || extent != next
-        if resized {
+        let fit = ChatMotion.enabled(.galaxyFit)
+        let modeChanged = fitting != fit
+        let radius = max(192, CGFloat(outer) * 114 + 66)
+        // 旧版用长边铺满画布，会画出多余的空环。适配只计算实际轨道和标签包围盒。
+        let next = fit ? radius : max(radius, max(bounds.width, bounds.height) / 2)
+        if previousSize != bounds.size || extent != next || modeChanged || resetViewport {
             let old = extent
             let offset = sky.contentOffset
-            let zoom = sky.zoomScale
+            let previousZoom = sky.zoomScale
             let size = previousSize
+            let reset = resetViewport || modeChanged || old == 0
+            if reset { userViewport = false }
+            resetViewport = false
+            fitting = fit
             previousSize = bounds.size
             extent = next
+            let side = max(1, min(bounds.width, bounds.height) - 24)
+            let scale = min(1.2, side / (extent * 2))
+            let auto = fit && !userViewport
+            let wanted = auto ? scale : (reset ? 1 : previousZoom)
             sky.frame = bounds
+            sky.minimumZoomScale = fit ? min(0.85, scale, wanted) : 0.85
             chart.bounds = CGRect(x: 0, y: 0, width: extent * 2, height: extent * 2)
+            if abs(previousZoom - wanted) > 0.0001 { sky.setZoomScale(wanted, animated: false) }
+            let zoom = sky.zoomScale
             chart.center = CGPoint(x: extent * zoom, y: extent * zoom)
             sky.contentSize = CGSize(width: extent * 2 * zoom, height: extent * 2 * zoom)
             centerChart()
-            let dx = old == 0 ? 0 : offset.x + size.width / 2 - old * zoom
-            let dy = old == 0 ? 0 : offset.y + size.height / 2 - old * zoom
+            let dx = reset || auto ? 0 : offset.x + size.width / 2 - old * previousZoom
+            let dy = reset || auto ? 0 : offset.y + size.height / 2 - old * previousZoom
             let x = extent * zoom - bounds.width / 2
             let y = extent * zoom - bounds.height / 2
             sky.contentOffset = CGPoint(x: x + min(max(0, x), max(-x, dx)), y: y + min(max(0, y), max(-y, dy)))
             drawOrbits()
+            if showing { refreshOrbits() }
         }
         positionBodies()
     }
@@ -181,6 +240,7 @@ final class ConversationGalaxy: UIView, UIScrollViewDelegate {
         scanner.sublayers?.forEach { $0.removeFromSuperlayer() }
         for step in 0 ..< 16 {
             let wedge = CAShapeLayer()
+            wedge.frame = chart.bounds
             let arc = UIBezierPath()
             arc.move(to: originPoint)
             let a = -CGFloat(step) * 0.042
@@ -216,27 +276,74 @@ final class ConversationGalaxy: UIView, UIScrollViewDelegate {
         inFlight.removeAll()
         packets.sublayers?.forEach { $0.removeFromSuperlayer() }
     }
+    // 扫描以图层本地时间为准，和星球帧率、触摸、会话增删及标题刷新无关。
+    @objc dynamic private var sweepOrigin: CFTimeInterval = 0
+    @objc dynamic private var sweepPeriod: CFTimeInterval = 0
+    @objc dynamic private var pausedFraction: Double = 0
+
+    @objc dynamic private func sweepFraction(at time: CFTimeInterval) -> Double {
+        guard sweepPeriod > 0 else { return pausedFraction }
+        return (max(0, time - sweepOrigin) / sweepPeriod).truncatingRemainder(dividingBy: 1)
+    }
+
+    @objc dynamic private func syncSweep() {
+        let period = 7.5 / Double(ChatMotion.strength)
+        guard sweepPeriod != period || scanner.animation(forKey: "sweep") == nil else { return }
+        let now = scanner.convertTime(CACurrentMediaTime(), from: nil)
+        let fraction = sweepFraction(at: now)
+        sweepPeriod = period
+        sweepOrigin = now - fraction * period
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.fromValue = 0
+        spin.toValue = 2 * Double.pi
+        spin.timingFunction = CAMediaTimingFunction(name: .linear)
+        spin.beginTime = sweepOrigin
+        spin.duration = period
+        spin.repeatCount = .infinity
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        scanner.isHidden = false
+        scanner.add(spin, forKey: "sweep")
+        CATransaction.commit()
+    }
+
     @objc dynamic private func stopOrbits() {
         active = false
         ticker?.cancel(); ticker = nil
+        pausedFraction = sweepFraction(at: scanner.convertTime(CACurrentMediaTime(), from: nil))
+        sweepPeriod = 0
         scanner.removeAnimation(forKey: "sweep")
         scanner.isHidden = true
         for button in buttons.values { button.layer.removeAnimation(forKey: "echo") }
     }
     @objc dynamic private func syncMotion() {
-        halt()
-        restartOrbits()
-    }
-    @objc dynamic private func restartOrbits() {
-        stopOrbits()
-        guard showing, window != nil, ChatBarMotion.visible, ChatMotion.allows(.galaxy),
-              !UIAccessibility.isVoiceOverRunning, bodies.count > 1 else { return }
-        active = true
-        scanner.isHidden = false
-        ChatBarMotion.orbit(scanner, duration: 7.5 / Double(ChatMotion.strength))
-        for body in bodies where body.state == .approval || body.state == .question {
-            if let dot = buttons[body.id] { ChatBarMotion.pulse(dot.layer, at: CACurrentMediaTime(), period: 1.8) }
+        updatePlanets()
+        if resetViewport || fitting != ChatMotion.enabled(.galaxyFit) { setNeedsLayout() }
+        guard showing, window != nil, ChatBarMotion.visible else { halt(); return }
+        if !ChatMotion.allows(.transfer) {
+            inFlight.removeAll()
+            packets.sublayers?.forEach { $0.removeFromSuperlayer() }
         }
+        refreshOrbits()
+    }
+    @objc dynamic private func refreshOrbits() {
+        guard showing, window != nil, ChatBarMotion.visible, ChatMotion.allows(.galaxy),
+              !UIAccessibility.isVoiceOverRunning, !bodies.isEmpty, extent > 0 else { stopOrbits(); return }
+        syncSweep()
+        for body in bodies {
+            guard let dot = buttons[body.id] else { continue }
+            if body.state == .approval || body.state == .question {
+                if dot.layer.animation(forKey: "echo") == nil {
+                    ChatBarMotion.pulse(dot.layer, at: CACurrentMediaTime(), period: 1.8)
+                }
+            } else { dot.layer.removeAnimation(forKey: "echo") }
+        }
+        guard bodies.count > 1 else {
+            active = false; ticker?.cancel(); ticker = nil
+            return
+        }
+        guard !active else { return }
+        active = true
         lastFrame = CACurrentMediaTime()
         ticker = Task { [weak self] in
             while !Task.isCancelled {

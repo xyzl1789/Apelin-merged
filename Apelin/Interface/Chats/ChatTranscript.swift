@@ -511,6 +511,7 @@ struct ChatTranscript {
                     var request = ChatMessage(id: rowID, role: .approval(nil), text: title + "\n\n" + detail)
                     // 历史请求不能再操作；若稍后读到真实决定，仍恢复原追踪行。
                     request.isRemoved = ChatFork.isHistorical(event)
+                    request.requestedAt = event.time
                     request.runsAsRoot = ApprovalCardText.isRoot(payload)
                     request.question = ApprovalCardText.question(payload)
                     let modeSwitch = ApprovalCardText.runModeSwitch(payload)

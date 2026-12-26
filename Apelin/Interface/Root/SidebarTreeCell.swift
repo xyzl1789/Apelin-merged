@@ -27,7 +27,26 @@ final class SidebarTreeCell: SidebarGlassCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(row: SidebarTree.Row, summary: ChatSummary?, title: String) {
+    @objc dynamic private var baseValue = ""
+
+    func refreshActivity(_ index: ChatActivityIndex?) {
+        guard let row else { return }
+        var item: ChatActivity?
+        if let index, ChatMotion.enabled(.sessionIcons) {
+            item = row.item.chatID.flatMap { index.items[$0] }
+            if item == nil && row.working {
+                item = ChatActivity.ordered(row.runningIDs.compactMap { index.items[$0] }).first
+            }
+        }
+        let hidden = item == nil && !row.working && !row.unread
+        if statusView.isHidden != hidden { setNeedsLayout() }
+        statusView.isHidden = hidden
+        statusView.showActivity(item, fallback: row.working ? .working : row.unread ? .unread : nil)
+        let state = item?.phase.presentation.title ?? (row.working ? String(localized: "Working") : row.unread ? String(localized: "Unread") : "")
+        accessibilityValue = [baseValue, state].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    func configure(row: SidebarTree.Row, summary: ChatSummary?, title: String, activity: ChatActivityIndex? = nil) {
         self.row = row
         nameLabel.text = title
         let isGroup = row.item.chatID == nil
@@ -49,9 +68,8 @@ final class SidebarTreeCell: SidebarGlassCell {
         if let number { values.append(String(localized: "Branch \(number)")) }
         if row.expandable { values.append(row.expanded ? String(localized: "Expanded") : String(localized: "Collapsed")) }
         if summary?.isPinned == true { values.append(String(localized: "Pinned")) }
-        if row.working { values.append(String(localized: "Working")) }
-        else if row.unread { values.append(String(localized: "Unread")) }
-        accessibilityValue = values.joined(separator: ", ")
+        baseValue = values.joined(separator: ", ")
+        refreshActivity(activity)
         accessibilityTraits = isGroup ? [.button, .header] : [.button]
         accessibilityCustomActions = row.expandable ? [UIAccessibilityCustomAction(name: actionName, target: self, selector: #selector(toggleTreeAccessibility))] : nil
         setNeedsLayout()
@@ -121,6 +139,7 @@ final class SidebarTreeCell: SidebarGlassCell {
         super.prepareForReuse()
         accessibilityTraits.remove(.selected)
         onToggle = nil
+        statusView.showActivity(nil, fallback: nil)
         row = nil
         accessibilityCustomActions = nil
     }

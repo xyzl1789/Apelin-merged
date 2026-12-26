@@ -125,6 +125,8 @@ struct ChatMessage: Identifiable, Hashable {
     /// An approval of a command that runs as root (`ApprovalCardText`):
     /// the card says so, and Approve checks the device owner first.
     var runsAsRoot = false
+    /// 仅用于等待图标，不影响卡片的提交、解决或重放。
+    var requestedAt: Date?
     var approvalSections: [ApprovalCardText.Section] = []
     /// An approval whose card offers a note field: a run mode switch, where
     /// what the reader adds goes to the agent with their answer

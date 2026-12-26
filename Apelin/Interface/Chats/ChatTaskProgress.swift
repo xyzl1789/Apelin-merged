@@ -33,6 +33,7 @@ struct ChatTaskProgress {
     private(set) var phase: Phase = .working
     private(set) var started: Date?
     private(set) var latest: Date?
+    private(set) var phaseSince: Date?
     private(set) var turn: UUID?
     private(set) var endOffset: Int?
     private(set) var endedCompaction = false
@@ -82,6 +83,7 @@ struct ChatTaskProgress {
             return
         }
         if stopped && event.kind != "prompt" && event.kind != "steer" && event.kind != "compactionStarted" { return }
+        let priorPhase = phase
         switch event.kind {
         case "prompt", "steer":
             if event.kind == "prompt" || stopped || phase.terminal {
@@ -175,6 +177,7 @@ struct ChatTaskProgress {
             return
         }
         if started == nil { started = event.time }
+        if phaseSince == nil || phase != priorPhase { phaseSince = event.time }
         latest = event.time
         endedCompaction = event.kind == "compactionFinished" && phase.terminal
         if phase.terminal {
@@ -199,6 +202,7 @@ struct ChatTaskDisplay {
         var squad: [ChatTaskProgress.Tool] = []
         var timeline: TurnTimeline?
         var hundredthCall: Date?
+        var waitingSince: Date?
 
         func crossedHundred(from previous: Snapshot?, since: Date) -> Bool {
             guard let previous, let turn, previous.turn == turn, previous.started == started,
@@ -248,7 +252,8 @@ struct ChatTaskDisplay {
 
     mutating func update(
         chat id: UUID, progress: ChatTaskProgress, count: Int?, busy: Bool, sending: Bool,
-        stopped: Bool, ended: Bool, queued: Bool = false, override: Phase? = nil, result: Phase? = nil, now: Date
+        stopped: Bool, ended: Bool, queued: Bool = false, override: Phase? = nil, result: Phase? = nil, now: Date,
+        requestDate: Date? = nil
     ) {
         if chat != id { self = Self(); chat = id }
         let previous = snapshot.flatMap { $0.phase.terminal ? nil : $0 }
@@ -305,8 +310,11 @@ struct ChatTaskDisplay {
         }
         let turn = useEvent ? progress.turn : prior?.turn
         let milestone = turn == progress.turn ? progress.hundredthCall : prior?.hundredthCall
+        let carry = prior?.phase == phase ? prior?.waitingSince : nil
+        let eventStart = useEvent && phase == progress.phase ? progress.phaseSince : nil
+        let waitStart = (phase.needsInput ? requestDate : nil) ?? eventStart ?? carry ?? updated
         snapshot = Snapshot(phase: phase, started: began, latest: updated,
-                            turn: turn, hundredthCall: milestone)
+                            turn: turn, hundredthCall: milestone, waitingSince: waitStart)
         switch phase {
         case .tool, .parallel:
             let sameTurn = previous?.turn == snapshot?.turn && previous?.started == began

@@ -42,6 +42,7 @@ final class RootInterfaceController: UIViewController {
         guard let self else { return }
         var timing = ChatRefreshTiming("合并运行事件刷新")
         defer { timing.finish(count: changes.count) }
+        chatRuntime.activityIcons.update(chatRuntime, ids: Set(changes.keys))
         sidebar.refreshEvents(changes)
         chatController.refreshConversationCenter(
             changed: Set(changes.keys), summariesChanged: changes.values.contains { $0.summaryChanged }
@@ -223,6 +224,7 @@ final class RootInterfaceController: UIViewController {
             guard let self else { return }
             eventRefresh.cancel()
             ChatWidgetPublisher.shared.chatsChanged()
+            chatRuntime.activityIcons.update(chatRuntime)
             sidebar.refresh()
             restoreChatIfReady()
             if hasAppeared { chatRuntime.startSearchIndexIfNeeded() }
@@ -597,14 +599,16 @@ final class RootInterfaceController: UIViewController {
     /// What is out of sight is out of reach too: an offscreen sidebar is
     /// hidden, and a page under an open drawer is not read.
     @objc private dynamic func syncVisibility() {
+        let visibilityChanged = sidebarNavigation.view.isHidden == isSidebarShown
         sidebarNavigation.view.isHidden = !isSidebarShown
+        if visibilityChanged { sidebar.refreshActivityViews() }
         shade.isHidden = !isDrawer || drawerProgress == 0
         navigator.view.accessibilityElementsHidden = isDrawer && drawerProgress > 0
     }
 
     @objc private dynamic func animateLayout(velocity: CGFloat = 0, completion: (() -> Void)? = nil) {
         // shown before it moves in; hidden only once it is out
-        sidebarNavigation.view.isHidden = false
+        if sidebarNavigation.view.isHidden { sidebarNavigation.view.isHidden = false; sidebar.refreshActivityViews() }
         shade.isHidden = !isDrawer
         UIView.animate(
             withDuration: 0.4,
@@ -654,7 +658,7 @@ final class RootInterfaceController: UIViewController {
         case .began:
             panStart = drawerProgress
             navigator.view.endEditing(true)
-            sidebarNavigation.view.isHidden = false
+            if sidebarNavigation.view.isHidden { sidebarNavigation.view.isHidden = false; sidebar.refreshActivityViews() }
             shade.isHidden = false
         case .changed:
             let travel = view.directionalOffset(pan.translation(in: view).x)

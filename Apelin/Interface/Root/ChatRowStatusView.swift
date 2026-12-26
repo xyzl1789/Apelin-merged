@@ -17,6 +17,12 @@ final class ChatRowStatusView: UIView {
 
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let dot = UIView()
+    private let icon = ChatActivityIcon()
+
+    func showActivity(_ item: ChatActivity?, fallback: Status?) {
+        icon.show(item)
+        show(item == nil ? fallback : nil)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -31,6 +37,8 @@ final class ChatRowStatusView: UIView {
         dot.center = CGPoint(x: bounds.midX, y: bounds.midY)
         dot.layer.cornerRadius = Self.dotDiameter / 2
         addSubview(dot)
+        addSubview(icon)
+        icon.isHidden = true
     }
 
     @available(*, unavailable)

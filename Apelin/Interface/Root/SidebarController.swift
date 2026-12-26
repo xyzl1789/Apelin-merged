@@ -40,7 +40,10 @@ final class SidebarController: UIViewController {
     private(set) var hasLoadedProjects = false
 
     var runtime: ChatRuntime! {
-        didSet { sessions.runtime = runtime }
+        didSet {
+            sessions.runtime = runtime
+            workspacesPage.icons = runtime?.activityIcons
+        }
     }
 
     private func refreshWorkspaces() {
@@ -143,6 +146,11 @@ final class SidebarController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        for name in [ChatMotion.changed, ChatActivityIndex.changed, UIAccessibility.reduceMotionStatusDidChangeNotification,
+                     UIAccessibility.voiceOverStatusDidChangeNotification, UIApplication.didBecomeActiveNotification,
+                     ForegroundBackground.changed] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshActivityViews), name: name, object: nil)
+        }
         // The sidebar is a material, not a panel: the page behind it stays
         // legible through the glass, as the system's own sidebars do.
         view.backgroundColor = .clear
@@ -266,10 +274,17 @@ final class SidebarController: UIViewController {
         for child in [workspacesPage as UIViewController, sessions, filesPage] {
             child.view.isHidden = child !== shown
         }
+        refreshActivityViews()
         if page == .files { filesPage.reload() }
         if page == .workspaces {
             refreshWorkspaces()
         }
+    }
+
+    @objc dynamic func refreshActivityViews() {
+        guard isViewLoaded else { return }
+        sessions.refreshActivityRows()
+        workspacesPage.refreshActivityRows()
     }
 
     // MARK: - What the root asks for

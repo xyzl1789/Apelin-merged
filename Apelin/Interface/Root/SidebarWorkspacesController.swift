@@ -23,6 +23,7 @@ final class SidebarWorkspacesController: UIViewController {
     private var projects: [ProjectSummary] = []
     private var current: ProjectSummary?
     private var activity = ChatWorkspaceActivity([])
+    weak var icons: ChatActivityIndex?
 
     private lazy var newButton = UIButton(configuration: .plain()).then {
         var configuration = UIButton.Configuration.plain()
@@ -42,7 +43,7 @@ final class SidebarWorkspacesController: UIViewController {
 
     private let tableView = FirstFillTableView(frame: .zero, style: .insetGrouped).then {
         $0.backgroundColor = .clear
-        $0.register(SidebarGlassCell.self, forCellReuseIdentifier: "workspace")
+        $0.register(WorkspaceActivityCell.self, forCellReuseIdentifier: "workspace")
         $0.selectionFollowsFocus = false
         // No empty state: General Chat is always here, so the list is never
         // empty, and a sentence under a full list is only noise.
@@ -101,7 +102,11 @@ final class SidebarWorkspacesController: UIViewController {
         if changedProjects || dataSource.snapshot().itemIdentifiers.isEmpty {
             applySnapshot(reloading: changedRows)
         } else {
-            applySnapshot(reloads: true)
+            // 计数和工具变化只更新可见附件，不能用整表重载打断轮换及完成回弹。
+            refreshActivityRows()
+            if dataSource.snapshot().itemIdentifiers != Self.order(projects: projects, activity: activity) {
+                applySnapshot()
+            } else { selectCurrent() }
         }
     }
 
@@ -115,15 +120,12 @@ final class SidebarWorkspacesController: UIViewController {
         })
     }
 
-    private func applySnapshot(reloads: Bool = false, reloading names: Set<String> = []) {
+    private func applySnapshot(reloading names: Set<String> = []) {
         var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
         snapshot.appendSections([0])
         let rows = Self.order(projects: projects, activity: activity)
         snapshot.appendItems(rows, toSection: 0)
-        if reloads {
-            let existing = dataSource.snapshot().itemIdentifiers
-            snapshot.reloadItems(rows.filter { existing.contains($0) })
-        } else if !names.isEmpty {
+        if !names.isEmpty {
             // 只重配内容变了的行：正在滑动的其他行和它们的辅助视图不受打扰。
             let existing = dataSource.snapshot().itemIdentifiers
             snapshot.reloadItems(rows.filter { row in
@@ -183,11 +185,27 @@ final class SidebarWorkspacesController: UIViewController {
         content.textProperties.font = UIFont.preferredFont(forTextStyle: .body)
         content.secondaryTextProperties.font = UIFont.preferredFont(forTextStyle: .footnote)
         content.secondaryTextProperties.color = .secondaryLabel
-        cell.contentConfiguration = content
-        cell.accessoryView = runningChip(for: row)
-        // A row the reader can act on from a long press; the swipes carry
-        // the two destructive ones.
-        cell.accessibilityValue = cell.accessoryView?.accessibilityLabel
+        if let target = cell as? WorkspaceActivityCell {
+            target.install(content)
+            updateActivity(target, row: row)
+        }
+    }
+
+    private func updateActivity(_ cell: WorkspaceActivityCell, row: Row) {
+        let name: String?
+        switch row {
+        case .general: name = nil
+        case let .project(project): name = project
+        }
+        cell.update(icons?.projects[name] ?? [], count: activity.running[name] ?? 0) { runningChip(for: row) }
+    }
+
+    @objc dynamic func refreshActivityRows() {
+        guard isViewLoaded else { return }
+        for case let cell as WorkspaceActivityCell in tableView.visibleCells {
+            guard let path = tableView.indexPath(for: cell), let row = dataSource.itemIdentifier(for: path) else { continue }
+            updateActivity(cell, row: row)
+        }
     }
 
     /// How many of the workspace's conversations are working, as aimini's

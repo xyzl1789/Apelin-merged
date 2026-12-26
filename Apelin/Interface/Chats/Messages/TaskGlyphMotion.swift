@@ -32,7 +32,7 @@ import UIKit
             $0.removeAllAnimations()
             $0.removeFromSuperlayer()
         }
-        icon.subviews.filter { $0.layer.name == "taskBase" }.forEach { $0.removeFromSuperview() }
+        icon.subviews.filter { $0.layer.name == "taskBase" || $0.layer.name == "taskMood" }.forEach { $0.removeFromSuperview() }
     }
 
     static func still(_ glyph: TaskGlyph, on icon: UIImageView) {

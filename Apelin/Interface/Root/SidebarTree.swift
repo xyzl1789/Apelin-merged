@@ -29,6 +29,7 @@ struct SidebarTree {
         var expanded: Bool
         var working: Bool
         var unread: Bool
+        var runningIDs: [UUID] = []
         /// All visible rows of one root share a step so deep guides align.
         var layoutDepth: Int = 0
         var depth: Int { guides.count }
@@ -160,7 +161,8 @@ struct SidebarTree {
             let isExpanded = !next.isEmpty && (!query.isEmpty || expanded.contains(item.storageKey))
             rows.append(Row(item: item, guides: guides, isLast: isLast, expandable: !next.isEmpty,
                             expanded: isExpanded, working: members.contains(where: \.isWorking),
-                            unread: members.contains(where: \.showsUnread)))
+                            unread: members.contains(where: \.showsUnread),
+                            runningIDs: members.compactMap { $0.isWorking ? $0.id : nil }))
             if isExpanded {
                 for (index, child) in next.enumerated().reversed() {
                     pending.append((child, guides + [guides.isEmpty ? false : !isLast], index == next.count - 1))

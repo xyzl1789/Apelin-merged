@@ -124,7 +124,7 @@ final class SidebarSessionsController: UIViewController {
         case .group(_, .branch): title = String(localized: "Branches")
         case .group(_, .derived): title = String(localized: "Delegated Chats")
         }
-        cell.configure(row: row, summary: summary, title: title)
+        cell.configure(row: row, summary: summary, title: title, activity: runtime?.activityIcons)
         cell.onToggle = { [weak self] in self?.toggle(item) }
         return cell
     }.then {
@@ -239,6 +239,13 @@ final class SidebarSessionsController: UIViewController {
         selectedID = nil
         guard isViewLoaded else { return }
         reload()
+    }
+
+    @objc dynamic func refreshActivityRows() {
+        guard isViewLoaded else { return }
+        for case let cell as SidebarTreeCell in tableView.visibleCells {
+            cell.refreshActivity(runtime?.activityIcons)
+        }
     }
 
     func refresh() {

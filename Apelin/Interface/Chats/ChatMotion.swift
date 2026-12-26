@@ -5,8 +5,30 @@ import UIKit
     enum Effect: String, CaseIterable {
         case master, ink, comet, code, plane, pet, stars, radar, tools, finish, flip, ring, crown, pin, lens, pulse, galaxy, transfer, factory, achievements, power
 
+        case galaxyFit, galaxyIcons, radarIcons, historyIcons, sessionIcons, workspaceIcons, workspaceCycle
+        case folderGlow, folderNudge, folderSmoke, folderBounce
+        case waitMood, waitResponse, waitQueue, waitApproval, waitRoot, waitQuestion, waitNetwork
+
         var title: String {
             switch self {
+            case .galaxyFit: return String(localized: "Fit Galaxy to Screen")
+            case .galaxyIcons: return String(localized: "Galaxy Activity Icons")
+            case .radarIcons: return String(localized: "Radar List Activity Icons")
+            case .historyIcons: return String(localized: "History Activity Icons")
+            case .sessionIcons: return String(localized: "Sidebar Chat Activity Icons")
+            case .workspaceIcons: return String(localized: "Workspace Activity Groups")
+            case .workspaceCycle: return String(localized: "Rotate Workspace Icons")
+            case .folderGlow: return String(localized: "Workspace Glow While Working")
+            case .folderNudge: return String(localized: "Workspace Shake for Input")
+            case .folderSmoke: return String(localized: "Workspace Smoke After a Long Wait")
+            case .folderBounce: return String(localized: "Workspace Bounce on Completion")
+            case .waitMood: return String(localized: "Waiting Moods")
+            case .waitResponse: return String(localized: "Waiting for a Response: Clock")
+            case .waitQueue: return String(localized: "Queued: Hourglass")
+            case .waitApproval: return String(localized: "Approval: Waving Hand")
+            case .waitRoot: return String(localized: "Root Approval: Lock")
+            case .waitQuestion: return String(localized: "Question: Speech Bubble")
+            case .waitNetwork: return String(localized: "Network Wait: Signal")
             case .master: return String(localized: "Motion Effects")
             case .ink: return String(localized: "Ink Reveal")
             case .comet: return String(localized: "Comet Cursor")

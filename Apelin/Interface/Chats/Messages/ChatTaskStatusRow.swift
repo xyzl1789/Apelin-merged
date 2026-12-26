@@ -206,7 +206,7 @@ final class ChatTaskStatusRow: ListRowView {
         // 流式片段只改变最近活动时间，不能反复重启计时和动效。
         if let next, !next.phase.terminal, previous?.phase == next.phase,
            previous?.started == next.started, previous?.turn == next.turn,
-           previous?.squad == next.squad, quietSeconds == nil { return }
+           previous?.squad == next.squad, previous?.waitingSince == next.waitingSince, quietSeconds == nil { return }
         if previous?.turn != next?.turn || previous?.started != next?.started || next == nil {
             pauseClock()
         } else if next?.phase.terminal == true {
@@ -313,9 +313,14 @@ final class ChatTaskStatusRow: ListRowView {
     @objc dynamic private func updateMotion() {
         if !ChatMotion.allows(.factory) { parcel.layer.removeAnimation(forKey: "factory") }
         let permitted = window != nil && allowsEffects?() == true && ChatMotion.allows(.tools)
-        let enabled = snapshot?.phase.terminal == false && snapshot?.phase != .offline
-            && quietSeconds == nil && permitted
-        guard motionAllowed != enabled || (enabled && glyphs.needsStyleRefresh) else {
+        let now = Date()
+        let expressive = snapshot.flatMap {
+            TaskWaitingMood.resolve($0.phase, since: $0.waitingSince ?? $0.latest, now: now)
+        } != nil
+        let enabled = snapshot?.phase.terminal == false && permitted
+            && (expressive || (snapshot?.phase != .offline && quietSeconds == nil))
+        let repaint = snapshot.map { glyphs.moodChanged($0, now: now) } ?? false
+        guard motionAllowed != enabled || (enabled && (glyphs.needsStyleRefresh || repaint)) else {
             if !permitted { glyphs.stop() }
             return
         }

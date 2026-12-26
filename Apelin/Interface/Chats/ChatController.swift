@@ -68,7 +68,9 @@ final class ChatController: UIViewController {
     var runtime: ChatRuntime! {
         didSet {
             runtime?.onComposerTransition = { [weak self] id, result in
-                guard let self, chat?.id == id else { return }
+                guard let self else { return }
+                self.runtime.activityIcons.update(self.runtime, ids: [id])
+                guard chat?.id == id else { return }
                 self.refreshTaskStatus(for: id, transcript: self.runtime.transcript(id),
                                        request: self.runtime.pendingApproval(in: id), localResult: result)
                 self.refreshStatusOnly()
@@ -1508,7 +1510,7 @@ final class ChatController: UIViewController {
             busy: record.summary.isWorking && (!record.isSending || hasTurn), sending: record.isSending,
             stopped: record.run == .stopping, ended: record.run == .ended,
             queued: ready && record.run == .running && record.replay == nil && transcript?.hasReadyPendingMessage == true,
-            override: priority, result: result, now: Date()
+            override: priority, result: result, now: Date(), requestDate: request?.requestedAt
         )
     }
 

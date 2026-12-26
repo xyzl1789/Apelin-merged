@@ -49,6 +49,7 @@ final class ChatRuntime {
     /// sessions once: what says working is working.
     @objc dynamic private(set) var isReconciled = false
     private(set) var records: [UUID: ChatRecord] = [:]
+    let activityIcons = ChatActivityIndex()
     private let store = ChatStore(folder: .app)
     @objc dynamic private var revision = 0
     private var indexEntries: [UUID: ChatIndexEntry] = [:]

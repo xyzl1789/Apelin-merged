@@ -110,7 +110,52 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
         NotificationCenter.default.addObserver(
             self, selector: #selector(previewsChanged(_:)), name: ChatRuntime.searchPreviewsChanged, object: nil
         )
+        for name in [ChatMotion.changed, ChatActivityIndex.changed] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshActivityRows), name: name, object: nil)
+        }
         applyPage()
+    }
+
+    @objc dynamic private func refreshActivityRows() {
+        guard isViewLoaded else { return }
+        if page == .galaxy {
+            galaxy.showActivity(runtime.activityIcons)
+            return
+        }
+        for cell in tableView.visibleCells {
+            guard let path = tableView.indexPath(for: cell), sections.indices.contains(path.section),
+                  sections[path.section].rows.indices.contains(path.row) else { continue }
+            applyStatus(cell, summary: sections[path.section].rows[path.row])
+        }
+    }
+
+    private func applyStatus(_ cell: UITableViewCell, summary: ChatSummary) {
+        let enabled = ChatMotion.enabled(page == .history ? .historyIcons : .radarIcons)
+        let live = enabled && summary.id != currentChatID && signals[summary.id] != nil
+            ? runtime.activityIcons.items[summary.id] : nil
+        let existing = cell.accessoryView as? ChatActivityIcon
+        if let live {
+            let icon = existing ?? ChatActivityIcon()
+            if existing == nil { cell.accessoryView = icon }
+            icon.show(live)
+        } else {
+            existing?.show(nil)
+            cell.accessoryView = nil
+        }
+        cell.accessoryType = summary.id == currentChatID ? .checkmark : .none
+        guard var content = cell.contentConfiguration as? UIListContentConfiguration else { return }
+        let symbol: String?
+        switch signals[summary.id] {
+        case .question: symbol = "questionmark.bubble.fill"
+        case .approval: symbol = "hand.raised.fill"
+        case .working: symbol = "waveform.path.ecg"
+        case nil: symbol = nil
+        }
+        if (content.image != nil) != (live == nil && symbol != nil) {
+            content.image = live == nil ? symbol.flatMap { UIImage(systemName: $0) } : nil
+            cell.contentConfiguration = content
+        }
+        cell.accessibilityValue = [content.secondaryText, live?.phase.presentation.title].compactMap { $0 }.joined(separator: " · ")
     }
 
     @objc dynamic private func applyPage() {
@@ -123,6 +168,9 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
         searchBar.isHidden = page == .radar || map
         scope.isHidden = page == .radar || map
         tableView.isHidden = map
+        if map {
+            for cell in tableView.visibleCells { (cell.accessoryView as? ChatActivityIcon)?.show(nil) }
+        }
         galaxy.isHidden = !map
         galaxy.showing = map
         reload(force: true)
@@ -159,6 +207,7 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
         tabs.setTitle(waiting == 0 ? radar : "\(radar) (\(waiting))", forSegmentAt: Page.radar.rawValue)
         if page == .galaxy {
             galaxy.show(current: currentChatID, summaries: runtime.summaries, states: signals)
+            galaxy.showActivity(runtime.activityIcons)
             return
         }
         let showingRadar = page == .radar
@@ -230,10 +279,9 @@ final class ChatHistorySheetController: UIViewController, UITableViewDataSource,
         content.textProperties.numberOfLines = 2
         content.secondaryTextProperties.numberOfLines = 2
         cell.contentConfiguration = content
-        cell.accessoryType = summary.id == currentChatID ? .checkmark : .none
         cell.isAccessibilityElement = true
         cell.accessibilityLabel = content.text
-        cell.accessibilityValue = content.secondaryText
+        applyStatus(cell, summary: summary)
         cell.accessibilityTraits = summary.id == currentChatID ? [.button, .selected] : .button
         return cell
     }

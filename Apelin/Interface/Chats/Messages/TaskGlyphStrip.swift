@@ -13,6 +13,11 @@ final class TaskGlyphStrip: UIView {
     }
 
     private var slots: [Slot] = []
+    private var drawnMood: TaskWaitingMood?
+
+    func moodChanged(_ value: ChatTaskDisplay.Snapshot, now: Date) -> Bool {
+        drawnMood != TaskWaitingMood.resolve(value.phase, since: value.waitingSince ?? value.latest, now: now)
+    }
     private let overflow = UILabel()
     @objc dynamic private var moving = false
     @objc dynamic private var drawnStyle = -1
@@ -58,6 +63,7 @@ final class TaskGlyphStrip: UIView {
         guard moving || !retiring.isEmpty else { return }
         clearRetiring()
         moving = false
+        drawnMood = nil
         for slot in slots { TaskGlyphMotion.still(slot.member.glyph, on: slot.icon) }
     }
 
@@ -108,6 +114,7 @@ final class TaskGlyphStrip: UIView {
     func render(_ value: ChatTaskDisplay.Snapshot, fitting width: CGFloat, rtl: Bool,
                 quiet: Bool, animated: Bool, finishBuild: Bool) -> CGFloat {
         let tint: UIColor = quiet ? .systemOrange : value.phase.presentation.color
+        let mood = animated ? TaskWaitingMood.resolve(value.phase, since: value.waitingSince ?? value.latest, now: Date()) : nil
         var members = value.squad.map { Member(glyph: .tool($0.name), offset: $0.offset) }
         if members.isEmpty { members = [Member(glyph: TaskGlyphMotion.glyph(for: value.phase), offset: nil)] }
         let total: Int
@@ -139,8 +146,9 @@ final class TaskGlyphStrip: UIView {
             icon.frame = CGRect(x: rtl ? length - x - 15 : x, y: 0, width: 15, height: 20)
             let changed = icon.tintColor != tint
             icon.tintColor = tint
-            if match == nil || animated != moving || drawnStyle != ChatMotion.style {
-                TaskGlyphMotion.play(member.glyph, on: icon, animated: animated, transition: moving && animated, slot: index)
+            if match == nil || animated != moving || drawnStyle != ChatMotion.style || mood != drawnMood {
+                if let mood { mood.play(on: icon) }
+                else { TaskGlyphMotion.play(member.glyph, on: icon, animated: animated, transition: moving && animated, slot: index) }
             } else if changed { TaskGlyphMotion.recolor(icon) }
             if match == nil { arrivals.append(icon) }
             updated.append(Slot(member: member, icon: icon))
@@ -153,6 +161,7 @@ final class TaskGlyphStrip: UIView {
             slot.icon.removeFromSuperview()
         }
         slots = updated
+        drawnMood = mood
         drawnStyle = ChatMotion.style
         moving = animated
         return length
